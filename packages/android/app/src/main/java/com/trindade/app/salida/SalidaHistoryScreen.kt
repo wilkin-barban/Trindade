@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -222,6 +223,7 @@ fun SalidaHistoryScreen(
     // deja el archivo en el carrete de la planta, así que una sola puerta alcanza para las dos.
     var pendingPhotoMovement by remember { mutableStateOf<Int?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val salidaPhotoScope = androidx.compose.runtime.rememberCoroutineScope()
     // La captura directa es la puerta que la web ofrece con `capture="environment"`: el operario apunta al
     // producto y la foto entra al movimiento sin pasar por el carrete. El archivo se escribe en la caché y se
     // comparte por FileProvider, igual que en el detalle del Relatório.
@@ -258,9 +260,10 @@ fun SalidaHistoryScreen(
             return@rememberLauncherForActivityResult
         }
         uris.forEach { uri ->
-            val path = com.trindade.app.reports.stagePickedPhoto(context, uri, prefix = "salida-")
-            if (path != null) {
-                viewModel.attachPhotoFromPath(movementId, path)
+            // La copia va en IO; el VM borra el archivo cuando termina de subirlo.
+            salidaPhotoScope.launch {
+                val path = com.trindade.app.reports.stagePickedPhoto(context, uri, prefix = "salida-")
+                if (path != null) viewModel.attachPhotoFromPath(movementId, path)
             }
         }
     }

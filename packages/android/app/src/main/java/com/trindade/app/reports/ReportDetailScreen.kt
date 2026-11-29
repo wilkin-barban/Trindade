@@ -30,6 +30,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -75,6 +77,7 @@ fun ReportDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var copiedDialog by remember { mutableStateOf(false) }
     val openPhotoSource = rememberDualPhotoPicker(
@@ -84,7 +87,15 @@ fun ReportDetailScreen(
         onCameraCaptured = { onAddPhoto(it.path) },
         onGalleryPicked = { uris ->
             uris.firstOrNull()?.let { uri ->
-                stagePickedPhoto(context, uri, prefix = "report-detail-")?.let(onAddPhoto)
+                // La copia ya no corre en el hilo principal: se lanza en un scope y el archivo se borra después.
+                scope.launch {
+                    val staged = stagePickedPhoto(context, uri, prefix = "report-detail-")
+                    try {
+                        staged?.let(onAddPhoto)
+                    } finally {
+                        staged?.let { runCatching { java.io.File(it).delete() } }
+                    }
+                }
             }
         },
     )

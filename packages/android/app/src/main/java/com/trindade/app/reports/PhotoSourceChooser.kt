@@ -24,6 +24,8 @@ import androidx.core.content.FileProvider
 import com.trindade.app.R
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private val pickedPhotoSequence = AtomicLong(0L)
@@ -31,24 +33,29 @@ private val pickedPhotoSequence = AtomicLong(0L)
 /**
  * Copia una URI de galería a un archivo temporal propio en caché con nombre único por selección.
  */
-internal fun stagePickedPhoto(
+internal suspend fun stagePickedPhoto(
     context: Context,
     uri: Uri,
     prefix: String = "report-",
-): String? = runCatching {
-    val target = File(
-        context.cacheDir,
-        "$prefix${System.currentTimeMillis()}-${pickedPhotoSequence.incrementAndGet()}.jpg",
-    )
-    val copied = context.contentResolver.openInputStream(uri)?.use { input ->
-        target.outputStream().use { output -> input.copyTo(output) }
-    } ?: return null
-    if (copied <= 0L) {
-        target.delete()
-        return null
-    }
-    target.absolutePath
-}.getOrNull()
+): String? = withContext(Dispatchers.IO) {
+    // La copia de una foto de 12 MP tarda cientos de milisegundos: hacerla en el hilo de composición congelaba
+    // la pantalla, y cinco fotos seguidas podían terminar en ANR.
+    runCatching {
+        val target = File(
+            context.cacheDir,
+            "$prefix${System.currentTimeMillis()}-${pickedPhotoSequence.incrementAndGet()}.jpg",
+        )
+        val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (copied == null || copied <= 0L) {
+            target.delete()
+            null
+        } else {
+            target.absolutePath
+        }
+    }.getOrNull()
+}
 
 /**
  * Diálogo compartido para elegir entre sacar una foto con la cámara o seleccionar de la galería.
@@ -166,6 +173,8 @@ fun rememberDualPhotoPicker(
 fun rememberCompressedReportPhotoPicker(
     maxPhotos: Int = MAX_PENDING_PHOTOS,
     onCompressed: (ByteArray) -> Unit,
+    /** Qué hacer cuando la foto elegida no se pudo leer. Sin esto, el toque no produce nada. */
+    onUnreadable: () -> Unit = {},
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -176,16 +185,27 @@ fun rememberCompressedReportPhotoPicker(
         maxGalleryItems = maxPhotos,
         onCameraCaptured = { file ->
             scope.launch {
-                val jpeg = compressor.compressToJpeg(file.absolutePath)
-                if (jpeg != null) onCompressed(jpeg)
+                try {
+                    val jpeg = compressor.compressToJpeg(file.absolutePath)
+                    if (jpeg != null) onCompressed(jpeg) else onUnreadable()
+                } finally {
+                    // La captura vive en `cacheDir` sólo hasta que se comprime: guardarla dejaba crecer la caché
+                    // del teléfono con cada foto del turno.
+                    runCatching { file.delete() }
+                }
             }
         },
         onGalleryPicked = { uris ->
             uris.take(maxPhotos).forEach { uri ->
                 scope.launch {
                     val staged = stagePickedPhoto(context, uri, prefix = "report-")
-                    val jpeg = staged?.let { compressor.compressToJpeg(it) }
-                    if (jpeg != null) onCompressed(jpeg)
+                    try {
+                        val jpeg = staged?.let { compressor.compressToJpeg(it) }
+                        // Un tap que no produce foto ni frase deja al operario creyendo que adjuntó evidencia.
+                        if (jpeg != null) onCompressed(jpeg) else onUnreadable()
+                    } finally {
+                        staged?.let { runCatching { File(it).delete() } }
+                    }
                 }
             }
         },
