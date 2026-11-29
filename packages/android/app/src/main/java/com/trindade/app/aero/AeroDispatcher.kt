@@ -76,6 +76,12 @@ data class AeroDispatchRequest(
      * worker who typed the boxes.
      */
     val operatorName: String? = null,
+    /**
+     * La cuenta que lanzó esto, para que la cola sepa de quién es cuando drena sola.
+     *
+     * Null significa «no se sabe»: un item viejo, o un camino que no lo resolvió. Se trata como el de siempre.
+     */
+    val ownerUserId: Int? = null,
 )
 
 /** What a day's synchronization produced. */

@@ -193,6 +193,68 @@ class MassasLaunchViewModelTest {
      * Esconder no es autorizar: una composición vieja, otra pantalla o un test pueden llegar al mismo método.
      * Sin `currentUser` resuelto la cuenta no es nadie, así que el ack de otro operario no se escribe.
      */
+    /**
+     * La cola no pasa por la pantalla, así que el permiso viaja con el item.
+     *
+     * En una tablet compartida, abrir el día drenaba la producción pendiente de otro operario: el guard de la
+     * fila no se aplicaba a este camino. Un item de otra cuenta espera a su dueño; uno sin dueño (escrito por una
+     * versión anterior) sigue viajando, porque no hay forma de saber de quién es.
+     */
+    @Test
+    fun `the automatic drain skips an item that belongs to another account`() = runTest {
+        val repo = DayRepository(massasApi, dayWith())
+        val testVm = newViewModel(repo)
+        testVm.setViewer(workerViewer)
+        queuePort.write(AeroQueue(
+            createdAt = System.currentTimeMillis(),
+            date = MassasLaunchViewModel.saopauloToday(),
+            items = listOf(
+                AeroQueueItem(
+                    productCode = "1045",
+                    productName = "MASSA CASEIRA",
+                    quantity = 10.0,
+                    operatorName = "Wilkin",
+                    launchIds = listOf(700),
+                    date = MassasLaunchViewModel.saopauloToday(),
+                    ownerUserId = 99,
+                ),
+            ),
+        ))
+
+        testVm.retryPendingLaunches()
+        advanceUntilIdle()
+
+        assertTrue("el item ajeno no viaja al ERP", erpPort.payloads.isEmpty())
+        assertEquals("y se queda esperando a su dueño", 1, queuePort.stored?.items?.size)
+    }
+
+    @Test
+    fun `the automatic drain sends an item owned by the viewer`() = runTest {
+        val repo = DayRepository(massasApi, dayWith())
+        val testVm = newViewModel(repo)
+        testVm.setViewer(workerViewer)
+        queuePort.write(AeroQueue(
+            createdAt = System.currentTimeMillis(),
+            date = MassasLaunchViewModel.saopauloToday(),
+            items = listOf(
+                AeroQueueItem(
+                    productCode = "1045",
+                    productName = "MASSA CASEIRA",
+                    quantity = 10.0,
+                    operatorName = "Ana",
+                    launchIds = listOf(701),
+                    date = MassasLaunchViewModel.saopauloToday(),
+                    ownerUserId = 17,
+                ),
+            ),
+        ))
+
+        testVm.retryPendingLaunches()
+        advanceUntilIdle()
+
+        assertEquals(1, erpPort.payloads.size)
+    }
+
     @Test
     fun `a viewer who is not the owner cannot acknowledge another operator row`() = runTest {
         val pending = launch(21)

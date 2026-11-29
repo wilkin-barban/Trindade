@@ -810,6 +810,7 @@ class MassasLaunchViewModel @Inject constructor(
             productName = row.productName,
             units = row.units.toDouble(),
             date = state.value.date,
+            ownerUserId = row.ownerUserId,
             // The row carries who the launch belongs to; the launch answers it when the owner is a
             // resolved account. Either way `ENT_USU` names the operator and not the phone's user.
             operatorName = row.operatorName.ifBlank { launch.displayName.ifBlank { launch.username } },
@@ -878,6 +879,7 @@ class MassasLaunchViewModel @Inject constructor(
         operatorName = request.operatorName,
         launchIds = listOf(request.launchId),
         date = request.date,
+        ownerUserId = request.ownerUserId,
     )
 
     /**
@@ -892,6 +894,14 @@ class MassasLaunchViewModel @Inject constructor(
         // La cola comparte archivo con el lote y con el reintento de una fila: drenarla fuera del mutex
         // reenviaba lo que el lote tenía en vuelo y escribía encima de su liquidación.
         erpDispatchMutex.withLock { drainQueueLocked() }
+    }
+
+    /** ¿Esta cuenta puede despachar el item de la cola? Dueño o Administrador; sin dueño, nadie lo discute. */
+    private fun mayDrain(item: AeroQueueItem): Boolean {
+        val owner = item.ownerUserId ?: return true
+        val viewer = state.value.currentUser
+        if (viewer?.role == "Administrador") return true
+        return viewer?.id != null && viewer.id == owner
     }
 
     /** El drenaje, ya dentro del turno de salida: se lee la cola, se despacha y se escribe como una unidad. */
@@ -941,6 +951,9 @@ class MassasLaunchViewModel @Inject constructor(
         for (batch in queue.drainBatches()) {
             var failed = false
             for (item in batch) {
+                // La cola no pasa por la pantalla: acá se repite el permiso. Un item de otra cuenta se queda
+                // esperando a su dueño en vez de despacharse solo; un item sin dueño (versión anterior) viaja.
+                if (!mayDrain(item)) continue
                 val request = AeroDispatchRequest(
                     launchId = item.launchIds.first(),
                     productCode = item.productCode,

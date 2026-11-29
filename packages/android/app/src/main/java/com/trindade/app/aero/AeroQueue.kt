@@ -29,6 +29,13 @@ data class AeroQueueItem(
     @SerialName("launch_ids") val launchIds: List<Int> = emptyList(),
     /** The day the launch belongs to; the entry's date is read from here and never from the phone's clock. */
     val date: String,
+    /**
+     * La cuenta dueña del lanzamiento, o null en un item escrito por una versión anterior.
+     *
+     * El drenaje automático no pasa por la pantalla, así que el permiso viaja con el item: sin este dato, la
+     * cola de una tablet compartida despachaba la producción de otro operario al abrir el día.
+     */
+    @SerialName("owner_user_id") val ownerUserId: Int? = null,
 )
 
 /**
