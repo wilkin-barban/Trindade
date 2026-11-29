@@ -573,6 +573,48 @@ describe('MassasHistoryPage', () => {
    * El camino anterior dejaba el modal en verde («sincronizado, 0 masas») y pintaba un snapshot que el backend
    * nunca guardó: al recargar, los datos no existían. Ahora el diálogo dice el fallo y el espejo no se toca.
    */
+  /**
+   * Un asiento de otro día no entra en el espejo del día consultado.
+   *
+   * El ERP puede contestar con asientos de ayer en la misma respuesta; guardarlos bajo la fecha de hoy mezclaría
+   * dos jornadas en el espejo. Salida ya lo filtraba; Masas no.
+   */
+  it('stores only the seats the ERP dated for the day that was asked', async () => {
+    const today = saoPauloToday();
+    const yesterday = saoPauloDaysAgo(1);
+    localStorage.clear();
+    sessionStorage.clear();
+    saveAeroSettings({ wsUrl: 'http://192.168.25.250:1453/api', username: 'APL', syncEnabled: true, hasPassword: true, lastSyncAt: null });
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/massas-launch/history')) return { days: [{ date: today, productsCount: 1, totalBoxes: 1, totalUnits: 10, operatorsCount: 1 }] };
+      if (url.startsWith('/massas-launch?')) return dayView(today, 'MASSA DE PASTEL');
+      if (url.startsWith('/integration/aero/movements')) return { date: today, movements: [] };
+      if (url.startsWith('/integration/aero/settings') || url.startsWith('/admin/aero/vault')) {
+        return { configured: true, wsUrl: 'http://192.168.25.250:1453/api', username: 'APL', hasPassword: true };
+      }
+      return {};
+    });
+
+    const data = encodeURIComponent(
+      JSON.stringify({
+        success: true,
+        data: [
+          { ENT_LAN: 901, PRO_COD: '001045', PRO_DES: 'MASSA CASEIRA', PRO_QTD: 10, ENT_DTA: today, ENT_USU: 'WILKIN', ENTSAI: 'E' },
+          { ENT_LAN: 902, PRO_COD: '001045', PRO_DES: 'MASSA CASEIRA', PRO_QTD: 5, ENT_DTA: yesterday, ENT_USU: 'WILKIN', ENTSAI: 'E' },
+        ],
+      }),
+    );
+
+    renderPage(`/massas-history?aero_action=movimentos&aero_data=${data}`);
+
+    await waitFor(() => {
+      const store = post.mock.calls.find(([url]) => url === '/integration/aero/movements');
+      expect(store).toBeTruthy();
+      const snapshot = store![1] as { movements: { ent_lan: number }[] };
+      expect(snapshot.movements.map((movement) => movement.ent_lan)).toEqual([901]);
+    });
+  });
+
   it('shows a failure, not a success, when the backend refuses to store the movements snapshot', async () => {
     const today = saoPauloToday();
     localStorage.clear();

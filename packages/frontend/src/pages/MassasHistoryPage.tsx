@@ -310,16 +310,22 @@ export function MassasHistoryPage() {
     [t],
   );
 
+  // El espejo también lleva token: cambiar de fecha rápido dejaba pintado el día B junto a los lanzamientos
+  // del día A, y la tabla conciliaba una fecha contra los asientos de otra.
+  const mirrorToken = useRef(0);
   const loadMirror = useCallback(async (targetDate: string) => {
+    const token = ++mirrorToken.current;
     setMirror((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const body = await api.get<unknown>(`/integration/aero/movements?date=${targetDate}`);
+      if (mirrorToken.current !== token) return;
       setMirror({
         loading: false,
         error: null,
         snapshot: readAeroMovementsSnapshot(body),
       });
     } catch {
+      if (mirrorToken.current !== token) return;
       setMirror((prev) => ({ ...prev, loading: false }));
     }
   }, []);
@@ -540,18 +546,23 @@ export function MassasHistoryPage() {
         return;
       }
 
+      // El ERP puede devolver asientos de otro día en la misma respuesta. Guardarlos bajo la fecha consultada
+      // mezclaría dos jornadas en el espejo: se conservan sólo los del día que se pidió, igual que en Salida.
+      const sameDayMovements = read.movements.filter((movement) => movement.entryDate === answeredDate);
+      const foreignDaySeats = read.movements.length - sameDayMovements.length;
+
       void postAeroAuditEvent({
         event: 'read_history',
         phase: 'result',
         destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'movimentoitem'),
-        note: `seats=${read.movements.length} skipped=${read.skipped} · via=bridge`,
+        note: `seats=${sameDayMovements.length} skipped=${read.skipped} · other_day=${foreignDaySeats} · via=bridge`,
         ...pairing,
       });
 
       try {
         const stored = await api.post<{ massas?: number }>(
           '/integration/aero/movements',
-          buildAeroMovementsSnapshot(answeredDate, read.movements),
+          buildAeroMovementsSnapshot(answeredDate, sameDayMovements),
           { headers: aeroAttemptHeaders(attempt) },
         );
         await loadMirror(answeredDate);
