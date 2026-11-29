@@ -205,6 +205,7 @@ este documento. Si cambia la imagen, hay que actualizar todas las copias.
 - Calcula el `.sha256` sobre los bytes exactos que va a subir.
 - Publica `trindade-<version>.apk` y `trindade-<version>.apk.sha256`.
 - Si la release ya existe, actualiza los assets con `--clobber`; nunca crea una release duplicada.
+- Consulta VirusTotal **por hash** y deja el veredicto en el resumen del run (ver 4.6).
 - Si el tag no existe todavía como release, la crea con notas generadas.
 
 ### 4.5 Secretos y variables
@@ -217,6 +218,7 @@ Configurar una vez en GitHub, en *Settings → Secrets and variables → Actions
 | `ANDROID_KEYSTORE_PASSWORD` | Contraseña del keystore |
 | `ANDROID_KEY_ALIAS` | Alias de la clave: `trindade` |
 | `ANDROID_KEY_PASSWORD` | **Opcional**. Solo si la clave usa una contraseña distinta de la del store; en PKCS12 normalmente no se define |
+| `VIRUSTOTAL_API_KEY` | **Opcional**. Clave de la API pública de VirusTotal. Sin ella, el paso 4.6 informa «sin consultar» y sigue |
 
 > Los secretos y la variable `ANDROID_API_BASE_URL` están configurados en el repositorio (2026-11-08).
 
@@ -231,6 +233,40 @@ fallar el build en lugar de publicar un APK apuntando al loopback de desarrollo.
 
 La huella del certificado no es un secreto: es el dato público que permite verificar que el APK fue firmado por
 la clave del proyecto.
+
+### 4.6 VirusTotal: consulta por hash, nunca subida
+
+El job `publish`, antes de crear la release, pregunta a la API pública de VirusTotal por el SHA-256 del APK que
+está por publicar:
+
+```
+GET https://www.virustotal.com/api/v3/files/<sha256>
+x-apikey: <VIRUSTOTAL_API_KEY>
+```
+
+Tres cosas que este paso **no** hace, y por qué:
+
+1. **No sube el archivo.** Todo lo que se envía a VirusTotal queda descargable por la comunidad y por sus clientes
+   premium. Este es el binario de la planta: se pregunta por el hash y nada más.
+2. **No bloquea la release.** La propia documentación de VirusTotal dice que «sin reporte» o «cero detecciones» no
+   garantizan que algo sea seguro. Un falso positivo deteniendo el pipeline dejaría los teléfonos en una versión
+   vieja por un motivo sobre el que nadie puede actuar.
+3. **No sustituye a Play Protect.** Que VirusTotal no detecte nada no quita el aviso de «app desconocida» ni la
+   verificación de desarrollador: son mecanismos distintos (ver
+   [android-developer-verification.md](android-developer-verification.md)).
+
+Qué informa, en el resumen del run:
+
+| Situación | Resumen | Efecto |
+| --- | --- | --- |
+| Falta el secreto | «sin consultar» | Sigue |
+| HTTP 404 | «sin reporte» — ese binario no está en el corpus | Sigue |
+| HTTP 200 | `malicious`/`suspicious`/`undetected`/`harmless` y la fecha del último análisis | Sigue; si hay detecciones, escribe una anotación `::error` visible en el run |
+| Otro código (429, 500…) | «consulta fallida (HTTP n)» | Sigue |
+
+Límites de la API pública: **500 pedidos por día y 4 por minuto**, y sus términos no la admiten en flujos de
+negocio que no aporten archivos nuevos. Un pedido por release queda muy lejos del límite; la restricción de uso es
+la que conviene revisar si algún día se quiere automatizar más que esto.
 
 ## 5. Build y firma local
 

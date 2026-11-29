@@ -436,6 +436,68 @@ jobs:
           sha256sum "$(basename "${apks[0]}")" > "$(basename "${apks[0]}").sha256"
           cat "$(basename "${apks[0]}").sha256"
 
+      - name: Check the release binary against VirusTotal
+        # A lookup by SHA-256, never an upload. Anything posted to VirusTotal becomes downloadable by the
+        # whole community and its paying customers, and this binary is the plant's own: the check answers
+        # "is this exact file already known, and what did the engines say" without handing it over.
+        #
+        # It does not gate the release. VirusTotal's own documentation says a missing report or zero
+        # detections is not a guarantee of safety, and a false positive stopping the pipeline would leave
+        # the phones on an older build for a reason nobody can act on at 6 am. What it does is put the
+        # verdict, the date and the coverage in the run's summary, which is where a reviewer looks.
+        env:
+          VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(release-assets/*.apk)
+          digest="$(sha256sum "${apks[0]}" | awk '{print $1}')"
+          summary() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
+
+          summary '### VirusTotal (lookup by hash)' '' "- SHA-256: \`$digest\`"
+
+          if [[ -z "${VT_KEY:-}" ]]; then
+            summary '- Estado: **sin consultar** — falta el secreto `VIRUSTOTAL_API_KEY` en el repositorio.' \
+                    '- Nada se subió a VirusTotal.'
+            printf 'VIRUSTOTAL_API_KEY is not configured; the lookup was skipped and nothing was uploaded.\n'
+            exit 0
+          fi
+
+          body="$(mktemp)"
+          status="$(curl -sS -o "$body" -w '%{http_code}' \
+            -H "x-apikey: $VT_KEY" \
+            "https://www.virustotal.com/api/v3/files/$digest" || true)"
+
+          case "$status" in
+            200)
+              # last_analysis_stats is the summary the site shows: malicious and suspicious are the ones that
+              # matter, undetected is coverage, and the count says how much evidence backs it.
+              stats="$(jq -r '.data.attributes.last_analysis_stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body")"
+              checked="$(jq -r '.data.attributes.last_analysis_date // empty' "$body")"
+              malicious="$(printf '%s' "$stats" | sed -n 's/.*malicious=\([0-9]*\).*/\1/p')"
+              suspicious="$(printf '%s' "$stats" | sed -n 's/.*suspicious=\([0-9]*\).*/\1/p')"
+              summary '- Estado: **conocido por VirusTotal**' "- Motores: \`$stats\`"
+              if [[ -n "$checked" ]]; then
+                summary "- Último análisis: \`$checked\` (epoch)"
+              fi
+              summary '- Este archivo ya estaba en el corpus; la consulta no subió nada.'
+              if (( ${malicious:-0} + ${suspicious:-0} > 0 )); then
+                printf '::error title=VirusTotal::El binario tiene %s detecciones (malicious=%s suspicious=%s). Revisar antes de distribuir.\n' \
+                  "$(( malicious + suspicious ))" "$malicious" "$suspicious"
+              fi
+              ;;
+            404)
+              summary '- Estado: **sin reporte** — este binario no está en el corpus de VirusTotal.' \
+                      '- No se subió: un APK enviado a VirusTotal queda descargable por la comunidad.'
+              printf 'The release binary has no VirusTotal report yet, and it was not uploaded.\n'
+              ;;
+            *)
+              summary "- Estado: **consulta fallida** (HTTP \`$status\`). No bloquea la publicación."
+              printf 'The VirusTotal lookup answered HTTP %s; the release continues without it.\n' "$status"
+              ;;
+          esac
+          rm -f "$body"
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
