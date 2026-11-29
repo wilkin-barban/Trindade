@@ -467,6 +467,34 @@ describe('massas routes', () => {
     assert.equal(allowed.statusCode, 200, allowed.body);
   });
 
+  /**
+   * Ayer es de sólo lectura, también para el ack.
+   *
+   * Decisión del 2026-11-29: el ack se marca mientras el día está abierto. Un lanzamiento de ayer se lee y no se
+   * toca, igual que sus cajas.
+   */
+  it('refuses the tablet ack on a launch from a closed day', async () => {
+    const inserted = db
+      .prepare(
+        `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+         VALUES ('2026-01-02', '1045', 1, ?, NULL, ?, ?)`,
+      )
+      .run(
+        (db.prepare('SELECT id FROM users WHERE username = ?').pluck().get('alice') as number),
+        new Date().toISOString(),
+        new Date().toISOString(),
+      );
+    const pastId = Number(inserted.lastInsertRowid);
+
+    const refused = await app.inject({
+      method: 'POST',
+      url: `/api/massas-launch/${pastId}/tablet-ack`,
+      headers: { authorization: `Bearer ${tokenAlice}` },
+    });
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.equal(JSON.parse(refused.body).code, 'MASSAS_HISTORY_FROZEN');
+  });
+
   it('stores one batch with two operators, each seat under the person who typed it', async () => {
     // La tableta de la fábrica manda el trabajo de dos personas en un solo lote. Con un dueño por request, el
     // segundo asiento quedaba a nombre de quien apretó enviar, y la fábrica acreditaba a la persona equivocada.

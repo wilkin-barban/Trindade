@@ -27,6 +27,8 @@ export interface MassaIndividualLaunch {
   display_name: string;
   /** The ERP seat this launch was imported from, or null when it was typed here. */
   ent_lan: number | null;
+  /** Alguien dijo que este lanzamiento ya está cargado en la tablet (servidor desde la revisión 15). */
+  tablet_acked: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -96,6 +98,13 @@ export function tabletAckLaunchIds(db: Database.Database, date: string): number[
       .pluck()
       .all(date) as number[]
   );
+}
+
+/** El día de un lanzamiento, o `null` si ese id no existe. */
+export function massaLaunchDate(db: Database.Database, launchId: number): string | null {
+  if (!Number.isInteger(launchId) || launchId <= 0) return null;
+  const date = db.prepare('SELECT launch_date FROM massa_launches WHERE id = ?').pluck().get(launchId);
+  return typeof date === 'string' ? date : null;
 }
 
 /** Marca (o vuelve a marcar) un lanzamiento como cargado en la tablet. */
@@ -329,6 +338,7 @@ export function createMassaLaunches(
       const product = findMassaProduct(insertedRow.product_code);
       created.push({
         id: insertedRow.id,
+        tablet_acked: false,
         launch_date: insertedRow.launch_date,
         product_code: insertedRow.product_code,
         product_name: product?.name ?? insertedRow.product_code,
@@ -445,6 +455,7 @@ export function updateMassaLaunch(
   const product = findMassaProduct(row.product_code);
   return {
     id: row.id,
+    tablet_acked: tabletAckLaunchIds(db, row.launch_date).includes(row.id),
     launch_date: row.launch_date,
     product_code: row.product_code,
     product_name: product?.name ?? row.product_code,

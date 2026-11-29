@@ -5,6 +5,7 @@ import { getSaoPauloDateString } from '../../utils/date.js';
 import {
   clearTabletAck,
   createMassaLaunches,
+  massaLaunchDate,
   massaLaunchOwnerId,
   deleteMassaLaunch,
   setTabletAck,
@@ -271,6 +272,14 @@ export async function massasRoutes(fastify: FastifyInstance) {
           return reply
             .status(403)
             .send(apiError('Este lançamento pertence a outro operário', MASSAS_ERROR_CODES.FORBIDDEN));
+        }
+        // Decisión del 2026-11-29: ayer es de sólo lectura, también para la palabra de la tablet. El ack se
+        // marca mientras el día está abierto, que es cuando el operario está parado frente a la tablet.
+        const launchDate = massaLaunchDate(fastify.db, launchId) ?? '';
+        if (launchDate < getSaoPauloDateString()) {
+          return reply
+            .status(409)
+            .send(apiError('O histórico de massas é somente leitura: dias passados não podem ser alterados', MASSAS_ERROR_CODES.HISTORY_FROZEN));
         }
 
         if (method === 'DELETE') {
