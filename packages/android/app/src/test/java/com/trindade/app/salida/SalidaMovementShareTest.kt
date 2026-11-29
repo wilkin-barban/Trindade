@@ -249,6 +249,26 @@ class SalidaMovementShareTest {
     }
 
     @Test
+    fun `the cached copy of a picked photo is deleted after the upload attempt`() = runTest {
+        val source = File.createTempFile("salida-photo-", ".jpg").apply { writeText("foto") }
+        val compressor = object : com.trindade.app.reports.PhotoCompressor {
+            override suspend fun compressToJpeg(path: String): ByteArray? = byteArrayOf(1, 2, 3)
+        }
+        val viewModel = SalidaViewModel(
+            repository(),
+            compressor = compressor,
+            shareManager = null,
+            photoFiles = null,
+        ).also { created += it }
+
+        viewModel.attachPhotoFromPath(77, source.absolutePath)
+        advanceUntilIdle()
+
+        // La caché no puede crecer con cada captura: el archivo existía para subir la foto y ya cumplió.
+        assertFalse("la copia temporal debe borrarse", source.exists())
+    }
+
+    @Test
     fun `the whatsapp link is opened through the share manager, so the button is not a no-op`() = runTest {
         val share = RecordingShareManager()
         val viewModel = viewModel(share = share, photos = RecordingPhotoFiles())

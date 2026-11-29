@@ -275,11 +275,17 @@ class SalidaViewModel @Inject constructor(
     fun attachPhotoFromPath(movementId: Int, path: String) {
         val engine = compressor ?: return
         viewModelScope.launch {
-            val jpeg = engine.compressToJpeg(path) ?: run {
-                _state.value = _state.value.copy(notice = SalidaNotice("", isError = true, localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_photo_read_error)))
-                return@launch
+            try {
+                val jpeg = engine.compressToJpeg(path) ?: run {
+                    _state.value = _state.value.copy(notice = SalidaNotice("", isError = true, localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_photo_read_error)))
+                    return@launch
+                }
+                attachPhoto(movementId, jpeg)
+            } finally {
+                // La copia en `cacheDir` -- la que dejó la cámara o el carrete -- existe sólo para subir la foto:
+                // guardarla dejaba crecer la caché del teléfono con cada captura de la jornada.
+                runCatching { java.io.File(path).delete() }
             }
-            attachPhoto(movementId, jpeg)
         }
     }
 
