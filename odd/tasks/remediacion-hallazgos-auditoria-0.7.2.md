@@ -1,5 +1,7 @@
 # Remediación de los hallazgos de auditoría — 0.7.2 (7013)
 
+> **Registro histórico.** Este documento está congelado: describe un trabajo que ya no está abierto (los hallazgos de la auditoría 0.7.2 se atendieron en esa release y en las siguientes). Sus líneas de estado dejaron de ser casillas para no simular trabajo pendiente; lo que se entregó quedó registrado en el historial de releases y en `git log`.
+
 Auditoría read-only de los ciclos 7006, 7007 y 0.7.1/7012 sobre `main`. Esta entrega no agrega features: cierra
 los defectos encontrados, con TDD estricto, y publica 0.7.2 con el mismo binario en producción y en GitHub.
 
@@ -201,7 +203,7 @@ refactor con la suite enfocada. Los commits son atómicos y llevan tests y docum
   - Aceptación: AC13.
   - Riesgo: 6. Rollback: por test.
 
-- [ ] **T14 — A5: runbook de verificación real.** Specs S15.
+- **T14 — A5: runbook de verificación real.** Specs S15.
   - Archivos: `docs/verificacion-erp-tablet.md` (nuevo), enlace desde `docs/agents/trindade-development.md`.
   - Regla: pasos exactos para un día abierto desde la tablet: lanzar lote, ver la lectura automática, `/movimentoitem` 200 en el log, espejo con el día completo, filas conciliadas, qué mirar si falla y qué NO hacer (no reparar el 03/11). Queda marcado como **pendiente de ejecución real** desde esta máquina.
   - Aceptación: AC14 (documento revisable; ejecución real pendiente).

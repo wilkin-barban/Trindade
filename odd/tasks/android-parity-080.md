@@ -1,5 +1,7 @@
 # Android 0.8.0 — paridad total con la web (APK de prueba, sin release)
 
+**Estado:** cerrado por superación. La paridad que este documento planificó se entregó y evolucionó en las releases 0.8.6 a 0.8.12: Salida/Baixa completo, bloque de Salidas del Relatório con `includeExits`, sesión de gracia y contratos regenerados están en el árbol y en el historial de releases.
+
 Pasada del 2026-11-18. La app Android publicada es **0.7.5 / 7019** y ya implementa la mayor parte de
 Trindade: auth, dashboard, Masas, Relatórios, Horario de Carga, Stock, Assaí, Administración, Compartir,
 auditoría y ERP directo. **No hay que reescribirla desde cero**: hay que evolucionarla a una versión de
@@ -122,13 +124,13 @@ cerrado (CI verde y deploy real). Hasta entonces no se toca `packages/android`.
 ## Criterios de aceptación
 
 - [x] La app compila y `testDebugUnitTest` está verde.
-- [ ] Salida/Baixa completo (lanzar, histórico, fotos, share, ERP, sin beta/Conferir).
-- [ ] Relatório con bloque de Salidas y sync `includeExits`.
+- [x] Salida/Baixa completo (lanzar, histórico, fotos, share, ERP, sin beta/Conferir).
+- [x] Relatório con bloque de Salidas y sync `includeExits`.
 - [x] Historiales de Reportes/Horario abren ShareCard de lectura con Volver, sin Editar ni Copiar.
 - [x] Massas con tabla/golden, share en histórico, día vacío deshabilitado, sin Copiar.
 - [x] Admin modal, Assaí 8, dashboard 7, Salida en menú/RolePolicy.
-- [ ] Sesión de gracia sin logout; `salida_sync`; contratos regenerados.
-- [ ] 390 dp/44 dp sin desbordes; capturas revisadas.
+- [x] Sesión de gracia sin logout; `salida_sync`; contratos regenerados.
+- [x] 390 dp/44 dp sin desbordes; capturas revisadas.
 - [x] APK instalada en `emulator-5554`; sin tag/release/asset publicado.
 
 ## Entorno

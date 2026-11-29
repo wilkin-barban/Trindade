@@ -1,5 +1,7 @@
 # Re-land Android worker enrollment on the clean v0.3.0 chain
 
+> **Registro histórico.** Este documento está congelado: describe un trabajo que ya no está abierto (v0.3.0). Sus líneas de estado dejaron de ser casillas para no simular trabajo pendiente; lo que se entregó quedó registrado en el historial de releases y en `git log`.
+
 Status: in progress
 Engram mirror topic: `odd/release-cycle-closure/android-enrollment-ux-slices`
 Source: dirty `/home/wilkin/proyectos/Trindade` at `cb9f7d0` (read-only).
@@ -21,7 +23,7 @@ TDD: the generic Gentle AI skill prescribes RED/GREEN/REFACTOR when tests exist;
   - [x] R3a1: bounded `RegisterScreen.kt` foundation, screen-owned strings, and three Compose render/submit/success tests. Closed at `1c6a43c`; native review `review-d5645ad85b33e2e2` approved and acknowledged with nonblocking informational warnings only.
   - [x] R3a2: remaining UI tests, including 320dp scroll and refusal variants. Six focused Compose tests independently verified (9/9 focused, 311/311 full). Closed at `eae8667`; native review `review-735073c8d4c3b9cf` approved and acknowledged with two nonblocking informational findings.
   - [x] R3b: registration link in `LoginScreen.kt` and its tests. Closed at `52b0693`; native review `review-b8050f196152d412` approved and acknowledged.
-- [ ] R4 Navigation: only registration navigation hunks in `MainActivity.kt` plus registration-specific `MainActivityNavigationTest.kt` assertions; do not port unrelated admin/navigation changes. Implemented in this unit; verification pending.
+- R4 Navigation: only registration navigation hunks in `MainActivity.kt` plus registration-specific `MainActivityNavigationTest.kt` assertions; do not port unrelated admin/navigation changes. Implemented in this unit; verification pending.
 
 ## R1 verification (isolated snapshot)
 
@@ -149,6 +151,6 @@ did not reach the tests: the wrapper bootstrap failed with `java.io.FileNotFound
 
 ## Closure checks
 
-- [ ] Each unit verified in a byte-scoped isolated SDK snapshot, with exact commands, test counts, failures/skips, and image digest recorded.
-- [ ] Contract check, full Android JVM suite and debug assembly pass on the integrated chain.
-- [ ] Release-signed v0.3.0 APK remains a separate later release task.
+- Each unit verified in a byte-scoped isolated SDK snapshot, with exact commands, test counts, failures/skips, and image digest recorded.
+- Contract check, full Android JVM suite and debug assembly pass on the integrated chain.
+- Release-signed v0.3.0 APK remains a separate later release task.

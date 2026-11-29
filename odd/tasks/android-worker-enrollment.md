@@ -1,5 +1,7 @@
 # Android worker enrollment with administrator approval
 
+> **Registro histórico.** Este documento está congelado: describe un trabajo que ya no está abierto (v0.3.0). Sus líneas de estado dejaron de ser casillas para no simular trabajo pendiente; lo que se entregó quedó registrado en el historial de releases y en `git log`.
+
 Status: in progress
 Owner: Android–Web parity follow-up (`odd/tasks/android-web-parity.md`)
 
@@ -23,7 +25,7 @@ Workers can request an account from Android login without an existing session. A
 - [x] OpenAPI registration and artifact generation. Verify route coverage, freshness and generated Android types.
 - [x] Android login link, request form and confirmation, role-safe API/repository/UI tests. Verify pinned Android SDK suite in an isolated snapshot.
 - [x] Independent security check: duplicate and race outcomes, rate-limit exhaustion, forged forwarding header, no token before approval, existing administrator approval. Android registration upper bounds and HTTP 400 localization were corrected and independently verified. No live production writes.
-- [ ] Pixel_8 registration/approval acceptance: a disposable administrator-created worker account was used to verify worker login and read-only screens, then deleted via the Users panel; this did **not** exercise public registration or activation. The current production-HTTPS debug validation APK is recorded in `odd/tasks/android-web-parity.md`; a read-only GET to `/api/auth/register` returned HTTP 404 (not a conclusive POST route probe); the route is absent from committed HEAD, and its production availability is unverified. The user selected no backend deployment in this cycle. Do not treat a compiled APK as deployment of the backend.
+- Pixel_8 registration/approval acceptance: a disposable administrator-created worker account was used to verify worker login and read-only screens, then deleted via the Users panel; this did **not** exercise public registration or activation. The current production-HTTPS debug validation APK is recorded in `odd/tasks/android-web-parity.md`; a read-only GET to `/api/auth/register` returned HTTP 404 (not a conclusive POST route probe); the route is absent from committed HEAD, and its production availability is unverified. The user selected no backend deployment in this cycle. Do not treat a compiled APK as deployment of the backend.
 
 ### Work Unit 3 Implementation and Verification Record
 

@@ -1,5 +1,7 @@
 # Corrección Auto-Update Android y Permisos de Reenvío de Salida (v0.8.8)
 
+**Estado:** cerrado. T4 se cumplió: el tag `v0.8.8` se publicó con su build de GitHub Actions y el APK quedó en `packages/backend/apk/`.
+
 Soluciona la falla de instalación de actualizaciones in-app en Android 12+ (bloqueo BAL de PackageInstaller) y restringe el botón de reenvío de pendientes en el histórico de salida al operario dueño del movimiento o administrador, publicando la versión v0.8.8 (build 8013).
 
 ## Specs
@@ -46,7 +48,7 @@ S3 — Release Android v0.8.8 y Despliegue en Servidor:
 - [x] T1 — Corrección de `ApkInstaller.kt` para abrir el instalador en primer plano con `ACTION_VIEW`, actualizando `ApkInstallerTest.kt`.
 - [x] T2 — Restricción de reenvío en `SalidaHistoryScreen.kt`, `SalidaViewModel.kt`, `salida.routes.ts` y sus respectivos tests unitarios.
 - [x] T3 — Metadatos de release en `app.service.ts` (`v0.8.8`, build 8013), `app.routes.test.ts`, historial y commit atómico en `main`.
-- [ ] T4 — Tag `v0.8.8`, build y firma oficial en GitHub Actions.
+- [x] T4 — Tag `v0.8.8`, build y firma oficial en GitHub Actions.
 - [x] T5 — APK y `.sha256` en `packages/backend/apk/`; `trindade-api-1` reconstruido y reiniciado (healthy). `GET /api/app/latest-release` anuncia `v0.8.8` con `buildNumber: 8013` y `apkSize: 11627150`; `GET /api/app/download-apk` responde 200 con 11.627.150 bytes y SHA-256 `1166dbb09f84764d5cb97c064b5e73445b0109161c4082c753c98e0fc472b89e`.
 
 ## Log

@@ -1,5 +1,7 @@
 # Retire the stale setup wire declaration from the Android client
 
+> **Registro histórico.** Este documento está congelado: describe un trabajo que ya no está abierto (la retirada del contrato de setup que describe quedó resuelta en el cliente Android actual). Sus líneas de estado dejaron de ser casillas para no simular trabajo pendiente; lo que se entregó quedó registrado en el historial de releases y en `git log`.
+
 Status: in progress
 Owner: Android–Web parity (`odd/tasks/android-web-parity.md`), release gate
 Engram mirror topic: `odd/release-cycle-closure/setup-contract-retirement`
@@ -41,7 +43,7 @@ gate nobody can read.
 - [x] Update the three `AuthApi` test fakes so the interface still compiles.
 - [x] Build a pinned Android SDK snapshot with the change applied and record the contract check, full unit suite, and debug build. No separate focused subset was run; the full suite covers the affected test fakes.
 - [x] Independently verify the applied overlay and the recorded evidence.
-- [ ] Obtain native review closure for the committed work unit.
+- Obtain native review closure for the committed work unit.
 
 ## Evidence
 
