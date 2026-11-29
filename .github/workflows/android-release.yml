@@ -464,7 +464,8 @@ jobs:
           fi
 
           body="$(mktemp)"
-          status="$(curl -sS -o "$body" -w '%{http_code}' \
+          # A lookup that hangs must not hold the release hostage: the timeouts keep the step bounded.
+          status="$(curl -sS --connect-timeout 10 --max-time 30 -o "$body" -w '%{http_code}' \
             -H "x-apikey: $VT_KEY" \
             "https://www.virustotal.com/api/v3/files/$digest" || true)"
 
@@ -472,8 +473,16 @@ jobs:
             200)
               # last_analysis_stats is the summary the site shows: malicious and suspicious are the ones that
               # matter, undetected is coverage, and the count says how much evidence backs it.
-              stats="$(jq -r '.data.attributes.last_analysis_stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body")"
-              checked="$(jq -r '.data.attributes.last_analysis_date // empty' "$body")"
+              # A 200 with a body that is not the JSON we expect -- a captive portal, a proxy page -- must read
+              # as "no readable verdict" instead of aborting the step: the release does not depend on this.
+              stats="$(jq -r '.data.attributes.last_analysis_stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body" 2>/dev/null || true)"
+              if [[ -z "$stats" ]]; then
+                summary '- Estado: **respuesta ilegible** — VirusTotal contestó 200 sin el JSON esperado. No bloquea la publicación.'
+                printf 'The VirusTotal lookup answered 200 without a readable body; the release continues.\n'
+                rm -f "$body"
+                exit 0
+              fi
+              checked="$(jq -r '.data.attributes.last_analysis_date // empty' "$body" 2>/dev/null || true)"
               malicious="$(printf '%s' "$stats" | sed -n 's/.*malicious=\([0-9]*\).*/\1/p')"
               suspicious="$(printf '%s' "$stats" | sed -n 's/.*suspicious=\([0-9]*\).*/\1/p')"
               summary '- Estado: **conocido por VirusTotal**' "- Motores: \`$stats\`"

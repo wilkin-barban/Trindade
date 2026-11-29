@@ -21,7 +21,7 @@ lo que hay que hacer, dónde, con qué documento, y qué **no** resuelve.
 
 | Camino | Identidad verificada | Alcance | Experiencia en el teléfono |
 | --- | --- | --- | --- |
-| **Distribución completa** | Sí | Cualquier canal: la web de Trindade, WhatsApp, el APK del backend | Instala sin fricción |
+| **Distribución completa** | Sí | Cualquier canal: la web de Trindade, WhatsApp, el APK del backend | La instalación de siempre: sin bloqueo por verificación ni flujo avanzado |
 | **Distribución limitada** | No | Hasta **20 dispositivos** | El usuario acepta una invitación de un desarrollador que conoce |
 | **Sideload sin registrar** | No | Fuera de las tiendas que exigen verificación | Flujo avanzado con esperas y advertencias |
 
@@ -63,7 +63,7 @@ El registro pide demostrar que la clave es tuya. Se hace **subiendo un APK firma
 proyecto**. Ese APK ya existe: es el de la última release.
 
 - `packageName`: `com.trindade.app`
-- Firma: la clave de release del proyecto, la misma con la que se firmaron 0.8.6 a 0.8.10.
+- Firma: la clave de release del proyecto, la misma con la que se firmaron 0.8.6 a 0.8.12.
 
 El workflow de release ya verifica que el binario esté firmado con esa huella antes de publicarlo, así que el APK
 que sale de `v0.8.x` es exactamente el insumo que hay que subir.
@@ -77,12 +77,14 @@ firma el APK, el teléfono tratará la app como no registrada aunque el `package
 
 | Antes del alta | Después del alta |
 | --- | --- |
-| «Desarrollador no verificado» y flujo avanzado con esperas | Instalación normal, como cualquier app |
+| «Desarrollador no verificado» y flujo avanzado con esperas | La instalación de siempre, sin ese bloqueo |
 | Instalación bloqueada o diferida en dispositivos certificados | Sin bloqueo por verificación |
 
 Ojo: el aviso de **Play Protect** por «app desconocida» puede seguir apareciendo la primera vez que se instala un
-binario nuevo, porque Play Protect escanea reputación, no registro de desarrollador. Eso se resuelve enviando el
-binario a escanear («Enviar de todos modos»), no con otro trámite.
+binario nuevo, porque Play Protect escanea reputación, no el registro de desarrollador. El diálogo ofrece
+«Enviar» (manda el binario a análisis) y, bajo «Más detalles», «Instalar de todos modos»; no hay un formulario de
+Google que apague ese aviso. Y el alta **no** quita la confirmación del sistema ni el permiso de instalar apps de
+origen desconocido: eso sigue siendo parte de instalar un APK.
 
 ## 5. Lo que hay que tener a mano
 
