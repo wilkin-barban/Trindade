@@ -999,6 +999,34 @@ class MassasLaunchViewModel @Inject constructor(
      * something the ERP can tell us. It silences the button for this device without touching the row.
      */
     /**
+     * La palabra de la tablet, escrita en el servidor.
+     *
+     * Antes vivía en las preferencias de este teléfono: la web no la veía y los dos clientes podían discrepar
+     * para siempre. El servidor decide —un 403 por lanzamiento ajeno o un 409 por día cerrado se leen en el
+     * diálogo— y lo que la pantalla muestra es el día releído, no una copia optimista.
+     */
+    private fun setTabletAck(row: MassasUnifiedRow, launchId: Int, acked: Boolean) {
+        viewModelScope.launch {
+            val saved = runCatching { repository.setTabletAck(launchId, acked) }.getOrDefault(false)
+            if (!saved) {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_error_tablet_ack_failed),
+                    resultDialogIsSuccess = false,
+                )
+                return@launch
+            }
+            // La caché local se actualiza para la próxima apertura; la verdad la trae la relectura.
+            if (acked) tabletAckStore.ack(launchId) else tabletAckStore.unack(launchId)
+            repository.day(state.value.date)?.let { refreshed ->
+                _state.value = _state.value.copy(
+                    dayView = refreshed,
+                    ackedLaunchIds = refreshed.launches.filter { it.tabletAcked == true }.map { it.id }.toSet(),
+                )
+            }
+        }
+    }
+
+    /**
      * El permiso de operar una fila pendiente, comprobado también acá.
      *
      * La tabla esconde los botones de las filas ajenas, pero esconder no es autorizar: un toque que llegue igual
@@ -1024,10 +1052,7 @@ class MassasLaunchViewModel @Inject constructor(
     fun acknowledgeLaunch(row: MassasUnifiedRow) {
         if (!mayManagePending(row)) return
         val id = row.launchIds.firstOrNull() ?: return
-        tabletAckStore.ack(id)
-        // The rows are derived from the state, and the ack is part of that derivation: the copy is what
-        // removes the button from this row without touching the launch itself.
-        _state.value = _state.value.copy(ackedLaunchIds = _state.value.ackedLaunchIds + id)
+        setTabletAck(row, id, acked = true)
     }
 
     /**
@@ -1039,8 +1064,7 @@ class MassasLaunchViewModel @Inject constructor(
     fun undoAcknowledgeLaunch(row: MassasUnifiedRow) {
         if (!mayManagePending(row)) return
         val id = row.launchIds.firstOrNull() ?: return
-        tabletAckStore.unack(id)
-        _state.value = _state.value.copy(ackedLaunchIds = _state.value.ackedLaunchIds - id)
+        setTabletAck(row, id, acked = false)
     }
 
     /**

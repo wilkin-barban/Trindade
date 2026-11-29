@@ -1149,6 +1149,20 @@ class MassasLaunchViewModelTest {
         /** Lo que responde un borrado; por defecto, el día tal como está. */
         var deleteResult: MassasWriteResult? = null
 
+        /** Lo que responde el endpoint del ack; false simula un 403 o un día cerrado. */
+        var ackResult = true
+
+        override suspend fun setTabletAck(launchId: Int, acked: Boolean): Boolean {
+            if (!ackResult) return false
+            // El servidor es la verdad: la relectura del día es lo que la pantalla vuelve a mostrar.
+            view = view?.copy(
+                launches = (view?.launches ?: emptyList()).map {
+                    if (it.id == launchId) it.copy(tabletAcked = acked) else it
+                },
+            )
+            return true
+        }
+
         override suspend fun day(date: String): MassasLaunchDayView? = view
 
         override suspend fun deleteLaunch(id: Int, date: String?): MassasWriteResult =
