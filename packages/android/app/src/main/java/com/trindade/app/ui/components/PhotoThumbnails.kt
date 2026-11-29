@@ -1,5 +1,6 @@
 package com.trindade.app.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +36,9 @@ val LocalPhotoByteLoader = staticCompositionLocalOf<(suspend (String) -> ByteArr
 /** El tamaño de una miniatura: el mismo en todas las superficies de compartir. */
 val PhotoThumbnailSize = 56.dp
 
+/** Píxeles que se piden al decodificador para una miniatura: el doble de su tamaño, por densidad de pantalla. */
+private const val PhotoThumbnailPixels = 112
+
 /**
  * Las fotos que viajan con un mensaje, como miniaturas de solo lectura.
  *
@@ -69,6 +73,22 @@ fun PhotoThumbnails(
  * La lectura es best-effort a propósito: una foto que no carga no puede romper el mensaje que la acompaña, y un
  * test sin red ve el rectángulo, que es lo que el operario vería en el peor caso.
  */
+/**
+ * Decodifica una miniatura pidiendo al decodificador un `inSampleSize` acorde al tamaño en que se va a mostrar.
+ * El primer paso sólo lee las dimensiones: no reserva memoria de píxeles.
+ */
+private fun decodeSampled(decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    val target = PhotoThumbnailPixels
+    while (bounds.outWidth / (sample * 2) >= target || bounds.outHeight / (sample * 2) >= target) {
+        sample *= 2
+    }
+    return decode(BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
 @Composable
 private fun RemoteThumbnail(url: String, tag: String) {
     val byteLoader = LocalPhotoByteLoader.current
@@ -79,11 +99,18 @@ private fun RemoteThumbnail(url: String, tag: String) {
             runCatching {
                 if (byteLoader != null) {
                     val bytes = byteLoader.invoke(url) ?: return@runCatching null
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    decodeSampled { options ->
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    }
                 } else {
-                    URL(url).openStream().use { stream -> BitmapFactory.decodeStream(stream)?.asImageBitmap() }
+                    // El servidor sirve el archivo original (hasta 5 MB): decodificarlo entero para un cuadrado de
+                    // 88 dp ocupaba decenas de MB y bastaban unas pocas miniaturas para tumbar la pantalla.
+                    val bytes = URL(url).openStream().use { it.readBytes() }
+                    decodeSampled { options ->
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    }
                 }
-            }.getOrNull()
+            }.getOrNull()?.asImageBitmap()
         }
     }
 
