@@ -31,7 +31,8 @@ tomaron antes de escribir código y quedan citadas tal cual en las specs.
 ## Tasks
 
 - T1 · S1–S4 · ✓ Fase 1 cerrada. S1 y S2 en `11526bce`; S3 y S4 en `d5e9c6c6`. Backend **1012/1012** (11 casos nuevos), frontend **334 unit + 783 node**. Evidencia: 403 `MASSAS_FORBIDDEN` ante `operator_name` ajeno salvo Administrador; 403 `AERO_BRIDGE_FORBIDDEN` ante un ticket que cita un lanzamiento ajeno (leído de la observación `Trindade #id`); línea de auditoría por guardado del espejo; el histórico de Masas ya no dice «sincronizado» cuando el servidor rechazó.
-- T2 · S5–S8 · Fase 2: estado y concurrencia (Android + web).
+- T2 · S5–S8 · Fase 2 en curso. Hechos: **S7** (token del espejo) y **S8** (asientos de otro día) en `4845cf31`; **S6** (guard del drenaje, `ownerUserId` en `AeroQueueItem`) en `b4579aa1`, con dos casos nuevos y **182 pruebas** de `massas`+`aero` verdes. **Pendiente S5** (ack «Já na tablet» al servidor: migración + endpoint + Android + web).
+- Nota S7: la carrera no tiene test automático fiable en este harness (la página no deja resolver promesas fuera de orden de forma determinista). El arreglo es el mismo patrón de token que `loadDay`, que sí está probado; queda verificado por lectura, no por test.
 - T3 · S9–S13 · Fase 3: contratos, i18n y bordes.
 - T4 · Release: versión, CHANGELOG, tag, APK, deploy y verificación.
 
