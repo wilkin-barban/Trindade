@@ -98,7 +98,11 @@ class ReportDetailViewModel @Inject constructor(
      */
     fun load(reportId: Int, force: Boolean = false) {
         if (!force && state.value.reportId == reportId && state.value.report != null) return
-        _state.update { it.copy(reportId = reportId, loading = true, message = null, messageIsError = true) }
+        // El texto de export pertenece al reporte que se leyó: dejarlo vivo permitía copiar el informe anterior
+        // con los botones del nuevo, que es peor que no tener texto todavía.
+        _state.update {
+            it.copy(reportId = reportId, loading = true, message = null, messageIsError = true, exportText = null)
+        }
 
         viewModelScope.launch {
             val report = repository.report(reportId)

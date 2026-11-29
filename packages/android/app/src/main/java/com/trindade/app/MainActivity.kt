@@ -54,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -326,32 +327,32 @@ class MainActivity : ComponentActivity() {
                     },
                 ) {
                     AppRoot {
-                    var signedIn by remember { mutableStateOf(authRepository.hasSession()) }
-                    var updateAvailable by remember { mutableStateOf(false) }
-                    var showMandatoryUpdateDialog by remember { mutableStateOf(false) }
+                    var signedIn by rememberSaveable { mutableStateOf(authRepository.hasSession()) }
+                    var updateAvailable by rememberSaveable { mutableStateOf(false) }
+                    var showMandatoryUpdateDialog by rememberSaveable { mutableStateOf(false) }
                     var openReportTarget by remember { mutableStateOf<OpenReportTarget?>(null) }
-                    var registerOpen by remember { mutableStateOf(false) }
+                    var registerOpen by rememberSaveable { mutableStateOf(false) }
                     var editingReportId by remember { mutableStateOf<Int?>(null) }
                     var editingScheduleId by remember { mutableStateOf<Int?>(null) }
                     var editingScheduleDay by remember { mutableStateOf<String?>(null) }
-                    var loadingStale by remember { mutableStateOf(false) }
-                    var profileOpen by remember { mutableStateOf(false) }
-                    var historyOpen by remember { mutableStateOf(false) }
-                    var loadingHistoryOpen by remember { mutableStateOf(false) }
+                    var loadingStale by rememberSaveable { mutableStateOf(false) }
+                    var profileOpen by rememberSaveable { mutableStateOf(false) }
+                    var historyOpen by rememberSaveable { mutableStateOf(false) }
+                    var loadingHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var loadingShareDay by remember { mutableStateOf<String?>(null) }
                     // El día que se acaba de cerrar se comparte con Editar; el que viene del histórico, no.
-                    var loadingShareSaved by remember { mutableStateOf(false) }
-                    var massasHistoryOpen by remember { mutableStateOf(false) }
-                    var salidaHistoryOpen by remember { mutableStateOf(false) }
-                    var stockHistoryOpen by remember { mutableStateOf(false) }
+                    var loadingShareSaved by rememberSaveable { mutableStateOf(false) }
+                    var massasHistoryOpen by rememberSaveable { mutableStateOf(false) }
+                    var salidaHistoryOpen by rememberSaveable { mutableStateOf(false) }
+                    var stockHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var massasLaunchDay by remember { mutableStateOf<String?>(null) }
-                    var massasDayFromHistory by remember { mutableStateOf(false) }
+                    var massasDayFromHistory by rememberSaveable { mutableStateOf(false) }
                     // El día se abrió desde la lista del histórico (hoy o pasado). Es lo que decide si la pantalla
                     // muestra las operaciones y el share; `massasDayFromHistory` sólo dice si es de solo lectura.
-                    var massasDayFromList by remember { mutableStateOf(false) }
+                    var massasDayFromList by rememberSaveable { mutableStateOf(false) }
                     var loadingDay by remember { mutableStateOf<String?>(null) }
-                    var loadingDayFromHistory by remember { mutableStateOf(false) }
-                    var tab by remember { mutableStateOf(Tab.DASHBOARD) }
+                    var loadingDayFromHistory by rememberSaveable { mutableStateOf(false) }
+                    var tab by rememberSaveable { mutableStateOf(Tab.DASHBOARD) }
                     // La sección del panel que el cajón pidió abrir (Auditoria llega así). Vive acá y no en
                     // AdminPanelRoute porque el pedido nace fuera del panel: el cajón lo deja hecho y el
                     // panel lo consume una sola vez.

@@ -215,6 +215,8 @@ class ReportEditViewModel @Inject constructor(
                     // this one with a type missing and its answers unreadable -- and the operator would have
                     // to guess which of the two screens is wrong.
                     disabledBoxTypeIds = emptySet(),
+                    // El fallo del ERP era del reporte anterior: mostrarlo sobre este describe otro documento.
+                    erpError = null,
                     // Las fotos elegidas pertenecen al reporte que se estaba editando. El view model sobrevive al
                     // cambio de id, así que sin esta línea las fotos del reporte A se subían al reporte B: la
                     // evidencia de un turno quedaba pegada al informe de otro.
