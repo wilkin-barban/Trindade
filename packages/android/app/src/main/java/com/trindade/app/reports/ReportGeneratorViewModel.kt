@@ -338,13 +338,18 @@ class ReportGeneratorViewModel @Inject constructor(
     }
 
     /** Sube las fotos elegidas al reporte recién creado; una que falle no borra el reporte ni las demás. */
+    companion object {
+        /** Lo que la pantalla dice cuando alguna foto no llegó al servidor. */
+    }
+
+    /** Lo que la pantalla dice cuando alguna foto no llegó al servidor. */
+    private val photosNotUploaded = UiText.of(R.string.report_photos_not_uploaded)
+
     private suspend fun uploadPendingPhotos(reportId: Int) {
         val photos = _state.value.pendingPhotos
         if (photos.isEmpty()) return
-        for (photo in photos) {
-            repository.attachPhoto(reportId, photo.jpeg)
-        }
-        _state.update { it.copy(pendingPhotos = emptyList()) }
+        val failed = photos.filterNot { photo -> repository.attachPhoto(reportId, photo.jpeg) is PhotoAttachResult.Saved }.size
+        _state.update { it.copy(pendingPhotos = emptyList(), message = if (failed > 0) photosNotUploaded else it.message) }
     }
 
     /**

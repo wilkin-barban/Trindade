@@ -215,6 +215,10 @@ class ReportEditViewModel @Inject constructor(
                     // this one with a type missing and its answers unreadable -- and the operator would have
                     // to guess which of the two screens is wrong.
                     disabledBoxTypeIds = emptySet(),
+                    // Las fotos elegidas pertenecen al reporte que se estaba editando. El view model sobrevive al
+                    // cambio de id, así que sin esta línea las fotos del reporte A se subían al reporte B: la
+                    // evidencia de un turno quedaba pegada al informe de otro.
+                    pendingPhotos = emptyList(),
                     message = if (report == null) NOT_FOUND else null,
                 )
             }
@@ -494,6 +498,7 @@ class ReportEditViewModel @Inject constructor(
 
     private companion object {
         const val NOT_FOUND = "Relatório não encontrado."
+
         const val UNREACHABLE = "Sem conexão com o servidor. Verifique a rede e tente de novo."
 
         /** The duplicate refusal, in the server's and the web's own words. */
@@ -602,7 +607,9 @@ class ReportEditViewModel @Inject constructor(
     private suspend fun uploadPendingPhotos(reportId: Int) {
         val photos = _state.value.pendingPhotos
         if (photos.isEmpty()) return
-        for (photo in photos) repository.attachPhoto(reportId, photo.jpeg)
-        _state.update { it.copy(pendingPhotos = emptyList()) }
+        // Lo que el servidor no aceptó se queda en la lista y la pantalla lo dice: vaciarla igual dejaba al
+        // operario creyendo que adjuntó evidencia que nunca llegó, y sin forma de reintentarla.
+        val failed = photos.filterNot { photo -> repository.attachPhoto(reportId, photo.jpeg) is PhotoAttachResult.Saved }.size
+        _state.update { it.copy(pendingPhotos = emptyList(), message = if (failed > 0) "O relatório foi salvo, mas algumas fotos não chegaram. Abra o relatório e envie de novo." else it.message) }
     }
 }
