@@ -277,10 +277,11 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     if (!service.salidaMovementExists(fastify.db, movementId)) {
       return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
     }
-    // Sólo el dono do movimento anexa fotos: el asiento de otro operario -- o el que vino del ERP -- se lee, y
-    // su foto no se toca.
+    // Sólo el dono del movimiento -- o un Administrador -- anexa fotos. La regla se alinea con la del borrado
+    // del movimiento entero: un Administrador ya puede retirar el documento ajeno con sus fotos en cascada, así
+    // que negarle una foto suelta era una asimetría sin motivo.
     const owner = service.salidaMovementOwnerId(fastify.db, movementId);
-    if (owner === null || owner !== request.user!.sub) {
+    if (request.user!.role !== 'Administrador' && (owner === null || owner !== request.user!.sub)) {
       return reply
         .status(403)
         .send(apiError('Somente quem lançou o movimento pode anexar fotos.', SALIDA_ERROR_CODES.NOT_OWNER));
@@ -445,7 +446,7 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       return reply.status(404).send(apiError('Foto não encontrada', SALIDA_ERROR_CODES.NOT_FOUND));
     }
     const photoOwner = service.salidaMovementOwnerId(fastify.db, stored.movement_id);
-    if (photoOwner === null || photoOwner !== request.user!.sub) {
+    if (request.user!.role !== 'Administrador' && (photoOwner === null || photoOwner !== request.user!.sub)) {
       return reply
         .status(403)
         .send(apiError('Somente quem lançou o movimento pode apagar suas fotos.', SALIDA_ERROR_CODES.NOT_OWNER));

@@ -448,6 +448,8 @@
       "next": "Próximo"
     },
     "actions": {
+      "deactivate": "Desativar",
+      "activate": "Ativar",
       "all": "Todos",
       "login": "Login",
       "logout": "Logout",
@@ -457,6 +459,8 @@
       "upload": "Upload"
     },
     "entities": {
+      "loading_batch": "Lote de carregamento",
+      "user": "Usuário",
       "all": "Todos",
       "auth": "Autenticação",
       "report": "Relatório",

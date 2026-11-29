@@ -1993,6 +1993,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       ...jsonRequest(MassasLaunchUpdateBodySchema),
     },
     responses: {
+      409: massasErrorResponse('The launch is reconciled with the ERP or belongs to a closed day'),
       200: jsonResponse('The updated launch', MassaIndividualLaunchSchema),
       400: massasErrorResponse('The identifier is not a number, or the body failed validation'),
       401: UNAUTHORIZED,
@@ -2011,6 +2012,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       params: MASSA_LAUNCH_ID_PARAMS,
     },
     responses: {
+      409: massasErrorResponse('The launch is reconciled with the ERP or belongs to a closed day'),
       200: jsonResponse('Deletion confirmation', MassasLaunchDeleteResponseSchema),
       400: massasErrorResponse('The identifier is not a number'),
       401: UNAUTHORIZED,

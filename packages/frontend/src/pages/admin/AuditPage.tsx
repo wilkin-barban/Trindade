@@ -36,6 +36,9 @@ const ACTIONS = [
   { value: 'update', labelKey: 'audit.actions.update' },
   { value: 'delete', labelKey: 'audit.actions.delete' },
   { value: 'upload', labelKey: 'audit.actions.upload' },
+  // `activate`/`deactivate` son las acciones de un lote de carga y de una cuenta desactivada.
+  { value: 'activate', labelKey: 'audit.actions.activate' },
+  { value: 'deactivate', labelKey: 'audit.actions.deactivate' },
 ];
 
 const ENTITY_TYPES = [
@@ -49,6 +52,10 @@ const ENTITY_TYPES = [
   { value: 'product', labelKey: 'audit.entities.product' },
   { value: 'driver', labelKey: 'audit.entities.driver' },
   { value: 'vehicle', labelKey: 'audit.entities.vehicle' },
+  // Los dos tipos que el backend ya escribía y la pantalla no ofrecía: sin estas entradas, filtrar por usuario
+  // o por lote de carga era imposible aunque el registro los tuviera.
+  { value: 'user', labelKey: 'audit.entities.user' },
+  { value: 'loading_batch', labelKey: 'audit.entities.loading_batch' },
 ];
 
 function formatDate(iso: string, locale: string = 'pt-BR'): string {

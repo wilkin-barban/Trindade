@@ -715,6 +715,47 @@ describe('salida routes', () => {
     });
   });
 
+  /**
+   * El Administrador puede con una foto suelta lo mismo que ya puede con el movimiento entero.
+   *
+   * Borrar el documento ajeno se lleva sus fotos en cascada; negarle una foto individual era una asimetría sin
+   * motivo. El trabajador sigue sin poder tocar la foto de otro.
+   */
+  describe('an administrator and the photos of another operator', () => {
+    it('lets the administrator attach and delete a photo of somebody else movement', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
+      assert.equal(created.statusCode, 201, created.body);
+      const movementId = JSON.parse(created.body).movement.id as number;
+
+      const uploaded = await uploadPhoto(movementId);
+      assert.equal(uploaded.statusCode, 201, uploaded.body);
+      const photoId = JSON.parse(uploaded.body).photo.id as number;
+
+      const removed = await app.inject({
+        method: 'DELETE',
+        url: `/api/salida/photos/${photoId}`,
+        headers: wilkin(),
+      });
+      assert.equal(removed.statusCode, 200, removed.body);
+    });
+
+    it('still refuses the worker on a photo of another operator', async () => {
+      // El movimiento lo lanza el Administrador y el trabajador intenta la foto: no es suya.
+      const created = await launch([{ code: '1357', quantity: 4 }]);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      const uploaded = await uploadPhoto(movementId);
+      const photoId = JSON.parse(uploaded.body).photo.id as number;
+
+      const refused = await app.inject({
+        method: 'DELETE',
+        url: `/api/salida/photos/${photoId}`,
+        headers: auth(workerToken),
+      });
+      assert.equal(refused.statusCode, 403, refused.body);
+      assert.equal(JSON.parse(refused.body).code, 'SALIDA_NOT_OWNER');
+    });
+  });
+
   describe('recording ERP result: POST /api/salida/:id/erp-result', () => {
     it('answers 404 for an unknown movement', async () => {
       const response = await app.inject({

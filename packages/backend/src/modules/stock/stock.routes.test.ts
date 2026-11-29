@@ -75,6 +75,57 @@ describe('stock routes', () => {
     assert.deepStrictEqual([list.statusCode, add.statusCode, reset.statusCode, history.statusCode], [401, 401, 401, 401]);
   });
 
+  /**
+   * El borde contesta 400 antes que el servicio.
+   *
+   * `boxes_added: z.number()` aceptaba 2.5, -1 o Infinity y el rechazo llegaba recién en el servicio, como error
+   * genérico. El contrato OpenAPI también decía «number» donde la regla es entero positivo.
+   */
+  /**
+   * Contar el futuro no es un conteo.
+   *
+   * El pasado queda abierto a propósito: corregir el número de ayer es trabajo de la oficina y ninguna otra
+   * pantalla lo impide. El futuro, en cambio, solo puede ser un error de tecleo.
+   */
+  it('refuses a count dated in the future', async () => {
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
+    assert.strictEqual(login.statusCode, 200);
+    token = (login.json() as { token: string }).token;
+
+    const add = await app.inject({
+      method: 'POST',
+      url: '/api/stock/add-entry',
+      headers: headers(),
+      payload: { date: '2099-01-01', product_code: '787', boxes_added: 1 },
+    });
+    assert.equal(add.statusCode, 400, add.body);
+    assert.equal((add.json() as { code?: string }).code, 'STOCK_FUTURE_DATE');
+
+    const reset = await app.inject({
+      method: 'POST',
+      url: '/api/stock/reset-product',
+      headers: headers(),
+      payload: { date: '2099-01-01', product_code: '787' },
+    });
+    assert.equal(reset.statusCode, 400, reset.body);
+  });
+
+  it('refuses a boxes_added that is not a positive whole number', async () => {
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
+    assert.strictEqual(login.statusCode, 200);
+    token = (login.json() as { token: string }).token;
+
+    for (const boxes of [2.5, -1, 0]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/stock/add-entry',
+        headers: headers(),
+        payload: { date: '2026-10-15', product_code: '787', boxes_added: boxes },
+      });
+      assert.equal(response.statusCode, 400, `boxes_added=${boxes} debe ser 400`);
+    }
+  });
+
   it('answers the day with the whole catalog, accumulates through the wire, and lists the history', async () => {
     const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
     assert.strictEqual(login.statusCode, 200);

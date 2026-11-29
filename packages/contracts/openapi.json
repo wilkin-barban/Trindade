@@ -12061,6 +12061,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The launch is reconciled with the ERP or belongs to a closed day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MassasErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -12123,6 +12133,16 @@
           },
           "404": {
             "description": "The launch does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MassasErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The launch is reconciled with the ERP or belongs to a closed day",
             "content": {
               "application/json": {
                 "schema": {

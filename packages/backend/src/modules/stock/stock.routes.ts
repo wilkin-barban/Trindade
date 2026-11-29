@@ -1,3 +1,4 @@
+import { getSaoPauloDateString } from '../../utils/date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { addStockEntry, resetStockProduct, stockDayView, stockHistory } from './stock.service.js';
@@ -36,6 +37,11 @@ export async function stockRoutes(fastify: FastifyInstance) {
     }
     const parsed = addEntryBody.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid entry' });
+    // Contar el futuro no es un conteo: es un error de tecleo. El pasado queda abierto a propósito, porque
+    // corregir el número de ayer es trabajo de la oficina y ninguna otra pantalla lo impide.
+    if (parsed.data.date > getSaoPauloDateString()) {
+      return reply.status(400).send({ error: 'Não é possível contar em datas futuras', code: 'STOCK_FUTURE_DATE' });
+    }
     try {
       return reply.send(addStockEntry(fastify.db, {
         date: parsed.data.date,
@@ -56,6 +62,9 @@ export async function stockRoutes(fastify: FastifyInstance) {
     }
     const parsed = resetBody.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid reset' });
+    if (parsed.data.date > getSaoPauloDateString()) {
+      return reply.status(400).send({ error: 'Não é possível contar em datas futuras', code: 'STOCK_FUTURE_DATE' });
+    }
     try {
       return reply.send(resetStockProduct(fastify.db, {
         date: parsed.data.date,

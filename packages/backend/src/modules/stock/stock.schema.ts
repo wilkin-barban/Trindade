@@ -40,7 +40,9 @@ export const StockAddEntryBodySchema = z
   .object({
     date: z.string(),
     product_code: z.string(),
-    boxes_added: z.number(),
+    // La regla de negocio es una cantidad entera y positiva: dejarla en `z.number()` dejaba pasar 2.5 y
+    // -1 hasta el servicio, que recién ahí contestaba con un error genérico en vez de un 400 del borde.
+    boxes_added: z.number().int().positive(),
   })
   .strict();
 
