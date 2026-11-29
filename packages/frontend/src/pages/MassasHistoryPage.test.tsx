@@ -567,6 +567,41 @@ describe('MassasHistoryPage', () => {
     expect(await screen.findByText(/· 3$/)).toBeInTheDocument();
   });
 
+  /**
+   * Un rechazo del servidor al guardar el espejo no se cuenta como éxito.
+   *
+   * El camino anterior dejaba el modal en verde («sincronizado, 0 masas») y pintaba un snapshot que el backend
+   * nunca guardó: al recargar, los datos no existían. Ahora el diálogo dice el fallo y el espejo no se toca.
+   */
+  it('shows a failure, not a success, when the backend refuses to store the movements snapshot', async () => {
+    const today = saoPauloToday();
+    localStorage.clear();
+    sessionStorage.clear();
+    saveAeroSettings({ wsUrl: 'http://192.168.25.250:1453/api', username: 'APL', syncEnabled: true, hasPassword: true, lastSyncAt: null });
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/massas-launch/history')) return { days: [] };
+      if (url.startsWith('/massas-launch?')) return dayView(today, 'MASSA DE PASTEL');
+      if (url.startsWith('/integration/aero/movements')) return { date: today, movements: [] };
+      if (url.startsWith('/integration/aero/settings') || url.startsWith('/admin/aero/vault')) {
+        return { configured: true, wsUrl: 'http://192.168.25.250:1453/api', username: 'APL', hasPassword: true };
+      }
+      return {};
+    });
+    // El servidor rechaza el día: espejo congelado por calendario, o cualquier 4xx/5xx del guardado.
+    post.mockImplementation(async (url: string) => {
+      if (url === '/integration/aero/movements') throw new Error('HTTP 409');
+      return { ok: true };
+    });
+    saveAeroPendingAttempt({ action: 'movimentos', attemptId: 'att-store-fail', startedAt: Date.now() - 2000, date: today });
+
+    const data = encodeURIComponent(JSON.stringify({ success: true, data: [] }));
+    renderPage(`/massas-history?aero_action=movimentos&aero_data=${data}`);
+
+    // El detalle del fallo se lee en la ventana de resultado, no como texto suelto.
+    expect(await screen.findByText(i18n.t('massas.erp.storeFailed'))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t('ui.actionDone'))).not.toBeInTheDocument();
+  });
+
   it('logs read_history and leaves aeroQueue untouched when error returns for movimentos attempt', async () => {
     const today = saoPauloToday();
     localStorage.clear();

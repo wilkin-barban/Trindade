@@ -560,13 +560,12 @@ export function MassasHistoryPage() {
           detail: null,
         });
       } catch {
-        setMirror({
-          loading: false,
-          error: t('massas.erp.error'),
-          snapshot: { date, movements: read.movements, syncedAt: new Date().toISOString() },
-        });
+        // El servidor rechazó el día: la pantalla no puede decir que salió bien ni pintar un espejo que no
+        // existe. Se muestra el error y el espejo queda donde estaba, que es lo que el operario va a volver a
+        // leer cuando recargue.
+        setMirror((prev) => ({ ...prev, loading: false, error: t('massas.erp.storeFailed') }));
         setSyncResult({
-          feedback: movementsSyncFeedback({ status: 'ok', count: 0 }),
+          feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
           detail: t('massas.erp.storeFailed'),
         });
       }

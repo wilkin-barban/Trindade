@@ -182,6 +182,34 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
       // The day is stored whole and counted twice: each screen asks the lens it cares about, so counting
       // here keeps the catalogue in one place instead of a copy on the phone.
       const lenses = movementLenses(parsed.data.movements);
+
+      // The write leaves its line, not only the refusals. Any authenticated account may replace a day's mirror
+      // -- the phones and the web both bring results correlated by ticket -- so the log is the only place that
+      // says who replaced it and with how much. Without this line a mirror could change and nobody could tell
+      // which device did it.
+      const rawWriteClient = request.headers['x-trindade-client'];
+      const writeClient = typeof rawWriteClient === 'string' ? AeroLogClientSchema.safeParse(rawWriteClient) : null;
+      const rawWriteAttempt = request.headers['x-trindade-attempt'];
+      const writeAttempt =
+        typeof rawWriteAttempt === 'string' ? AeroLogAttemptSchema.safeParse(rawWriteAttempt) : null;
+      appendAeroLog({
+        ts: new Date().toISOString(),
+        event: 'read_history',
+        phase: 'result',
+        user: request.user!.username,
+        role: request.user!.role,
+        client: writeClient?.success ? writeClient.data : 'web',
+        destinationUrl: '/api/integration/aero/movements',
+        httpStatus: 201,
+        note: `date=${parsed.data.date} · movements=${parsed.data.movements.length} · stored=${saved}`,
+        attemptId: writeAttempt?.success ? writeAttempt.data : null,
+        durationMs: null,
+        payload: null,
+        response: null,
+        error: null,
+        launchId: null,
+      });
+
       return reply.status(201).send({ saved, ...lenses });
     },
   );

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import jwt from 'jsonwebtoken';
@@ -204,6 +204,51 @@ describe('Aero movements routes', () => {
     // Absent: nobody here has ever had that name, so creating the operator is the way in.
     assert.equal(byOperator.get('JOAO H')!.owner_status, 'missing');
     assert.equal(byOperator.get('JOAO H')!.owner_user_id, null);
+  });
+
+  /**
+   * La escritura del espejo deja su línea.
+   *
+   * Decisión del 2026-11-29: la escritura sigue abierta a cuentas autenticadas con un resultado correlacionado,
+   * pero el registro es obligatorio. Antes sólo se auditaba el rechazo, así que un espejo podía cambiar y nadie
+   * podía decir desde qué dispositivo.
+   */
+  it('writes an audit line for a stored day, naming who replaced it', async () => {
+    // Un día que ningún otro caso de este archivo usa: el espejo de cada día es compartido.
+    const AUDIT_DAY = dateIn(9);
+    const logPath = join(tempLogDir!, 'aero-integration.log');
+    const before = existsSync(logPath) ? readFileSync(logPath, 'utf8').split('\n').filter(Boolean).length : 0;
+
+    const stored = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/movements',
+      headers: { authorization: `Bearer ${workerToken}`, 'x-trindade-client': 'android' },
+      payload: {
+        date: AUDIT_DAY,
+        movements: [
+          {
+            ent_lan: 90001,
+            product_code: '1045',
+            product_desc: 'MASSA CASEIRA',
+            quantity: 12,
+            entry_date: AUDIT_DAY,
+            operator_name: 'WILKIN',
+            movement_type: 'E',
+          },
+        ],
+      },
+    });
+    assert.equal(stored.statusCode, 201, stored.body);
+
+    const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean);
+    assert.equal(lines.length, before + 1, 'un guardado escribe exactamente una línea');
+    const line = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
+    assert.equal(line.event, 'read_history');
+    assert.equal(line.phase, 'result');
+    assert.equal(line.destinationUrl, '/api/integration/aero/movements');
+    assert.equal(line.client, 'android');
+    assert.match(String(line.note), new RegExp(`date=${AUDIT_DAY}`));
+    assert.match(String(line.note), /movements=1/);
   });
 
   it('keeps one row per ERP seat: a second sync of the same seat updates it instead of duplicating it', async () => {
