@@ -1,0 +1,44 @@
+# Remediaciones de la auditoría: autoría, espejo y contratos (release de bugs)
+
+Release sin funciones nuevas: sólo defectos de la auditoría del 2026-11-29. Las tres decisiones de producto se
+tomaron antes de escribir código y quedan citadas tal cual en las specs.
+
+## Specs
+
+- S1. «Lanzamiento manual con `operator_name` ajeno: sólo Administrador puede nombrar a otro operario» — un
+  trabajador que manda `operator_name` de otra persona recibe 403 y nada se guarda.
+- S2. «Tickets con dueño»: `POST /api/integration/aero/bridge-tickets` resuelve los `launchIds`/`ent_lan` del
+  payload y exige dueño o Administrador.
+- S3. «Espejo auditado»: la escritura exitosa de `POST /api/integration/aero/movements` deja su línea de
+  auditoría (usuario, fecha, asientos). La escritura sigue abierta a cuentas autenticadas con resultado
+  correlacionado, según la decisión.
+- S4. «Mentira del modal»: si el backend rechaza el guardado del espejo, el histórico muestra error, no pinta un
+  snapshot fantasma y usa la fecha del intento, no la de la pantalla.
+- S5. «Já na tablet en el servidor»: el ack deja de vivir en el dispositivo y pasa a un endpoint con dueño o
+  Administrador, visible desde cualquier cliente.
+- S6. «Guard en el drenaje»: la cola lleva el `user_id` del dueño; el drenaje automático y el botón de reintentar
+  no despachan items ajenos.
+- S7. «Carrera del espejo»: `loadMirror` descarta respuestas de una fecha que ya no está seleccionada.
+- S8. «Fecha de asiento en Massas»: los movimientos del ERP con `entryDate` distinta de la consultada no entran al
+  espejo.
+- S9. «409 en el contrato»: `PUT`/`DELETE /api/massas-launch/{id}` declaran 409 y el cliente Kotlin se regenera.
+- S10. «Cantidades enteras en Stock»: `boxes_added` es entero positivo en el esquema y responde 400 en el borde.
+- S11. «Claves de auditoría»: `audit.entities.user`, `audit.entities.loading_batch`, `audit.actions.activate` y
+  `audit.actions.deactivate` existen en los dos catálogos y la pantalla los puede filtrar.
+- S12. «Fecha de Stock»: `add-entry` y `reset-product` rechazan días futuros y días pasados cerrados, como Massas.
+- S13. «Caché de capturas»: las fotos tomadas con la cámara no se acumulan en `cacheDir` después de subirse.
+
+## Tasks
+
+- T1 · S1–S4 · ✓ Fase 1 cerrada. S1 y S2 en `11526bce`; S3 y S4 en `d5e9c6c6`. Backend **1012/1012** (11 casos nuevos), frontend **334 unit + 783 node**. Evidencia: 403 `MASSAS_FORBIDDEN` ante `operator_name` ajeno salvo Administrador; 403 `AERO_BRIDGE_FORBIDDEN` ante un ticket que cita un lanzamiento ajeno (leído de la observación `Trindade #id`); línea de auditoría por guardado del espejo; el histórico de Masas ya no dice «sincronizado» cuando el servidor rechazó.
+- T2 · S5–S8 · Fase 2: estado y concurrencia (Android + web).
+- T3 · S9–S13 · Fase 3: contratos, i18n y bordes.
+- T4 · Release: versión, CHANGELOG, tag, APK, deploy y verificación.
+
+## Log
+
+- L1 — Auditoría del 2026-11-29: 12 hallazgos verificados más 3 reportados sin verificación propia. El frente
+  Android quedó incompleto porque el explorador murió por `rate_limit`; se cubrió a mano la zona de riesgo.
+- L2 — «estoy de acuerdo con las 3 decisiones»: (a) sólo Administrador nombra a otro operario; (a) ack en el
+  servidor; (b) escritura del espejo abierta a cuentas autenticadas **pero auditada**.
+- L3 — «esta será la release de remediaciones de problemas y bug, no se incorporará funciones nuevas».
