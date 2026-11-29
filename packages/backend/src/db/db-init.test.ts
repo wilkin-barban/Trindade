@@ -38,6 +38,7 @@ describe('Database Initialization', () => {
       'drivers',
       'loading_schedules',
       'massa_launches',
+      'massa_tablet_acks',
       'aero_movements',
       'report_categories',
       'report_items',

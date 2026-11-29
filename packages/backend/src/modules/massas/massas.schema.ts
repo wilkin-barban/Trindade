@@ -28,6 +28,9 @@ export const MassaIndividualLaunchSchema = z
     display_name: z.string(),
     /** The ERP seat this launch was imported from; null for a launch typed here. */
     ent_lan: z.number().int().nullable(),
+    /** Alguien dijo que este lanzamiento ya está cargado en la tablet. Vive en el servidor desde la revisión 15. */
+    // Con default, el contrato no rompe a los clientes que ya construían el tipo sin este campo.
+    tablet_acked: z.boolean().default(false),
     created_at: z.string(),
     updated_at: z.string(),
   })

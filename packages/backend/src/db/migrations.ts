@@ -108,6 +108,30 @@ export function migrateSalidaErpStatus(db: Database.Database): void {
 }
 
 /**
+ * Revision 14 → 15: el ack «Já na tablet» pasa a vivir en el servidor.
+ *
+ * Hasta ahora el ack era estado del dispositivo: `SharedPreferences` en Android y `localStorage` en la web. Nadie
+ * lo veía desde el otro cliente, así que un operario podía marcar una fila en su teléfono y la web seguía
+ * mostrándola pendiente. La tabla guarda la palabra de la persona -- quién dijo que el lanzamiento ya está en la
+ * tablet y cuándo -- y la clave foránea con `ON DELETE CASCADE` evita que un ack sobreviva al lanzamiento que
+ * describía.
+ *
+ * Es aditiva: crea una tabla y no toca ninguna fila existente.
+ */
+export function migrateMassasTabletAcks(db: Database.Database): void {
+  db.transaction(() => {
+    db.exec(`CREATE TABLE IF NOT EXISTS massa_tablet_acks (
+      launch_id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      acked_at TEXT NOT NULL,
+      FOREIGN KEY (launch_id) REFERENCES massa_launches(id) ON DELETE CASCADE
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_massa_tablet_acks_user ON massa_tablet_acks(user_id)');
+    stampSchemaVersion(db, 15);
+  }).immediate();
+}
+
+/**
  * Revision 13 → 14: store bridge ticket results on the server instead of callback URL.
  *
  * Adds `result` and `result_at` to `aero_bridge_tickets`.
@@ -216,6 +240,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
         migrateAeroBridgeTicketResult(db);
       },
     },
+    { to: 15, apply: () => migrateMassasTabletAcks(db) },
   ];
 
   for (const step of steps) {

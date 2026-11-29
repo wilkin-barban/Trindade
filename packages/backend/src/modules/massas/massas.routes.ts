@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { apiError, MASSAS_ERROR_CODES } from '../../utils/api-error.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import {
+  clearTabletAck,
   createMassaLaunches,
+  massaLaunchOwnerId,
   deleteMassaLaunch,
+  setTabletAck,
   massasLaunchDayView,
   massasLaunchHistory,
   updateMassaLaunch,
@@ -238,6 +241,49 @@ export async function massasRoutes(fastify: FastifyInstance) {
       return reply.status(400).send(apiError('Não foi possível atualizar o lançamento', MASSAS_ERROR_CODES.UPDATE_FAILED));
     }
   });
+
+  /**
+   * POST /:id/tablet-ack · DELETE /:id/tablet-ack
+   *
+   * La palabra del operario sobre la tablet, en el servidor. Antes vivía en cada dispositivo -- `SharedPreferences`
+   * en Android, `localStorage` en la web -- así que marcar una fila en un teléfono no cambiaba nada en el otro
+   * cliente: los dos podían discrepar para siempre y la pantalla lo mostraba como si fuera un hecho compartido.
+   *
+   * Sólo el dueño del lanzamiento o un Administrador, por la misma razón que enviarlo al ERP: es la palabra de una
+   * persona sobre su trabajo. El 404 dice que el lanzamiento no existe; el 403, que no es suyo.
+   */
+  for (const method of ['POST', 'DELETE'] as const) {
+    fastify.route({
+      method,
+      url: '/:id/tablet-ack',
+      preHandler: [fastify.authenticate],
+      handler: async (request: FastifyRequest, reply: FastifyReply) => {
+        const parsedParam = paramId.safeParse(request.params);
+        if (!parsedParam.success) {
+          return reply.status(400).send(apiError('Lançamento inválido', MASSAS_ERROR_CODES.INVALID_ID));
+        }
+        const launchId = parsedParam.data.id;
+        const owner = massaLaunchOwnerId(fastify.db, launchId);
+        if (owner === null) {
+          return reply.status(404).send(apiError('Lançamento não encontrado', MASSAS_ERROR_CODES.NOT_FOUND));
+        }
+        if (request.user?.role !== 'Administrador' && owner !== request.user!.sub) {
+          return reply
+            .status(403)
+            .send(apiError('Este lançamento pertence a outro operário', MASSAS_ERROR_CODES.FORBIDDEN));
+        }
+
+        if (method === 'DELETE') {
+          clearTabletAck(fastify.db, launchId);
+        } else if (!setTabletAck(fastify.db, launchId, request.user!.sub)) {
+          return reply
+            .status(503)
+            .send(apiError('A tabela de acks não existe: rode as migrações', MASSAS_ERROR_CODES.INVALID_LAUNCH_DATA));
+        }
+        return reply.status(200).send({ launchId, tabletAcked: method === 'POST' });
+      },
+    });
+  }
 
   fastify.delete('/:id', { preHandler: [fastify.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsedParam = paramId.safeParse(request.params);

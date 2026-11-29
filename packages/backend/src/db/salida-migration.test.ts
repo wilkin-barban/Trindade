@@ -103,7 +103,10 @@ describe('schema revision 11', () => {
       assert.equal(requiredAtTen.includes(table), false, `revision 10 must not be asked for ${table}`);
     }
     for (const table of REVISION_ELEVEN_TABLES) assert.ok(requiredTablesFor(11).includes(table));
-    assert.deepEqual([...requiredTablesFor(11)].sort(), [...SCHEMA_TABLES].sort());
+    // La build está en la 15 y esa revisión agrega `massa_tablet_acks`: el inventario de la 11 es suyo, sin la
+    // tabla de la 15, así que el sello actual no se compara contra SCHEMA_TABLES.
+    assert.equal(requiredTablesFor(11).includes('massa_tablet_acks'), false);
+    assert.deepEqual([...requiredTablesFor(15)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

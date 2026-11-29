@@ -398,6 +398,75 @@ describe('massas routes', () => {
     assert.deepEqual(created.map((launch) => launch.username), ['bob']);
   });
 
+  /**
+   * El ack «Já na tablet» vive en el servidor desde la revisión 15.
+   *
+   * Antes era estado del dispositivo: marcar una fila en el teléfono no cambiaba nada en la web, y los dos
+   * clientes podían discrepar para siempre. Lo escribe el dueño del lanzamiento o un Administrador, y se lee en el
+   * día, que es de donde los dos clientes lo toman.
+   */
+  it('stores the tablet ack and answers it in the day view', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenBob}` },
+      payload: { date: dateStr, product_code: '1045', boxes: 1 },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    const id = (JSON.parse(created.body) as { created: MassaIndividualLaunch[] }).created[0]!.id;
+
+    const acked = await app.inject({
+      method: 'POST',
+      url: `/api/massas-launch/${id}/tablet-ack`,
+      headers: { authorization: `Bearer ${tokenBob}` },
+    });
+    assert.equal(acked.statusCode, 200, acked.body);
+
+    const day = await app.inject({
+      method: 'GET',
+      url: `/api/massas-launch?date=${dateStr}`,
+      headers: { authorization: `Bearer ${tokenBob}` },
+    });
+    const view = JSON.parse(day.body) as MassasLaunchDayView;
+    assert.equal(view.launches.find((row) => row.id === id)?.tablet_acked, true);
+
+    const undone = await app.inject({
+      method: 'DELETE',
+      url: `/api/massas-launch/${id}/tablet-ack`,
+      headers: { authorization: `Bearer ${tokenBob}` },
+    });
+    assert.equal(undone.statusCode, 200, undone.body);
+    const after = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/massas-launch?date=${dateStr}`, headers: { authorization: `Bearer ${tokenBob}` } })).body,
+    ) as MassasLaunchDayView;
+    assert.equal(after.launches.find((row) => row.id === id)?.tablet_acked, false);
+  });
+
+  it('refuses the tablet ack to another operator and allows the administrator', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenAlice}` },
+      payload: { date: dateStr, product_code: '1045', boxes: 1 },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    const id = (JSON.parse(created.body) as { created: MassaIndividualLaunch[] }).created[0]!.id;
+
+    const refused = await app.inject({
+      method: 'POST',
+      url: `/api/massas-launch/${id}/tablet-ack`,
+      headers: { authorization: `Bearer ${tokenBob}` },
+    });
+    assert.equal(refused.statusCode, 403, refused.body);
+
+    const allowed = await app.inject({
+      method: 'POST',
+      url: `/api/massas-launch/${id}/tablet-ack`,
+      headers: { authorization: `Bearer ${tokenAlice}` },
+    });
+    assert.equal(allowed.statusCode, 200, allowed.body);
+  });
+
   it('stores one batch with two operators, each seat under the person who typed it', async () => {
     // La tableta de la fábrica manda el trabajo de dos personas en un solo lote. Con un dueño por request, el
     // segundo asiento quedaba a nombre de quien apretó enviar, y la fábrica acreditaba a la persona equivocada.

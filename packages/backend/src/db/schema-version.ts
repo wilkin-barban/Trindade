@@ -30,7 +30,7 @@ import type Database from 'better-sqlite3';
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -109,9 +109,13 @@ const TABLES_THROUGH_REVISION_TEN: readonly string[] = [
  * status report needs an expectation to compare against; the test suite ties this
  * list to the tables `schema.sql` actually creates.
  */
+/** Revision 15 añade la palabra del operario sobre la tablet, que antes vivía sólo en cada dispositivo. */
+export const REVISION_FIFTEEN_TABLES = ['massa_tablet_acks'] as const;
+
 export const SCHEMA_TABLES: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
+  ...REVISION_FIFTEEN_TABLES,
 ].sort();
 
 /**
@@ -131,7 +135,11 @@ export function requiredTablesFor(version: number): readonly string[] {
   // revision 13 added nullable columns to `salida_movements`, and revision 14 added nullable columns to
   // `aero_bridge_tickets`. Requiring anything more of revision 11, 12 or 13 would classify them `incompatible`,
   // and the migrate command refuses that verdict without opening the file for writing.
-  if (version >= 11) return SCHEMA_TABLES;
+  // Revisions 11 through 14 share the inventory that revisions 12, 13 and 14 only widened with columns.
+  // Revision 15 adds `massa_tablet_acks`: asking a 14 database for it would classify it `incompatible`, and the
+  // migrate command refuses that verdict without opening the file, so the migration could never run.
+  if (version >= 15) return SCHEMA_TABLES;
+  if (version >= 11) return [...TABLES_THROUGH_REVISION_TEN, ...REVISION_ELEVEN_TABLES].sort();
   // A revision 10 database predates the salida module. Asking it for the three tables would classify it
   // `incompatible`, and the migrate command refuses that verdict without opening the file for writing, so the
   // very migration that adds them could never run.

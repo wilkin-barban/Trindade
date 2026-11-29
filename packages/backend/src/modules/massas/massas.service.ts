@@ -67,6 +67,55 @@ function nowIso(): string {
  * - Collective sum of boxes and units across all users.
  * - Individual launches made on that date with user metadata.
  */
+/**
+ * La tabla del ack existe sólo desde la revisión 15.
+ *
+ * Una base anterior a la migración no la tiene, y la lectura del día no puede romperse por eso: la ausencia se
+ * lee como «nadie dijo nada», que es exactamente lo que significaba antes de que el ack fuera compartido.
+ */
+function tabletAcksTableExists(db: Database.Database): boolean {
+  return (
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'massa_tablet_acks'")
+      .pluck()
+      .get() !== undefined
+  );
+}
+
+/** Los lanzamientos del día que alguien marcó como cargados en la tablet. */
+export function tabletAckLaunchIds(db: Database.Database, date: string): number[] {
+  if (!tabletAcksTableExists(db)) return [];
+  return (
+    db
+      .prepare(
+        `SELECT a.launch_id FROM massa_tablet_acks a
+           JOIN massa_launches l ON l.id = a.launch_id
+          WHERE l.launch_date = ?
+          ORDER BY a.launch_id ASC`,
+      )
+      .pluck()
+      .all(date) as number[]
+  );
+}
+
+/** Marca (o vuelve a marcar) un lanzamiento como cargado en la tablet. */
+export function setTabletAck(db: Database.Database, launchId: number, userId: number): boolean {
+  if (!tabletAcksTableExists(db)) return false;
+  const exists = db.prepare('SELECT 1 FROM massa_launches WHERE id = ?').pluck().get(launchId);
+  if (exists === undefined) return false;
+  db.prepare(
+    `INSERT INTO massa_tablet_acks (launch_id, user_id, acked_at) VALUES (?, ?, ?)
+     ON CONFLICT(launch_id) DO UPDATE SET user_id = excluded.user_id, acked_at = excluded.acked_at`,
+  ).run(launchId, userId, new Date().toISOString());
+  return true;
+}
+
+/** Retira el ack: la palabra se puede decir dos veces, también para desdecirse. */
+export function clearTabletAck(db: Database.Database, launchId: number): void {
+  if (!tabletAcksTableExists(db)) return;
+  db.prepare('DELETE FROM massa_tablet_acks WHERE launch_id = ?').run(launchId);
+}
+
 export function massasLaunchDayView(db: Database.Database, date: string): MassasLaunchDayView {
   const rows = db
     .prepare(
@@ -88,6 +137,10 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
     )
     .all(date) as RawLaunchRow[];
 
+  // La palabra sobre la tablet vive en el servidor desde la revisión 15: la leen los dos clientes, no cada
+  // dispositivo por su cuenta. Una tabla que la migración no creó se lee como «nadie dijo nada».
+  const acked = new Set<number>(tabletAckLaunchIds(db, date));
+
   const launches: MassaIndividualLaunch[] = rows.map((row) => {
     const product = findMassaProduct(row.product_code);
     const unitsPerBox = product?.unitsPerBox ?? 0;
@@ -102,6 +155,7 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
       username: row.username,
       display_name: row.display_name,
       ent_lan: row.ent_lan ?? null,
+      tablet_acked: acked.has(row.id),
       created_at: row.created_at,
       updated_at: row.updated_at,
     };

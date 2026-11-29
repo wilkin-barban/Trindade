@@ -265,6 +265,15 @@ CREATE TABLE IF NOT EXISTS massa_launches (
   ent_lan         INTEGER DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_massa_launches_date ON massa_launches(launch_date);
+
+-- Revision 15: la palabra del operario sobre la tablet, compartida entre dispositivos. Antes vivía en cada
+-- teléfono y en el navegador, así que nadie veía el ack del otro cliente.
+CREATE TABLE IF NOT EXISTS massa_tablet_acks (
+  launch_id       INTEGER PRIMARY KEY REFERENCES massa_launches(id) ON DELETE CASCADE,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  acked_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_massa_tablet_acks_user ON massa_tablet_acks(user_id);
 -- One launch per seat, many launches without one: the same seat imported twice is a duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_massa_launches_ent_lan
   ON massa_launches(ent_lan) WHERE ent_lan IS NOT NULL;
