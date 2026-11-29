@@ -47,6 +47,13 @@ export interface MassaIndividualLaunch {
   display_name: string;
   /** The ERP seat this launch was imported from; null when it was typed here. */
   ent_lan?: number | null;
+  /**
+   * Alguien dijo que este lanzamiento ya está cargado en la tablet.
+   *
+   * Vive en el servidor desde la revisión 15: los dos clientes leen la misma palabra en vez de guardar cada uno la
+   * suya. Opcional porque un cliente viejo puede no recibirlo.
+   */
+  tablet_acked?: boolean;
   created_at: string;
   updated_at: string;
 }

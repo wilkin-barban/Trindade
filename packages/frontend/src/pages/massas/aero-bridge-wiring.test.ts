@@ -67,7 +67,7 @@ describe('aero bridge wiring: the panel asks for three things and dispatches the
     );
     assert.match(
       history,
-      /buildAeroMovementsSnapshot\(answeredDate, read\.movements\)/,
+      /buildAeroMovementsSnapshot\(answeredDate, (?:read\.movements|sameDayMovements)\)/,
       'the snapshot must carry the day the bridge asked for',
     );
     assert.match(
