@@ -76,6 +76,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
+            # The openapi-generator JAR the contract freshness check downloads. Without this line it was
+            # fetched from Maven Central on every run, which is how four 429s turned the lane red.
+            ~/.cache/trindade-openapi-generator
           key: android-gradle-${{ runner.os }}-${{ hashFiles('packages/android/gradle/libs.versions.toml', 'packages/android/gradle/wrapper/gradle-wrapper.properties', 'packages/android/settings.gradle.kts', 'packages/android/gradle.properties', 'packages/android/app/src/test/resources/robolectric.properties') }}
           restore-keys: |
             android-gradle-${{ runner.os }}-

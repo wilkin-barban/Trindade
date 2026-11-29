@@ -26,6 +26,13 @@ generator_version='7.25.0'
 # pinned as well and the published sha1 is fetched as a cross-check rather than trusted alone.
 generator_jar_sha256='41ce4f6b07f196676439d710759fa1ced7a08066d06ff1bf314681470289efae'
 
+# Where the JAR is fetched from. Google's mirror of Maven Central serves the same bytes -- the pinned
+# sha256 below is what proves it on every run -- and it does not rate-limit the way repo1 does: four
+# consecutive 429s from the canonical host turned the Android lane red for a reason nobody could act on.
+# The base stays overridable so a network that reaches only one of the two can point it elsewhere.
+generator_repo_url="${OPENAPI_GENERATOR_REPO_URL:-https://maven-central.storage-download.googleapis.com/maven2}"
+generator_artifact_path="org/openapitools/openapi-generator-cli/$generator_version/openapi-generator-cli-$generator_version.jar"
+
 contract='packages/contracts/openapi.json'
 
 # A NESTED directory, never the module root. The generator writes gradle/wrapper/gradle-wrapper.jar,
@@ -38,7 +45,7 @@ out_dir="${OPENAPI_GENERATOR_OUT_DIR:-packages/android/contract}"
 
 cache_dir="${OPENAPI_GENERATOR_CACHE_DIR:-${HOME:-/tmp}/.cache/trindade-openapi-generator}"
 jar="$cache_dir/openapi-generator-cli-$generator_version.jar"
-jar_url="https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/$generator_version/openapi-generator-cli-$generator_version.jar"
+jar_url="$generator_repo_url/$generator_artifact_path"
 jar_sha1_url="$jar_url.sha1"
 
 if [[ ! -f "$contract" ]]; then
@@ -57,7 +64,7 @@ fi
 mkdir -p "$cache_dir"
 if [[ ! -f "$jar" ]]; then
   printf 'Downloading openapi-generator %s\n' "$generator_version"
-  curl -sSL --fail --retry 3 -o "$jar" "$jar_url"
+  curl -sSL --fail --retry 3 --retry-delay 3 -o "$jar" "$jar_url"
 fi
 
 # Verified on every run, not only after a download, so a corrupted or substituted cached copy cannot
@@ -70,7 +77,7 @@ if [[ "$actual_sha256" != "$generator_jar_sha256" ]]; then
   exit 1
 fi
 
-published_sha1="$(curl -sSL --fail --retry 3 "$jar_sha1_url" | tr -d '[:space:]' || true)"
+published_sha1="$(curl -sSL --fail --retry 3 --retry-delay 3 "$jar_sha1_url" | tr -d '[:space:]' || true)"
 actual_sha1="$(sha1sum "$jar" | awk '{print $1}')"
 if [[ -n "$published_sha1" && "$published_sha1" != "$actual_sha1" ]]; then
   printf 'The generator JAR does not match the sha1 Maven Central publishes for it.\n' >&2
