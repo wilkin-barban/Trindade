@@ -35,7 +35,27 @@ tomaron antes de escribir código y quedan citadas tal cual en las specs.
 - Nota S7: la carrera no tiene test automático fiable en este harness (la página no deja resolver promesas fuera de orden de forma determinista). El arreglo es el mismo patrón de token que `loadDay`, que sí está probado; queda verificado por lectura, no por test.
 - T3 · S9–S13 · Fase 3 cerrada salvo S12-pasado. **S9** 409 en el contrato + regeneración (commit `a1545e24`), **S10** `boxes_added` entero positivo, **S11** claves de auditoría y filtros, **S14** (extra) el Administrador puede con una foto suelta lo que ya podía con el movimiento entero. **S12** cerrado el 2026-11-29 tras la decisión del usuario («ayer es solamente de lectura»): 409 `STOCK_HISTORY_FROZEN` para el pasado y 400 para el futuro (`2c92d319`). **S13** cerrado: la copia en caché se borra al terminar la subida (`63a842f8`).
 - Contrato de la observación: `trindade-observation-contract.test.ts` (`46bd1ceb`) lee el formato que declaran los tests de web y Android y exige que el parser lo entienda; verificado en rojo cambiando el literal de Kotlin.
-- T4 · Release: versión, CHANGELOG, tag, APK, deploy y verificación.
+- T4 · Release: versión, CHANGELOG, tag, APK, deploy y verificación. **Bloqueada** hasta cerrar S16–S23.
+- T5 · S16–S23 · Segunda pasada de auditoría Android (2026-11-29). Hallazgos pendientes, en orden de severidad:
+  - S16 · **Crítico** · `ReportEditViewModel.load()` no limpia `pendingPhotos` (`:217`): las fotos elegidas en el
+    reporte A se suben al reporte B. Evidencia fotográfica de un turno en el informe de otro.
+  - S17 · **Crítico** · `uploadPendingPhotos` ignora el resultado de `attachPhoto` y vacía la lista
+    (`ReportGeneratorViewModel.kt:531-534`, `ReportEditViewModel.kt:389-390`): con la red caída las fotos se
+    pierden y la pantalla anuncia éxito.
+  - S18 · Alto · `PhotoSourceChooser.stagePickedPhoto` (`:34-56`) copia la foto en el hilo principal; cinco fotos
+    de 12 MP pueden producir ANR.
+  - S19 · Alto · Fotos temporales de `reports/` nunca se borran (`PhotoSourceChooser.kt:39-42`,
+    `ReportDetailScreen.kt:285-288`); Salida ya lo hace en `finally`.
+  - S20 · Medio · Fallo de compresión silencioso al elegir foto (`PhotoSourceChooser.kt:178-188`), sin mensaje.
+  - S21 · Medio · `ReportDetailViewModel.load()` no limpia `exportText`: se puede copiar el texto del reporte
+    anterior con los botones del nuevo (`:323-328`). Sospecha adyacente: `erpError` del reporte anterior.
+  - S22 · Medio · `MainActivity` usa `remember` y no `rememberSaveable`: rotar el tablet vuelve al Dashboard
+    (`:332-357`, `onCreate:313-316`).
+  - S23 · Sospecha · `PhotoThumbnails.kt:82` decodifica la imagen completa sin `inSampleSize`; riesgo de OOM con
+    originales grandes. Sin verificar qué tamaño sirve el servidor.
+- Áreas sin defectos demostrables en la segunda pasada: `loading/` (sin polling; los tokens de lectura están),
+  `stock/` (la carrera existe pero no tiene llamador en el contador), `export/ShareManager` (no crea clientes por
+  llamada) y `ui/` (sin `BackHandler` colgado ni permisos mal pedidos).
 
 ## Log
 
