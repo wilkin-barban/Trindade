@@ -261,6 +261,114 @@ describe('ERP vault and bridge tickets', () => {
       await configure('senha-do-erp');
     });
 
+    /**
+     * El cuerpo que viaja al ERP nombra sus lanzamientos en la observación.
+     *
+     * Decisión del 2026-11-29: el puente no puede despachar la producción de otro operario. Se mira el id local
+     * escrito en la observación, que es lo único que ata el viaje a una fila de Trindade sin tocar el sobre
+     * certificado; un id que no existe no prueba propiedad de nadie y no bloquea.
+     */
+    function launchOwnedBy(username: string, boxes = 2): number {
+      const owner = db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username) as number;
+      const row = db
+        .prepare(
+          `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+           VALUES ('2026-11-29', '1045', ?, ?, NULL, ?, ?)`,
+        )
+        .run(boxes, owner, new Date().toISOString(), new Date().toISOString());
+      return Number(row.lastInsertRowid);
+    }
+
+    it('refuses a ticket that names another operator launch', async () => {
+      // La bóveda es por cuenta: el trabajador necesita la suya para llegar siquiera al permiso.
+      await configureAs(workerToken, 'ALICE');
+      const adminLaunch = launchOwnedBy('wilkin');
+
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${adminLaunch}` }] },
+      });
+
+      assert.equal(refused.statusCode, 403, refused.body);
+      assert.equal(JSON.parse(refused.body).code, 'AERO_BRIDGE_FORBIDDEN');
+
+      // La bóveda del trabajador se limpia: los casos que siguen en este archivo esperan que no tenga una.
+      await clearAs(workerToken);
+    });
+
+    it('lets a worker quote their own launch and an administrator quote anybody', async () => {
+      const vault = await configureAs(workerToken, 'ALICE');
+      assert.equal(vault.statusCode, 200, vault.body);
+      const workerUser = db.prepare('SELECT username FROM users WHERE id = ?').pluck().get(fixtures.worker.id) as string;
+      const own = launchOwnedBy(workerUser);
+
+      const mine = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+      });
+      assert.equal(mine.statusCode, 201, mine.body);
+
+      // El Administrador conserva la facultad: corregir la línea de otro es trabajo de la oficina.
+      const admin = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+      });
+      assert.equal(admin.statusCode, 201, admin.body);
+
+      await clearAs(workerToken);
+    });
+
+    it('does not refuse a hand-written observation that names no launch', async () => {
+      await configureAs(workerToken, 'ALICE');
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: 'Lancamento de massas via Trindade' }] },
+      });
+      assert.equal(response.statusCode, 201, response.body);
+
+      await clearAs(workerToken);
+    });
+
+    it('deletes the vault and its pending tickets, and only then reports it gone', async () => {
+      await configure();
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload: { action: 'test', payloads: [{}] },
+      });
+      assert.equal(issued.statusCode, 201);
+
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      assert.equal(deleted.statusCode, 204);
+      assert.equal(ticketCount(), 0);
+
+      const read = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      assert.equal(read.json().configured, false);
+    });
+  });
+
+  describe('tickets', () => {
+    before(async () => {
+      await configure('senha-do-erp');
+    });
+
+    /**
+     * El cuerpo que viaja al ERP nombra sus lanzamientos en la observación.
+     *
+     * Decisión del 2026-11-29: el puente no puede despachar la producción de otro operario. Se mira el id local
+     * escrito en la observación, que es lo único que ata el viaje a una fila de Trindade sin tocar el sobre
+     * certificado; un id que no existe no prueba propiedad de nadie y no bloquea.
+     */
+
     it('refuses anonymous and guest ticket requests, and asks for a vault when the caller has none', async () => {
       const anonymous = await app.inject({
         method: 'POST',

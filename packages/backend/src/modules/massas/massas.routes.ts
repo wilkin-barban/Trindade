@@ -14,7 +14,7 @@ import {
   MassasLaunchUpdateBodySchema,
 } from './massas.schema.js';
 import { canImportSeat } from './massas-import-policy.js';
-import { resolveSeatOwnerUserId } from './massas-operator.js';
+import { resolveOperatorLink, resolveSeatOwnerUserId } from './massas-operator.js';
 import { massasReportDayView } from './massas-report.service.js';
 
 const dateQuery = z.object({
@@ -118,6 +118,31 @@ export async function massasRoutes(fastify: FastifyInstance) {
       return reply
         .status(403)
         .send(apiError('Este lançamento pertence a outro operário', MASSAS_ERROR_CODES.FORBIDDEN));
+    }
+
+    // A manual launch has no seat to prove whose work it is, so the body's name is the only claim it makes.
+    // Left alone, that claim let any worker store boxes under another operator's account: `ownerFor` resolves
+    // the name and writes the row with that user's id. A worker may therefore name only themselves; an
+    // administrator keeps the faculty, because fixing somebody else's line is the office's job.
+    // An unknown name is not a permission problem -- the service still answers OPERATOR_NOT_LINKED for it.
+    const refusedOperator =
+      request.user?.role === 'Administrador'
+        ? undefined
+        : seatItems.find((item) => {
+            if (item.ent_lan !== null) return false;
+            const link = resolveOperatorLink(fastify.db, item.operatorName);
+            if (link.status === 'missing') return false;
+            return link.userId !== request.user!.sub;
+          });
+    if (refusedOperator !== undefined) {
+      return reply
+        .status(403)
+        .send(
+          apiError(
+            'Só um administrador pode lançar em nome de outro operário',
+            MASSAS_ERROR_CODES.FORBIDDEN,
+          ),
+        );
     }
 
     try {

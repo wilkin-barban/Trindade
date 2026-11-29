@@ -154,6 +154,28 @@ export interface CreateLaunchItem {
   operatorName?: string | null;
 }
 
+/**
+ * Quién es el dueño de un lanzamiento local, o `null` si ese id no existe.
+ *
+ * Lo usa el puente: el cuerpo que viaja al ERP nombra sus lanzamientos en la observación («Trindade #12»), y
+ * aceptar ese viaje sin mirar de quién son dejaría que un operario despachara la producción de otro. Una tabla
+ * que la migración no creó responde `null`, igual que un id desconocido: sin prueba de propiedad no se afirma
+ * propiedad, y el llamador decide qué hacer con la duda.
+ */
+export function massaLaunchOwnerId(db: Database.Database, launchId: number): number | null {
+  if (!Number.isInteger(launchId) || launchId <= 0) return null;
+  const table = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'massa_launches'")
+    .pluck()
+    .get();
+  if (table === undefined) return null;
+  const owner = db
+    .prepare('SELECT user_id FROM massa_launches WHERE id = ?')
+    .pluck()
+    .get(launchId) as number | undefined;
+  return owner ?? null;
+}
+
 export function createMassaLaunches(
   db: Database.Database,
   params: {

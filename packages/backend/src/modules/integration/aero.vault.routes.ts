@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import { apiError } from '../../utils/api-error.js';
+import { massaLaunchOwnerId } from '../massas/massas.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
 import { optionalVaultKey } from './vault.crypto.js';
 import {
@@ -232,6 +233,26 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           .send(apiError(INVALID_CALLBACK_MESSAGE, AERO_BRIDGE_ERROR_CODES.INVALID_CALLBACK));
       }
 
+      // The body that travels to the ERP names its local launches in the observation, which is the only field
+      // the plant's tablet and this app share. Accepting the trip without reading them let a worker dispatch
+      // another operator's production: the row the screens hide was reachable from the bridge directly.
+      const claimedLaunches = parsed.request.payloads.flatMap((payload) => trindadeLaunchIdsIn(payload));
+      const foreignLaunch = claimedLaunches.find((launchId) => {
+        const owner = massaLaunchOwnerId(fastify.db, launchId);
+        if (owner === null) return false; // unknown is not somebody else's
+        return owner !== userId && request.user?.role !== 'Administrador';
+      });
+      if (foreignLaunch !== undefined) {
+        return reply
+          .status(403)
+          .send(
+            apiError(
+              'Este lançamento pertence a outro operário',
+              AERO_BRIDGE_ERROR_CODES.FORBIDDEN,
+            ),
+          );
+      }
+
       const issued = issueBridgeTicket(fastify.db, {
         userId,
         action: parsed.request.action,
@@ -381,4 +402,25 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       return reply.send({ data: result.data });
     },
   );
+}
+
+/**
+ * Los ids de lanzamiento que el cuerpo del puente nombra en su observación.
+ *
+ * `trindadeObservation` escribe «Trindade #12, #13» en `ENT_OBS`/`PED_OBS`, y ese texto es lo único que ata el
+ * viaje al ERP con las filas de Trindade: el sobre certificado no tiene un campo propio para el id local y
+ * cambiarlo movería el contrato que la planta ya usa. Una observación escrita a mano no nombra lanzamientos y
+ * no devuelve nada: no hay propiedad que revisar sobre un texto que nadie generó.
+ */
+export function trindadeLaunchIdsIn(payload: unknown): number[] {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return [];
+  const record = payload as Record<string, unknown>;
+  const observation = record.ENT_OBS ?? record.PED_OBS;
+  if (typeof observation !== 'string') return [];
+  const ids: number[] = [];
+  for (const match of observation.matchAll(/#(\d+)/g)) {
+    const id = Number(match[1]);
+    if (Number.isInteger(id) && id > 0) ids.push(id);
+  }
+  return ids;
 }

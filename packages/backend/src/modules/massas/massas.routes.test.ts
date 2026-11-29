@@ -336,6 +336,68 @@ describe('massas routes', () => {
     assert.deepEqual(seats, [35937, 35939]);
   });
 
+  /**
+   * Un lanzamiento manual a nombre de otro operario.
+   *
+   * Decisión del 2026-11-29: sólo un Administrador puede nombrar a otra persona. Un trabajador que manda
+   * `operator_name` ajeno no guarda nada; nombrarse a sí mismo sigue funcionando, y el Administrador conserva
+   * la facultad porque es quien corrige el trabajo de la planta.
+   */
+  it('refuses a manual launch that names another operator when the caller is not an administrator', async () => {
+    // El día lo comparten todos los casos de este archivo, así que el rechazo se mide por diferencia de ids y no
+    // por "no hay ninguna fila de Alice": otros tests ya plantaron las suyas.
+    const before = await app.inject({
+      method: 'GET',
+      url: `/api/massas-launch?date=${dateStr}`,
+      headers: { authorization: `Bearer ${tokenAlice}` },
+    });
+    const idsBefore = new Set((JSON.parse(before.body) as MassasLaunchDayView).launches.map((launch) => launch.id));
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenBob}` },
+      payload: { date: dateStr, product_code: '1045', boxes: 4, operator_name: 'Alice' },
+    });
+
+    assert.equal(res.statusCode, 403, res.body);
+    assert.equal(JSON.parse(res.body).code, 'MASSAS_FORBIDDEN');
+
+    const after = await app.inject({
+      method: 'GET',
+      url: `/api/massas-launch?date=${dateStr}`,
+      headers: { authorization: `Bearer ${tokenAlice}` },
+    });
+    const created = (JSON.parse(after.body) as MassasLaunchDayView).launches.filter((launch) => !idsBefore.has(launch.id));
+    assert.deepEqual(created, [], 'un rechazo no guarda ninguna fila');
+  });
+
+  it('lets a worker name themselves in a manual launch', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenBob}` },
+      payload: { date: dateStr, product_code: '1045', boxes: 2, operator_name: 'Bob' },
+    });
+
+    assert.equal(res.statusCode, 201, res.body);
+    const created = (JSON.parse(res.body) as { created: MassaIndividualLaunch[] }).created;
+    assert.deepEqual(created.map((launch) => launch.username), ['bob']);
+  });
+
+  it('lets an administrator name another operator in a manual launch', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenAlice}` },
+      payload: { date: dateStr, product_code: '5000', boxes: 6, operator_name: 'Bob' },
+    });
+
+    assert.equal(res.statusCode, 201, res.body);
+    const created = (JSON.parse(res.body) as { created: MassaIndividualLaunch[] }).created;
+    assert.deepEqual(created.map((launch) => launch.username), ['bob']);
+  });
+
   it('stores one batch with two operators, each seat under the person who typed it', async () => {
     // La tableta de la fábrica manda el trabajo de dos personas en un solo lote. Con un dueño por request, el
     // segundo asiento quedaba a nombre de quien apretó enviar, y la fábrica acreditaba a la persona equivocada.
