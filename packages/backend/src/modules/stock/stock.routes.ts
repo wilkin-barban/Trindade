@@ -42,6 +42,14 @@ export async function stockRoutes(fastify: FastifyInstance) {
     if (parsed.data.date > getSaoPauloDateString()) {
       return reply.status(400).send({ error: 'Não é possível contar em datas futuras', code: 'STOCK_FUTURE_DATE' });
     }
+    // Decisión del 2026-11-29: sólo se cuenta hoy. Ayer es el registro de lo que la planta contó, y un conteo
+    // corregido en otro día deja de ser el documento de ese día. Se responde 409 como en Masas: el cuerpo es
+    // válido, lo que no se puede es reescribir un día cerrado.
+    if (parsed.data.date < getSaoPauloDateString()) {
+      return reply
+        .status(409)
+        .send({ error: 'O histórico de estoque é somente leitura: dias passados não podem ser alterados', code: 'STOCK_HISTORY_FROZEN' });
+    }
     try {
       return reply.send(addStockEntry(fastify.db, {
         date: parsed.data.date,
@@ -64,6 +72,14 @@ export async function stockRoutes(fastify: FastifyInstance) {
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid reset' });
     if (parsed.data.date > getSaoPauloDateString()) {
       return reply.status(400).send({ error: 'Não é possível contar em datas futuras', code: 'STOCK_FUTURE_DATE' });
+    }
+    // Decisión del 2026-11-29: sólo se cuenta hoy. Ayer es el registro de lo que la planta contó, y un conteo
+    // corregido en otro día deja de ser el documento de ese día. Se responde 409 como en Masas: el cuerpo es
+    // válido, lo que no se puede es reescribir un día cerrado.
+    if (parsed.data.date < getSaoPauloDateString()) {
+      return reply
+        .status(409)
+        .send({ error: 'O histórico de estoque é somente leitura: dias passados não podem ser alterados', code: 'STOCK_HISTORY_FROZEN' });
     }
     try {
       return reply.send(resetStockProduct(fastify.db, {
