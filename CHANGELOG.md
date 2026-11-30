@@ -12,6 +12,21 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Correcciones posteriores a 0.8.13 (reemplazo interno del APK, build 8019)
+
+No hay release nueva: el binario se reemplaza en el mismo `versionName` `0.8.13` con un `versionCode` mayor, para
+que los teléfonos instalados vean la actualización.
+
+- **Fotos de Salida: son del turno, no del operario.** Cualquier cuenta con sesión adjunta y borra fotos de un
+  movimiento **de hoy**, lo haya lanzado o no; el servidor responde `409 SALIDA_HISTORY_FROZEN` fuera del día del
+  movimiento. Android y web dejan de exigir propiedad para la cámara y el borrado (`SalidaHistoryScreen.kt`,
+  `SalidaMovementCard.tsx`, `SalidaHistoryPage.tsx`). El envío al ERP conserva su regla: el operario manda lo suyo,
+  el Administrador manda lo de todos.
+- **«Sincronizar» en el Histórico de Salida ahora manda lo pendiente.** Antes sólo leía el espejo del ERP: el botón
+  decía sincronizar y las bajas quedaban en «Pendente» sin aviso. Ahora lee el espejo y además reenvía las bajas que
+  esa cuenta puede reenviar, informando cuántas salieron y cuántas quedaron (`SalidaViewModel.syncSalidaDay`).
+
+
 ---
 
 ## [0.8.13] — 2026-11-29

@@ -78,6 +78,11 @@ remediaciones de esa etapa y el checklist que Android debe cumplir.
   - Tamaño máximo 5 MB por archivo.
   - Formatos admitidos: JPEG, PNG, WebP y HEIC/HEIF.
 - **Ubicación**: Viven en las tarjetas del histórico; la pantalla de lanzamiento ya no pide fotos. Se adjuntan como evidencia sobre un movimiento ya creado.
+- **Quién**: cualquier cuenta con sesión, en los dos clientes. La foto es del turno, no de quien lanzó la baja: el
+  operario que está en el depósito toma la evidencia de un movimiento ajeno y también puede corregirla. Lo que sí se
+  conserva es el día: fuera del día del movimiento el servidor responde `409 SALIDA_HISTORY_FROZEN` y las tarjetas
+  del pasado no ofrecen cámara ni borrado. El envío al ERP es la única acción que sigue la regla de propiedad
+  (el operario manda lo suyo, el Administrador lo de todos).
 
 ### 2.8 Estados por tarjeta y relanzamiento
 - **Referencia web**: `salidaPrimaryStatus` y `canRelaunchSalida` en `packages/frontend/src/lib/salida.ts`.
