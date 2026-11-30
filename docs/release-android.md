@@ -205,7 +205,7 @@ este documento. Si cambia la imagen, hay que actualizar todas las copias.
 - Calcula el `.sha256` sobre los bytes exactos que va a subir.
 - Publica `trindade-<version>.apk` y `trindade-<version>.apk.sha256`.
 - Si la release ya existe, actualiza los assets con `--clobber`; nunca crea una release duplicada.
-- Consulta VirusTotal **por hash** y deja el veredicto en el resumen del run (ver 4.6).
+- Consulta VirusTotal **por hash** y, si ese hash no está en el corpus, lo sube y espera el análisis; el veredicto queda en el resumen del run (ver 4.6).
 - Si el tag no existe todavía como release, la crea con notas generadas.
 
 ### 4.5 Secretos y variables
@@ -234,7 +234,7 @@ fallar el build en lugar de publicar un APK apuntando al loopback de desarrollo.
 La huella del certificado no es un secreto: es el dato público que permite verificar que el APK fue firmado por
 la clave del proyecto.
 
-### 4.6 VirusTotal: consulta por hash, nunca subida
+### 4.6 VirusTotal: consulta por hash y envío sólo cuando el hash es desconocido
 
 El job `publish`, antes de crear la release, pregunta a la API pública de VirusTotal por el SHA-256 del APK que
 está por publicar:
@@ -244,11 +244,24 @@ GET https://www.virustotal.com/api/v3/files/<sha256>
 x-apikey: <VIRUSTOTAL_API_KEY>
 ```
 
-Tres cosas que este paso **no** hace, y por qué:
+Si VirusTotal no conoce ese hash (**404**), el binario se sube y se espera el análisis:
 
-1. **No sube el archivo.** Todo lo que se envía a VirusTotal queda descargable por la comunidad y por sus clientes
-   premium. Este es el binario de la planta: se pregunta por el hash y nada más.
-2. **No bloquea la release.** La propia documentación de VirusTotal dice que «sin reporte» o «cero detecciones» no
+```
+POST https://www.virustotal.com/api/v3/files      (multipart, campo `file`)
+GET  https://www.virustotal.com/api/v3/analyses/<id>
+```
+
+El envío es aceptable porque **el APK ya es público**: se publica como asset de la release de GitHub, así que
+entregarlo a VirusTotal no lo expone más de lo que ya está. Antes de esa release, el paso se negaba a subir y la
+consulta quedaba siempre en «sin reporte», que es un estado sin veredicto.
+
+Un segundo workflow, `virustotal-scan.yml`, repite esto bajo demanda para cualquier tag publicado -- sin
+recompilar nada -- con dos entradas: `tag` y `upload`. Sirve para los binarios publicados antes de que existiera el
+envío automático y para análisis que no terminaron dentro del presupuesto del paso.
+
+Lo que este paso **no** hace, y por qué:
+
+1. **No bloquea la release.** La propia documentación de VirusTotal dice que «sin reporte» o «cero detecciones» no
    garantizan que algo sea seguro. Un falso positivo deteniendo el pipeline dejaría los teléfonos en una versión
    vieja por un motivo sobre el que nadie puede actuar.
 3. **No sustituye a Play Protect.** Que VirusTotal no detecte nada no quita el aviso de «app desconocida» ni la
@@ -260,13 +273,16 @@ Qué informa, en el resumen del run:
 | Situación | Resumen | Efecto |
 | --- | --- | --- |
 | Falta el secreto | «sin consultar» | Sigue |
-| HTTP 404 | «sin reporte» — ese binario no está en el corpus | Sigue |
+| HTTP 404 y envío correcto | «sin reporte previo — se subió y se analizó» con los motores | Sigue |
+| HTTP 404 con la subida desactivada | «sin reporte» — ese binario no está en el corpus | Sigue |
+| 404, subida fallida o análisis sin terminar | «envío fallido (HTTP n)» / «análisis en curso» | Sigue; el veredicto queda disponible por hash |
 | HTTP 200 | `malicious`/`suspicious`/`undetected`/`harmless` y la fecha del último análisis | Sigue; si hay detecciones, escribe una anotación `::error` visible en el run |
 | Otro código (429, 500…) | «consulta fallida (HTTP n)» | Sigue |
 
-Límites de la API pública: **500 pedidos por día y 4 por minuto**, y sus términos no la admiten en flujos de
-negocio que no aporten archivos nuevos. Un pedido por release queda muy lejos del límite; la restricción de uso es
-la que conviene revisar si algún día se quiere automatizar más que esto.
+Límites de la API pública: **500 pedidos por día y 4 por minuto**, con un máximo de **32 MB por archivo** (el APK
+ronda los 11 MB). La subida aporta un archivo nuevo, que es lo que los términos de la API pública esperan de un
+flujo de negocio; aun así, si Trindade se usa como producto comercial conviene revisar la licencia de VirusTotal,
+porque la API pública está pensada para uso no comercial. Un envío por release queda lejos de los límites.
 
 ## 5. Build y firma local
 
