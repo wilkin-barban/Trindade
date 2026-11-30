@@ -22,6 +22,15 @@ que los teléfonos instalados vean la actualización.
   movimiento. Android y web dejan de exigir propiedad para la cámara y el borrado (`SalidaHistoryScreen.kt`,
   `SalidaMovementCard.tsx`, `SalidaHistoryPage.tsx`). El envío al ERP conserva su regla: el operario manda lo suyo,
   el Administrador manda lo de todos.
+- **Identidad de sesión en Android**: una sesión guardada por una versión anterior no traía el nombre con el que
+  se abrió, y sin él la pantalla no reconocía las bajas propias: «Reenviar» desaparecía justo en los movimientos
+  del trabajador que las lanzó. Ahora se completa una vez contra `GET /api/auth/me` y se vuelve a leer
+  (`AuthRepository.hydrateSessionIdentity`, `MainActivity.kt`).
+- **Fotos de Relatório: la regla del día, no la ventana de edición.** Cualquier cuenta con sesión adjunta y borra
+  fotos de un reporte **de hoy**, lo haya escrito o no; otro día responde `409`. Android y web dejan de esconder la
+  sección de fotos detrás de `readOnly`/`canEdit`, que sigue gobernando el formulario
+  (`reports.routes.ts`, `reports.lifecycle.service.ts`, `ReportDetailViewModel`, `ReportEditViewModel`,
+  `ReportEditPage`).
 - **«Sincronizar» en el Histórico de Salida ahora manda lo pendiente.** Antes sólo leía el espejo del ERP: el botón
   decía sincronizar y las bajas quedaban en «Pendente» sin aviso. Ahora lee el espejo y además reenvía las bajas que
   esa cuenta puede reenviar, informando cuántas salieron y cuántas quedaron (`SalidaViewModel.syncSalidaDay`).

@@ -16,8 +16,8 @@ Base `f1651b18` (tag `v0.8.13` = `10789147`, build 8018). Reemplazo interno del 
 - T2 · **cerrada** (`dad4963b`) · S2 · Android: la acción de foto en el Histórico de Salida deja de exigir propiedad; el único límite es hoy y el cupo de 3. Commit.
 - T3 · **cerrada** (`dad4963b`) · S2 · Web: mismo criterio en `SalidaHistoryPage`/`SalidaMovementCard`. Commit.
 - T4 · **cerrada** (`dad4963b`, `ad292a02`) · S4 · «Sincronizar» del Histórico de Salida lee el espejo **y** reenvía los pendientes que la cuenta puede enviar (trabajador: los propios; Administrador: todos), informando cuántos salieron. Commit.
-- T5 · **pendiente** · S1/S3 · Identidad de sesión Android: el `username` sobrevive al refresco del token, para que «propio» y «Reenviar» funcionen. Commit.
-- T6 · **pendiente** · S3 · Relatório: verificar cámara y compartir con fotos para el rol Trabajador; remediar lo que falte. Commit.
+- T5 · **cerrada** (`ae91aa0a`) · S1/S3 · Identidad de sesión Android: el `username` sobrevive al refresco del token, para que «propio» y «Reenviar» funcionen. Commit.
+- T6 · **cerrada** (`ae91aa0a`) · S3 · Relatório: verificar cámara y compartir con fotos para el rol Trabajador; remediar lo que falte. Commit.
 - T7 · **pendiente** · S5 · Reemplazo del APK: `versionCode`/`buildNumber` 8019 con `versionName` 0.8.13, APK firmado por CI, reemplazo en repo y backend, deploy y verificación de `/api/app/latest-release`.
 
 ## Log
@@ -28,3 +28,6 @@ Base `f1651b18` (tag `v0.8.13` = `10789147`, build 8018). Reemplazo interno del 
   sus suites en verde (backend 1023/1023, frontend 336+783, Android `salida` 124) y se documentan en `CHANGELOG.md`
   y `docs/paridad-android-web.md`. T5, T6 y T7 quedan pendientes: sin el build 8019 los teléfonos siguen con el APK
   anterior y no ven ninguna de estas correcciones.
+- L4 (usuario): «Vamos con T5 y T6». Cerradas en `ae91aa0a`: identidad de sesión hidratada desde
+  `GET /api/auth/me` y fotos de Relatório regidas por el día del reporte (cualquier cuenta, hoy; otro día 409).
+  Suites: backend 1023/1023, Android `reports` 231, frontend unit 336. Queda T7: el APK 8019.
