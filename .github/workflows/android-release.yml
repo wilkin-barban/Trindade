@@ -11,6 +11,20 @@ on:
       - 'v*'
     branches:
       - 'feature/android-v0.3.0-ux-repair'
+  # Reemplazo interno de un binario ya publicado: compila y firma el APK de una rama, con la versión que se
+  # declare, y lo deja como artefacto. No crea ni actualiza ninguna release -- el job `publish` sólo corre en
+  # un push de tag -- porque la versión pública no cambia: lo que sube es el `versionCode`, que es lo que un
+  # teléfono instalado compara para decidir que hay una actualización.
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Public version the APK carries, for example 0.8.13'
+        required: true
+        type: string
+      version_code:
+        description: 'Internal build number, greater than the one already installed'
+        required: true
+        type: string
 
 # Read-only by default. The publish job asks for the one write it needs and nothing else, so a failure
 # anywhere in the signing steps cannot touch the repository.
@@ -86,6 +100,10 @@ jobs:
           printf 'PRODUCTION_BUILD_NUMBER=%s\n' "$build" >> "$GITHUB_ENV"
 
       - name: Derive the version from the tag or repair branch
+        env:
+          # Sólo llegan en un disparo manual; en un push de tag quedan vacíos y no se leen.
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
         # The encoding is major * 1000000 + minor * 1000 + patch, and the digit budget is checked here
         # rather than assumed: 1.1000.0 and 2.0.0 would both encode to 2000000, so a tag whose minor or
         # patch is above 999 has to be refused instead of silently producing an APK Android treats as an
@@ -124,7 +142,21 @@ jobs:
             exit 1
           fi
 
-          if [[ "$ref" == "refs/heads/feature/android-v0.3.0-ux-repair" ]]; then
+          if [[ "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" ]]; then
+            # Reemplazo interno: la versión viene declarada, y se exige que tenga la forma que el APK va a
+            # anunciar. Un número no entero aquí produciría un `versionCode` que ningún teléfono acepta.
+            version_name="${INPUT_VERSION_NAME:-}"
+            version_code="${INPUT_VERSION_CODE:-}"
+            if [[ ! "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf 'Declared versionName "%s" is not major.minor.patch.\n' "$version_name" >&2
+              exit 1
+            fi
+            if [[ ! "$version_code" =~ ^[1-9][0-9]*$ ]]; then
+              printf 'Declared versionCode "%s" is not a positive decimal number.\n' "$version_code" >&2
+              exit 1
+            fi
+            printf 'Manual rebuild of %s -> versionName %s, versionCode %s\n' "$ref_name" "$version_name" "$version_code"
+          elif [[ "$ref" == "refs/heads/feature/android-v0.3.0-ux-repair" ]]; then
             if [[ "$ref_name" != "feature/android-v0.3.0-ux-repair" || "$ref_type" != "branch" ]]; then
               printf 'Mismatched repair ref agreement: GITHUB_REF="%s", GITHUB_REF_NAME="%s", GITHUB_REF_TYPE="%s" (expected NAME="feature/android-v0.3.0-ux-repair" and TYPE="branch").\n' "$ref" "$ref_name" "$ref_type" >&2
               exit 1
