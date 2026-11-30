@@ -64,3 +64,6 @@ backups/
 # The directory itself is kept in git via .gitkeep so a fresh clone can boot.
 packages/backend/data/*
 !packages/backend/data/.gitkeep
+
+# Auditoría de la integración ERP que el operador lee por SSH: se monta en el contenedor, no se versiona.
+packages/backend/logs/
