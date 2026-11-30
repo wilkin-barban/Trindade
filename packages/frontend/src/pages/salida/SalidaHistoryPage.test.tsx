@@ -1129,7 +1129,9 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     ).toBeNull();
   });
 
-  it('does not offer photo actions on a movement launched by another operator', async () => {
+  it('offers the photo actions on a movement launched by another operator of today', async () => {
+    // La evidencia es del turno: la cámara y el borrado no dependen de quién lanzó la baja.
+    vi.setSystemTime(new Date('2026-11-13T14:00:00Z'));
     const foreign = movement({
       id: 70,
       username: 'ana',
@@ -1148,8 +1150,8 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     await renderReady('/salida-history?date=2026-11-13');
 
     expect(screen.getByTestId('salida-photo-701')).toBeInTheDocument();
-    expect(screen.queryByTestId('salida-photo-delete-701')).toBeNull();
-    expect(screen.queryByTestId('salida-photo-input')).toBeNull();
+    expect(screen.getByTestId('salida-photo-delete-701')).toBeInTheDocument();
+    expect(screen.getByTestId('salida-photo-input')).toBeInTheDocument();
   });
 
   it('shows max photos reached notice when a movement already has 3 photos and hides add control', async () => {

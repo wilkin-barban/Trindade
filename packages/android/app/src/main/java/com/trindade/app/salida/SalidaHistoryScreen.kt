@@ -321,7 +321,8 @@ fun SalidaHistoryScreen(
             // bloque del ERP, ni tarjetas --, que es la regla que el dueño pidió dos veces.
             SalidaErpBlock(
                 isSyncing = state.erpSyncing,
-                onSync = viewModel::syncSalidaDay,
+                // Sincronizar lee el espejo y además manda lo pendiente que esta cuenta puede mandar.
+                onSync = { viewModel.syncSalidaDay(viewerUsername, viewerIsAdmin) },
                 day = state.salidaDay,
                 date = com.trindade.app.massas.brazilianDate(selected),
                 syncedAt = state.lastSyncedAt?.substringAfter(' ')?.take(5),
@@ -404,16 +405,15 @@ fun SalidaHistoryScreen(
                 SalidaMovementCard(
                     movement = movement,
                     loadPhoto = viewModel::photoBytes,
-                    // Las fotos son de hoy: el pasado es el registro de lo que se lanzó, y la web esconde el
-                    // selector en un día cerrado. El share y el reenvío pendiente siguen disponibles.
-                    // Sólo hoy y sólo si el movimiento es de esta cuenta: el de otro operario se lee, como el
-                    // asiento que vino del ERP.
-                    onAddPhoto = if (selected == today && movement.owns(viewerUsername) && movement.photos.size < SALIDA_MAX_PHOTOS) {
+                    // Las fotos son del turno, no de la cuenta: cualquiera que esté en el depósito toma la evidencia
+                    // de una baja de hoy, aunque la haya lanzado otro operario. El pasado sigue cerrado y el envío
+                    // al ERP sigue reservado al dueño o a un Administrador.
+                    onAddPhoto = if (selected == today && movement.photos.size < SALIDA_MAX_PHOTOS) {
                         { addPhotoMovement = movement.id }
                     } else {
                         null
                     },
-                    onDeletePhoto = if (selected == today && movement.owns(viewerUsername)) {
+                    onDeletePhoto = if (selected == today) {
                         viewModel::deletePhoto
                     } else {
                         null

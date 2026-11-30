@@ -131,7 +131,7 @@ export function SalidaMovementCard({
           : 'border-gray-300 bg-gray-100 text-gray-700';
 
   const full = movement.photos.length >= SALIDA_MAX_PHOTOS;
-  const canAddPhoto = !readOnly && canManagePhotos && !full;
+  const canAddPhoto = !readOnly && !full;
   const help = t('salida.photoHelp', { count: movement.photos.length, max: SALIDA_MAX_PHOTOS });
 
   return (
@@ -217,7 +217,7 @@ export function SalidaMovementCard({
                     <span className="text-[11px] font-semibold leading-tight text-gray-700">
                       {t('salida.photoUnavailable')}
                     </span>
-                    {!readOnly && canManagePhotos && (
+                    {!readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}
@@ -247,7 +247,7 @@ export function SalidaMovementCard({
                         onError={() => markPhotoUnavailable(photo.id)}
                       />
                     </a>
-                    {!readOnly && canManagePhotos && (
+                    {!readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}
@@ -285,7 +285,7 @@ export function SalidaMovementCard({
           </p>
         )}
 
-        {!readOnly && canManagePhotos && full && (
+        {!readOnly && full && (
           <p className="mt-1 text-[11px] font-medium text-gray-500" data-testid={`salida-photos-max-${movement.id}`}>
             {t('salida.photosMaxReached')}
           </p>
@@ -293,7 +293,9 @@ export function SalidaMovementCard({
 
         {/* Dos por fila en el teléfono, en línea en escritorio. Ningún botón a todo el ancho: la tarjeta se lee
             como una ficha, no como cuatro barras. */}
-        {!readOnly && canManagePhotos && (
+        {/* Las fotos son del turno: cualquier cuenta las agrega sobre una baja de hoy, la haya lanzado o no.
+            La tarjeta del pasado queda sin acciones, y el envío al ERP sigue en su propio candado. */}
+        {!readOnly && (
           <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {canAddPhoto && (
               <label

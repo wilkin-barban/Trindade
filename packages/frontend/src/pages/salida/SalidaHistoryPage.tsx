@@ -903,7 +903,9 @@ export function SalidaHistoryPage() {
               onRefresh={() => void load()}
               resending={resendingId === movement.id}
               readOnly={isReadOnly}
-              canManagePhotos={movement.username === user?.username}
+              // La evidencia es del turno: cualquier cuenta firma la foto de una baja de hoy. El pasado
+              // no tiene acciones y el envío al ERP conserva su propia regla de propiedad.
+              canManagePhotos={!isReadOnly}
               onDelete={salidaOffersDelete(movement, user?.username, Boolean(user?.role === 'Administrador')) ? setDeleteTarget : undefined}
             />
           ))}

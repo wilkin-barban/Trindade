@@ -355,7 +355,7 @@ class SalidaViewModel @Inject constructor(
      * espejo listo; después se relee el bloque del servidor. No escribe nada en Trindade -- sólo el espejo y la
      * marca de última sincronización, como la lectura del Relatório.
      */
-    fun syncSalidaDay() {
+    fun syncSalidaDay(viewerUsername: String = "", viewerIsAdmin: Boolean = false) {
         if (_state.value.erpSyncing) return
         val dispatcher = aeroDispatcher
         val store = aeroSettingsStore
@@ -386,10 +386,54 @@ class SalidaViewModel @Inject constructor(
                             null
                         },
                     )
+                    // Leer el espejo no manda nada. Lo pendiente de este día sale en el mismo gesto, y sólo lo que
+                    // esta cuenta puede enviar: el operario lo suyo, el Administrador lo de todos. Antes el botón
+                    // decía «Sincronizar» y dejaba las bajas en «Pendente» sin avisar.
+                    val pending = day.orEmpty().filter { movement ->
+                        salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement))
+                    }
+                    if (pending.isNotEmpty()) {
+                        // `sumOf` no admite un lambda suspend: el reenvío espera la respuesta del ERP.
+                        var sent = 0
+                        for (movement in pending) sent += resendNow(movement)
+                        _state.value = _state.value.copy(
+                            notice = SalidaNotice(
+                                if (sent == pending.size) {
+                                    "Sincronizado: ${pending.size} baja(s) enviada(s) al ERP."
+                                } else {
+                                    "Sincronizado: $sent de ${pending.size} baja(s) enviada(s); el resto sigue pendiente."
+                                },
+                                isError = sent != pending.size,
+                            ),
+                        )
+                    }
                 }
                 is com.trindade.app.aero.AeroSyncOutcome.Failed ->
                     _state.value = _state.value.copy(erpSyncing = false, erpError = outcome.failure.describe())
             }
+        }
+    }
+
+    /**
+     * Reenvía una baja pendiente y contesta si salió.
+     *
+     * Es la versión esperable del reenvío: quien sincroniza el día necesita saber cuántas salieron antes de decir
+     * «listo». `Skipped` cuenta como no enviada, porque el repositorio lo devuelve cuando el documento ya estaba
+     * confirmado y no hay nada que mandar.
+     */
+    private suspend fun resendNow(movement: SalidaCreateResponseMovement): Int {
+        val items = repository.pendingItemCount(movement)
+        val trip = com.trindade.app.aero.withErpTimeout(com.trindade.app.aero.erpBatchTimeoutMs(items)) {
+            repository.retryPending(movement, movement.username)
+        }
+        val outcome = when (trip) {
+            is com.trindade.app.aero.ErpTrip.Done -> trip.value
+            else -> null
+        }
+        return if (outcome is SalidaErpOutcome.Complete || outcome is SalidaErpOutcome.Partial) {
+            if (outcome is SalidaErpOutcome.Partial && outcome.sent == 0) 0 else 1
+        } else {
+            0
         }
     }
 
