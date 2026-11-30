@@ -118,6 +118,23 @@ Notas:
   movimiento. La verificación de la descarga debe comparar el `versionCode` empaquetado, no solo el nombre del
   archivo.
 
+### Escaneo de 0.8.13 en VirusTotal
+
+El binario publicado se analizó en VirusTotal el **2026-11-30**, con autorización del responsable del proyecto y
+sobre el APK ya público en la release de GitHub:
+
+| Dato | Valor |
+| --- | --- |
+| SHA-256 | `f6f18c343d203af406d3bb9e67da312587f0028b9609d27ab4abf4ac13a66e3a` |
+| Motores | 66 |
+| Detecciones | **0** (0 maliciosos, 0 sospechosos, 0 dañinos, 66 sin detectar) |
+| Informe | https://www.virustotal.com/gui/file/f6f18c343d203af406d3bb9e67da312587f0028b9609d27ab4abf4ac13a66e3a |
+
+Lo hizo el workflow `virustotal-scan.yml` (run `46331889407`, con subida porque el hash no estaba en el corpus) y
+se comprobó con una segunda corrida sin subida (`46332201580`) que devolvió el mismo veredicto. Los builds
+anteriores a 0.8.13 no tienen escaneo: el paso de release sólo consultaba el hash y nunca enviaba el archivo, así
+que su estado real es «sin reporte», no «limpio».
+
 ## 2. Verificar una descarga
 
 ```bash

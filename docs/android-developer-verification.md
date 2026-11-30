@@ -110,3 +110,14 @@ origen desconocido: eso sigue siendo parte de instalar un APK.
 - [Blog: despliegue de la verificación](https://android-developers.googleblog.com/2026/03/android-developer-verification-rolling-out-to-all-developers.html)
 - [Guía de avisos de Play Protect para desarrolladores](https://developers.google.com/android/play-protect/warning-dev-guidance)
 - [Firma de apps](https://developer.android.com/studio/publish/app-signing)
+
+## 8. Evidencia de análisis del APK
+
+Cuando Play Protect avisa «aplicación desconocida» o un teléfono muestra una advertencia al instalar, la pregunta
+razonable del operador es si el archivo que bajó está limpio. La respuesta del proyecto está en el histórico de
+builds: cada versión publicada lleva su SHA-256, y desde 0.8.13 también el veredicto de VirusTotal sobre ese hash
+exacto (ver [release-android-historial.md](release-android-historial.md), «Escaneo de 0.8.13 en VirusTotal»).
+
+Un veredicto de cero detecciones **no** reemplaza la verificación de desarrollador ni quita la advertencia del
+sistema: son mecanismos distintos. Lo que sí hace es descartar que el binario que circula sea otro distinto del
+firmado, cuando el hash coincide.
