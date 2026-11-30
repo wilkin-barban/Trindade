@@ -132,6 +132,32 @@ export function migrateMassasTabletAcks(db: Database.Database): void {
 }
 
 /**
+ * Revision 15 → 16: el despacho de un lanzamiento al ERP se reclama una vez.
+ *
+ * Hasta acá, dos cuentas autorizadas -- el operario y un Administrador -- podían enviar la misma fila y el ERP
+ * recibía dos asientos: el 2026-11-30 el lanzamiento 274 entró dos veces, una desde el teléfono de su dueño y
+ * otra desde la web de un Administrador, con 200 las dos. La escritura la hace el cliente contra Aero32, así que
+ * el servidor no puede impedir que el ERP reciba una petición: lo que sí puede es no acuñar el ticket que la
+ * habilita. La tabla guarda el reclamo con vencimiento -- un envío que nunca vuelve no bloquea la fila para
+ * siempre -- y la clave foránea con CASCADE no deja reclamos huérfanos.
+ *
+ * Es aditiva: crea una tabla y no toca ninguna fila existente.
+ */
+export function migrateMassaLaunchDispatches(db: Database.Database): void {
+  db.transaction(() => {
+    db.exec(`CREATE TABLE IF NOT EXISTS massa_launch_dispatches (
+      launch_id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      claimed_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      FOREIGN KEY (launch_id) REFERENCES massa_launches(id) ON DELETE CASCADE
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at)');
+    stampSchemaVersion(db, 16);
+  }).immediate();
+}
+
+/**
  * Revision 13 → 14: store bridge ticket results on the server instead of callback URL.
  *
  * Adds `result` and `result_at` to `aero_bridge_tickets`.
@@ -241,6 +267,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
       },
     },
     { to: 15, apply: () => migrateMassasTabletAcks(db) },
+    { to: 16, apply: () => migrateMassaLaunchDispatches(db) },
   ];
 
   for (const step of steps) {

@@ -312,16 +312,35 @@ describe('ERP vault and bridge tickets', () => {
       });
       assert.equal(mine.statusCode, 201, mine.body);
 
-      // El Administrador conserva la facultad: corregir la línea de otro es trabajo de la oficina.
+      // El Administrador conserva la facultad de corregir la línea de otro... pero no de repetir el envío: el
+      // lanzamiento ya tiene un ticket vigente en viaje, y dos asientos de la misma fila son un duplicado en la
+      // empresa. Se comprueba el rechazo, que es el que faltaba el 2026-11-30.
       const admin = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
         payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
       });
-      assert.equal(admin.statusCode, 201, admin.body);
+      assert.equal(admin.statusCode, 409, admin.body);
+      assert.equal(JSON.parse(admin.body).code, 'AERO_BRIDGE_IN_FLIGHT');
 
       await clearAs(workerToken);
+    });
+
+    it('refuses a launch that already carries its ERP entry', async () => {
+      // `ent_lan` es el número que puso la empresa: la fila ya está en el ERP y reenviarla crea otro documento.
+      const own = launchOwnedBy('wilkin');
+      db.prepare('UPDATE massa_launches SET ent_lan = 36435 WHERE id = ?').run(own);
+
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+      });
+
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).code, 'AERO_BRIDGE_ALREADY_SENT');
     });
 
     it('does not refuse a hand-written observation that names no launch', async () => {

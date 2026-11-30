@@ -274,6 +274,15 @@ CREATE TABLE IF NOT EXISTS massa_tablet_acks (
   acked_at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_massa_tablet_acks_user ON massa_tablet_acks(user_id);
+-- El despacho de un lanzamiento al ERP se reclama una vez: dos cuentas autorizadas ya no pueden acuñar dos
+-- tickets para la misma fila. El reclamo vence, para que un envío que nunca vuelve no la bloquee.
+CREATE TABLE IF NOT EXISTS massa_launch_dispatches (
+  launch_id       INTEGER PRIMARY KEY REFERENCES massa_launches(id) ON DELETE CASCADE,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  claimed_at      TEXT NOT NULL,
+  expires_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at);
 -- One launch per seat, many launches without one: the same seat imported twice is a duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_massa_launches_ent_lan
   ON massa_launches(ent_lan) WHERE ent_lan IS NOT NULL;

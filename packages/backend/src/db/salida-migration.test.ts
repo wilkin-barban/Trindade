@@ -106,7 +106,9 @@ describe('schema revision 11', () => {
     // La build está en la 15 y esa revisión agrega `massa_tablet_acks`: el inventario de la 11 es suyo, sin la
     // tabla de la 15, así que el sello actual no se compara contra SCHEMA_TABLES.
     assert.equal(requiredTablesFor(11).includes('massa_tablet_acks'), false);
-    assert.deepEqual([...requiredTablesFor(15)].sort(), [...SCHEMA_TABLES].sort());
+    // La 15 sigue siendo su propio inventario: la tabla de despacho entra en la 16.
+    assert.equal(requiredTablesFor(15).includes('massa_launch_dispatches'), false);
+    assert.deepEqual([...requiredTablesFor(16)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

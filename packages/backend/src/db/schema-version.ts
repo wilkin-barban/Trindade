@@ -30,7 +30,7 @@ import type Database from 'better-sqlite3';
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -112,10 +112,14 @@ const TABLES_THROUGH_REVISION_TEN: readonly string[] = [
 /** Revision 15 añade la palabra del operario sobre la tablet, que antes vivía sólo en cada dispositivo. */
 export const REVISION_FIFTEEN_TABLES = ['massa_tablet_acks'] as const;
 
+/** Revision 16 reclama el despacho de un lanzamiento al ERP para que no salga dos veces. */
+export const REVISION_SIXTEEN_TABLES = ['massa_launch_dispatches'] as const;
+
 export const SCHEMA_TABLES: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
   ...REVISION_FIFTEEN_TABLES,
+  ...REVISION_SIXTEEN_TABLES,
 ].sort();
 
 /**
@@ -138,7 +142,10 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revisions 11 through 14 share the inventory that revisions 12, 13 and 14 only widened with columns.
   // Revision 15 adds `massa_tablet_acks`: asking a 14 database for it would classify it `incompatible`, and the
   // migrate command refuses that verdict without opening the file, so the migration could never run.
-  if (version >= 15) return SCHEMA_TABLES;
+  // Revision 16 adds `massa_launch_dispatches`; a 15 database that is asked for it would be classified
+  // `incompatible` and the migration could never run.
+  if (version >= 16) return SCHEMA_TABLES;
+  if (version >= 15) return [...TABLES_THROUGH_REVISION_TEN, ...REVISION_ELEVEN_TABLES, ...REVISION_FIFTEEN_TABLES].sort();
   if (version >= 11) return [...TABLES_THROUGH_REVISION_TEN, ...REVISION_ELEVEN_TABLES].sort();
   // A revision 10 database predates the salida module. Asking it for the three tables would classify it
   // `incompatible`, and the migrate command refuses that verdict without opening the file for writing, so the

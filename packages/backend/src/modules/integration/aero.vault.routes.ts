@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import { apiError } from '../../utils/api-error.js';
 import { massaLaunchOwnerId } from '../massas/massas.service.js';
+import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
 import { optionalVaultKey } from './vault.crypto.js';
 import {
@@ -249,6 +250,26 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
             apiError(
               'Este lançamento pertence a outro operário',
               AERO_BRIDGE_ERROR_CODES.FORBIDDEN,
+            ),
+          );
+      }
+
+      // El envío al ERP se reclama una vez. Sin esto, dos cuentas autorizadas -- el operário en su teléfono y un
+      // Administrador en la web -- acuñaban dos tickets para la misma fila y el ERP registraba dos asientos: pasó
+      // el 2026-11-30 con el lanzamiento 274. Un lanzamiento con `ent_lan` ya está en la empresa; uno reclamado
+      // hace menos de diez minutos está viajando por otro dispositivo.
+      const dispatch = claimLaunchesForDispatch(fastify.db, claimedLaunches, userId);
+      const refusal = dispatch.refused[0];
+      if (refusal) {
+        const alreadySent = refusal.reason === 'already-sent';
+        return reply
+          .status(409)
+          .send(
+            apiError(
+              alreadySent
+                ? 'Este lançamento já está no ERP.'
+                : 'Este lançamento já está sendo enviado por outro dispositivo.',
+              alreadySent ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT,
             ),
           );
       }

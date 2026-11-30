@@ -29,6 +29,10 @@ export const AERO_BRIDGE_ERROR_CODES = {
   INVALID_PAYLOADS: 'AERO_BRIDGE_INVALID_PAYLOADS',
   INVALID_CALLBACK: 'AERO_BRIDGE_INVALID_CALLBACK',
   FORBIDDEN: 'AERO_BRIDGE_FORBIDDEN',
+  /** El lanzamiento ya tiene asiento en el ERP: volver a enviarlo duplicaría el documento. */
+  ALREADY_SENT: 'AERO_BRIDGE_ALREADY_SENT',
+  /** Otra cuenta está enviando ese lanzamiento ahora mismo, o lo intentó hace instantes. */
+  IN_FLIGHT: 'AERO_BRIDGE_IN_FLIGHT',
 } as const;
 
 export type AeroBridgeErrorCode = (typeof AERO_BRIDGE_ERROR_CODES)[keyof typeof AERO_BRIDGE_ERROR_CODES];
