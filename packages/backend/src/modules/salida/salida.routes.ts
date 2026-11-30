@@ -277,14 +277,14 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     if (!service.salidaMovementExists(fastify.db, movementId)) {
       return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
     }
-    // Sólo el dono del movimiento -- o un Administrador -- anexa fotos. La regla se alinea con la del borrado
-    // del movimiento entero: un Administrador ya puede retirar el documento ajeno con sus fotos en cascada, así
-    // que negarle una foto suelta era una asimetría sin motivo.
-    const owner = service.salidaMovementOwnerId(fastify.db, movementId);
-    if (request.user!.role !== 'Administrador' && (owner === null || owner !== request.user!.sub)) {
+    // Cualquier cuenta con sesión anexa fotos a un movimiento de la planta, sea o no quien lo lanzó: la evidencia
+    // fotográfica de una baja es del turno, no del operario, y quien está en el depósito puede ser otro. Lo que
+    // sí se conserva es el día: la foto pertenece al movimiento de hoy y el pasado es de sólo lectura.
+    const movementDate = service.salidaMovementDate(fastify.db, movementId);
+    if (movementDate !== getSaoPauloDateString()) {
       return reply
-        .status(403)
-        .send(apiError('Somente quem lançou o movimento pode anexar fotos.', SALIDA_ERROR_CODES.NOT_OWNER));
+        .status(409)
+        .send(apiError('Movimento de outro dia: fotos só podem ser anexadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
     let data: Buffer | undefined;
@@ -445,11 +445,14 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     if (!stored) {
       return reply.status(404).send(apiError('Foto não encontrada', SALIDA_ERROR_CODES.NOT_FOUND));
     }
-    const photoOwner = service.salidaMovementOwnerId(fastify.db, stored.movement_id);
-    if (request.user!.role !== 'Administrador' && (photoOwner === null || photoOwner !== request.user!.sub)) {
+    // El borrado sigue la misma regla que la carga: cualquier cuenta con sesión, sólo dentro del día del
+    // movimiento. Borrar la foto de otro no expone nada que la tarjeta no muestre, y la evidencia de hoy se
+    // corrige entre todos los que están en el depósito.
+    const photoDate = service.salidaMovementDate(fastify.db, stored.movement_id);
+    if (photoDate !== getSaoPauloDateString()) {
       return reply
-        .status(403)
-        .send(apiError('Somente quem lançou o movimento pode apagar suas fotos.', SALIDA_ERROR_CODES.NOT_OWNER));
+        .status(409)
+        .send(apiError('Movimento de outro dia: fotos só podem ser apagadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
     const deleted = service.deleteSalidaPhoto(fastify.db, photoId);

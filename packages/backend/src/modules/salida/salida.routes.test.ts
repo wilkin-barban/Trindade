@@ -431,12 +431,13 @@ describe('salida routes', () => {
 
   describe('photos', () => {
     /**
-     * Las fotos son de quien lanzó el movimiento.
+     * Las fotos son del turno, no del operario.
      *
-     * Un asiento de otro operario -- o el que vino del ERP -- se lee y no se toca: ni una foto se le puede anexar
-     * ni se puede borrar la que ya tiene. El cliente esconde los controles; esto es la mitad que manda.
+     * Cualquier cuenta con sesión anexa la foto de una baja de hoy y puede borrarla, aunque el movimiento lo haya
+     * lanzado otro: la evidencia la toma quien está en el depósito. Lo único que no se mueve es el día -- el
+     * pasado es de sólo lectura -- y el envío al ERP, que sigue la regla de propiedad.
      */
-    it('refuses a photo uploaded by an operator who did not launch the movement', async () => {
+    it('lets an operator attach a photo to another operator movement of today', async () => {
       const movementId = await launchOne('1357', 4);
 
       const { body, boundary } = multipartBody('image/jpeg', fakeJpeg);
@@ -447,28 +448,39 @@ describe('salida routes', () => {
         payload: body,
       });
 
-      assert.equal(response.statusCode, 403, response.body);
-      assert.equal(JSON.parse(response.body).code, 'SALIDA_NOT_OWNER');
+      assert.equal(response.statusCode, 201, response.body);
       const count = db
         .prepare('SELECT COUNT(*) AS total FROM salida_photos WHERE movement_id = ?')
         .get(movementId) as { total: number };
-      assert.equal(count.total, 0);
+      assert.equal(count.total, 1);
     });
 
-    it('refuses the owner of another movement deleting a photo that is not theirs', async () => {
+    it('refuses attaching or deleting a photo on a movement of another day', async () => {
       const movementId = await launchOne('1357', 4);
       const uploaded = await uploadPhoto(movementId);
       assert.equal(uploaded.statusCode, 201, uploaded.body);
       const photoId = JSON.parse(uploaded.body).photo.id as number;
 
-      const refused = await app.inject({
+      // Ayer en la planta: el mismo registro, otro día. Es lo que la pantalla ve como histórico.
+      db.prepare('UPDATE salida_movements SET movement_date = ? WHERE id = ?').run('2020-01-01', movementId);
+
+      const { body, boundary } = multipartBody('image/jpeg', fakeJpeg);
+      const attach = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/photos`,
+        headers: { ...auth(workerToken), 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: body,
+      });
+      assert.equal(attach.statusCode, 409, attach.body);
+      assert.equal(JSON.parse(attach.body).code, 'SALIDA_HISTORY_FROZEN');
+
+      const removed = await app.inject({
         method: 'DELETE',
         url: `/api/salida/photos/${photoId}`,
         headers: auth(workerToken),
       });
-
-      assert.equal(refused.statusCode, 403, refused.body);
-      assert.equal(JSON.parse(refused.body).code, 'SALIDA_NOT_OWNER');
+      assert.equal(removed.statusCode, 409, removed.body);
+      assert.equal(JSON.parse(removed.body).code, 'SALIDA_HISTORY_FROZEN');
       const still = db.prepare('SELECT COUNT(*) AS total FROM salida_photos WHERE id = ?').get(photoId) as {
         total: number;
       };
@@ -739,20 +751,24 @@ describe('salida routes', () => {
       assert.equal(removed.statusCode, 200, removed.body);
     });
 
-    it('still refuses the worker on a photo of another operator', async () => {
-      // El movimiento lo lanza el Administrador y el trabajador intenta la foto: no es suya.
+    it('lets the worker delete a photo of an administrator movement of today', async () => {
+      // El movimiento lo lanza el Administrador y la foto la borra el trabajador: la evidencia del día se corrige
+      // entre todos, y lo que queda reservado por rol es el envío al ERP, no la foto.
       const created = await launch([{ code: '1357', quantity: 4 }]);
       const movementId = JSON.parse(created.body).movement.id as number;
       const uploaded = await uploadPhoto(movementId);
       const photoId = JSON.parse(uploaded.body).photo.id as number;
 
-      const refused = await app.inject({
+      const removed = await app.inject({
         method: 'DELETE',
         url: `/api/salida/photos/${photoId}`,
         headers: auth(workerToken),
       });
-      assert.equal(refused.statusCode, 403, refused.body);
-      assert.equal(JSON.parse(refused.body).code, 'SALIDA_NOT_OWNER');
+      assert.equal(removed.statusCode, 200, removed.body);
+      const gone = db.prepare('SELECT COUNT(*) AS total FROM salida_photos WHERE id = ?').get(photoId) as {
+        total: number;
+      };
+      assert.equal(gone.total, 0);
     });
   });
 

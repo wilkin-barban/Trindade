@@ -121,6 +121,14 @@ export function salidaMovementOwnerId(db: Database.Database, movementId: number)
   return Number(row.owner);
 }
 
+/** Día de planta al que pertenece el movimiento: una foto sólo se adjunta o se borra dentro de su día. */
+export function salidaMovementDate(db: Database.Database, movementId: number): string | null {
+  const row = db.prepare('SELECT movement_date FROM salida_movements WHERE id = ?').get(movementId) as
+    | { movement_date: string }
+    | undefined;
+  return row?.movement_date ?? null;
+}
+
 export function salidaMovementExists(db: Database.Database, movementId: number): boolean {
   const row = db.prepare('SELECT 1 AS present FROM salida_movements WHERE id = ?').get(movementId);
   return row !== undefined;
