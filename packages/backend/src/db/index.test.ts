@@ -82,27 +82,41 @@ describe('safe database startup', () => {
     writeFileSync(join(photosDir, 'retained.jpg'), 'retained');
     const before = readFileSync(path);
     const retainedBefore = readFileSync(join(photosDir, 'retained.jpg'));
-    const port = 30000 + (process.pid % 20000);
     const { NODE_TEST_CONTEXT: _nodeTestContext, ...serverEnv } = process.env;
     const serverPath = join(import.meta.dirname, '../../dist/server.js');
     const child = spawn(process.execPath, [serverPath], {
       cwd: join(import.meta.dirname, '../../'),
       // The vault key is stated, never inherited: a child that reads the developer's shell would make this test
       // pass on one machine and die with `VaultKeyError` on a clean clone.
-      env: { ...serverEnv, AERO_VAULT_KEY: TEST_VAULT_KEY, DATABASE_PATH: path, JWT_SECRET: 'existing-install-test-secret-32-bytes', HOST: '127.0.0.1', PORT: String(port), PHOTOS_DIR: photosDir },
+      env: { ...serverEnv, AERO_VAULT_KEY: TEST_VAULT_KEY, DATABASE_PATH: path, JWT_SECRET: 'existing-install-test-secret-32-bytes', HOST: '127.0.0.1', PORT: '0', PHOTOS_DIR: photosDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let logs = '';
     child.stdout.on('data', chunk => { logs += chunk; });
     child.stderr.on('data', chunk => { logs += chunk; });
     try {
-      let healthStatus = 0;
-      for (let attempt = 0; attempt < 50; attempt++) {
-        try { healthStatus = (await fetch(`http://127.0.0.1:${port}/api/health`)).status; if (healthStatus === 200) break; } catch {}
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
+      // El puerto lo elige el sistema y se lee de la línea de arranque, igual que en `cache-policy.test.ts`. Antes
+      // este test elegía un número derivado del pid y esperaba el health con 50 intentos de 50 ms: bajo la suite
+      // completa fallaba con `0 !== 200` sin poder decir si el hijo había muerto o sólo tardaba más de 2,5 s.
+      const baseUrl = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`server did not start: ${logs}`)), 30_000);
+        const collect = () => {
+          const listening = /Server listening at http:\/\/127\.0\.0\.1:(\d+)/.exec(logs);
+          if (listening) {
+            clearTimeout(timer);
+            resolve(`http://127.0.0.1:${listening[1]}`);
+          }
+        };
+        child.stdout.on('data', collect);
+        child.stderr.on('data', collect);
+        child.once('exit', code => {
+          clearTimeout(timer);
+          reject(new Error(`server exited with code ${code}: ${logs}`));
+        });
+      });
+      const healthStatus = (await fetch(`${baseUrl}/api/health`)).status;
       assert.equal(healthStatus, 200, logs);
-      const response = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+      const response = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ username: 'existing-admin', password: 'existing-password' }),
       });
