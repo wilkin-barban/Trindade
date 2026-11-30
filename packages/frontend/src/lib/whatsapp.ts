@@ -32,7 +32,11 @@ export function waMeLink(phone: string, text: string): string | null {
   return `https://api.whatsapp.com/send?phone=${number}&text=${encodeURIComponent(text)}`;
 }
 
-export type ShareOutcome = 'shared' | 'copied' | 'whatsapp' | 'cancelled' | 'failed';
+/**
+ * `uncertain` es el caso en que la hoja se abrió y no sabemos si entregó: compartir otra vez partiría el mensaje
+ * en dos, así que el llamador ofrece copiar en lugar de reintentar solo.
+ */
+export type ShareOutcome = 'shared' | 'copied' | 'whatsapp' | 'cancelled' | 'uncertain' | 'failed';
 
 /** El enlace que abre WhatsApp con el texto ya cargado, sin depender de la hoja nativa ni del portapapeles. */
 export function whatsappTextLink(text: string): string {

@@ -81,6 +81,8 @@ class FakeReportsApi(
     private val gateHistory: Boolean = false,
     private val photosToReturn: List<PhotosResponsePhotosInner> = emptyList(),
     private val exportToReturn: String = "CRONOGRAMA DE CARREGAMENTO",
+    /** Pie de foto para las pruebas del share con imágenes; sin declararlo, es el mismo texto. */
+    private val captionToReturn: String? = null,
     private val attachResponse: Response<PhotoResponse> = Response.success(PhotoResponse(photo = aPhoto())),
     var receiptsToReturn: com.trindade.app.contract.models.ReportReceipts? = null,
     /**
@@ -256,6 +258,7 @@ class FakeReportsApi(
     }
 
     var exportCalls: Int = 0
+    var captionCalls: Int = 0
         private set
 
     override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(PhotosResponse(photos = photosToReturn))
@@ -265,6 +268,13 @@ class FakeReportsApi(
     override suspend fun export(id: Int): Response<TextResponse> {
         exportCalls++
         return if (reportToReturn == null) Response.error(404, EMPTY_BODY) else Response.success(TextResponse(text = exportToReturn))
+    }
+
+    /** El pie que acompaña a las fotos: en el fake es el mismo texto salvo que la prueba declare otro. */
+    override suspend fun exportAsCaption(id: Int): Response<TextResponse> {
+        captionCalls++
+        val text = captionToReturn ?: exportToReturn
+        return if (reportToReturn == null) Response.error(404, EMPTY_BODY) else Response.success(TextResponse(text = text))
     }
 
     override suspend fun attachPhoto(id: Int, file: MultipartBody.Part): Response<PhotoResponse> {

@@ -106,6 +106,18 @@ class MassasLaunchViewModelTest {
             .baseUrl(server.url("/"))
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
+        // El reclamo de despacho lo pide ahora cada envío, y estos casos encolean respuestas una por una para el
+        // resto de la API: sin un despachador propio, el reclamo se comería la respuesta del día y el envío nunca
+        // correría. Aquí el reclamo contesta 201 y las demás rutas siguen saliendo de la cola del test.
+        val queued = okhttp3.mockwebserver.QueueDispatcher()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse =
+                if (request.path?.contains("dispatch-claims") == true) {
+                    okhttp3.mockwebserver.MockResponse().setResponseCode(201).setBody("""{"claimed":[]}""")
+                } else {
+                    queued.dispatch(request)
+                }
+        }
         massasApi = retrofit.create(MassasApi::class.java)
         val authApi = retrofit.create(AuthApi::class.java)
         val tokenStore = FakeTokenStore()
@@ -502,6 +514,14 @@ class MassasLaunchViewModelTest {
     }
 
     private class FakeMassasRepository(api: MassasApi) : MassasRepository(api) {
+        /**
+         * El reclamo no gasta una respuesta del MockWebServer en estos casos: lo que se prueba es la salida
+         * serializada del ViewModel, no el contrato del endpoint, que tiene su propia prueba en el backend.
+         */
+        var claimResult: DispatchClaim = DispatchClaim.Claimed
+
+        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = claimResult
+
         var createLaunchResult: MassasWriteResult = MassasWriteResult.Saved(
             MassasLaunchDayView(date = "2026-10-21", totalUnits = 30, totalBoxes = 3)
         )
@@ -1142,6 +1162,9 @@ class MassasLaunchViewModelTest {
         var view: MassasLaunchDayView?,
         var stored: com.trindade.app.network.AeroMovementsStoredDay? = null,
     ) : MassasRepository(api) {
+        /** El reclamo no viaja en estos casos: la prueba mide el envío, no el contrato del endpoint. */
+        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = DispatchClaim.Claimed
+
         var created: List<MassaIndividualLaunch> = emptyList()
         var lastCreate: com.trindade.app.network.CreateMassasLaunchRequest? = null
         var createResult: MassasWriteResult? = null

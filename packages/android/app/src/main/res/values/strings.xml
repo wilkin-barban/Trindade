@@ -1032,6 +1032,8 @@
     <string name="massas_error_already_imported">Este lançamento do ERP já foi importado.</string>
     <string name="massas_error_not_found">Lançamento não encontrado.</string>
     <string name="massas_error_reconciled">Esta produção já foi conciliada com o ERP e não pode ser alterada.</string>
+    <string name="massas_error_already_sent">Este lançamento já está no ERP.</string>
+    <string name="massas_error_in_flight">Este lançamento já está sendo enviado por outro dispositivo.</string>
     <string name="massas_error_not_owner">Somente quem lançou esta produção ou um administrador pode enviá-la ao ERP.</string>
     <string name="massas_error_tablet_ack_failed">Não foi possível salvar o aviso da tablet. Tente novamente.</string>
     <string name="report_photos_not_uploaded">O relatório foi salvo, mas algumas fotos não chegaram. Abra o relatório e envie de novo.</string>

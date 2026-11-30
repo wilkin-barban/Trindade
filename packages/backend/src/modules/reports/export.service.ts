@@ -86,6 +86,14 @@ export function generateWhatsAppText(
   db: Database.Database,
   reportId: number,
   publicBaseUrl = '',
+  /**
+   * Si el texto va a acompañar a las fotos en vez de reemplazarlas.
+   *
+   * Cuando la web o el teléfono comparten la imagen con el texto como pie, una lista de enlaces dentro del cuerpo
+   * sobra y estorba: WhatsApp arma una vista previa del dominio y la imagen deja de ser el mensaje. El bloque se
+   * omite sólo en ese camino; copiar el texto, el PDF y el compartir sin fotos lo conservan.
+   */
+  options: { omitPhotoLinks?: boolean } = {},
 ): string | null {
   const missingReference = db.prepare(
     `SELECT ri.id, ri.task_id
@@ -413,7 +421,7 @@ export function generateWhatsAppText(
     )
     .all(reportId) as { public_token: string }[];
 
-  if (photos.length > 0) {
+  if (photos.length > 0 && !options.omitPhotoLinks) {
     const base = publicBaseUrl.replace(/\/$/, '');
     lines.push(`📸 *FOTOS:*`);
     photos.forEach((photo, index) => {

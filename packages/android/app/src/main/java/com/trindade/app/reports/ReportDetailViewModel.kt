@@ -338,7 +338,14 @@ class ReportDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val files = photoFiles.downloadWithFallbacks(candidates)
-            if (files.isEmpty()) shareManager.shareText(text) else shareManager.shareTextWithPhotos(text, files)
+            if (files.isEmpty()) {
+                shareManager.shareText(text)
+            } else {
+                // Con fotos, el pie sale sin la lista de enlaces: WhatsApp toma `EXTRA_TEXT` como caption, y una
+                // lista de URLs ahí adentro se lee como una vista previa del dominio en vez del mensaje del turno.
+                val caption = repository.exportCaption(state.value.reportId ?: 0) ?: text
+                shareManager.shareTextWithPhotos(caption, files)
+            }
         }
     }
 

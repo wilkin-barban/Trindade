@@ -815,6 +815,29 @@ class MassasLaunchViewModel @Inject constructor(
             // resolved account. Either way `ENT_USU` names the operator and not the phone's user.
             operatorName = row.operatorName.ifBlank { launch.displayName.ifBlank { launch.username } },
         )
+        // El despacho se reclama en el servidor antes de tocar el ERP. El teléfono escribe directo en Aero32, así
+        // que el puente no lo cubre: sin este paso, un Administrador que envía la misma fila desde la web crea un
+        // segundo asiento. Un rechazo no es un fallo de red y no se reintenta.
+        when (repository.claimDispatch(listOf(launch.id))) {
+            is DispatchClaim.Claimed -> Unit
+            is DispatchClaim.AlreadySent -> {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_error_already_sent),
+                    resultDialogIsSuccess = false,
+                )
+                return
+            }
+            is DispatchClaim.InFlight -> {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_error_in_flight),
+                    resultDialogIsSuccess = false,
+                )
+                return
+            }
+            // Sin respuesta del servidor no se bloquea el envío: se sigue como antes y el espejo dirá la verdad.
+            is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> Unit
+        }
+
         // El reintento de una fila pasa por la misma cola que el lote: si se cae la conexión a mitad del
         // viaje, el pendiente ya está guardado y la próxima apertura del día lo vuelve a intentar.
         var queue = aeroQueueStore.read()

@@ -206,7 +206,8 @@
     "shareWhatsAppOpened": "Abrimos WhatsApp con el mensaje. Envialo desde ahí.",
     "photoNumber": "Foto {{count}}",
     "actionSaveFailedReport": "No se pudo guardar el relatório",
-    "actionReportSaved": "Relatório guardado"
+    "actionReportSaved": "Relatório guardado",
+    "shareUncertain": "El mensaje pudo enviarse. Revisá WhatsApp antes de compartirlo otra vez."
   },
   "loading": {
     "vehiclesError": "No se pudieron cargar los vehículos.",
@@ -674,7 +675,9 @@
       "passwordNotStored": "No hay contraseña guardada: escribila una vez y queda cifrada en el servidor.",
       "passwordKeepPlaceholder": "Dejá vacío para conservar la guardada",
       "passwordNeeded": "La contraseña del ERP no está guardada en el servidor: abrí Admin → Integración y guardala para continuar.",
-      "bridgeError": "El puente devolvió un error. Revisá la conexión y reintentá."
+      "bridgeError": "El puente devolvió un error. Revisá la conexión y reintentá.",
+      "alreadySent": "Este lanzamiento ya está en el ERP.",
+      "inFlight": "Otro dispositivo está enviando este lanzamiento."
     },
     "historyShort": "Historial",
     "todayShort": "Hoy",
@@ -922,8 +925,8 @@
         }
       ]
     },
-      "notOwner": "Solo quien lanzó esta baja o un administrador puede reenviarla al ERP.",
-"salida": {
+    "notOwner": "Solo quien lanzó esta baja o un administrador puede reenviarla al ERP.",
+    "salida": {
       "title": "Salida / Baixa",
       "subtitle": "Baja de insumos desde la web",
       "description": "Registrá la salida de embalajes, bobinas y materia prima en unidades. La fecha y el operador vienen de la sesión: no se eligen.",

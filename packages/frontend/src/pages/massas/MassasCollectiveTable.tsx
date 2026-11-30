@@ -144,7 +144,10 @@ export function MassasCollectiveTable({
         <Card className="border-gray-200 shadow-sm" data-testid="massas-unified-card">
           <CardContent className="pt-6">
             <MassasUnifiedTable
-              rows={unifiedRows}
+              // El filtro por trabajador gobierna las dos tablas del módulo. Antes sólo se aplicaba al resumen de
+              // abajo, así que elegir un operario en los chips dejaba arriba el día entero: se leía como si el
+              // filtro hubiera desaparecido.
+              rows={displayedRows}
               date={unifiedDate}
               currentUserId={currentUserId}
               isAdmin={isAdmin}

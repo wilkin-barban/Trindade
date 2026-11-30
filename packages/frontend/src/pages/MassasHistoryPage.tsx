@@ -181,6 +181,7 @@ export function MassasHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [sendingLaunchIds, setSendingLaunchIds] = useState<number[]>([]);
 
   // Individual editing / deleting state for today
   const [editingLaunchId, setEditingLaunchId] = useState<number | null>(null);
@@ -402,8 +403,22 @@ export function MassasHistoryPage() {
           payloads: trip.payloads,
           callbackPath: trip.callbackPath,
         });
-      } catch {
+      } catch (error) {
         setSyncAwaiting(null);
+        // El servidor reclama el despacho una sola vez. Sus dos rechazos no son «no se pudo»: son «ya está en el
+        // ERP» y «otro dispositivo lo está enviando». Decirlo con la frase genérica dejaba al operario sin saber
+        // si debía reintentar, que es justo lo que produjo el asiento duplicado del 30/11.
+        const code = error instanceof ApiClientError ? error.code : undefined;
+        if (code === 'AERO_BRIDGE_ALREADY_SENT' || code === 'AERO_BRIDGE_IN_FLIGHT') {
+          setNotice({
+            type: 'error',
+            message:
+              code === 'AERO_BRIDGE_ALREADY_SENT'
+                ? t('massas.aero.alreadySent')
+                : t('massas.aero.inFlight'),
+          });
+          return;
+        }
         setNotice({ type: 'error', message: t('massas.aero.vaultTicketError') });
         void postAeroAuditEvent({
           event: 'launch_sync',
@@ -458,6 +473,10 @@ export function MassasHistoryPage() {
         return;
       }
       if (aeroCannotReachInternet()) return;
+      // Mientras el viaje no vuelve, la fila no se ofrece otra vez en esta pestaña: el botón deshabilitado es la
+      // mitad visible de la guarda del servidor.
+      if (row.launchIds.some((id) => sendingLaunchIds.includes(id))) return;
+      setSendingLaunchIds((current) => [...current, ...row.launchIds]);
       const item = pendingLaunchQueueItem({
         productCode: row.productCode,
         productName: row.productName,
@@ -469,7 +488,7 @@ export function MassasHistoryPage() {
       writeAeroQueue(queue);
       void triggerAeroSync(queue);
     },
-    [aeroCannotReachInternet, aeroSettings, date, t, triggerAeroSync],
+    [aeroCannotReachInternet, aeroSettings, date, sendingLaunchIds, t, triggerAeroSync],
   );
 
   const retryFailedLaunches = useCallback(() => {

@@ -192,6 +192,13 @@ class ReportsRepository @Inject constructor(
             ?.body()
             ?.text
 
+    /** El mismo cuerpo sin la lista de enlaces: es el que acompaña a las fotos cuando se comparten. */
+    suspend fun exportCaption(id: Int): String? =
+        runCatchingCancellable { api.exportAsCaption(id) }.getOrNull()
+            ?.takeIf { it.isSuccessful }
+            ?.body()
+            ?.text
+
     /**
      * Attaches a compressed photo.
      *

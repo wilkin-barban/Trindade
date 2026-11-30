@@ -17,9 +17,16 @@ export interface ReportSharePhoto {
   publicUrl?: string | null;
 }
 
-/** The message the plant sends for one report. */
-export async function fetchReportExportText(reportId: number): Promise<string> {
-  const data = await api.get<{ text: string }>(`/reports/${reportId}/export`);
+/**
+ * The message the plant sends for one report.
+ *
+ * `captions` pide el cuerpo sin la lista de enlaces de las fotos. Se usa cuando las imágenes viajan con el texto
+ * como pie: una lista de URLs dentro del pie hace que WhatsApp muestre una vista previa del dominio y la imagen
+ * deja de ser el mensaje, que es exactamente lo que pasaba al compartir un relatório desde el iPhone.
+ */
+export async function fetchReportExportText(reportId: number, options: { captions?: boolean } = {}): Promise<string> {
+  const suffix = options.captions ? '?captions=1' : '';
+  const data = await api.get<{ text: string }>(`/reports/${reportId}/export${suffix}`);
   return data.text;
 }
 
@@ -70,7 +77,12 @@ export async function shareReportMessage(args: {
         await navigatorLike.share(data);
         return 'shared';
       } catch (error) {
-        if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
+        const name = (error as { name?: string } | null)?.name;
+        if (name === 'AbortError') return 'cancelled';
+        // La hoja se abrió y falló después de entregar los archivos: volver a compartir el texto abre una
+        // SEGUNDA hoja y el mensaje llega partido -- la foto en una burbuja y el texto con vista previa en otra.
+        // Ante la duda no se comparte dos veces: quien llama ofrece copiar.
+        return 'uncertain';
       }
     }
   }

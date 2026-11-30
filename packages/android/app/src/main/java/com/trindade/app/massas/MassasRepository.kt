@@ -4,12 +4,15 @@ import com.trindade.app.network.CreateMassasLaunchItem
 import com.trindade.app.network.CreateMassasLaunchRequest
 import com.trindade.app.network.MassaHistoryDay
 import com.trindade.app.network.MassaIndividualLaunch
+import com.trindade.app.network.AeroDispatchClaimRequest
 import com.trindade.app.network.MassasApi
 import com.trindade.app.network.AeroMovementsStoredDay
 import com.trindade.app.contract.models.MassasReportDayView
 import com.trindade.app.network.MassasLaunchDayView
 import com.trindade.app.network.UpdateMassasLaunchRequest
 import com.trindade.app.network.runCatchingCancellable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import retrofit2.Response
@@ -79,6 +82,30 @@ open class MassasRepository @Inject constructor(
             .getOrNull()
             ?.takeIf { it.isSuccessful }
             ?.body()
+
+    /**
+     * Reclama el despacho antes de escribir en el ERP y contesta qué pasó.
+     *
+     * `AlreadySent` y `InFlight` no son fallos de red: son la respuesta del servidor a un envío que ya existe, y el
+     * operario tiene que verlas como tales en vez de reintentar.
+     */
+    open suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = withContext(Dispatchers.IO) {
+        val response = runCatchingCancellable { api.claimDispatch(AeroDispatchClaimRequest(launchIds)) }.getOrNull()
+            ?: return@withContext DispatchClaim.Unknown
+        when {
+            response.isSuccessful -> DispatchClaim.Claimed
+            response.code() == 409 -> {
+                val code = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
+                when {
+                    code.contains("AERO_BRIDGE_ALREADY_SENT") -> DispatchClaim.AlreadySent
+                    code.contains("AERO_BRIDGE_IN_FLIGHT") -> DispatchClaim.InFlight
+                    else -> DispatchClaim.Unknown
+                }
+            }
+            response.code() == 403 -> DispatchClaim.NotOwner
+            else -> DispatchClaim.Unknown
+        }
+    }
 
     open suspend fun history(): List<MassaHistoryDay>? =
         runCatchingCancellable { api.history() }
@@ -198,4 +225,13 @@ open class MassasRepository @Inject constructor(
     private companion object {
         private val errorJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
     }
+}
+
+/** Resultado de reclamar el despacho de un lanzamiento. */
+sealed interface DispatchClaim {
+    data object Claimed : DispatchClaim
+    data object AlreadySent : DispatchClaim
+    data object InFlight : DispatchClaim
+    data object NotOwner : DispatchClaim
+    data object Unknown : DispatchClaim
 }

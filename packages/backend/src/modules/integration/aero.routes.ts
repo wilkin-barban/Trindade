@@ -10,6 +10,9 @@ import {
 } from './aero.movements.service.js';
 import { movementLenses } from '../reports/receipts.service.js';
 import { aeroVaultRoutes } from './aero.vault.routes.js';
+import { AERO_BRIDGE_ERROR_CODES } from './aero.vault.schema.js';
+import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
+import { massaLaunchOwnerId } from '../massas/massas.service.js';
 
 /**
  * Integration module — Fastify plugin, registered at /api/integration/aero.
@@ -105,6 +108,59 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
       }
 
       return reply.send({ date, movements: listAeroMovements(fastify.db, date) });
+    },
+  );
+
+  /**
+   * POST /api/integration/aero/dispatch-claims
+   *
+   * Reclama el despacho de uno o más lanzamientos antes de escribirlos en el ERP.
+   *
+   * El teléfono Android escribe en Aero32 directamente, sin pasar por el puente, así que el ticket no lo cubre.
+   * Sin este paso, la guarda del servidor sólo protegería a los dos clientes que usan el puente y un envío desde
+   * el teléfono seguiría pudiendo duplicar el asiento que un Administrador manda desde la web -- que es el caso
+   * del 2026-11-30. El reclamo es el mismo: uno por lanzamiento, con vencimiento, y la respuesta dice cuál quedó
+   * fuera y por qué.
+   */
+  fastify.post(
+    '/dispatch-claims',
+    { preHandler: [fastify.authenticate] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const body = request.body as { launchIds?: unknown } | undefined;
+      const launchIds = Array.isArray(body?.launchIds)
+        ? body.launchIds.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
+        : [];
+      if (launchIds.length === 0) {
+        return reply.status(400).send(apiError('Nenhum lançamento informado', 'AERO_DISPATCH_INVALID'));
+      }
+
+      const userId = request.user!.sub;
+      const isAdmin = request.user!.role === 'Administrador';
+      const foreign = launchIds.find((launchId) => {
+        const owner = massaLaunchOwnerId(fastify.db, launchId);
+        return owner !== null && owner !== userId && !isAdmin;
+      });
+      if (foreign !== undefined) {
+        return reply
+          .status(403)
+          .send(apiError('Este lançamento pertence a outro operário', AERO_BRIDGE_ERROR_CODES.FORBIDDEN));
+      }
+
+      const outcome = claimLaunchesForDispatch(fastify.db, launchIds, userId);
+      const refusal = outcome.refused[0];
+      if (refusal) {
+        const alreadySent = refusal.reason === 'already-sent';
+        return reply
+          .status(409)
+          .send(
+            apiError(
+              alreadySent ? 'Este lançamento já está no ERP.' : 'Este lançamento já está sendo enviado por outro dispositivo.',
+              alreadySent ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT,
+            ),
+          );
+      }
+
+      return reply.status(201).send({ claimed: outcome.claimed });
     },
   );
 

@@ -218,7 +218,29 @@ interface MassasApi {
     @GET("api/integration/aero/movements")
     suspend fun storedMovements(@Query("date") date: String): Response<AeroMovementsStoredDay>
 
+    /**
+     * Reclama el lanzamiento antes de escribirlo en el ERP.
+     *
+     * El teléfono escribe directo en Aero32, así que el puente no lo cubre: sin este paso, un Administrador que
+     * envía la misma fila desde la web crea un segundo asiento, que es lo que pasó el 2026-11-30. Un `409` trae
+     * el motivo en `code`: `AERO_BRIDGE_ALREADY_SENT` o `AERO_BRIDGE_IN_FLIGHT`.
+     */
+    @POST("api/integration/aero/dispatch-claims")
+    suspend fun claimDispatch(@Body request: AeroDispatchClaimRequest): Response<AeroDispatchClaimResponse>
+
     /** Every integration event, under this operator's own identity (S19). */
     @POST("api/integration/aero/log")
     suspend fun logEvent(@Body request: AeroAuditLogRequest): Response<Unit>
 }
+
+/** El reclamo de despacho: los lanzamientos que este dispositivo va a escribir en el ERP. */
+@Serializable
+data class AeroDispatchClaimRequest(
+    @SerialName("launchIds") val launchIds: List<Int>,
+)
+
+/** Lo que el servidor concedió. Una lista vacía no ocurre: el rechazo llega como `409`. */
+@Serializable
+data class AeroDispatchClaimResponse(
+    @SerialName("claimed") val claimed: List<Int> = emptyList(),
+)

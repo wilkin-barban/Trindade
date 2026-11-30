@@ -382,6 +382,11 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(404).send({ error: 'Report not found' });
       }
 
+      // `?captions=1`: el cliente va a compartir las fotos con el texto como pie, así que el cuerpo no lleva la
+      // lista de enlaces. Sin esto WhatsApp arma una vista previa del dominio y la imagen queda suelta.
+      const query = request.query as { captions?: string } | undefined;
+      const omitPhotoLinks = query?.captions === '1';
+
       const expectedCount = fastify.db
         .prepare(
           `SELECT COUNT(*) AS count
@@ -401,7 +406,7 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(400).send({ error: 'Falta colocar as temperaturas no relatório.' });
       }
 
-      const text = generateWhatsAppText(fastify.db, reportId, publicBaseUrl);
+      const text = generateWhatsAppText(fastify.db, reportId, publicBaseUrl, { omitPhotoLinks });
 
       if (text === null) {
         return reply.status(404).send({ error: 'Report not found' });
