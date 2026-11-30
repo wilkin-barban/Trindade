@@ -389,7 +389,7 @@ class SalidaViewModel @Inject constructor(
                     // Leer el espejo no manda nada. Lo pendiente de este día sale en el mismo gesto, y sólo lo que
                     // esta cuenta puede enviar: el operario lo suyo, el Administrador lo de todos. Antes el botón
                     // decía «Sincronizar» y dejaba las bajas en «Pendente» sin avisar.
-                    val pending = day.orEmpty().filter { movement ->
+                    val pending = runCatching { repository.day(date) }.getOrDefault(_state.value.day).filter { movement ->
                         salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement))
                     }
                     if (pending.isNotEmpty()) {
