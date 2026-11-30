@@ -16,7 +16,7 @@ export const FALLBACK_UPSTREAM_APK_URL =
  * backend and is served from disk. Resolving it from this module and not from `process.cwd()` keeps the same
  * path in `tsx` (src/modules/app) and in the image (dist/modules/app), three levels below `packages/backend`.
  */
-export const LOCAL_APK_FILENAME = 'trindade-0.8.12.apk';
+export const LOCAL_APK_FILENAME = 'trindade-0.8.13.apk';
 
 /**
  * The internal build the file on disk carries.
@@ -46,7 +46,7 @@ export const LOCAL_APK_FILENAME = 'trindade-0.8.12.apk';
  * 7018 compares it, sees it went up and updates, while the public version is what tells everyone else that this
  * is a release of its own rather than another replacement of 0.7.4.
  */
-export const LOCAL_APK_BUILD_NUMBER = 8017;
+export const LOCAL_APK_BUILD_NUMBER = 8018;
 
 const LOCAL_APK_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -77,7 +77,7 @@ function localApk(): { path: string; size: number; modifiedAt: string } | null {
 }
 
 export const FALLBACK_RELEASE: LatestReleaseResponse = {
-  version: 'v0.8.12',
+  version: 'v0.8.13',
   apkUrl: TRINDADE_APK_DOWNLOAD_URL,
   apkName: 'trindade.apk',
   apkSize: null,

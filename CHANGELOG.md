@@ -14,6 +14,44 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ---
 
+## [0.8.13] — 2026-11-29
+
+### Release de correcciones de la auditoría (0.8.13, build 8018)
+
+Sólo correcciones: no hay funciones nuevas. Cada hallazgo de las tres fases de auditoría y de la segunda pasada
+Android quedó remediado con su prueba.
+
+- **Propiedad de los lanzamientos manuales (web y API)**: un operario ya no puede nombrar a otro en un lanzamiento
+  manual; sólo un Administrador puede hacerlo (`403 MASSAS_FORBIDDEN`). El puente de tickets valida los `launchIds`
+  leídos de la observación contra el dueño (`403 AERO_BRIDGE_FORBIDDEN`), con un test de contrato que falla si el
+  formato de `Trindade #id` cambia y el guard quedaría abierto en silencio.
+- **Escritura del espejo del ERP auditada**: el camino feliz de `POST /integration/aero/movements` deja auditoría con
+  usuario, cliente, fecha y asientos, y una escritura fallida ya no se reporta como éxito.
+- **«Já na tablet» en el servidor**: migración 15 con `massa_tablet_acks`, `tablet_acked` en el día y
+  `POST`/`DELETE /massas-launch/:id/tablet-ack` con dueño o Administrador; un día cerrado responde 409. Web y Android
+  leen y escriben el ack del servidor en vez de guardarlo en el dispositivo.
+- **Cola del ERP por cuenta**: `AeroQueueItem.ownerUserId`; el drenaje automático y `retryPendingLaunches` saltean
+  los items de otra cuenta en vez de enviarlos a nombre del operario equivocado.
+- **Massas y espejo**: la web descarta una respuesta vieja del espejo (token de secuencia) y no deja que un asiento de
+  otro día se lea como el día en curso (`other_day=N` en la auditoría); Android ignora un `catch` que antes dibujaba
+  un snapshot fantasma.
+- **Estoque**: contar ayer es sólo lectura (`409 STOCK_HISTORY_FROZEN`) y una fecha futura se rechaza
+  (`400 STOCK_FUTURE_DATE`); `boxes_added` es entero positivo; las claves i18n de auditoría y sus filtros existen.
+- **Contrato y permisos**: 409 declarado en OpenAPI para `PUT`/`DELETE /massas-launch/:id`; el Administrador puede
+  subir y borrar una foto suelta de un movimiento ajeno, como ya podía con el movimiento entero.
+- **Relatório Android**: cargar otro informe limpia las fotos pendientes (la evidencia de un turno ya no se sube al
+  informe de otro) y las fotos que el servidor no aceptó se informan en pantalla en vez de darse por enviadas.
+  Copiar una foto de la galería corre fuera del hilo principal, los temporales se borran al comprimir, una foto
+  ilegible responde con mensaje, el texto de export y el error del ERP se limpian al cambiar de informe, la pantalla
+  sobrevive una rotación y las miniaturas se decodifican muestreadas (`inSampleSize`), que era obligatorio porque el
+  backend sirve el original de hasta 5 MB.
+- **Pruebas**: el test de arranque con instalación existente deja que el sistema elija el puerto y espera la línea
+  real de `listen` con 30 s de plazo, en lugar de elegir un número por pid y esperar 2,5 s: fallaba con `0 !== 200`
+  bajo la suite completa y pasaba aislado.
+- **CI**: el generador de OpenAPI se baja del espejo de Google con caché (los 429 de Maven Central teñían la lane de
+  Android), Robolectric apunta al mismo espejo, y la release consulta el binario en VirusTotal por hash, sin subirlo y
+  sin bloquear la publicación.
+
 ## [0.8.12] — 2026-11-27
 
 ### Compartir fotos por WhatsApp, selector dual cámara/galería y paridad UI en Android (0.8.12, build 8017)
