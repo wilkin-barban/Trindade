@@ -378,6 +378,27 @@ class AuthRepository @Inject constructor(
     fun sessionUsername(): String? = tokenStore.username()
 
     /**
+     * Completa la identidad de una sesión guardada antes de que la app la registrara.
+     *
+     * El nombre se escribe al iniciar sesión y viaja con el par de tokens; una sesión guardada por una versión
+     * anterior no lo tiene, porque el `refresh` no lo recibe del servidor. Sin él, la pantalla no puede saber qué
+     * movimientos son de esta cuenta y esconde «Reenviar» en los propios: el operario ve su baja pendiente y no
+     * tiene cómo mandarla. Se resuelve una sola vez, contra el servidor, que es quien tiene la verdad.
+     *
+     * Devuelve `true` cuando hay identidad disponible al terminar, sea porque ya estaba o porque se recuperó.
+     */
+    suspend fun hydrateSessionIdentity(): Boolean {
+        if (tokenStore.username() != null && tokenStore.role() != null) return true
+        if (!hasSession()) return false
+        val response = runCatchingCancellable { api.me() }.getOrNull() ?: return false
+        val body = response.body() ?: return false
+        if (!response.isSuccessful) return false
+        tokenStore.saveUsername(body.user.username)
+        tokenStore.saveRole(body.user.role)
+        return true
+    }
+
+    /**
      * Requests worker self-registration pending administrator approval.
      *
      * This endpoint is public and grants no session, tokens, or immediate access.

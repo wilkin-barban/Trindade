@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import type { CategoryType } from '../components/reports/CategorySection';
+import { saoPauloToday } from '../lib/date.js';
 
 /**
  * What the edit screen sends when it saves.
@@ -60,10 +61,11 @@ function photoFile(name: string) {
 const REPORT = {
   id: 7,
   turno: 'tarde' as const,
-  report_date: '2026-05-04',
+  // Hoy en la planta: las fotos se adjuntan dentro del día del reporte, y el fixture tiene que poder tocarlas.
+  report_date: saoPauloToday(),
   notes: '',
-  created_at: '2026-05-04 12:00:00',
-  updated_at: '2026-05-04 12:00:00',
+  created_at: `${saoPauloToday()} 12:00:00`,
+  updated_at: `${saoPauloToday()} 12:00:00`,
   items: [
     { task_id: 1, checked: true, task_type: 'check' },
     { task_id: 2, checked: false, task_type: 'check' },

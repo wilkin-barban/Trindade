@@ -373,9 +373,11 @@ class FakeReportsApi(
         fun createdReport(id: Int = 42) = ReportResponseReport(
             id = id,
             turno = ReportResponseReport.Turno.entries.first { it.value == DEFAULT_TURNO },
-            reportDate = "2026-09-18",
+            // Hoy en la planta: las fotos se adjuntan dentro del día del reporte, y un fixture fijo deja la
+            // sección fuera de la pantalla por una razón que el test no está probando.
+            reportDate = com.trindade.app.loading.saoPauloToday(),
             notes = null,
-            createdAt = "2026-09-18T10:00:00Z",
+            createdAt = "${com.trindade.app.loading.saoPauloToday()}T10:00:00Z",
             user = ReportListItemUser(id = 1, displayName = "admin"),
             updatedAt = "2026-09-18T10:00:00Z",
             items = emptyList<ReportDetailItemsInner>(),

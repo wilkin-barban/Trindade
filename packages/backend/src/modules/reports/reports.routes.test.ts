@@ -1067,7 +1067,7 @@ describe('Reports Routes', () => {
     assert.strictEqual(res.statusCode, 409);
   });
 
-  it('POST /:id/photos blocks upload when edit window expired (403)', async () => {
+  it('POST /:id/photos refuses a photo on a report of another day (409)', async () => {
     // Two days back, not two hours: see the note on the PATCH block above.
     db.prepare(
       `INSERT INTO reports (id, user_id, turno, report_date, notes, created_at)
@@ -1086,9 +1086,13 @@ describe('Reports Routes', () => {
       payload: body,
     });
 
-    assert.strictEqual(res.statusCode, 403);
+    assert.strictEqual(res.statusCode, 409);
     const result = JSON.parse(res.body);
-    assert.ok(result.error.includes('somente leitura'), `Expected edit window error, got: ${result.error}`);
+    assert.ok(result.error.includes('outro dia'), `Expected the day rule, got: ${result.error}`);
+    const count = db.prepare('SELECT COUNT(*) AS total FROM report_photos WHERE report_id = 996').get() as {
+      total: number;
+    };
+    assert.strictEqual(count.total, 0);
   });
 
   it('GET /:id/photos returns photos for a report', async () => {
@@ -1236,7 +1240,7 @@ describe('Reports Routes', () => {
     assert.strictEqual(JSON.parse(listRes.body).photos.length, 0);
   });
 
-  it('DELETE /photos/:photoId blocks deletion when edit window expired (403)', async () => {
+  it('DELETE /photos/:photoId refuses to delete on a report of another day (409)', async () => {
     // Two days back, not two hours: see the note on the PATCH block above.
     db.prepare(
       `INSERT INTO reports (id, user_id, turno, report_date, notes, created_at)
@@ -1253,9 +1257,13 @@ describe('Reports Routes', () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
-    assert.strictEqual(res.statusCode, 403);
+    assert.strictEqual(res.statusCode, 409);
     const result = JSON.parse(res.body);
-    assert.ok(result.error.includes('somente leitura'), `Expected edit window error, got: ${result.error}`);
+    assert.ok(result.error.includes('outro dia'), `Expected the day rule, got: ${result.error}`);
+    const still = db.prepare('SELECT COUNT(*) AS total FROM report_photos WHERE id = 997').get() as {
+      total: number;
+    };
+    assert.strictEqual(still.total, 1);
   });
 
   it('GET /history filters reports and returns server permission flags', async () => {

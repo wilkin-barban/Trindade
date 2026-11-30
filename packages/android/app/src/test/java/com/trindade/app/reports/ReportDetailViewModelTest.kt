@@ -534,12 +534,12 @@ class ReportDetailViewModelTest {
 
         model.load(REPORT_ID)
         // The fake report is the 18th; the device's today is whatever day the suite runs on.
-        assertEquals(listOf("2026-09-18"), source.dates)
+        assertEquals(listOf(com.trindade.app.loading.saoPauloToday()), source.dates)
         assertEquals(listOf("Ana Paula"), model.state.value.massasDay?.operators?.map { it.displayName })
 
         model.onScreenResumed()
 
-        assertEquals(listOf("2026-09-18", "2026-09-18"), source.dates)
+        assertEquals(listOf(com.trindade.app.loading.saoPauloToday(), com.trindade.app.loading.saoPauloToday()), source.dates)
         assertEquals(
             listOf("Ana Paula", "Beto Souza"),
             model.state.value.massasDay?.operators?.map { it.displayName },
@@ -568,7 +568,7 @@ class ReportDetailViewModelTest {
 
         model.onScreenResumed()
 
-        assertEquals(listOf("2026-09-18", "2026-09-18"), source.dates)
+        assertEquals(listOf(com.trindade.app.loading.saoPauloToday(), com.trindade.app.loading.saoPauloToday()), source.dates)
         assertEquals(
             listOf("Ana Paula"),
             model.state.value.massasDay?.operators?.map { it.displayName },

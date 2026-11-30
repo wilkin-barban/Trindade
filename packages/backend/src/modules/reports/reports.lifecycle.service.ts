@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import type { HistoryQuery, HistoryPagination, ReportListItem, ReportPhoto } from './reports.schema.js';
 import { projectHistoryPermissions, type HistoryActor, parseSqliteDate } from '../history-permissions.js';
 import { GUEST_USERNAME } from '../../guest-user.js';
+import { getSaoPauloDateString } from '../../utils/date.js';
 
 interface ReportRow {
   id: number;
@@ -63,9 +64,8 @@ export function savePhoto(
   mimeType: string,
   actor: HistoryActor
 ): ReportPhoto {
-  const permissions = getReportPermissions(db, reportId, actor);
-  if (!permissions?.canEdit) {
-    throw Object.assign(new Error('Registro somente leitura. Fotos só podem ser alteradas pelo criador no dia atual ou no dia anterior.'), { status: 403 });
+  if (!canManageReportPhotosToday(db, reportId)) {
+    throw Object.assign(new Error('Registro de outro dia: fotos só podem ser alteradas no dia do registro.'), { status: 409 });
   }
 
   const currentCount = countPhotosByReport(db, reportId);
@@ -146,9 +146,8 @@ export function deletePhoto(
   const photo = getPhotoById(db, photoId);
   if (!photo) return null;
 
-  const permissions = getReportPermissions(db, photo.report_id, actor);
-  if (!permissions?.canEdit) {
-    return { error: 'Registro somente leitura. Fotos só podem ser alteradas pelo criador no dia atual ou no dia anterior.', status: 403 };
+  if (!canManageReportPhotosToday(db, photo.report_id)) {
+    return { error: 'Registro de outro dia: fotos só podem ser alteradas no dia do registro.', status: 409 };
   }
 
   db.prepare('DELETE FROM report_photos WHERE id = ?').run(photoId);
@@ -171,6 +170,21 @@ export function getReportPermissions(db: Database.Database, reportId: number, ac
     { ...report, erase_day_date: report.report_date },
     'sao-paulo-current-and-previous-day'
   );
+}
+
+/**
+ * Si las fotos de este reporte se pueden tocar hoy.
+ *
+ * La foto es del turno, no de la cuenta: cualquiera que esté en la planta documenta un reporte del día, lo haya
+ * escrito o no, y también corrige lo que se cargó mal. Lo que no se mueve es el día -- el pasado es de sólo
+ * lectura -- porque la evidencia de ayer ya se leyó y se firmó. La edición del formulario conserva su propia
+ * ventana y su regla de propiedad: esto vale sólo para la evidencia fotográfica.
+ */
+export function canManageReportPhotosToday(db: Database.Database, reportId: number): boolean {
+  const row = db.prepare('SELECT report_date FROM reports WHERE id = ?').get(reportId) as
+    | { report_date: string }
+    | undefined;
+  return row?.report_date === getSaoPauloDateString();
 }
 
 export function isReportReadOnly(db: Database.Database, reportId: number, actor: HistoryActor): boolean {

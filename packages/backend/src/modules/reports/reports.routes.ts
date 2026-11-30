@@ -509,9 +509,11 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(404).send({ error: 'Photo not found' });
       }
 
-      // Enforce edit-window
-      if (lifecycle.isReportReadOnly(fastify.db, photo.report_id, request.user!)) {
-        return reply.status(403).send({ error: 'Registro somente leitura. Fotos só podem ser alteradas pelo criador no dia atual ou no dia anterior.' });
+      // La evidencia es del turno: cualquier cuenta con sesión sube la foto de un reporte de hoy. El día del
+      // registro es el único límite -- el pasado se leyó y se firmó -- y la edición del formulario conserva su
+      // propia ventana de propiedad.
+      if (!lifecycle.canManageReportPhotosToday(fastify.db, photo.report_id)) {
+        return reply.status(409).send({ error: 'Registro de outro dia: fotos só podem ser alteradas no dia do registro.' });
       }
 
       const filePath = join(photosDir, photo.file_path);
@@ -564,9 +566,11 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(404).send({ error: 'Report not found' });
       }
 
-      // Enforce edit-window
-      if (lifecycle.isReportReadOnly(fastify.db, reportId, request.user!)) {
-        return reply.status(403).send({ error: 'Registro somente leitura. Fotos só podem ser alteradas pelo criador no dia atual ou no dia anterior.' });
+      // La evidencia es del turno: cualquier cuenta con sesión sube la foto de un reporte de hoy. El día del
+      // registro es el único límite -- el pasado se leyó y se firmó -- y la edición del formulario conserva su
+      // propia ventana de propiedad.
+      if (!lifecycle.canManageReportPhotosToday(fastify.db, reportId)) {
+        return reply.status(409).send({ error: 'Registro de outro dia: fotos só podem ser alteradas no dia do registro.' });
       }
 
       // Parse multipart file

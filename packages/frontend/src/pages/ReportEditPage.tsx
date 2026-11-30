@@ -56,6 +56,8 @@ const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
 // would turn a photo the server accepts into an "invalid format" the operator cannot explain.
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 
+import { saoPauloToday } from '../lib/date.js';
+
 function isEditWindowExpired(reportDate: string): boolean {
   const now = new Date();
   const formatter = new Intl.DateTimeFormat('en-US', {
@@ -105,6 +107,7 @@ export function ReportEditPage() {
   const [actionMessage, setActionMessage] = useState('');
   const [actionTitle, setActionTitle] = useState('');
   const [readOnly, setReadOnly] = useState(false);
+  const [canManagePhotos, setCanManagePhotos] = useState(false);
 
   // Photo state
   const [photos, setPhotos] = useState<ReportPhoto[]>([]);
@@ -157,6 +160,8 @@ export function ReportEditPage() {
         setPhotos(photosData.photos);
 
         setReadOnly(r.readOnly ?? !r.canEdit);
+        // Día del reporte contra hoy en la planta: es lo que decide si la evidencia se puede tocar.
+        setCanManagePhotos(r.report_date === saoPauloToday());
 
         // Parse report data into FormState
         const items: Record<number, boolean> = {};
@@ -573,7 +578,9 @@ export function ReportEditPage() {
               <p className="text-sm text-gray-400 mb-3">{t('reports.photosEmpty')}</p>
             )}
 
-            {!readOnly && (
+            {/* Las fotos son del turno: cualquier cuenta con sesión documenta un reporte de hoy, lo haya escrito
+                o no. La ventana de edición del formulario no manda acá, y el pasado queda cerrado. */}
+            {canManagePhotos && (
               <div className="space-y-3">
                 <p className="text-sm text-gray-500">
                   {t('reports.photoHelp', { count: photos.length + pendingPhotos.length, max: MAX_PHOTOS })}

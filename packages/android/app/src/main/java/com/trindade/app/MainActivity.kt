@@ -358,9 +358,16 @@ class MainActivity : ComponentActivity() {
                     // panel lo consume una sola vez.
                     var adminRequestedSection by remember { mutableStateOf<com.trindade.app.admin.AdminSection?>(null) }
                     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-                    val role = remember(signedIn) { authRepository.sessionRole() }
+                    // Una sesión guardada por una versión anterior no trae nombre ni rol: sin ellos la pantalla
+                    // no sabe qué bajas son de esta cuenta y esconde «Reenviar» en las propias. Se completa una
+                    // vez contra el servidor y se vuelve a leer lo que quedó guardado.
+                    var identityVersion by rememberSaveable { mutableStateOf(0) }
+                    LaunchedEffect(signedIn) {
+                        if (signedIn && authRepository.hydrateSessionIdentity()) identityVersion += 1
+                    }
+                    val role = remember(signedIn, identityVersion) { authRepository.sessionRole() }
                     // El nombre viaja al ERP en cada documento: se guarda con la sesión, como el rol.
-                    val sessionUsername = remember(signedIn) { authRepository.sessionUsername() }
+                    val sessionUsername = remember(signedIn, identityVersion) { authRepository.sessionUsername() }
                     val sessionKey = remember(signedIn) { authRepository.sessionGeneration.toString() }
                     val sessionScope = rememberCoroutineScope()
                     val lifecycleOwner = LocalLifecycleOwner.current

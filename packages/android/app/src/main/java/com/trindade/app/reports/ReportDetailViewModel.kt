@@ -73,8 +73,17 @@ class ReportDetailViewModel @Inject constructor(
         /** Whether an ERP sync via bridge is currently in progress. */
         val isSyncingErp: Boolean = false,
     ) {
-        /** Five is the server's limit, and the add action is withheld rather than refused at the door. */
-        val canAddPhoto: Boolean get() = !uploadingPhoto && photos.size < MAX_PHOTOS
+        /**
+         * Cinco es el límite del servidor, y la acción se esconde en vez de dejar que la rechacen.
+         *
+         * Las fotos son del turno: cualquier cuenta con sesión documenta un reporte de hoy, lo haya escrito o no.
+         * El día del reporte es el único límite -- la evidencia de ayer ya se leyó -- así que la cámara no se
+         * ofrece donde el servidor va a contestar 409.
+         */
+        val canAddPhoto: Boolean
+            get() = !uploadingPhoto &&
+                photos.size < MAX_PHOTOS &&
+                report?.reportDate == com.trindade.app.loading.saoPauloToday()
     }
 
     private val _state = MutableStateFlow(UiState())

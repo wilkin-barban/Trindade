@@ -170,7 +170,9 @@ fun ReportEditScreen(
         )
 
         // Las fotos que el reporte va a llevar: la edición las pide igual que la creación.
-        if (!state.readOnly) {
+        // Las fotos no siguen la ventana de edición del formulario: cualquier cuenta con sesión documenta un
+        // reporte de hoy, y el pasado queda cerrado. La barra de guardado sí sigue siendo del dueño.
+        if (state.canManagePhotos) {
             ReportPhotosSection(
                 pendingCount = state.pendingPhotos.size,
                 onAddPhotos = onAddPhotos,

@@ -103,6 +103,14 @@ class ReportEditViewModel @Inject constructor(
          */
         val readOnly: Boolean get() = report?.isReadOnly() ?: true
 
+        /**
+         * Si las fotos de este reporte se pueden tocar: cualquier cuenta con sesión, sólo el día del reporte.
+         *
+         * La ventana de edición del formulario no manda acá: un compañero documenta el turno aunque el informe lo
+         * haya escrito otro, y el pasado queda cerrado porque esa evidencia ya se leyó.
+         */
+        val canManagePhotos: Boolean get() = report?.reportDate == com.trindade.app.loading.saoPauloToday()
+
         val ready: Boolean
             get() = !loading && report != null && categories.isNotEmpty() && offers != null && turno != null
 
