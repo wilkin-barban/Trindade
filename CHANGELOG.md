@@ -31,6 +31,17 @@ que los teléfonos instalados vean la actualización.
   sección de fotos detrás de `readOnly`/`canEdit`, que sigue gobernando el formulario
   (`reports.routes.ts`, `reports.lifecycle.service.ts`, `ReportDetailViewModel`, `ReportEditViewModel`,
   `ReportEditPage`).
+- **Un lanzamiento no se despacha dos veces.** Migración 16 con `massa_launch_dispatches`: el despacho se reclama
+  una vez por fila, con vencimiento, y un lanzamiento que ya tiene `ent_lan` se rechaza como enviado. El puente
+  responde `409 AERO_BRIDGE_ALREADY_SENT` / `AERO_BRIDGE_IN_FLIGHT`, y Android reclama antes de escribir directo en
+  el ERP (`POST /api/integration/aero/dispatch-claims`), que era el camino que quedaba abierto entre un teléfono y
+  la web. La causa fue medida: el lanzamiento 274 entró dos veces el 2026-11-30, a las 17:39 desde el teléfono de
+  su dueño y a las 21:03 desde la web de un Administrador, con `200` las dos.
+- **El filtro por trabajador del histórico de Masas gobierna todo el módulo.** Los chips se aplicaban sólo a la
+  sección de abajo; la tabla «Produção do dia» mostraba el día entero aunque se eligiera un operario.
+- **El relatório se comparte como foto con el texto de pie.** El cuerpo del share pide `?captions=1` para no llevar
+  la lista de enlaces de las fotos —era la que hacía que WhatsApp mostrara una vista previa del dominio— y un share
+  que falla después de abrir la hoja ya no cae en un segundo share del texto, que partía el mensaje en dos burbujas.
 - **«Sincronizar» en el Histórico de Salida ahora manda lo pendiente.** Antes sólo leía el espejo del ERP: el botón
   decía sincronizar y las bajas quedaban en «Pendente» sin aviso. Ahora lee el espejo y además reenvía las bajas que
   esa cuenta puede reenviar, informando cuántas salieron y cuántas quedaron (`SalidaViewModel.syncSalidaDay`).

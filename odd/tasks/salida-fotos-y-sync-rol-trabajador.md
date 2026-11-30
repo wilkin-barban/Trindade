@@ -31,3 +31,8 @@ Base `f1651b18` (tag `v0.8.13` = `10789147`, build 8018). Reemplazo interno del 
 - L4 (usuario): «Vamos con T5 y T6». Cerradas en `ae91aa0a`: identidad de sesión hidratada desde
   `GET /api/auth/me` y fotos de Relatório regidas por el día del reporte (cualquier cuenta, hoy; otro día 409).
   Suites: backend 1023/1023, Android `reports` 231, frontend unit 336. Queda T7: el APK 8019.
+- L5 (usuario): «Remedia los dos problemas en las dos aplicaciones, no crees nueva release, deja el build de la apk
+  para el final» y, en el mismo pase, la foto del Relatório que llegaba partida. Cerrado en `4b066c27` y
+  `078e2484`: reclamo de despacho (migración 16) para el puente y para Android, filtro por trabajador aplicado a
+  las dos tablas, y caption del relatório sin la lista de enlaces. Suites: backend 1028, Android massas+reports 397,
+  frontend 336+783. Queda el APK de reemplazo para el final de la tanda.
