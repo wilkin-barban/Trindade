@@ -340,6 +340,9 @@ jobs:
           printf 'The packaged version matches the release: %s (versionCode %s).\n' "$VERSION_NAME" "$VERSION_CODE"
 
       - name: Prefer the production binary committed with the tag
+        # Sólo en un push de tag. Un reemplazo manual existe justamente porque el binario commiteado es el
+        # anterior: preferirlo ahí sería abortar el único caso para el que se pidió compilar.
+        if: github.event_name == 'push'
         # A publish re-run rebuilds the APK, and a signed APK is not byte-stable: the signature carries a
         # timestamp, so the same commit produces a different file. Clobbering the release with it replaces
         # the binary production serves -- the one /api/app/latest-release announces and every install
