@@ -1,0 +1,140 @@
+name: VirusTotal scan
+
+# Ask VirusTotal about an APK that is already published, and hand it over when the hash is unknown.
+#
+# This exists because the release binary is built and signed by `android-release.yml`, which only has time to
+# upload and wait for an analysis that finishes inside its budget. Everything else -- the build published before
+# this step existed, or one whose analysis outlived the step -- is answered here, on demand, without rebuilding
+# anything and without a human handling the key.
+#
+# The APK is already a public GitHub release asset, so the upload does not expose anything a download of the tag
+# does not. The key never leaves the runner: it is read from the repository secret into an environment variable
+# and never printed.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag whose APK is scanned, for example v0.8.13'
+        required: true
+        type: string
+      upload:
+        description: 'Upload the APK when VirusTotal does not know its hash'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+      TAG: ${{ inputs.tag }}
+      ALLOW_UPLOAD: ${{ inputs.upload }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Download the published APK
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          gh release download "$TAG" --repo "$REPOSITORY" --pattern '*.apk' --dir apk
+          apk="$(find apk -name '*.apk' -type f | head -1)"
+          [[ -n "$apk" ]] || { echo "::error::The release $TAG carries no APK"; exit 1; }
+          printf 'APK=%s\n' "$apk" >> "$GITHUB_ENV"
+          sha256sum "$apk"
+
+      - name: Look the hash up, and upload only when it is unknown
+        run: |
+          set -euo pipefail
+          digest="$(sha256sum "$APK" | awk '{print $1}')"
+          summary() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
+          summary '### VirusTotal' '' "- Release: \`$TAG\`" "- SHA-256: \`$digest\`"
+
+          if [[ -z "${VT_KEY:-}" ]]; then
+            summary '- Estado: **sin consultar** — falta el secreto `VIRUSTOTAL_API_KEY`.'
+            printf 'VIRUSTOTAL_API_KEY is not configured; nothing was asked and nothing was uploaded.\n'
+            exit 0
+          fi
+
+          body="$(mktemp)"
+          report() {
+            local stats="$1"
+            local malicious suspicious
+            malicious="$(printf '%s' "$stats" | sed -n 's/.*malicious=\([0-9]*\).*/\1/p')"
+            suspicious="$(printf '%s' "$stats" | sed -n 's/.*suspicious=\([0-9]*\).*/\1/p')"
+            summary "- Motores: \`$stats\`"
+            printf 'VirusTotal: %s\n' "$stats"
+            if (( ${malicious:-0} + ${suspicious:-0} > 0 )); then
+              printf '::warning title=VirusTotal::El binario tiene %s detecciones (malicious=%s suspicious=%s). Revisar antes de distribuir.\n' \
+                "$(( ${malicious:-0} + ${suspicious:-0} ))" "${malicious:-0}" "${suspicious:-0}"
+            fi
+          }
+
+          status="$(curl -sS --connect-timeout 10 --max-time 30 -o "$body" -w '%{http_code}' \
+            -H "x-apikey: $VT_KEY" \
+            "https://www.virustotal.com/api/v3/files/$digest" || true)"
+
+          if [[ "$status" == "200" ]]; then
+            stats="$(jq -r '.data.attributes.last_analysis_stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body" 2>/dev/null || true)"
+            checked="$(jq -r '.data.attributes.last_analysis_date // empty' "$body" 2>/dev/null || true)"
+            if [[ -z "$stats" ]]; then
+              summary '- Estado: **respuesta ilegible** — 200 sin el JSON esperado.'
+              exit 0
+            fi
+            summary '- Estado: **conocido por VirusTotal**'
+            [[ -n "$checked" ]] && summary "- Último análisis: \`$checked\` (epoch)"
+            report "$stats"
+            rm -f "$body"
+            exit 0
+          fi
+
+          if [[ "$status" != "404" ]]; then
+            summary "- Estado: **consulta fallida** (HTTP \`$status\`)."
+            printf 'The lookup answered HTTP %s.\n' "$status"
+            exit 0
+          fi
+
+          if [[ "$ALLOW_UPLOAD" != "true" ]]; then
+            summary '- Estado: **sin reporte** — el hash no está en el corpus y la subida está desactivada.'
+            exit 0
+          fi
+
+          upload="$(mktemp)"
+          upload_status="$(curl -sS --connect-timeout 10 --max-time 300 -o "$upload" -w '%{http_code}' \
+            -H "x-apikey: $VT_KEY" \
+            -F "file=@$APK" \
+            "https://www.virustotal.com/api/v3/files" || true)"
+          if [[ "$upload_status" != "200" ]]; then
+            summary "- Estado: **envío fallido** (HTTP \`$upload_status\`)."
+            printf 'The upload answered HTTP %s.\n' "$upload_status"
+            exit 0
+          fi
+          analysis="$(jq -r '.data.id // empty' "$upload" 2>/dev/null || true)"
+          rm -f "$upload"
+          if [[ -z "$analysis" ]]; then
+            summary '- Estado: **envío sin identificador** — 200 sin el id de análisis.'
+            exit 0
+          fi
+          summary '- Estado: **sin reporte previo — se subió**; esperando el análisis.'
+
+          for _ in $(seq 1 28); do
+            sleep 15
+            if curl -sS --connect-timeout 10 --max-time 30 -o "$body" -H "x-apikey: $VT_KEY" \
+                 "https://www.virustotal.com/api/v3/analyses/$analysis" 2>/dev/null \
+               && [[ "$(jq -r '.data.attributes.status // empty' "$body" 2>/dev/null)" == "completed" ]]; then
+              stats="$(jq -r '.data.attributes.stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body" 2>/dev/null || true)"
+              if [[ -n "$stats" ]]; then
+                summary '- Estado: **analizado**' "- Análisis: https://www.virustotal.com/gui/file/$digest"
+                report "$stats"
+                rm -f "$body"
+                exit 0
+              fi
+            fi
+          done
+
+          summary '- Estado: **análisis en curso** — el veredicto quedará disponible por hash en una próxima corrida.'
+          rm -f "$body"

@@ -437,9 +437,10 @@ jobs:
           cat "$(basename "${apks[0]}").sha256"
 
       - name: Check the release binary against VirusTotal
-        # A lookup by SHA-256, never an upload. Anything posted to VirusTotal becomes downloadable by the
-        # whole community and its paying customers, and this binary is the plant's own: the check answers
-        # "is this exact file already known, and what did the engines say" without handing it over.
+        # First a lookup by SHA-256, and an upload only when the hash is unknown. The binary already ships as
+        # a public GitHub release asset, so handing it to VirusTotal exposes nothing that a download of the
+        # tag does not; what it buys is a verdict nobody has to remember to ask for. A build that was never
+        # uploaded still gets its answer from the lookup alone, and nothing here can stop the release.
         #
         # It does not gate the release. VirusTotal's own documentation says a missing report or zero
         # detections is not a guarantee of safety, and a false positive stopping the pipeline would leave
@@ -496,9 +497,56 @@ jobs:
               fi
               ;;
             404)
-              summary '- Estado: **sin reporte** — este binario no está en el corpus de VirusTotal.' \
-                      '- No se subió: un APK enviado a VirusTotal queda descargable por la comunidad.'
-              printf 'The release binary has no VirusTotal report yet, and it was not uploaded.\n'
+              upload="$(mktemp)"
+              upload_status="$(curl -sS --connect-timeout 10 --max-time 300 -o "$upload" -w '%{http_code}' \
+                -H "x-apikey: $VT_KEY" \
+                -F "file=@${apks[0]}" \
+                "https://www.virustotal.com/api/v3/files" || true)"
+              if [[ "$upload_status" != "200" ]]; then
+                summary "- Estado: **envío fallido** (HTTP \`$upload_status\`) — el binario no está en el corpus y no se pudo subir." \
+                        '- No bloquea la publicación.'
+                printf 'The VirusTotal upload answered HTTP %s; the release continues without a verdict.\n' "$upload_status"
+                rm -f "$upload" "$body"
+                exit 0
+              fi
+              analysis="$(jq -r '.data.id // empty' "$upload" 2>/dev/null || true)"
+              rm -f "$upload"
+              if [[ -z "$analysis" ]]; then
+                summary '- Estado: **envío sin identificador** — VirusTotal contestó 200 sin el id de análisis.' \
+                        '- No bloquea la publicación.'
+                printf 'The upload answered 200 without an analysis id; the release continues.\n'
+                rm -f "$body"
+                exit 0
+              fi
+              # El análisis tarda entre segundos y minutos. El tope es duro: 16 esperas de 15 s, y si no termina
+              # el veredicto queda disponible por hash para la próxima corrida, que es lo que informa el resumen.
+              verdict=""
+              for _ in $(seq 1 16); do
+                sleep 15
+                if curl -sS --connect-timeout 10 --max-time 30 -o "$body" -H "x-apikey: $VT_KEY" \
+                     "https://www.virustotal.com/api/v3/analyses/$analysis" 2>/dev/null \
+                   && [[ "$(jq -r '.data.attributes.status // empty' "$body" 2>/dev/null)" == "completed" ]]; then
+                  verdict="$(jq -r '.data.attributes.stats // {} | "malicious=\(.malicious // 0) suspicious=\(.suspicious // 0) undetected=\(.undetected // 0) harmless=\(.harmless // 0)"' "$body" 2>/dev/null || true)"
+                  break
+                fi
+              done
+              if [[ -z "$verdict" ]]; then
+                summary '- Estado: **análisis en curso** — el binario se envió; el veredicto queda disponible por hash.' \
+                        '- No bloquea la publicación.'
+                printf 'The analysis did not finish within the step budget; the release continues.\n'
+                rm -f "$body"
+                exit 0
+              fi
+              verdict_malicious="$(printf '%s' "$verdict" | sed -n 's/.*malicious=\([0-9]*\).*/\1/p')"
+              verdict_suspicious="$(printf '%s' "$verdict" | sed -n 's/.*suspicious=\([0-9]*\).*/\1/p')"
+              summary '- Estado: **sin reporte previo — se subió y se analizó**' "- Motores: \`$verdict\`" \
+                      '- El APK ya es público en la release de GitHub, así que el envío no lo expone más.'
+              printf 'The release binary was uploaded to VirusTotal and analysed: %s\n' "$verdict"
+              if (( ${verdict_malicious:-0} + ${verdict_suspicious:-0} > 0 )); then
+                printf '::warning title=VirusTotal::El binario tiene %s detecciones (malicious=%s suspicious=%s). Revisar antes de distribuir.\n' \
+                  "$(( ${verdict_malicious:-0} + ${verdict_suspicious:-0} ))" "${verdict_malicious:-0}" "${verdict_suspicious:-0}"
+              fi
+              rm -f "$body"
               ;;
             *)
               summary "- Estado: **consulta fallida** (HTTP \`$status\`). No bloquea la publicación."
