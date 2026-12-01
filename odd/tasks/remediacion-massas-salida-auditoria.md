@@ -25,8 +25,19 @@ Base `a00d8749`. Sólo correcciones: no hay release nueva ni cambio de `versionN
 - T11 · S2(5) · Web: el botón de la fila vuelve a habilitarse y dice qué pasó (arreglo de `sendingLaunchIds`). Commit.
 - T12 · S5 · Android: `notice` y `erpError` no se pisan; el fallo de conexión se narra como lo que es. Commit.
 - T13 · Cierre: suites completas (backend, frontend unit+node, Android) y documentación en `CHANGELOG.md`. Commit.
+- T14 · S6 (filtro por trabajador) · Web y Android: los chips y el subtotal del operario suben a la sección de
+  «Produção do dia», que es la que gobiernan. Commit `df2a6839`.
+- T15 · S6 (tope de fotos) · Backend: conteo y alta de foto comparten transacción; la negativa del almacenamiento
+  también es `409 PHOTO_LIMIT` y el archivo se borra. Commit `df2a6839`.
 
 ## Log
 
 - L1 (usuario): «prepara el artefacto con la Prioridad que recomiendas, vamos a remediar todo»
 - L2 (auditoría previa): tres informes de sólo lectura sobre Massas y Salida. Hallazgos propios del pase anterior: `sendingLaunchIds` nunca se limpia (`MassasHistoryPage.tsx:478-479`), el reclamo cubre un solo camino en Android (`MassasLaunchViewModel.kt:821`), `releaseDispatchClaim`/`purgeExpiredDispatchClaims` sin llamador y `/dispatch-claims` contestando `201 {"claimed":[]}`.
+- L6 (usuario): «en el módulo Histórico de Masas, el filtrado de trabajadores colocá-lo en la opción Produção do
+  dia ahora esta en Lançamentos Individuais … remedia esto en ambas aplicaciones … remedia también el pendiente de
+  cupo de 3 fotos».
+- L7 (evidencia): chips fuera de «Produção do dia» en `MassasCollectiveTable.tsx` (web) y dentro del PASO 4 en
+  `MassasLaunchScreen.kt` (Android); el tope de fotos era `count` + `INSERT` con `await writeFile` entre medio en
+  `salida.routes.ts`.
+
