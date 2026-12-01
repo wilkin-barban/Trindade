@@ -83,13 +83,50 @@ class AeroDispatcherTest {
         saved: AeroMovementsSaved? = AeroMovementsSaved(saved = 0, massas = 0, insumos = 0),
         refusal: AeroSnapshotSave.Refused? = null,
         reachability: AeroDiagnosis = AeroDiagnosis(wifiConnected = true, hostReachable = true),
+        claims: AeroDispatchClaimPort = AeroDispatchClaimPort.AlwaysClaimed,
     ) = AeroDispatcher(
         erp = FakeErp(recorder, entry, movements),
         mirror = FakeMirror(recorder, saved, refusal),
         reachability = object : AeroReachabilityPort {
             override suspend fun diagnose(wsUrl: String?, timeoutMillis: Int) = reachability
         },
+        claims = claims,
     )
+
+    @Test
+    fun `an ERP refusal releases the claim, because nothing was written`() = runTest {
+        val recorder = Recorder()
+        val calls = mutableListOf<String>()
+        val claims = object : AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>) = com.trindade.app.massas.DispatchClaim.Claimed
+            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+        }
+        val result = dispatcher(
+            recorder,
+            entry = AeroWriteResult.Failed("HTTP 422", httpStatus = 422, code = AeroFailureCode.ERP_REFUSED),
+            claims = claims,
+        ).dispatch(settings, request)
+        assertTrue(result is AeroDispatchOutcome.Failed)
+        assertEquals(listOf("release:[42]"), calls)
+    }
+
+    @Test
+    fun `a trip whose answer was lost keeps its claim, because the ERP may have written it`() = runTest {
+        val recorder = Recorder()
+        val calls = mutableListOf<String>()
+        val claims = object : AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>): com.trindade.app.massas.DispatchClaim {
+                calls += "claim:$launchIds"
+                return com.trindade.app.massas.DispatchClaim.Claimed
+            }
+            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+        }
+        val result = dispatcher(recorder, entry = AeroWriteResult.Failed(null), claims = claims)
+            .dispatch(settings, request)
+        assertTrue(result is AeroDispatchOutcome.Failed)
+        // Sin código HTTP la escritura pudo ocurrir: el reclamo se deja vencer en vez de habilitar un reenvío.
+        assertEquals(listOf("claim:[42]"), calls)
+    }
 
     /**
      * The phone off the plant's Wi-Fi is told so, and the ERP is never called.

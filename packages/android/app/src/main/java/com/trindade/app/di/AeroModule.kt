@@ -84,6 +84,7 @@ object AeroModule {
     fun provideDispatchClaimPort(repository: com.trindade.app.massas.MassasRepository): AeroDispatchClaimPort =
         object : AeroDispatchClaimPort {
             override suspend fun claim(launchIds: List<Int>): DispatchClaim = repository.claimDispatch(launchIds)
+            override suspend fun release(launchIds: List<Int>) = repository.releaseDispatchClaim(launchIds)
         }
 
     @Provides

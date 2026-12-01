@@ -64,6 +64,8 @@ class MassasLaunchViewModelTest {
     private lateinit var erpPort: FakeErpPort
     private lateinit var mirrorPort: FakeMirrorPort
     private lateinit var reachability: FakeReachability
+    private var dispatchClaim: DispatchClaim = DispatchClaim.Claimed
+    private val dispatchClaimIds = mutableListOf<List<Int>>()
 
     private class FakeTokenStore : TokenStore {
         private var access: String? = null
@@ -129,6 +131,8 @@ class MassasLaunchViewModelTest {
         erpPort = FakeErpPort()
         mirrorPort = FakeMirrorPort()
         reachability = FakeReachability()
+        dispatchClaim = DispatchClaim.Claimed
+        dispatchClaimIds.clear()
 
         viewModel = newViewModel(massasRepository)
         // Quien mira la pantalla en estos tests es un administrador: las filas pendientes que construyen son
@@ -387,7 +391,12 @@ class MassasLaunchViewModelTest {
         authRepository = authRepository,
         aeroSettingsStore = settingsPort,
         aeroQueueStore = queuePort,
-        aeroDispatcher = AeroDispatcher(erpPort, mirrorPort, reachability),
+        aeroDispatcher = AeroDispatcher(erpPort, mirrorPort, reachability, object : com.trindade.app.aero.AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>): DispatchClaim {
+                dispatchClaimIds += launchIds
+                return dispatchClaim
+            }
+        }),
         tabletAckStore = ackPort,
         usersRepository = usersRepository,
     ).also {
@@ -514,14 +523,6 @@ class MassasLaunchViewModelTest {
     }
 
     private class FakeMassasRepository(api: MassasApi) : MassasRepository(api) {
-        /**
-         * El reclamo no gasta una respuesta del MockWebServer en estos casos: lo que se prueba es la salida
-         * serializada del ViewModel, no el contrato del endpoint, que tiene su propia prueba en el backend.
-         */
-        var claimResult: DispatchClaim = DispatchClaim.Claimed
-
-        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = claimResult
-
         var createLaunchResult: MassasWriteResult = MassasWriteResult.Saved(
             MassasLaunchDayView(date = "2026-10-21", totalUnits = 30, totalBoxes = 3)
         )
@@ -1156,6 +1157,53 @@ class MassasLaunchViewModelTest {
         assertEquals(MassasRowState.RECONCILED, testVm.state.value.unifiedRows.single().state)
     }
 
+    @Test
+    fun `sending a row does not claim through the repository before dispatch`() = runTest {
+        val repo = DayRepository(massasApi, dayWith(launch(701)))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+
+        testVm.sendPendingLaunch(testVm.state.value.unifiedRows.single())
+        advanceUntilIdle()
+
+        assertEquals("the dispatcher owns the claim", 0, repo.claimCalls)
+        assertEquals(listOf(listOf(701)), dispatchClaimIds)
+        assertEquals(1, erpPort.payloads.size)
+    }
+
+    @Test
+    fun `dispatcher refusals show their cause and are not queued for retry`() = runTest {
+        for ((claim, message) in listOf(
+            DispatchClaim.AlreadySent to R.string.massas_error_already_sent,
+            DispatchClaim.InFlight to R.string.massas_error_in_flight,
+        )) {
+            dispatchClaim = claim
+            val repo = DayRepository(massasApi, dayWith(launch(702)))
+            val testVm = newViewModel(repo)
+            testVm.refresh()
+            advanceUntilIdle()
+            testVm.sendPendingLaunch(testVm.state.value.unifiedRows.single())
+            advanceUntilIdle()
+            assertEquals(message, testVm.state.value.resultDialogMessage?.resId)
+            assertTrue(erpPort.payloads.isEmpty())
+            assertTrue(queuePort.stored?.items.isNullOrEmpty())
+        }
+    }
+
+    @Test
+    fun `unanswered claim leaves the launch queued without writing to ERP`() = runTest {
+        dispatchClaim = DispatchClaim.Unknown
+        val repo = DayRepository(massasApi, dayWith(launch(703)))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+        testVm.sendPendingLaunch(testVm.state.value.unifiedRows.single())
+        advanceUntilIdle()
+        assertTrue(erpPort.payloads.isEmpty())
+        assertEquals(listOf(703), queuePort.stored?.items?.single()?.launchIds)
+    }
+
     /** A day already loaded, so a test about what happens next does not also depend on the network. */
     private class DayRepository(
         api: MassasApi,
@@ -1163,7 +1211,11 @@ class MassasLaunchViewModelTest {
         var stored: com.trindade.app.network.AeroMovementsStoredDay? = null,
     ) : MassasRepository(api) {
         /** El reclamo no viaja en estos casos: la prueba mide el envío, no el contrato del endpoint. */
-        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = DispatchClaim.Claimed
+        var claimCalls = 0
+        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim {
+            claimCalls++
+            return DispatchClaim.Claimed
+        }
 
         var created: List<MassaIndividualLaunch> = emptyList()
         var lastCreate: com.trindade.app.network.CreateMassasLaunchRequest? = null

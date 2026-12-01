@@ -102,6 +102,7 @@ sealed interface AeroSyncOutcome {
  */
 interface AeroDispatchClaimPort {
     suspend fun claim(launchIds: List<Int>): DispatchClaim
+    suspend fun release(launchIds: List<Int>) {}
 
     companion object {
         val AlwaysClaimed: AeroDispatchClaimPort = object : AeroDispatchClaimPort {
@@ -150,24 +151,26 @@ class AeroDispatcher(
         // El reclamo va antes de la primera escritura, en el único lugar por el que pasan todos los caminos.
         when (val claim = claims.claim(listOf(request.launchId))) {
             is DispatchClaim.Claimed -> Unit
-            is DispatchClaim.AlreadySent, is DispatchClaim.InFlight -> {
-                val failure = AeroFailure(
-                    code = AeroFailureCode.DISPATCH_REFUSED,
-                    detail = if (claim is DispatchClaim.AlreadySent) "already-sent" else "in-flight",
-                )
+            is DispatchClaim.AlreadySent, is DispatchClaim.InFlight, is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> {
+                val failure = when (claim) {
+                    is DispatchClaim.AlreadySent -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "already-sent")
+                    is DispatchClaim.InFlight -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "in-flight")
+                    is DispatchClaim.NotOwner -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "not-owner")
+                    else -> AeroFailure(AeroFailureCode.NO_ANSWER)
+                }
                 mirror.log(
                     attempt.result(
                         detail = "$requestedDetail · ${failure.detail}",
                         durationMs = System.currentTimeMillis() - startedAt,
-                        error = ERROR_DISPATCH_REFUSED,
+                        error = failure.code.auditCode,
                     ),
                 )
                 return AeroDispatchOutcome.Failed(failure)
             }
-            is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> Unit
         }
 
         if (!configured) {
+            claims.release(listOf(request.launchId))
             // Nothing is sent to the plant, and the pair says so: a launch that stayed local and a launch
             // that was refused used to read the same in the log -- both silent -- and the operator had no
             // way to tell whether the phone ever tried. The destination is marked as unconfigured instead
@@ -186,6 +189,7 @@ class AeroDispatcher(
         // reach it, and the useful sentence is about the network -- not the exception the socket threw.
         val preflight = reachability.diagnose(normalized).failure()
         if (preflight != null) {
+            claims.release(listOf(request.launchId))
             mirror.log(
                 attempt.result(
                     detail = "$requestedDetail · ${preflight.code.name.lowercase()}",
@@ -224,6 +228,11 @@ class AeroDispatcher(
             // recorded on its side and the row can be resent later. The failure carries the transport
             // code, and the HTTP status is kept when the ERP did answer.
             is AeroWriteResult.Failed -> {
+                // Sólo se libera cuando el ERP contestó: una negativa con código HTTP significa que no escribió
+                // nada y la fila puede reintentarse enseguida. Un fallo de transporte no dice eso —el cuerpo pudo
+                // llegar y la respuesta perderse—, así que el reclamo se deja vencer solo antes que arriesgar un
+                // segundo asiento. Es la diferencia entre esperar diez minutos y duplicar una caja en el libro.
+                if (result.httpStatus != null) claims.release(listOf(request.launchId))
                 val readFailure = result.failure
                 mirror.log(
                     attempt.result(

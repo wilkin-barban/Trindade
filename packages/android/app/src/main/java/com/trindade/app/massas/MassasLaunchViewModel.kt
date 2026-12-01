@@ -593,6 +593,10 @@ class MassasLaunchViewModel @Inject constructor(
                 }
                 is AeroDispatchOutcome.Failed -> {
                     if (firstFailure == null) firstFailure = outcome.failure
+                    if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
+                        queueSnapshot = queueSnapshot.settle(listOf(request.launchId))
+                        aeroQueueStore.write(queueSnapshot)
+                    }
                     if (outcome.failure.code != AeroFailureCode.ERP_REFUSED) break
                 }
             }
@@ -817,29 +821,6 @@ class MassasLaunchViewModel @Inject constructor(
             // resolved account. Either way `ENT_USU` names the operator and not the phone's user.
             operatorName = row.operatorName.ifBlank { launch.displayName.ifBlank { launch.username } },
         )
-        // El despacho se reclama en el servidor antes de tocar el ERP. El teléfono escribe directo en Aero32, así
-        // que el puente no lo cubre: sin este paso, un Administrador que envía la misma fila desde la web crea un
-        // segundo asiento. Un rechazo no es un fallo de red y no se reintenta.
-        when (repository.claimDispatch(listOf(launch.id))) {
-            is DispatchClaim.Claimed -> Unit
-            is DispatchClaim.AlreadySent -> {
-                _state.value = _state.value.copy(
-                    resultDialogMessage = UiText.of(R.string.massas_error_already_sent),
-                    resultDialogIsSuccess = false,
-                )
-                return
-            }
-            is DispatchClaim.InFlight -> {
-                _state.value = _state.value.copy(
-                    resultDialogMessage = UiText.of(R.string.massas_error_in_flight),
-                    resultDialogIsSuccess = false,
-                )
-                return
-            }
-            // Sin respuesta del servidor no se bloquea el envío: se sigue como antes y el espejo dirá la verdad.
-            is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> Unit
-        }
-
         // El reintento de una fila pasa por la misma cola que el lote: si se cae la conexión a mitad del
         // viaje, el pendiente ya está guardado y la próxima apertura del día lo vuelve a intentar.
         var queue = aeroQueueStore.read()
@@ -860,11 +841,16 @@ class MassasLaunchViewModel @Inject constructor(
                     resultDialogIsSuccess = failure == null,
                 )
             }
-            is AeroDispatchOutcome.Failed ->
+            is AeroDispatchOutcome.Failed -> {
+                if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
+                    aeroQueueStore.write(queue.settle(listOf(request.launchId)))
+                }
                 _state.value = _state.value.copy(
-                    resultDialogMessage = outcome.failure.describe(),
+                    resultDialogMessage = if (outcome.failure.detail == "not-owner" && outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED)
+                        UiText.of(R.string.massas_error_not_owner) else outcome.failure.describe(),
                     resultDialogIsSuccess = false,
                 )
+            }
         }
         refreshQueuedCount()
     }
@@ -997,16 +983,20 @@ class MassasLaunchViewModel @Inject constructor(
                     date = item.date,
                     operatorName = item.operatorName,
                 )
-                when (aeroDispatcher.dispatch(settings, request)) {
+                when (val outcome = aeroDispatcher.dispatch(settings, request)) {
                     is AeroDispatchOutcome.Sent -> {
                         sent++
                         dispatchedLaunchIds += item.launchIds
                         _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
                         queue = queue.settle(item.launchIds)
                     }
-                    // El motivo no se guarda: lo que la cola conserva es el trabajo, no el diagnóstico. La
-                    // próxima apertura lo vuelve a intentar y, si el problema sigue, la fila ya lo explica.
-                    is AeroDispatchOutcome.Failed -> failed = true
+                    is AeroDispatchOutcome.Failed -> {
+                        if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
+                            queue = queue.settle(item.launchIds)
+                        } else {
+                            failed = true
+                        }
+                    }
                 }
                 if (failed) break
             }
