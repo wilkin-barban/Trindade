@@ -40,6 +40,10 @@ export const AeroBridgeTicketRequestSchema = z
     action: AeroBridgeActionSchema,
     payloads: z.array(z.record(z.string(), z.unknown())).min(1).max(8),
     callbackPath: z.string().min(1).max(2048).optional(),
+    // Ids que el viaje representa. La propiedad y el reclamo se deciden con ellos; el texto de la observación
+    // queda como respaldo para los clientes anteriores.
+    launchIds: z.array(z.number().int().positive()).max(8).optional(),
+    movementIds: z.array(z.number().int().positive()).max(8).optional(),
   })
   .strict();
 

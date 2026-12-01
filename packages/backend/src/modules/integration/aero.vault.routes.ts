@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import { apiError } from '../../utils/api-error.js';
 import { massaLaunchOwnerId } from '../massas/massas.service.js';
-import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
+import { claimLaunchesForDispatch, releaseDispatchClaim } from '../massas/massas-dispatch.service.js';
+import { salidaMovementOwnerId } from '../salida/salida.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
 import { optionalVaultKey } from './vault.crypto.js';
 import {
@@ -237,7 +238,33 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       // The body that travels to the ERP names its local launches in the observation, which is the only field
       // the plant's tablet and this app share. Accepting the trip without reading them let a worker dispatch
       // another operator's production: the row the screens hide was reachable from the bridge directly.
-      const claimedLaunches = parsed.request.payloads.flatMap((payload) => trindadeLaunchIdsIn(payload));
+      // Los ids declarados por el cliente mandan; el texto de la observación queda como respaldo para las
+      // versiones anteriores del puente. Antes la guarda dependía sólo de ese texto: no escribirlo bastaba para
+      // despachar la fila de otro operario.
+      const declaredLaunches = parsed.request.launchIds;
+      const claimedLaunches =
+        declaredLaunches.length > 0
+          ? declaredLaunches
+          : parsed.request.payloads.flatMap((payload) => trindadeLaunchIdsIn(payload));
+
+      // Las bajas también se declaran: su ticket nunca llevó el id en la observación, así que hasta ahora
+      // cualquier sesión podía mandar al ERP el movimiento de otro.
+      const foreignMovement = parsed.request.movementIds.find((movementId) => {
+        const owner = salidaMovementOwnerId(fastify.db, movementId);
+        if (owner === null) return false;
+        return owner !== userId && request.user?.role !== 'Administrador';
+      });
+      if (foreignMovement !== undefined) {
+        return reply
+          .status(403)
+          .send(
+            apiError(
+              'Este movimento pertence a outro operário',
+              AERO_BRIDGE_ERROR_CODES.FORBIDDEN,
+            ),
+          );
+      }
+
       const foreignLaunch = claimedLaunches.find((launchId) => {
         const owner = massaLaunchOwnerId(fastify.db, launchId);
         if (owner === null) return false; // unknown is not somebody else's
@@ -261,6 +288,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       const dispatch = claimLaunchesForDispatch(fastify.db, claimedLaunches, userId);
       const refusal = dispatch.refused[0];
       if (refusal) {
+        // Lo que este lote ya reclamó se suelta: si el viaje no se emite, esos reclamos bloquearían las filas
+        // diez minutos sin que nada las esté enviando.
+        for (const launchId of dispatch.claimed) releaseDispatchClaim(fastify.db, launchId);
         const alreadySent = refusal.reason === 'already-sent';
         return reply
           .status(409)

@@ -810,7 +810,9 @@ class MassasLaunchViewModel @Inject constructor(
             productName = row.productName,
             units = row.units.toDouble(),
             date = state.value.date,
-            ownerUserId = row.ownerUserId,
+            // Si la fila no dice de quién es, se usa la cuenta de esta sesión: la cola necesita un dueño para
+            // que otra tablet no despache este trabajo.
+            ownerUserId = row.ownerUserId ?: state.value.currentUser?.id,
             // The row carries who the launch belongs to; the launch answers it when the owner is a
             // resolved account. Either way `ENT_USU` names the operator and not the phone's user.
             operatorName = row.operatorName.ifBlank { launch.displayName.ifBlank { launch.username } },
@@ -919,12 +921,22 @@ class MassasLaunchViewModel @Inject constructor(
         erpDispatchMutex.withLock { drainQueueLocked() }
     }
 
-    /** ¿Esta cuenta puede despachar el item de la cola? Dueño o Administrador; sin dueño, nadie lo discute. */
+    /**
+     * ¿Esta cuenta puede despachar el item de la cola? Dueño o Administrador.
+     *
+     * Un item sin dueño **no** se drena solo: es el de una versión anterior o el que el lote no supo a quién
+     * atribuir, y tratarlo como «de todos» hacía que cualquier tablet mandara al ERP las cajas de otro operario
+     * apenas abría el día. El dueño lo sigue pudiendo enviar a mano desde su fila.
+     */
     private fun mayDrain(item: AeroQueueItem): Boolean {
-        val owner = item.ownerUserId ?: return true
-        val viewer = state.value.currentUser
-        if (viewer?.role == "Administrador") return true
-        return viewer?.id != null && viewer.id == owner
+        val viewer = state.value.currentUser ?: return true
+        if (viewer.role == "Administrador") return true
+        // Un item con dueño sólo lo drena su dueño. Uno sin dueño viene de una versión anterior: se compara el
+        // operario que firma el asiento con la cuenta, así la tablet de un compañero no manda las cajas de otro.
+        item.ownerUserId?.let { owner -> return viewer.id == owner }
+        val signed = item.operatorName?.trim()?.uppercase().orEmpty()
+        if (signed.isEmpty()) return false
+        return signed == viewer.username.trim().uppercase() || signed == viewer.displayName.trim().uppercase()
     }
 
     /** El drenaje, ya dentro del turno de salida: se lee la cola, se despacha y se escribe como una unidad. */
@@ -975,7 +987,7 @@ class MassasLaunchViewModel @Inject constructor(
             var failed = false
             for (item in batch) {
                 // La cola no pasa por la pantalla: acá se repite el permiso. Un item de otra cuenta se queda
-                // esperando a su dueño en vez de despacharse solo; un item sin dueño (versión anterior) viaja.
+                // esperando a su dueño en vez de despacharse solo, y uno sin dueño tampoco viaja.
                 if (!mayDrain(item)) continue
                 val request = AeroDispatchRequest(
                     launchId = item.launchIds.first(),

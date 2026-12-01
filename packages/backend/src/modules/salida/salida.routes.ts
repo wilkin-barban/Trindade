@@ -233,6 +233,20 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         );
     }
 
+    // El veredicto no retrocede: un documento que la empresa ya registró no vuelve a «falló» porque alguien lo
+    // reintente. Ese retroceso era la puerta para borrar después un movimiento con asiento en el ERP.
+    const previous = service.salidaMovementErpStatus(fastify.db, movementId);
+    if (previous === 'sent' && parsed.data.status !== 'sent') {
+      return reply
+        .status(409)
+        .send(
+          apiError(
+            'Este movimento já foi registrado no ERP e o resultado não pode ser alterado.',
+            SALIDA_ERROR_CODES.ERP_CONFIRMED,
+          ),
+        );
+    }
+
     const movement = service.recordSalidaErpResult(fastify.db, {
       movementId,
       status: parsed.data.status,
@@ -480,6 +494,16 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
   fastify.delete('/:movementId', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
     const movementId = parseId((request.params as { movementId: string }).movementId);
     if (movementId === null) return invalidId(reply);
+
+    // El pasado es de sólo lectura, también para el borrado del movimiento entero: ayer ya se leyó y se firmó,
+    // y las fotos de ayer ya estaban congeladas por su propia ruta. Sin esto, el dueño borraba desde acá lo que
+    // la pantalla y la ruta de fotos le negaban.
+    const movementDate = service.salidaMovementDate(fastify.db, movementId);
+    if (movementDate !== null && movementDate !== getSaoPauloDateString()) {
+      return reply
+        .status(409)
+        .send(apiError('Movimento de outro dia: só o de hoje pode ser excluído.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
+    }
 
     try {
       const { photos } = service.deleteSalidaMovement(fastify.db, {

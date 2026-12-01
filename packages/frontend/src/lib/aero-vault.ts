@@ -133,6 +133,10 @@ export async function requestAeroBridgeTicket(
     action: AeroBridgeAction;
     payloads: readonly Record<string, unknown>[];
     callbackPath?: string;
+    /** Lanzamientos que el viaje representa: la propiedad y el reclamo se deciden con ellos. */
+    launchIds?: readonly number[];
+    /** Movimientos de salida que el viaje representa. */
+    movementIds?: readonly number[];
   },
   client: AeroVaultClient = api,
 ): Promise<AeroBridgeTicket> {
@@ -140,6 +144,8 @@ export async function requestAeroBridgeTicket(
     action: AeroBridgeAction;
     payloads: readonly Record<string, unknown>[];
     callbackPath?: string;
+    launchIds?: readonly number[];
+    movementIds?: readonly number[];
   } = {
     action: input.action,
     payloads: input.payloads,
@@ -147,6 +153,12 @@ export async function requestAeroBridgeTicket(
 
   if (input.callbackPath !== undefined) {
     body.callbackPath = input.callbackPath;
+  }
+  if (input.launchIds !== undefined && input.launchIds.length > 0) {
+    body.launchIds = input.launchIds;
+  }
+  if (input.movementIds !== undefined && input.movementIds.length > 0) {
+    body.movementIds = input.movementIds;
   }
 
   return client.post<AeroBridgeTicket>(AERO_VAULT_TICKETS_PATH, body);

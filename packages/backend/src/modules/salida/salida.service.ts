@@ -271,6 +271,17 @@ export function readSalidaMovement(
  * Sets erp_status, erp_message, and erp_sent_at. Idempotent: relaunching overwrites with the newer verdict.
  * Returns the updated movement, or null when the movement does not exist.
  */
+/** El veredicto que el ERP dejó sobre este movimiento, o null si todavía no viajó. */
+export function salidaMovementErpStatus(
+  db: Database.Database,
+  movementId: number,
+): 'sent' | 'partial' | 'failed' | null {
+  const row = db.prepare('SELECT erp_status FROM salida_movements WHERE id = ?').get(movementId) as
+    | { erp_status: 'sent' | 'partial' | 'failed' | null }
+    | undefined;
+  return row?.erp_status ?? null;
+}
+
 export function recordSalidaErpResult(
   db: Database.Database,
   input: {

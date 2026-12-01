@@ -934,7 +934,9 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(screen.queryByTestId('salida-resend-50')).toBeNull();
   });
 
-  it('filters movements to session user when multiple operators are present in the day, with no worker filter', async () => {
+  it('shows the administrator the movements of every operator, with no worker filter', async () => {
+    // El Administrador reenvía lo de cualquiera: filtrarlo a él dejaba esa regla sin efecto y el mensaje del día
+    // sin las bajas ajenas.
     const wilkinMovement = movement({ id: 101, username: 'wilkin' });
     const jaimeMovement = movement({ id: 102, username: 'jaime' });
 
@@ -946,11 +948,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     await renderReady('/salida-history?date=2026-11-13');
 
-    // Shows only wilkin's movement (session user)
     expect(screen.getByTestId('salida-movement-101')).toBeInTheDocument();
-    expect(screen.queryByTestId('salida-movement-102')).toBeNull();
+    expect(screen.getByTestId('salida-movement-102')).toBeInTheDocument();
 
-    // No worker filter UI exists
+    // Sigue sin existir un filtro por trabajador en este módulo.
     expect(screen.queryByTestId('salida-worker-filter')).toBeNull();
     expect(screen.queryByRole('combobox', { name: /operador|trabajador/i })).toBeNull();
   });

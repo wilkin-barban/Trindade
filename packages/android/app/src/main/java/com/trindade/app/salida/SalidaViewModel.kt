@@ -104,7 +104,9 @@ class SalidaViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true)
-            val products = repository.catalog()
+            // El catálogo es la primera lectura de la pantalla y era la única sin guarda: con el backend caído
+            // la excepción subía por `viewModelScope` y cerraba la app, no la pantalla.
+            val products = runCatching { repository.catalog() }.getOrElse { _state.value.products }
             val day = runCatching { repository.day(_state.value.date) }.getOrDefault(_state.value.day)
             val history = runCatching { repository.history() }.getOrDefault(_state.value.history)
             _state.value = _state.value.copy(

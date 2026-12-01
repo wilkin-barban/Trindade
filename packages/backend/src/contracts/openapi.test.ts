@@ -46,6 +46,8 @@ const EXPECTED_PATHS = [
   '/api/integration/aero/bridge-tickets/last-result',
   '/api/integration/aero/bridge-tickets/redeem',
   '/api/integration/aero/bridge-tickets/result',
+  '/api/integration/aero/dispatch-claims',
+  '/api/integration/aero/dispatch-claims/release',
   '/api/integration/aero/log',
   '/api/integration/aero/movements',
   '/api/integration/aero/settings',

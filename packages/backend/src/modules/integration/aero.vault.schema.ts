@@ -134,6 +134,16 @@ export interface AeroBridgeTicketRequest {
   payloads: Record<string, unknown>[];
   /** `null` means the caller said nothing, and the default launch page is used. */
   callbackPath: string | null;
+  /**
+   * Lanzamientos locales que este viaje representa, declarados por el cliente.
+   *
+   * Es la fuente que manda: la propiedad y el reclamo de despacho se deciden con estos ids y no con el texto de
+   * la observación. Leerlos de `ENT_OBS` dejaba la guarda a merced de un campo que el cliente puede no escribir,
+   * y bastaba omitirlo para despachar la producción de otro operario.
+   */
+  launchIds: number[];
+  /** Movimientos de salida que este viaje representa, para la misma guarda. */
+  movementIds: number[];
 }
 
 export function isBridgeAction(value: string): value is AeroBridgeActionName {
@@ -186,7 +196,22 @@ export function parseAeroBridgeTicketRequest(
     callbackPath = body.callbackPath;
   }
 
-  return { ok: true, request: { action: rawAction, payloads: payloads as Record<string, unknown>[], callbackPath } };
+  const readIds = (value: unknown): number[] | null => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) return null;
+    const ids = value.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0);
+    return ids.length === value.length ? [...new Set(ids)] : null;
+  };
+  const launchIds = readIds(body.launchIds);
+  const movementIds = readIds(body.movementIds);
+  if (launchIds === null || movementIds === null) {
+    return { ok: false, code: AERO_BRIDGE_ERROR_CODES.INVALID_PAYLOADS };
+  }
+
+  return {
+    ok: true,
+    request: { action: rawAction, payloads: payloads as Record<string, unknown>[], callbackPath, launchIds, movementIds },
+  };
 }
 
 /**

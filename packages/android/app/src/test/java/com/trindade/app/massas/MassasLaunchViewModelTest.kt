@@ -1460,6 +1460,9 @@ class MassasLaunchViewModelTest {
         )
         val repo = DayRepository(massasApi, dayWith(launch(3010, boxes = 300, units = 3000)))
         val testVm = newViewModel(repo)
+        // Un item sin dueño lo drena el Administrador: es el resto de una versión anterior y quien puede mandar
+        // lo de cualquiera. La prueba declara quién mira, porque sin sesión no se drena a ciegas.
+        testVm.setViewer(adminViewer)
         advanceUntilIdle()
 
         assertEquals(1, erpPort.payloads.size)
@@ -1897,6 +1900,7 @@ class MassasLaunchViewModelTest {
         erpPort.writeResults.addAll(listOf(AeroWriteResult.Ok(null), AeroWriteResult.Failed("sin saldo")))
         val repo = DayRepository(massasApi, dayWith())
         val testVm = newViewModel(repo)
+        testVm.setViewer(adminViewer)
         advanceUntilIdle()
 
         assertEquals(2, erpPort.payloads.size)

@@ -11,7 +11,7 @@ import {
 import { movementLenses } from '../reports/receipts.service.js';
 import { aeroVaultRoutes } from './aero.vault.routes.js';
 import { AERO_BRIDGE_ERROR_CODES } from './aero.vault.schema.js';
-import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
+import { claimLaunchesForDispatch, purgeExpiredDispatchClaims, releaseDispatchClaim } from '../massas/massas-dispatch.service.js';
 import { massaLaunchOwnerId } from '../massas/massas.service.js';
 
 /**
@@ -112,6 +112,28 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
   );
 
   /**
+   * POST /api/integration/aero/dispatch-claims/release
+   *
+   * Suelta el reclamo de un envío que no llegó al ERP.
+   *
+   * El cliente avisa cuando el viaje falló — host caído, credenciales rechazadas — para que la fila se pueda
+   * reintentar de inmediato en vez de esperar el vencimiento con el mensaje «otro dispositivo lo está enviando».
+   * Es idempotente: liberar lo que no está reclamado no es un error.
+   */
+  fastify.post(
+    '/dispatch-claims/release',
+    { preHandler: [fastify.authenticate] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const body = request.body as { launchIds?: unknown } | undefined;
+      const launchIds = Array.isArray(body?.launchIds)
+        ? body.launchIds.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
+        : [];
+      for (const launchId of launchIds) releaseDispatchClaim(fastify.db, launchId);
+      return reply.status(200).send({ released: launchIds });
+    },
+  );
+
+  /**
    * POST /api/integration/aero/dispatch-claims
    *
    * Reclama el despacho de uno o más lanzamientos antes de escribirlos en el ERP.
@@ -146,6 +168,9 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
           .send(apiError('Este lançamento pertence a outro operário', AERO_BRIDGE_ERROR_CODES.FORBIDDEN));
       }
 
+      // Se purga lo vencido antes de reclamar: la tabla sólo crecía y nadie la barría.
+      purgeExpiredDispatchClaims(fastify.db);
+
       const outcome = claimLaunchesForDispatch(fastify.db, launchIds, userId);
       const refusal = outcome.refused[0];
       if (refusal) {
@@ -158,6 +183,14 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
               alreadySent ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT,
             ),
           );
+      }
+
+      // Un 201 con la lista vacía decía «adelante» a un cliente que no reclamó nada: los ids inexistentes pasan
+      // la guarda de propiedad y el servicio los saltea. Se contesta el hecho, no un éxito vacío.
+      if (outcome.claimed.length === 0) {
+        return reply
+          .status(409)
+          .send(apiError('Nenhum lançamento desta remessa existe no Trindade.', AERO_BRIDGE_ERROR_CODES.ALREADY_SENT));
       }
 
       return reply.status(201).send({ claimed: outcome.claimed });

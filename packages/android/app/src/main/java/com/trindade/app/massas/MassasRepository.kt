@@ -5,6 +5,7 @@ import com.trindade.app.network.CreateMassasLaunchRequest
 import com.trindade.app.network.MassaHistoryDay
 import com.trindade.app.network.MassaIndividualLaunch
 import com.trindade.app.network.AeroDispatchClaimRequest
+import com.trindade.app.network.AeroDispatchReleaseRequest
 import com.trindade.app.network.MassasApi
 import com.trindade.app.network.AeroMovementsStoredDay
 import com.trindade.app.contract.models.MassasReportDayView
@@ -222,10 +223,24 @@ open class MassasRepository @Inject constructor(
     @Serializable
     private data class ApiErrorBody(val error: String? = null, val code: String? = null)
 
+    /**
+     * Suelta el reclamo de un lanzamiento cuyo viaje no llegó.
+     *
+     * Sin esto el reclamo vive diez minutos y la fila dice «otro dispositivo lo está enviando» por un envío que
+     * falló: el operario no puede reintentar y el mensaje es falso.
+     */
+    open suspend fun releaseDispatchClaim(launchIds: List<Int>) {
+        withContext(Dispatchers.IO) {
+            runCatchingCancellable { api.releaseDispatchClaim(AeroDispatchReleaseRequest(launchIds)) }
+            Unit
+        }
+    }
+
     private companion object {
         private val errorJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
     }
 }
+
 
 /** Resultado de reclamar el despacho de un lanzamiento. */
 sealed interface DispatchClaim {

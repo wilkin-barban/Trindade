@@ -110,3 +110,29 @@ export type AeroLogPhase = z.infer<typeof AeroLogPhaseSchema>;
 export type AeroLogClient = z.infer<typeof AeroLogClientSchema>;
 export type AeroLogBody = z.infer<typeof AeroLogBodySchema>;
 export type AeroLogResponse = z.infer<typeof AeroLogResponseSchema>;
+
+/**
+ * Reclamo de despacho: los lanzamientos que este dispositivo va a escribir en el ERP.
+ *
+ * Lleva nombre propio porque viaja en el contrato: un esquema anónimo haría que el cliente Kotlin recibiera un
+ * tipo sin nombre desde el generador.
+ */
+export const AeroDispatchClaimSchema = z.object({
+  launchIds: z.array(z.number().int().positive()).min(1),
+});
+
+export type AeroDispatchClaim = z.infer<typeof AeroDispatchClaimSchema>;
+
+/** Lo que el servidor concedió: los lanzamientos reclamados por esta cuenta. */
+export const AeroDispatchClaimedSchema = z.object({
+  claimed: z.array(z.number().int()),
+});
+
+/** Liberación de un reclamo cuyo viaje no llegó. Idempotente. */
+export const AeroDispatchReleaseSchema = z.object({
+  launchIds: z.array(z.number().int().positive()),
+});
+
+export const AeroDispatchReleasedSchema = z.object({
+  released: z.array(z.number().int()),
+});

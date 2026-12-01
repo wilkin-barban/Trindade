@@ -228,6 +228,10 @@ interface MassasApi {
     @POST("api/integration/aero/dispatch-claims")
     suspend fun claimDispatch(@Body request: AeroDispatchClaimRequest): Response<AeroDispatchClaimResponse>
 
+    /** Suelta el reclamo de un envío que no llegó, para que la fila se pueda reintentar ya. */
+    @POST("api/integration/aero/dispatch-claims/release")
+    suspend fun releaseDispatchClaim(@Body request: AeroDispatchReleaseRequest): Response<Unit>
+
     /** Every integration event, under this operator's own identity (S19). */
     @POST("api/integration/aero/log")
     suspend fun logEvent(@Body request: AeroAuditLogRequest): Response<Unit>
@@ -243,4 +247,10 @@ data class AeroDispatchClaimRequest(
 @Serializable
 data class AeroDispatchClaimResponse(
     @SerialName("claimed") val claimed: List<Int> = emptyList(),
+)
+
+/** Libera el reclamo de los lanzamientos cuyo viaje no llegó al ERP. */
+@Serializable
+data class AeroDispatchReleaseRequest(
+    @SerialName("launchIds") val launchIds: List<Int>,
 )

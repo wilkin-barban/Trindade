@@ -400,6 +400,9 @@ export function MassasHistoryPage() {
       try {
         ticket = await requestAeroBridgeTicket({
           action: trip.action,
+          // La propiedad y el reclamo se deciden con estos ids, no con el texto de la observación: omitir el
+          // texto bastaba para despachar la fila de otro operario.
+          launchIds: taken.batch.flatMap((item) => item.launchIds).filter((id): id is number => typeof id === 'number'),
           payloads: trip.payloads,
           callbackPath: trip.callbackPath,
         });
@@ -484,16 +487,27 @@ export function MassasHistoryPage() {
         operatorName: row.operatorName,
         launchIds: row.launchIds,
       });
-      const queue: AeroQueue = { createdAt: new Date().toISOString(), date, items: [item], inFlight: [] };
+      // La cola guardada se fusiona: crear una nueva con una sola entrada descartaba en silencio lo que había
+      // quedado de un lote parcial, y esas cajas no llegaban nunca al ERP.
+      const previous = readAeroQueue();
+      const queue: AeroQueue =
+        previous && previous.date === date
+          ? { ...previous, inFlight: [], items: [...previous.items.filter((queued) => (queued.launchIds ?? []).every((id) => !row.launchIds.includes(id))), item] }
+          : { createdAt: new Date().toISOString(), date, items: [item], inFlight: [] };
       writeAeroQueue(queue);
-      void triggerAeroSync(queue);
+      // T11: la fila vuelve a ofrecerse cuando el viaje termina —bien o mal—, no queda muerta para siempre.
+      void triggerAeroSync(queue).finally(() => {
+        setSendingLaunchIds((current) => current.filter((id) => !row.launchIds.includes(id)));
+      });
     },
     [aeroCannotReachInternet, aeroSettings, date, sendingLaunchIds, t, triggerAeroSync],
   );
 
   const retryFailedLaunches = useCallback(() => {
-    if (aeroCannotReachInternet()) return;
+    // El modal se cierra primero: el aviso de «sin conexión» se dibuja sólo cuando no hay modal abierto, así que
+    // salir por la guarda antes de cerrarlo dejaba el mensaje escrito y nunca visible.
     setResultModal(null);
+    if (aeroCannotReachInternet()) return;
     const queue = readAeroQueue();
     if (!queue) return;
     void triggerAeroSync(queue);

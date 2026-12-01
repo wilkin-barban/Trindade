@@ -2253,6 +2253,65 @@
         ],
         "additionalProperties": false
       },
+      "AeroDispatchClaim": {
+        "type": "object",
+        "properties": {
+          "launchIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "launchIds"
+        ]
+      },
+      "AeroDispatchClaimed": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "claimed"
+        ]
+      },
+      "AeroDispatchRelease": {
+        "type": "object",
+        "properties": {
+          "launchIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "required": [
+          "launchIds"
+        ]
+      },
+      "AeroDispatchReleased": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "released"
+        ]
+      },
       "AeroVaultSettings": {
         "type": "object",
         "properties": {
@@ -12354,6 +12413,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/dispatch-claims": {
+      "post": {
+        "summary": "Claim the dispatch of one or more launches before writing them to the ERP",
+        "description": "The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another device in the last ten minutes answers 409 IN_FLIGHT. The claim expires, so a trip that never returns does not block the row forever.",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroDispatchClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The launches this account may dispatch now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroDispatchClaimed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No launch was named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "One of the launches belongs to another operator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already in the ERP, in flight, or no longer exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/dispatch-claims/release": {
+      "post": {
+        "summary": "Release the dispatch claim of a trip that never reached the ERP",
+        "description": "Idempotent. The client calls it when the trip failed — host down, credentials refused — so the row can be retried immediately instead of waiting ten minutes under the sentence \"another device is sending it\".",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroDispatchRelease"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The launches whose claim was released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroDispatchReleased"
                 }
               }
             }

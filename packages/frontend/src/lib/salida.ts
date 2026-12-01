@@ -1260,6 +1260,23 @@ function persistSalidaOutboxes(storage: StorageLike, entries: SalidaOutbox[]): v
  * ya confirmó no debe seguir anunciándose como "pendiente de envío". La regla no inventa: sin el día leído no hay
  * forma de afirmar que se debe algo, así que la respuesta es que no.
  */
+/**
+ * Cuánto puede tardar el atajo en volver antes de que el viaje se dé por perdido.
+ *
+ * Salida no tiene watchdog: si Scriptable no vuelve —el teléfono cerró la pestaña, el atajo falló en silencio—
+ * el outbox quedaba «en viaje» y el botón «Reenviar» desaparecía de las dos pantallas para siempre. Pasado este
+ * plazo el viaje se considera perdido y la baja se vuelve a ofrecer, que es lo que el operario necesita.
+ */
+export const SALIDA_TRIP_WATCHDOG_MS = 3 * 60 * 1000;
+
+/** El viaje escrito hace más de [SALIDA_TRIP_WATCHDOG_MS] y todavía sin respuesta. */
+export function salidaTripOverdue(outbox: SalidaOutbox | null | undefined, now = Date.now()): boolean {
+  if (!outbox || outbox.currentTripPayloads === undefined) return false;
+  const started = Date.parse(outbox.startedAt);
+  if (Number.isNaN(started)) return true;
+  return now - started > SALIDA_TRIP_WATCHDOG_MS;
+}
+
 export function salidaOutboxIsOwed(
   outbox: SalidaOutbox | null | undefined,
   movements: readonly SalidaMovement[],
@@ -1267,7 +1284,10 @@ export function salidaOutboxIsOwed(
   if (!outbox || outbox.trips.length === 0) return false;
   const movement = movements.find((row) => row.id === outbox.movementId);
   if (!movement) return false;
-  if (outbox.currentTripPayloads !== undefined || outbox.retryState === 'review') return false;
+  // Un viaje vencido vuelve a estar debido: es el watchdog del atajo que nunca regresó.
+  if (!salidaTripOverdue(outbox) && (outbox.currentTripPayloads !== undefined || outbox.retryState === 'review')) {
+    return false;
+  }
   if (movement.reconciliation?.status === 'reconciled') return false;
   // A ready head is the untouched remainder after an individually confirmed trip.
   return outbox.retryState === 'ready' || canRelaunchSalida(movement);

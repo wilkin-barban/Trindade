@@ -142,6 +142,10 @@ import {
   MassasErrorResponseSchema,
 } from '../modules/massas/massas.schema.js';
 import {
+  AeroDispatchClaimedSchema,
+  AeroDispatchClaimSchema,
+  AeroDispatchReleasedSchema,
+  AeroDispatchReleaseSchema,
   AeroErrorResponseSchema,
   AeroLogBodySchema,
   AeroLogResponseSchema,
@@ -387,6 +391,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'MassasReportDayView', MassasReportDayViewSchema);
   registerComponent(registry, 'AeroLogRequest', AeroLogBodySchema);
   registerComponent(registry, 'AeroLogResponse', AeroLogResponseSchema);
+  registerComponent(registry, 'AeroDispatchClaim', AeroDispatchClaimSchema);
+  registerComponent(registry, 'AeroDispatchClaimed', AeroDispatchClaimedSchema);
+  registerComponent(registry, 'AeroDispatchRelease', AeroDispatchReleaseSchema);
+  registerComponent(registry, 'AeroDispatchReleased', AeroDispatchReleasedSchema);
   registerComponent(registry, 'AeroVaultSettings', AeroVaultSettingsResponseSchema);
   registerComponent(registry, 'AeroVaultSettingsRequest', AeroVaultSettingsRequestSchema);
   registerComponent(registry, 'AeroBridgeTicketRequest', AeroBridgeTicketRequestSchema);
@@ -2058,6 +2066,42 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The event was appended to the audit trail', AeroLogResponseSchema),
       400: jsonResponse('The event failed validation', AeroErrorResponseSchema),
+      401: errorResponse('Missing or invalid token'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/dispatch-claims',
+    summary: 'Claim the dispatch of one or more launches before writing them to the ERP',
+    description:
+      'The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the ' +
+      'server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. ' +
+      'A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another device in the ' +
+      'last ten minutes answers 409 IN_FLIGHT. The claim expires, so a trip that never returns does not block ' +
+      'the row forever.',
+    tags: ['integration'],
+    request: jsonRequest(AeroDispatchClaimSchema),
+    responses: {
+      201: jsonResponse('The launches this account may dispatch now', AeroDispatchClaimedSchema),
+      400: jsonResponse('No launch was named', AeroErrorResponseSchema),
+      401: errorResponse('Missing or invalid token'),
+      403: jsonResponse('One of the launches belongs to another operator', AeroErrorResponseSchema),
+      409: jsonResponse('Already in the ERP, in flight, or no longer exists', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/dispatch-claims/release',
+    summary: 'Release the dispatch claim of a trip that never reached the ERP',
+    description:
+      'Idempotent. The client calls it when the trip failed — host down, credentials refused — so the row can ' +
+      'be retried immediately instead of waiting ten minutes under the sentence "another device is sending it".',
+    tags: ['integration'],
+    request: jsonRequest(AeroDispatchReleaseSchema),
+    responses: {
+      200: jsonResponse('The launches whose claim was released', AeroDispatchReleasedSchema),
       401: errorResponse('Missing or invalid token'),
     },
   });

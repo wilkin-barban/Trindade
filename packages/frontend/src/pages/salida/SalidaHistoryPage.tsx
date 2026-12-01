@@ -308,12 +308,14 @@ export function SalidaHistoryPage() {
     return [{ date: today, units: null }, ...listed];
   }, [days.list, today]);
 
-  // The day shows only the session user's movements when the API returns more than one operator's (T3).
-  // No worker filter is added.
+  // El día muestra los movimientos de la cuenta cuando la API devuelve los de varios operarios. El
+  // Administrador es la excepción: tiene que ver y reenviar lo de todos, así que filtrarlo a él dejaba su rama
+  // de `salidaOffersResend` inalcanzable y el mensaje del día sin las bajas ajenas.
   const dayMovements = useMemo(() => {
     const raw = day?.movements ?? [];
+    if (user?.role === 'Administrador') return [...raw];
     return filterSessionMovements(raw, user?.username);
-  }, [day, user?.username]);
+  }, [day, user?.username, user?.role]);
 
   /**
    * Retirar un borrador que el ERP no confirmó.
@@ -612,7 +614,11 @@ export function SalidaHistoryPage() {
         { date: movement.movement_date, username: movement.username, products },
       );
       const saved = readSalidaOutbox(undefined, movement.id);
-      if (saved && !salidaOutboxIsOwed(saved, [movement])) return;
+      if (saved && !salidaOutboxIsOwed(saved, [movement])) {
+        // Antes este return no decía nada: el operario pulsaba «Reenviar» y el botón no hacía nada visible.
+        setNotice({ type: 'error', message: t('salida.resendNotOwed') });
+        return;
+      }
       const trips = saved?.trips ?? buildSalidaTrips(payloads);
       if (trips.length === 0) {
         setNotice({ type: 'error', message: t('salida.erpCheckError') });
@@ -633,12 +639,18 @@ export function SalidaHistoryPage() {
       const trip = trips[0]!;
       const tripRef = { index: 1, total: trips.length };
       const attempt = newAeroAttempt();
-      if (!await reserveSalidaAttempt({ action: 'saida', ...attempt, date: movement.movement_date })) return;
+      if (!await reserveSalidaAttempt({ action: 'saida', ...attempt, date: movement.movement_date })) {
+        setNotice({ type: 'error', message: t('salida.resendBusy') });
+        return;
+      }
       let ticket: { ticket: string; ticketUrl: string } | null = null;
       try {
         ticket = await requestAeroBridgeTicket({
           action: 'saida',
           payloads: trip.payloads,
+          // El ticket de una baja nunca llevó el id en la observación, así que hasta ahora no había guarda de
+          // propiedad en el camino que escribe al ERP. Se declara acá.
+          movementIds: [movement.id],
           callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?date=${date}&saida_attempt=${encodeURIComponent(attempt.attemptId)}`),
         });
       } catch (err) {
@@ -661,7 +673,10 @@ export function SalidaHistoryPage() {
 
       // Same shape as a launch: the attempt is stored before leaving, so the answer can be paired with the
       // request it belongs to when the shortcut comes back to a fresh document.
-      if (loadAeroPendingAttempt('saida')?.attemptId !== attempt.attemptId) return;
+      if (loadAeroPendingAttempt('saida')?.attemptId !== attempt.attemptId) {
+        setNotice({ type: 'error', message: t('salida.resendBusy') });
+        return;
+      }
       void postAeroAuditEvent(salidaSyncRequestedEvent({ payloads: trip.payloads, trip: tripRef, attempt }));
 
       writeSalidaOutbox({ ...queue, currentTripPayloads: trip.payloads.length });

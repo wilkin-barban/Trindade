@@ -1066,7 +1066,9 @@
     "delete": "Excluir",
     "deleteDone": "Movimiento excluido.",
     "deleteFailed": "No se pudo excluir el movimiento.",
-    "deleteConfirmTitle": "Excluir salida del {{date}}"
+    "deleteConfirmTitle": "Excluir salida del {{date}}",
+    "resendNotOwed": "Esta baja ya no tiene un viaje pendiente: revisá el estado antes de reenviarla.",
+    "resendBusy": "Otra pestaña está enviando esta baja. Esperá la respuesta."
   },
   "stock": {
     "add": "Agregar",
