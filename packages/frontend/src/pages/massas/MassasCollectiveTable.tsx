@@ -143,6 +143,57 @@ export function MassasCollectiveTable({
       {unifiedRows && (
         <Card className="border-gray-200 shadow-sm" data-testid="massas-unified-card">
           <CardContent className="pt-6">
+            {/* Filtro por Trabajador: gobierna la producción del día y los lanzamientos individuales, así que
+                vive en la sección del día. Abajo se leía como si sólo filtrara la lista individual. */}
+            {/* Filtro por Trabajador */}
+            {operators.length > 0 && (
+              <div className="mb-4 space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="massas-worker-chips">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOperatorKey('all')}
+                    className={`min-h-[44px] px-3.5 py-1 text-xs rounded-full border transition-all sm:min-h-0 ${
+                      selectedOperatorKey === 'all'
+                        ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
+                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                    }`}
+                    data-testid="filter-operator-all"
+                  >
+                    {t('massas.allWorkers', 'Todos os trabalhadores')}
+                  </button>
+                  {operators.map((op) => (
+                    <button
+                      key={op.key}
+                      type="button"
+                      onClick={() => setSelectedOperatorKey(op.key)}
+                      className={`min-h-[44px] px-3.5 py-1 text-xs rounded-full border transition-all sm:min-h-0 ${
+                        selectedOperatorKey === op.key
+                          ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                      }`}
+                      data-testid={`filter-operator-${op.key}`}
+                    >
+                      👤 {op.name}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Subtotal del trabajador seleccionado */}
+                {workerSubtotal && (
+                  <div
+                    className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-xs sm:text-sm"
+                    data-testid="massas-worker-subtotal"
+                  >
+                    <span className="text-gray-800">
+                      {t('massas.workerSubtotal', 'Subtotal de')} <strong>{selectedOperatorName}</strong>:
+                    </span>
+                    <span className="font-bold text-amber-900">
+                      {workerSubtotal.boxes} cx ({workerSubtotal.units} un)
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
             <MassasUnifiedTable
               // El filtro por trabajador gobierna las dos tablas del módulo. Antes sólo se aplicaba al resumen de
               // abajo, así que elegir un operario en los chips dejaba arriba el día entero: se leía como si el
@@ -173,55 +224,6 @@ export function MassasCollectiveTable({
             <p className="text-xs text-gray-500">{t('massas.userLaunchesSubtitle')}</p>
           </div>
 
-          {/* Filtro por Trabajador */}
-          {operators.length > 0 && (
-            <div className="mb-4 space-y-2">
-              <div className="flex flex-wrap items-center gap-1.5" data-testid="massas-worker-chips">
-                <button
-                  type="button"
-                  onClick={() => setSelectedOperatorKey('all')}
-                  className={`min-h-[44px] px-3.5 py-1 text-xs rounded-full border transition-all sm:min-h-0 ${
-                    selectedOperatorKey === 'all'
-                      ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
-                      : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                  }`}
-                  data-testid="filter-operator-all"
-                >
-                  {t('massas.allWorkers', 'Todos os trabalhadores')}
-                </button>
-                {operators.map((op) => (
-                  <button
-                    key={op.key}
-                    type="button"
-                    onClick={() => setSelectedOperatorKey(op.key)}
-                    className={`min-h-[44px] px-3.5 py-1 text-xs rounded-full border transition-all sm:min-h-0 ${
-                      selectedOperatorKey === op.key
-                        ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                    data-testid={`filter-operator-${op.key}`}
-                  >
-                    👤 {op.name}
-                  </button>
-                ))}
-              </div>
-
-              {/* Subtotal del trabajador seleccionado */}
-              {workerSubtotal && (
-                <div
-                  className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-xs sm:text-sm"
-                  data-testid="massas-worker-subtotal"
-                >
-                  <span className="text-gray-800">
-                    {t('massas.workerSubtotal', 'Subtotal de')} <strong>{selectedOperatorName}</strong>:
-                  </span>
-                  <span className="font-bold text-amber-900">
-                    {workerSubtotal.boxes} cx ({workerSubtotal.units} un)
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
 
           {displayedRows.length === 0 ? (
             <div className="py-8 text-center text-gray-500 bg-gray-50 rounded-lg border border-dashed border-gray-200 text-sm">

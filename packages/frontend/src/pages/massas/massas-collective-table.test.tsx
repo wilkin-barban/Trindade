@@ -148,6 +148,22 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     await i18n.changeLanguage('es');
   });
 
+  it('keeps the worker filter in the day production section, where it filters both tables', () => {
+    renderTable();
+
+    // The filter governs the day and the individual launches alike, so the control lives in the day section.
+    // Reading it inside the individual list made it look like it only filtered that list.
+    const unified = screen.getByTestId('massas-unified-card');
+    const chips = within(unified).getByTestId('massas-worker-chips');
+    const individual = screen.getByTestId('massas-individual-launches');
+
+    expect(individual.contains(chips)).toBe(false);
+
+    // The day subtotal travels with the filter: it is the selected worker's whole day.
+    fireEvent.click(screen.getByTestId('filter-operator-vinicius r'));
+    expect(within(unified).getByTestId('massas-worker-subtotal')).toBeInTheDocument();
+  });
+
   it('offers the ERP-only worker in the filter, with the boxes the day really occupies', () => {
     renderTable();
 

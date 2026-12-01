@@ -390,6 +390,13 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       } catch {
         fastify.log.warn(`Failed to delete orphan salida photo: ${storedName}`);
       }
+      // The third photo may have been stored by a parallel upload between the count above and this insert: the
+      // storage is the one that decides, and its refusal reads to the worker exactly like the early one.
+      if (error instanceof service.SalidaPhotoLimitError) {
+        return reply
+          .status(409)
+          .send(apiError('Limite de 3 fotos por movimento atingido.', SALIDA_ERROR_CODES.PHOTO_LIMIT));
+      }
       throw error;
     }
 

@@ -8,6 +8,7 @@ import bcrypt from 'bcryptjs';
 import { REFERENCE_DATASET, verifyReferencePrerequisites } from '../../db/reference-data.js';
 import {
   MAX_SALIDA_PHOTOS,
+  SalidaPhotoLimitError,
   DEFAULT_SALIDA_PHOTO_RETENTION_DAYS,
   cleanupExpiredSalidaPhotos,
   countSalidaPhotos,
@@ -336,6 +337,29 @@ describe('salida service', () => {
       assert.equal(countSalidaPhotos(db, movement.id), 2);
       assert.equal(getSalidaPhotoById(db, saved[0].id), null);
       assert.equal(deleteSalidaPhoto(db, saved[0].id), null);
+    });
+
+    /**
+     * The limit is the storage's rule, not the route's assumption.
+     *
+     * The route counts before writing the bytes, and between that count and this insert there is an await: two
+     * uploads can both see two photos and both go on. Checking again inside the same transaction that inserts is
+     * what keeps a movement at three, whatever the callers did.
+     */
+    it('refuses the fourth photo at the storage, where two uploads cannot both pass', () => {
+      const movement = createSalidaMovement(db, { items: [{ code: '1900', quantity: 1 }], userId, date: '2026-11-05' });
+      const write = (index: number) =>
+        saveSalidaPhoto(db, {
+          movementId: movement.id,
+          filePath: `photo-${index}.jpg`,
+          fileSize: 128,
+          mimeType: 'image/jpeg',
+        });
+
+      [0, 1, 2].forEach(write);
+
+      assert.throws(() => write(3), SalidaPhotoLimitError);
+      assert.equal(countSalidaPhotos(db, movement.id), 3);
     });
 
     /**

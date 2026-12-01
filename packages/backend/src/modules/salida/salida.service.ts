@@ -22,6 +22,14 @@ import type {
  * a draft. The only writes are the launch and the optional photos that belong to it.
  */
 
+/** Raised when a movement already holds its three photos: the route turns it into a 409. */
+export class SalidaPhotoLimitError extends Error {
+  constructor() {
+    super('Limite de 3 fotos por movimento atingido.');
+    this.name = 'SalidaPhotoLimitError';
+  }
+}
+
 /** A movement carries at most three photos. Without photos it is still a valid movement. */
 export const MAX_SALIDA_PHOTOS = 3;
 
@@ -399,14 +407,22 @@ export function saveSalidaPhoto(
   input: { movementId: number; filePath: string; fileSize: number; mimeType: string; publicBaseUrl?: string },
 ): SalidaPhoto {
   const token = randomBytes(PUBLIC_TOKEN_BYTES).toString('hex');
-  const inserted = db
-    .prepare(
-      `INSERT INTO salida_photos (movement_id, file_path, file_size, mime_type, public_token, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    )
-    .run(input.movementId, input.filePath, input.fileSize, input.mimeType, token, new Date().toISOString());
+  // The count and the insert are one transaction: the route counts before writing the bytes, and an await sits
+  // between that count and this call, so two uploads of the same movement could both pass it. Here they cannot.
+  const insert = db.transaction(() => {
+    if (countSalidaPhotos(db, input.movementId) >= MAX_SALIDA_PHOTOS) throw new SalidaPhotoLimitError();
+    return Number(
+      db
+        .prepare(
+          `INSERT INTO salida_photos (movement_id, file_path, file_size, mime_type, public_token, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(input.movementId, input.filePath, input.fileSize, input.mimeType, token, new Date().toISOString())
+        .lastInsertRowid,
+    );
+  });
 
-  const row = readPhotoRow(db, 'id', Number(inserted.lastInsertRowid));
+  const row = readPhotoRow(db, 'id', insert());
   if (!row) throw new Error('the photo vanished while it was being written');
   return toSalidaPhoto(row, input.publicBaseUrl);
 }
