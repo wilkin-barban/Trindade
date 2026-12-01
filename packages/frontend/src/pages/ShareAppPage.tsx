@@ -107,6 +107,7 @@ export function ShareAppPage() {
   const [releaseError, setReleaseError] = useState(false);
   const [qrError, setQrError] = useState(false);
   const [usersError, setUsersError] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
@@ -134,6 +135,7 @@ export function ShareAppPage() {
         const res = await api.get<{ users: UserOptionItem[] }>('/admin/users');
         if (active && Array.isArray(res?.users)) {
           setUsers(res.users);
+          setUsersLoaded(true);
           return;
         }
       } catch {}
@@ -259,16 +261,16 @@ export function ShareAppPage() {
    * Devuelve `false` cuando el servidor no la aceptó: quien llama tiene que abortar sin abrir WhatsApp ni copiar,
    * porque un mensaje con una clave que la cuenta no tiene es peor que no enviar nada.
    */
-  const ensurePasswordSaved = async (): Promise<boolean> => {
-    if (!passwordPending) return true;
+  const ensurePasswordSaved = async (workerId = selectedUserId, workerPassword = password, pending = passwordPending): Promise<boolean> => {
+    if (!pending) return true;
     if (savingRef.current) return false;
     // La política se valida acá para no hacer el viaje: el servidor sigue siendo la autoridad, pero un 400
     // anunciado se evita en origen.
-    if (passwordHasEdgeSpaces(password)) {
+    if (passwordHasEdgeSpaces(workerPassword)) {
       setPasswordNotice({ tone: 'error', text: t('share.passwordEdgeSpaces', 'La contraseña no puede empezar ni terminar con espacios: el trabajador recibiría una clave distinta de la guardada.') });
       return false;
     }
-    if (passwordIssue(password) !== null) {
+    if (passwordIssue(workerPassword) !== null) {
       setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return false;
     }
@@ -276,8 +278,8 @@ export function ShareAppPage() {
     setSavingPassword(true);
     setPasswordNotice(null);
     try {
-      await patchWorkerPassword(api, selectedUserId, password);
-      setSavedPassword({ userId: selectedUserId, password });
+      await patchWorkerPassword(api, workerId, workerPassword);
+      setSavedPassword({ userId: workerId, password: workerPassword });
       setPasswordNotice({ tone: 'ok', text: t('share.passwordUpdated', 'Senha atualizada. As sessões deste trabalhador foram encerradas.') });
       return true;
     } catch (err) {
@@ -295,7 +297,7 @@ export function ShareAppPage() {
   useEffect(() => {
     let active = true;
     // Con una contraseña pendiente el QR no puede entregar una clave que la cuenta todavía no tiene.
-    if (passwordPending || passwordUnusable) {
+    if (passwordPending || passwordUnusable || (isAdmin && includeCredentials && credentialMode === 'create' && createdUsername !== quickLogin.trim().toLowerCase())) {
       setQrError(false);
       setQrDataUrl('');
       return () => { active = false; };
@@ -307,7 +309,7 @@ export function ShareAppPage() {
       .then((url) => { if (active) setQrDataUrl(url); })
       .catch(() => { if (active) setQrError(true); });
     return () => { active = false; };
-  }, [waLink, platform, release, reloadToken, passwordPending, passwordUnusable]);
+  }, [waLink, platform, release, reloadToken, passwordPending, passwordUnusable, isAdmin, includeCredentials, credentialMode, createdUsername, quickLogin]);
 
   /**
    * Creates the worker explicitly when the administrator clicks "+ Cadastrar Operário".
@@ -325,6 +327,21 @@ export function ShareAppPage() {
     if (!username) {
       setCreateError(t('share.createUsernameRequired', 'Informe o nome de usuário do novo operário.'));
       return false;
+    }
+    if (usersError || !usersLoaded) {
+      setCreateError(t('share.passwordUsersUnavailable'));
+      return false;
+    }
+    const existing = users.find((u) => u.username?.toLowerCase() === username);
+    if (existing) {
+      if (!candidates.some((u) => u.id === existing.id)) {
+        setCreateError(t('share.createUserAlreadyExists'));
+        return false;
+      }
+      const saved = await ensurePasswordSaved(String(existing.id), quickPassword, savedPassword?.userId !== String(existing.id) || savedPassword.password !== quickPassword);
+      if (saved) setCreatedUsername(username);
+      else setCreateError(t('share.passwordServerError', 'Não foi possível guardar a senha.'));
+      return saved;
     }
     setCreating(true);
     setCreateError('');
@@ -363,9 +380,12 @@ export function ShareAppPage() {
    * Verifies that the worker account was explicitly created before sharing credentials (S12).
    * WhatsApp, Copy, and Share APK do not create accounts on their own.
    */
-  const checkWorkerCreatedBeforeAction = (): boolean => {
+  const checkWorkerCreatedBeforeAction = async (): Promise<boolean> => {
     if (!isAdmin || !includeCredentials || credentialMode !== 'create') return true;
     const username = quickLogin.trim().toLowerCase();
+    if (createdUsername !== username && users.some((u) => u.username?.toLowerCase() === username)) {
+      return handleCreateWorker();
+    }
     if (createdUsername !== username) {
       setCreateError(t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.'));
       return false;
@@ -385,11 +405,13 @@ export function ShareAppPage() {
       return;
     }
     if (!waLink) return;
-    if (!checkWorkerCreatedBeforeAction()) return;
-    // La ventana se abre en el gesto, antes del `await`: el navegador bloquea un popup que llega tarde. Si el
-    // PATCH falla se cierra, y así nunca queda un chat abierto con una contraseña que la cuenta no tiene.
+    // Abrir durante el gesto; cerrar si no se puede guardar la contraseña.
     const popup = typeof window === 'undefined' ? null : window.open('', '_blank');
     if (popup) popup.opener = null;
+    if (!(await checkWorkerCreatedBeforeAction())) {
+      popup?.close();
+      return;
+    }
     const saved = await ensurePasswordSaved();
     if (!saved) {
       popup?.close();
@@ -410,7 +432,7 @@ export function ShareAppPage() {
       setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return;
     }
-    if (!checkWorkerCreatedBeforeAction()) return;
+    if (!(await checkWorkerCreatedBeforeAction())) return;
     if (!(await ensurePasswordSaved())) return;
     const outcome = await shareOrCopy(message);
     if (outcome === 'copied' || outcome === 'shared') {
@@ -430,7 +452,7 @@ export function ShareAppPage() {
       setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return;
     }
-    if (!checkWorkerCreatedBeforeAction()) return;
+    if (!(await checkWorkerCreatedBeforeAction())) return;
     // Compartir el APK también lleva el mensaje con la contraseña: se guarda antes de descargar nada.
     if (!(await ensurePasswordSaved())) return;
     setSharingApk(true);

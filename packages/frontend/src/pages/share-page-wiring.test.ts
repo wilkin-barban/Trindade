@@ -48,7 +48,10 @@ describe('the Share screen and the existing worker password', () => {
       );
     }
 
-    assert.ok(page.includes('patchWorkerPassword(api, selectedUserId, password)'));
+    // La clave se guarda con el trabajador elegido, y en el modo existente puede venir de la cuenta que ya
+    // existe: el guardado recibe el id y la contraseña como parámetros.
+    assert.ok(page.includes('patchWorkerPassword(api, workerId, workerPassword)'));
+    assert.ok(page.includes('ensurePasswordSaved(String(existing.id), quickPassword'));
   });
 
   it('opens the window in the gesture, before the await, and closes it when the save fails', () => {
@@ -65,8 +68,8 @@ describe('the Share screen and the existing worker password', () => {
   });
 
   it('keeps the QR blocked while the password is pending', () => {
-    const qr = block('if (passwordPending || passwordUnusable) {', 'const handleCreateWorker');
-    assert.ok(qr.includes('if (passwordPending || passwordUnusable)'), 'the QR effect must stop while the password is pending or unusable');
+    const qr = block('if (passwordPending || passwordUnusable', 'const handleCreateWorker');
+    assert.ok(qr.includes('if (passwordPending || passwordUnusable'), 'the QR effect must stop while the password is pending or unusable');
     assert.ok(page.includes("data-testid=\"share-qr-pending\""));
   });
 
@@ -81,10 +84,12 @@ describe('the Share screen and the existing worker password', () => {
 });
 
 describe('the guards the approved change added', () => {
-  const ensure = block('const ensurePasswordSaved = async (): Promise<boolean> => {', 'const handleOpenWhatsApp');
+  // La firma recibe el trabajador y la contraseña: el modo existente puede guardar la de una cuenta que ya
+  // existe, elegida en ese momento.
+  const ensure = block('const ensurePasswordSaved = async (', 'const handleOpenWhatsApp');
 
   it('rejects edge spaces before the round trip, so message and account hold the same string', () => {
-    const spacesAt = ensure.indexOf('passwordHasEdgeSpaces(password)');
+    const spacesAt = ensure.indexOf('passwordHasEdgeSpaces(workerPassword)');
     const patchAt = ensure.indexOf('patchWorkerPassword(');
 
     assert.ok(spacesAt >= 0, 'edge spaces must be refused');
@@ -92,7 +97,7 @@ describe('the guards the approved change added', () => {
   });
 
   it('checks the policy before the round trip, and the server remains the authority', () => {
-    const policyAt = ensure.indexOf('passwordIssue(password)');
+    const policyAt = ensure.indexOf('passwordIssue(workerPassword)');
     const patchAt = ensure.indexOf('patchWorkerPassword(');
 
     assert.ok(policyAt >= 0, 'the policy must be checked locally first');

@@ -60,7 +60,7 @@ beforeEach(() => {
   get.mockImplementation(async (url: string) => {
     if (url === '/reports/5') return { report: REPORT };
     if (url === '/reports/5/photos') return { photos: [] };
-    if (url === '/reports/5/export') return { text: '🌅 *RELATÓRIO — TURNO DA TARDE*\n\n📅 *Data:* 16/11/2026' };
+    if (url.startsWith('/reports/5/export')) return { text: '🌅 *RELATÓRIO — TURNO DA TARDE*\n\n📅 *Data:* 16/11/2026' };
     // The reading view asks for the catalogue to draw its groups, and every section it embeds asks for its own
     // day; one empty answer shape keeps all of them quiet.
     if (url.startsWith('/reports/categories')) return { categories: [] };
@@ -81,6 +81,57 @@ beforeEach(() => {
 });
 
 describe('ReportViewPage after a save', () => {
+  it('shares the photo as a file with the full export including its link', async () => {
+    const text = 'Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg';
+    const baseGet = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => {
+      if (url === '/reports/5/photos') return { photos: [{ id: 1, url: '/photo.jpg' }] };
+      if (url === '/reports/5/export') return { text };
+      return baseGet(url);
+    });
+    const originalShare = navigator.share;
+    const originalCanShare = navigator.canShare;
+    const share = vi.fn(async (_data: ShareData) => undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, blob: async () => new Blob(['photo'], { type: 'image/jpeg' }) } as Response);
+    try {
+      renderAt('/reports/5?saved=1');
+      await waitFor(() => expect(screen.getByTestId('report-share-text').textContent).toContain('FOTOS'));
+      fireEvent.click(screen.getByTestId('report-share-whatsapp'));
+      await waitFor(() => expect(share).toHaveBeenCalled());
+      expect(share.mock.calls[0]?.[0].text).toBe(text);
+      expect(share.mock.calls[0]?.[0].files).toHaveLength(1);
+      expect(get).not.toHaveBeenCalledWith('/reports/5/export?captions=1');
+    } finally {
+      fetchSpy.mockRestore();
+      Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
+      Object.defineProperty(navigator, 'canShare', { value: originalCanShare, configurable: true });
+    }
+  });
+  it('shares the full export with photo links when photos cannot be downloaded', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url === '/reports/5') return { report: REPORT };
+      if (url === '/reports/5/photos') return { photos: [{ id: 1, url: '/missing.jpg' }] };
+      if (url === '/reports/5/export') return { text: 'Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg' };
+      if (url === '/reports/5/export?captions=1') return { text: 'Relatório sem links' };
+      return { categories: [], operators: [], products: [], launches: [], rows: [], receipts: [], lines: [] };
+    });
+    const share = vi.fn(async () => undefined);
+    const originalShare = navigator.share;
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      renderAt('/reports/5?saved=1');
+      await waitFor(() => expect(screen.getByTestId('report-share-text').textContent).toContain('FOTOS'));
+      fireEvent.click(screen.getByTestId('report-share-whatsapp'));
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ text: 'Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg' }));
+      expect(screen.getByText('reports.sharePhotoNotAttached')).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+      Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
+    }
+  });
   it('opens the message card with the four decisions when the operator just saved it', async () => {
     renderAt('/reports/5?saved=1');
 
@@ -110,7 +161,7 @@ describe('ReportViewPage after a save', () => {
     const originalClipboard = navigator.clipboard;
     Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async () => Promise.reject(new Error('denied')) },
+      value: undefined,
       configurable: true,
     });
     const open = vi.fn((url: string) => ({ url }));

@@ -219,17 +219,19 @@ export function ReportViewPage() {
     setShareNote(null);
     try {
       const files = await reportPhotoFiles(photos);
-      // Con fotos, el texto viaja como pie de la imagen: sin la lista de enlaces, que es la que hacía que WhatsApp
-      // mostrara una vista previa del dominio y partiera el mensaje en dos burbujas.
-      const message =
-        files.length > 0 && report ? await fetchReportExportText(report.id, { captions: true }) : shareText;
-      const outcome = await shareReportMessage({ text: message, photos: files });
+      const message = await fetchReportExportText(report.id);
+      let missingPhotos = files.length < photos.length;
+      const outcome = await shareReportMessage({ text: message, photos: files, onPhotosMissing: () => { missingPhotos = true; } });
       // Cada salida dice lo que pasó: la hoja nativa no avisa nada, pero la copia y el enlace sí, y un botón sin
       // efecto -- el defecto que el dueño reportó -- es peor que uno que cuenta por dónde salió el mensaje.
       if (outcome === 'copied') setShareNote(t('reports.shareCopied'));
       else if (outcome === 'whatsapp') setShareNote(t('reports.shareWhatsAppOpened'));
       else if (outcome === 'uncertain') setShareNote(t('reports.shareUncertain'));
       else if (outcome === 'failed') setShareNote(t('salida.shareFailed'));
+      if (missingPhotos && outcome !== 'cancelled') {
+        const notice = t('reports.sharePhotoNotAttached');
+        setShareNote((previous) => previous ? `${previous} ${notice}` : notice);
+      }
     } catch (error) {
       // Una foto que no se pudo leer, una promesa rechazada: se dice, no se traga.
       setShareNote(error instanceof Error ? error.message : t('reports.exportError'));

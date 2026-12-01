@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import { shareOrCopy, type ShareOutcome } from './whatsapp';
+import { openWhatsAppText, type ShareOutcome } from './whatsapp';
 
 /**
  * What the operator does with a report once it is saved: read the message, send it, print it, fix it.
@@ -63,6 +63,7 @@ export async function reportPhotoFiles(photos: readonly ReportSharePhoto[]): Pro
 export async function shareReportMessage(args: {
   text: string;
   photos?: readonly File[];
+  onPhotosMissing?: () => void;
   /** Seam para las pruebas: abrir el enlace de WhatsApp cuando no hay hoja ni portapapeles. */
   open?: (url: string) => unknown;
 }): Promise<ShareOutcome> {
@@ -87,7 +88,24 @@ export async function shareReportMessage(args: {
     }
   }
 
-  return shareOrCopy(args.text, args.open);
+  if (photos.length > 0) args.onPhotosMissing?.();
+  if (typeof navigatorLike?.share === 'function') {
+    try {
+      await navigatorLike.share({ text: args.text });
+      return 'shared';
+    } catch (error) {
+      return (error as { name?: string } | null)?.name === 'AbortError' ? 'cancelled' : 'uncertain';
+    }
+  }
+  if (navigatorLike?.clipboard) {
+    try {
+      await navigatorLike.clipboard.writeText(args.text);
+      return 'copied';
+    } catch {
+      return 'failed';
+    }
+  }
+  return openWhatsAppText(args.text, args.open) ? 'whatsapp' : 'failed';
 }
 
 /**

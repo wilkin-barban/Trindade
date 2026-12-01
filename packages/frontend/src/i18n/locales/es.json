@@ -203,6 +203,7 @@
     "erpMovementsSync": "Sincronizar con ERP",
     "erpMovementsSubtitle": "Entradas registradas en el ERP para masas y recepción de insumos",
     "productsUnavailable": "No se pudo cargar la lista de productos del servidor. Recargá la página para volver a intentarlo.",
+    "sharePhotoNotAttached": "No se adjuntaron todas las fotos.",
     "shareWhatsAppOpened": "Abrimos WhatsApp con el mensaje. Envialo desde ahí.",
     "photoNumber": "Foto {{count}}",
     "actionSaveFailedReport": "No se pudo guardar el relatório",
