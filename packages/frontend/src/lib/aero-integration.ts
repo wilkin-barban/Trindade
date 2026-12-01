@@ -929,15 +929,22 @@ export function reconcileAeroMovements(
       // La empresa guarda el nombre con su criterio («GUSTAVO H») y Trindade con el de la cuenta («Gustavo»).
       // Se acepta el prefijo compartido sólo si queda **un único** lanzamiento candidato para esa fecha,
       // producto y unidades: con dos candidatos, adivinar es peor que dejar la fila pendiente.
-      const candidates = launches.filter((item) => {
-        if (consumed.has(item.id)) return false;
-        if (aeroMovementKey(item.launch_date, item.product_code, item.units) !== key) return false;
-        return [item.username, item.display_name].some((name) => {
-          const candidate = compact(name);
-          return candidate.length > 0 && (operator.startsWith(candidate) || candidate.startsWith(operator));
-        });
-      });
-      if (candidates.length === 1) owner = identity(candidates[0]);
+      // Los mismos 500 kg se lanzan tres veces en un turno, así que exigir «un único candidato» dejaba el día
+      // entero sin conciliar: tres asientos de 500 encontraban tres lanzamientos y se descartaban los tres. El
+      // emparejamiento es uno a uno: cada asiento consume el lanzamiento más viejo que siga libre. Lo que no se
+      // adivina es el operario: si el prefijo apunta a dos cuentas distintas, la fila queda pendiente.
+      const candidates = launches
+        .filter((item) => {
+          if (consumed.has(item.id)) return false;
+          if (aeroMovementKey(item.launch_date, item.product_code, item.units) !== key) return false;
+          return [item.username, item.display_name].some((name) => {
+            const candidate = compact(name);
+            return candidate.length > 0 && (operator.startsWith(candidate) || candidate.startsWith(operator));
+          });
+        })
+        .sort((a, b) => a.id - b.id);
+      const candidateOwners = new Set(candidates.map((item) => identity(item)));
+      if (candidateOwners.size === 1) owner = identity(candidates[0]);
     }
     if (!owner) continue;
     const launch = launches.find((item) => !consumed.has(item.id) && identity(item) === owner &&

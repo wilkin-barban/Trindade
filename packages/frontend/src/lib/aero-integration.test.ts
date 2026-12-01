@@ -1617,22 +1617,36 @@ describe('aero-integration: ERP movements mirror', () => {
   });
 });
 
-test('reconcilia el asiento firmado con el nombre de la empresa cuando hay un único candidato', () => {
-  // Reproduce el 2026-12-01: la cuenta es `gustavo` y el ERP registró el asiento como `GUSTAVO H`. Antes de
-  // aceptar el alias, el lanzamiento quedaba pendiente al lado de su propio asiento.
-  const out = reconcileAeroMovements(
-    [{ entLan: 36442, movementType: 'E', productCode: '000084', productDesc: 'MASSA DISCO 500G', quantity: 500, operatorName: 'GUSTAVO H', entryDate: '2026-12-01' }],
-    [{ id: 282, launch_date: '2026-12-01', product_code: '84', units: 500, username: 'gustavo', display_name: 'Gustavo' }],
-  );
-  assert.deepEqual(out.matchedLaunchIds, [282]);
-  assert.deepEqual(out.reconciled, [36442]);
+test('empareja uno a uno los lanzamientos repetidos del mismo operario', () => {
+  // El día real: tres lanzamientos de 500 kg de gustavo y tres asientos firmados «GUSTAVO H». Antes, al exigir
+  // un único candidato, los tres quedaban pendientes al lado de sus propios asientos.
+  const seats = [36442, 36447, 36450].map((entLan) => ({
+    entLan,
+    movementType: 'E' as const,
+    productCode: '000084',
+    productDesc: 'MASSA DISCO 500G',
+    quantity: 500,
+    operatorName: 'GUSTAVO H',
+    entryDate: '2026-12-01',
+  }));
+  const launches = [282, 287, 290].map((id) => ({
+    id,
+    launch_date: '2026-12-01',
+    product_code: '84',
+    units: 500,
+    username: 'gustavo',
+    display_name: 'Gustavo',
+  }));
+
+  const out = reconcileAeroMovements(seats, launches);
+  assert.deepEqual(out.matchedLaunchIds.sort((a, b) => a - b), [282, 287, 290]);
+  assert.deepEqual(out.reconciled.sort((a, b) => a - b), [36442, 36447, 36450]);
 });
 
-test('no concilia por prefijo cuando hay dos candidatos', () => {
+test('no concilia por prefijo cuando el nombre apunta a dos cuentas distintas', () => {
   const out = reconcileAeroMovements(
-    [{ entLan: 1, movementType: 'E', productCode: '000084', productDesc: 'MASSA DISCO 500G', quantity: 500, operatorName: 'GUSTAVO H', entryDate: '2026-12-01' }],
+    [{ entLan: 1, movementType: 'E' as const, productCode: '000084', productDesc: 'MASSA DISCO 500G', quantity: 500, operatorName: 'GUSTAVO H', entryDate: '2026-12-01' }],
     [
-      // Ninguno de los dos es exactamente «GUSTAVO H», y los dos empiezan igual: es el caso ambiguo.
       { id: 1, launch_date: '2026-12-01', product_code: '84', units: 500, username: 'gustavo', display_name: 'Gustavo' },
       { id: 2, launch_date: '2026-12-01', product_code: '84', units: 500, username: 'gustavohz', display_name: 'Gustavo Henrique' },
     ],
