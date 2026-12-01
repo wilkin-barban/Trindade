@@ -916,13 +916,36 @@ export function reconcileAeroMovements(
     if (movement.movementType !== 'E') continue;
     if (takenSeats.has(movement.entLan)) continue;
     const operator = compact(movement.operatorName);
-    const owners = aliases.get(operator);
-    if (!operator || !owners || owners.size !== 1) continue;
-    const owner = [...owners][0];
+    if (!operator) continue;
     const key = aeroMovementKey(movement.entryDate, movement.productCode, movement.quantity);
+    // El asiento puede venir firmado con el nombre con el que la empresa conoce al operario, que no siempre es
+    // el de Trindade: el 2026-12-01 los cuatro asientos de Gustavo llegaron como «GUSTAVO H» mientras la cuenta
+    // se llamaba «Gustavo», y sus lanzamientos quedaron pendientes al lado de sus propios asientos. Se acepta un
+    // alias sólo cuando el nombre empieza igual y hay UN solo operario posible para esa fecha, producto y
+    // unidades: la ambigüedad no concilia nada.
+    const exact = aliases.get(operator);
+    let owner: string | null = exact && exact.size === 1 ? [...exact][0] : null;
+    if (!owner) {
+      // La empresa guarda el nombre con su criterio («GUSTAVO H») y Trindade con el de la cuenta («Gustavo»).
+      // Se acepta el prefijo compartido sólo si queda **un único** lanzamiento candidato para esa fecha,
+      // producto y unidades: con dos candidatos, adivinar es peor que dejar la fila pendiente.
+      const candidates = launches.filter((item) => {
+        if (consumed.has(item.id)) return false;
+        if (aeroMovementKey(item.launch_date, item.product_code, item.units) !== key) return false;
+        return [item.username, item.display_name].some((name) => {
+          const candidate = compact(name);
+          return candidate.length > 0 && (operator.startsWith(candidate) || candidate.startsWith(operator));
+        });
+      });
+      if (candidates.length === 1) owner = identity(candidates[0]);
+    }
+    if (!owner) continue;
     const launch = launches.find((item) => !consumed.has(item.id) && identity(item) === owner &&
       aeroMovementKey(item.launch_date, item.product_code, item.units) === key &&
-      [item.username, item.display_name].some((name) => compact(name) === operator));
+      [item.username, item.display_name].some((name) => {
+        const candidate = compact(name);
+        return candidate === operator || operator.startsWith(candidate) || candidate.startsWith(operator);
+      }));
     if (!launch) continue;
     consumed.add(launch.id);
     takenSeats.add(movement.entLan);
