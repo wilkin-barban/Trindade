@@ -63,6 +63,9 @@ enum class AeroFailureCode {
     /** The request produced no answer the client could read, and the ERP never said anything. */
     NO_ANSWER,
 
+    /** El servidor no dio el ticket: ya está en el ERP, o lo está enviando otro dispositivo. */
+    DISPATCH_REFUSED,
+
     /** The ERP answered and refused; [AeroFailure.detail] carries its own sentence when it sent one. */
     ERP_REFUSED,
 
@@ -116,6 +119,7 @@ data class AeroFailure(
         AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE -> UiText.of(R.string.aero_failure_snapshot_backend_unreachable)
         AeroFailureCode.BACKEND_DAY_CLOSED -> UiText.of(R.string.aero_failure_day_closed)
         // The plant's own sentence is the whole message; without one, the generic refusal is all that is left.
+        AeroFailureCode.DISPATCH_REFUSED -> UiText.of(R.string.massas_error_already_sent)
         AeroFailureCode.ERP_REFUSED -> detail?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { UiText.of(R.string.aero_failure_erp_refused, it) }
             ?: UiText.of(R.string.aero_failure_no_answer)
@@ -135,6 +139,7 @@ data class AeroFailure(
             -> true
             AeroFailureCode.NOT_CONFIGURED,
             AeroFailureCode.CLEARTEXT_BLOCKED,
+            AeroFailureCode.DISPATCH_REFUSED,
             AeroFailureCode.ERP_REFUSED,
             // The day is closed until a person reopens it: the same press would be refused again.
             AeroFailureCode.BACKEND_DAY_CLOSED,
@@ -157,6 +162,7 @@ data class AeroFailure(
 val AeroFailureCode.auditCode: String
     get() = when (this) {
         AeroFailureCode.NOT_CONFIGURED -> "AERO_NOT_CONFIGURED"
+        AeroFailureCode.DISPATCH_REFUSED -> "AERO_DISPATCH_REFUSED"
         AeroFailureCode.DIFFERENT_NETWORK -> "AERO_NO_PLANT_WIFI"
         AeroFailureCode.HOST_UNREACHABLE -> "AERO_ERP_UNREACHABLE"
         AeroFailureCode.CLEARTEXT_BLOCKED -> "AERO_CLEARTEXT_BLOCKED"

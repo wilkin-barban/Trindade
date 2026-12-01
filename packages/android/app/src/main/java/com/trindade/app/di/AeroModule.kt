@@ -3,6 +3,8 @@ package com.trindade.app.di
 import com.trindade.app.aero.AeroAuditOutbox
 import com.trindade.app.aero.AeroAuditOutboxPort
 import com.trindade.app.aero.AeroDispatcher
+import com.trindade.app.aero.AeroDispatchClaimPort
+import com.trindade.app.massas.DispatchClaim
 import com.trindade.app.aero.AeroErpAdapter
 import com.trindade.app.aero.AeroErpPort
 import com.trindade.app.aero.AeroMirrorAdapter
@@ -72,11 +74,24 @@ object AeroModule {
      * The reachability port goes in here rather than in each screen: one place asks whether this phone is on
      * the plant's network, so a launch, a day's read and a report's sync are all stopped by the same rule.
      */
+    /**
+     * El reclamo de despacho, tal como lo ve el viaje.
+     *
+     * Se resuelve por el repositorio de masas, que ya traduce el 409 del servidor a [DispatchClaim].
+     */
+    @Provides
+    @Singleton
+    fun provideDispatchClaimPort(repository: com.trindade.app.massas.MassasRepository): AeroDispatchClaimPort =
+        object : AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>): DispatchClaim = repository.claimDispatch(launchIds)
+        }
+
     @Provides
     @Singleton
     fun provideDispatcher(
         erp: AeroErpPort,
         mirror: AeroMirrorPort,
         reachability: AeroReachabilityPort,
-    ): AeroDispatcher = AeroDispatcher(erp = erp, mirror = mirror, reachability = reachability)
+        claims: AeroDispatchClaimPort,
+    ): AeroDispatcher = AeroDispatcher(erp = erp, mirror = mirror, reachability = reachability, claims = claims)
 }

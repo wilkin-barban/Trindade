@@ -1,5 +1,6 @@
 package com.trindade.app.aero
 
+import com.trindade.app.massas.DispatchClaim
 import com.trindade.app.network.AeroMovementsSaved
 
 /**
@@ -92,6 +93,23 @@ sealed interface AeroSyncOutcome {
     data class Failed(val failure: AeroFailure) : AeroSyncOutcome
 }
 
+/**
+ * El reclamo del despacho, visto desde el viaje.
+ *
+ * Vive acá y no en cada llamador porque el lote, el drenaje de la cola y el botón de una fila tienen que reclamar
+ * los tres: con el reclamo en la pantalla, dos de los tres caminos escribían al ERP sin pedir permiso y el mismo
+ * lanzamiento podía entrar dos veces. La implementación por defecto no reclama, así que un fake no cambia.
+ */
+interface AeroDispatchClaimPort {
+    suspend fun claim(launchIds: List<Int>): DispatchClaim
+
+    companion object {
+        val AlwaysClaimed: AeroDispatchClaimPort = object : AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>): DispatchClaim = DispatchClaim.Claimed
+        }
+    }
+}
+
 class AeroDispatcher(
     private val erp: AeroErpPort,
     private val mirror: AeroMirrorPort,
@@ -103,6 +121,7 @@ class AeroDispatcher(
      * [AeroReachability], wired in `AeroModule`.
      */
     private val reachability: AeroReachabilityPort,
+    private val claims: AeroDispatchClaimPort = AeroDispatchClaimPort.AlwaysClaimed,
 ) {
 
     /**
@@ -127,6 +146,26 @@ class AeroDispatcher(
         )
         val requestedDetail = "launch #${request.launchId}"
         mirror.log(attempt.requested(requestedDetail))
+
+        // El reclamo va antes de la primera escritura, en el único lugar por el que pasan todos los caminos.
+        when (val claim = claims.claim(listOf(request.launchId))) {
+            is DispatchClaim.Claimed -> Unit
+            is DispatchClaim.AlreadySent, is DispatchClaim.InFlight -> {
+                val failure = AeroFailure(
+                    code = AeroFailureCode.DISPATCH_REFUSED,
+                    detail = if (claim is DispatchClaim.AlreadySent) "already-sent" else "in-flight",
+                )
+                mirror.log(
+                    attempt.result(
+                        detail = "$requestedDetail · ${failure.detail}",
+                        durationMs = System.currentTimeMillis() - startedAt,
+                        error = ERROR_DISPATCH_REFUSED,
+                    ),
+                )
+                return AeroDispatchOutcome.Failed(failure)
+            }
+            is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> Unit
+        }
 
         if (!configured) {
             // Nothing is sent to the plant, and the pair says so: a launch that stayed local and a launch
@@ -374,5 +413,7 @@ class AeroDispatcher(
 
         /** Kept as the constant the earlier log lines already wrote; the model owns every other code. */
         const val ERROR_NOT_CONFIGURED = "AERO_NOT_CONFIGURED"
+        /** El servidor no dio el ticket: el lanzamiento ya está en el ERP o lo está enviando otro dispositivo. */
+        const val ERROR_DISPATCH_REFUSED = "AERO_DISPATCH_REFUSED"
     }
 }

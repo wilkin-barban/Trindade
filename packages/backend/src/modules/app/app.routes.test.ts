@@ -51,7 +51,7 @@ describe('App Routes - /api/app', () => {
     assert.strictEqual(body.version, 'v0.8.13');
     assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
     assert.strictEqual(body.apkName, 'trindade.apk');
-    assert.strictEqual(body.buildNumber, 8019);
+    assert.strictEqual(body.buildNumber, 8020);
     assert.strictEqual(body.webUrl, 'https://trindademasas.duckdns.org');
   });
 
@@ -209,7 +209,7 @@ describe('App Routes - /api/app', () => {
       assert.strictEqual(body.version, 'v0.8.13');
       assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
       assert.strictEqual(body.apkSize, 'PK\x03\x04signed-apk-bytes'.length);
-      assert.strictEqual(body.buildNumber, 8019);
+      assert.strictEqual(body.buildNumber, 8020);
     });
 
     it('serves the local binary as the download', async () => {
