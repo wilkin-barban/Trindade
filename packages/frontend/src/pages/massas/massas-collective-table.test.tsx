@@ -5,6 +5,7 @@ import { massasUnifiedRows } from '../../lib/massas-unified';
 import type { AeroErpMovementItem } from '../../lib/aero-integration';
 import type { MassaIndividualLaunch, MassaProductTotal } from '../../lib/massas';
 import { MassasCollectiveTable } from './MassasCollectiveTable';
+import { MassasUnifiedTable } from './MassasUnifiedTable';
 import { MassasLaunchGrid } from './MassasLaunchGrid';
 
 /**
@@ -51,7 +52,7 @@ function seat(
   };
 }
 
-function renderTable(options: { seats?: AeroErpMovementItem[]; launches?: MassaIndividualLaunch[] } = {}) {
+function renderTable(options: { seats?: AeroErpMovementItem[]; launches?: MassaIndividualLaunch[]; readOnly?: boolean; isAdmin?: boolean } = {}) {
   const launches = options.launches ?? [ALICE_LAUNCH];
   const movements =
     options.seats ??
@@ -72,7 +73,8 @@ function renderTable(options: { seats?: AeroErpMovementItem[]; launches?: MassaI
       products={CATALOG}
       launches={launches}
       currentUserId={1}
-      isAdmin
+      isAdmin={options.isAdmin ?? true}
+      readOnly={options.readOnly}
       unifiedRows={unifiedRows}
       unifiedDate={DATE}
       onImport={onImport}
@@ -148,6 +150,49 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     await i18n.changeLanguage('es');
   });
 
+  it('shows launch details and edit and delete in the production row without expansion', () => {
+    const { onDelete } = renderTable({ seats: [] });
+    expect(screen.queryByTestId('massas-individual-launches')).not.toBeInTheDocument();
+    const row = screen.getByTestId('massas-unified-row-launch-111');
+    expect(within(row).queryByRole('button', { name: /lanzamiento/i })).not.toBeInTheDocument();
+    expect(within(row).getByText(new Date(ALICE_LAUNCH.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))).toBeInTheDocument();
+    expect(within(row).getByText(/4 cx/)).toBeInTheDocument();
+    expect(within(row).getByText(/40 un/)).toBeInTheDocument();
+    expect(within(row).getByTitle(/Editar/i)).toBeInTheDocument();
+    fireEvent.click(within(row).getByTitle(/Eliminar|Borrar|Excluir/i));
+    expect(onDelete).toHaveBeenCalledWith(111);
+  });
+
+  it('hides launch mutations on a read-only day', () => {
+    renderTable({ seats: [], readOnly: true });
+    const row = screen.getByTestId('massas-unified-row-launch-111');
+    expect(within(row).queryByTitle(/Editar/i)).not.toBeInTheDocument();
+    expect(within(row).queryByTitle(/Eliminar|Borrar|Excluir/i)).not.toBeInTheDocument();
+  });
+
+  it('prevents a different non-admin from editing or deleting', () => {
+    renderTable({ seats: [], isAdmin: false });
+    const row = screen.getByTestId('massas-unified-row-launch-111');
+    expect(within(row).queryByTitle(/Editar/i)).not.toBeInTheDocument();
+    expect(within(row).queryByTitle(/Eliminar|Borrar|Excluir/i)).not.toBeInTheDocument();
+  });
+
+  it('shows each available launch and its own actions when a row contains several ids', () => {
+    const second = { ...ALICE_LAUNCH, id: 112, boxes: 2, units: 15 };
+    const [row] = massasUnifiedRows({ launches: [ALICE_LAUNCH], movements: [], products: CATALOG });
+    const onDelete = vi.fn();
+    render(<MassasUnifiedTable rows={[{ ...row, launchIds: [111, 112, 999] }]} date={DATE}
+      launches={[ALICE_LAUNCH, second]} isAdmin onDelete={onDelete} />);
+    const firstDetail = screen.getByTestId('massas-launch-detail-111');
+    const secondDetail = screen.getByTestId('massas-launch-detail-112');
+    expect(within(firstDetail).getByText(/4 cx · 40 un/)).toBeInTheDocument();
+    expect(within(secondDetail).getByText(/2 cx · 15 un/)).toBeInTheDocument();
+    expect(within(secondDetail).getByText(/incluye 1 caja abierta/)).toBeInTheDocument();
+    fireEvent.click(within(secondDetail).getByTitle(/Eliminar|Borrar|Excluir/i));
+    expect(onDelete).toHaveBeenCalledWith(112);
+    expect(screen.queryByTestId('massas-launch-detail-999')).not.toBeInTheDocument();
+  });
+
   it('keeps the worker filter in the day production section, where it filters both tables', () => {
     renderTable();
 
@@ -155,13 +200,15 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     // Reading it inside the individual list made it look like it only filtered that list.
     const unified = screen.getByTestId('massas-unified-card');
     const chips = within(unified).getByTestId('massas-worker-chips');
-    const individual = screen.getByTestId('massas-individual-launches');
-
-    expect(individual.contains(chips)).toBe(false);
+    expect(unified.contains(chips)).toBe(true);
 
     // The day subtotal travels with the filter: it is the selected worker's whole day.
     fireEvent.click(screen.getByTestId('filter-operator-vinicius r'));
     expect(within(unified).getByTestId('massas-worker-subtotal')).toBeInTheDocument();
+    expect(within(unified).queryByTestId('massas-launch-detail-111')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-operator-alice'));
+    expect(within(unified).getByTestId('massas-launch-detail-111')).toBeInTheDocument();
+    expect(within(unified).queryByTestId('massas-unified-row-seat-35983')).not.toBeInTheDocument();
   });
 
   it('offers the ERP-only worker in the filter, with the boxes the day really occupies', () => {
@@ -173,7 +220,7 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     fireEvent.click(screen.getByTestId('filter-operator-vinicius r'));
 
     // 182 units of a 15-unit box are 13 boxes, one of them open with two units.
-    const individual = screen.getByTestId('massas-individual-launches');
+    const individual = screen.getByTestId('massas-unified-card');
     expect(within(individual).getAllByText(/13 cx/).length).toBeGreaterThan(0);
     expect(within(individual).getAllByText(/182 un/).length).toBeGreaterThan(0);
     expect(within(individual).getAllByText(/incluye 1 caja abierta/).length).toBeGreaterThan(0);
@@ -193,6 +240,9 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     renderTable();
 
     expect(screen.queryByTestId('massas-import-35983')).not.toBeInTheDocument();
+    const erpRow = screen.getByTestId('massas-unified-row-seat-35983');
+    expect(within(erpRow).queryByTitle(/Editar/i)).not.toBeInTheDocument();
+    expect(within(erpRow).queryByTitle(/Eliminar|Borrar|Excluir/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(/No cierra cajas enteras|Não fecha caixas inteiras/).length).toBeGreaterThan(0);
   });
 
@@ -208,7 +258,7 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     expect(screen.getByTestId('massas-import-35990')).toBeInTheDocument();
   });
 
-  it('keeps a local launch editable and readable in the individual section', () => {
+  it('keeps a local launch editable and readable in its production row', () => {
     const { onStartEdit } = renderTable({ seats: [] });
 
     const editButton = screen.getAllByTitle(/Editar|Editar lançamento/i)[0];
@@ -226,6 +276,7 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     // Delphi holds the seat: the row says so instead of letting the operator change what the company has.
     expect(screen.getByTestId('massas-settled-111')).toBeInTheDocument();
     expect(screen.queryByTitle(/Editar|Editar lançamento/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/Eliminar|Borrar|Excluir/i)).not.toBeInTheDocument();
   });
 
   it('does not double count a launch the ERP already has', () => {

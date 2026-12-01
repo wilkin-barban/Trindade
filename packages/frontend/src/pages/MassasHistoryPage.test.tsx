@@ -135,15 +135,15 @@ describe('MassasHistoryPage', () => {
     expect(screen.getByTestId('massas-history-day-2026-10-26')).toHaveTextContent('26/10 · 20');
   });
 
-  it('renders the 4 sections in history: produção as cards, individuais, coletivo, whatsapp (Item 2)', async () => {
+  it('renders production, collective summary and whatsapp in history (Item 2)', async () => {
     renderPage();
 
     // 1. Produção do dia (restyled as cards)
     expect(await screen.findByTestId('massas-unified')).toBeInTheDocument();
     expect(screen.getByTestId('massas-unified-rows')).toBeInTheDocument();
 
-    // 2. Lançamentos Individuais with worker chips
-    expect(await screen.findByTestId('massas-individual-launches')).toBeInTheDocument();
+    // Worker chips and launch details live in the production card.
+    expect(screen.queryByTestId('massas-individual-launches')).not.toBeInTheDocument();
     expect(screen.getByTestId('massas-worker-chips')).toBeInTheDocument();
 
     // 3. Resumo Coletivo do Dia
@@ -163,7 +163,7 @@ describe('MassasHistoryPage', () => {
     renderPage('/massas-history?date=2026-10-26');
     await screen.findByTestId('massas-whatsapp-phone');
     expect(screen.queryByTestId('massas-sync-erp')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('massas-individual-launches')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('massas-unified-card')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-collective-table')).not.toBeInTheDocument();
   });
 
@@ -272,7 +272,7 @@ describe('MassasHistoryPage', () => {
     const today = saoPauloToday();
     const { unmount } = renderPage(`/massas-history?date=${today}`);
 
-    expect(await screen.findByTestId('massas-individual-launches')).toBeInTheDocument();
+    await screen.findByTestId('massas-unified-card');
     expect(screen.queryByTestId('massas-history-readonly')).not.toBeInTheDocument();
     // Edit/delete controls present
     expect(screen.getAllByTitle(/Editar|Editar lançamento/i).length).toBeGreaterThan(0);
@@ -285,7 +285,7 @@ describe('MassasHistoryPage', () => {
     expect(await screen.findByTestId('massas-whatsapp-phone')).toBeInTheDocument();
     expect(screen.queryByTestId('massas-history-readonly')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-sync-erp')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('massas-individual-launches')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('massas-unified-card')).not.toBeInTheDocument();
     expect(screen.queryByTitle(/Editar|Editar lançamento/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-unified-send')).not.toBeInTheDocument();
   });
@@ -363,7 +363,7 @@ describe('MassasHistoryPage', () => {
     const today = saoPauloToday();
     const { container } = renderPage(`/massas-history?date=${today}`);
 
-    await screen.findByTestId('massas-individual-launches');
+    await screen.findByTestId('massas-unified-card');
     const buttons = screen.getAllByTitle(/Excluir|Eliminar|Borrar/i);
     expect(buttons.length).toBeGreaterThan(0);
     fireEvent.click(buttons[0]!);

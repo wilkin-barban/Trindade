@@ -127,8 +127,7 @@ function useOptionalAuth() {
 /**
  * The history of massas: today is manageable (edit, delete, relaunch, sync),
  * earlier days are read-only (mutations hidden, one visible read-only line, WhatsApp share kept).
- * Shows the day structured as cards: day header, Produção do dia, Lançamentos Individuais,
- * Resumo Coletivo do Dia, and WhatsApp share.
+ * Shows the day structured as cards: day header, Produção do dia, Resumo Coletivo do Dia, and WhatsApp share.
  */
 /**
  * El veredicto del envío manual al ERP, en la ventana de producto.
@@ -1273,7 +1272,7 @@ export function MassasHistoryPage() {
         </div>
       )}
 
-      {/* Cards: Produção do dia, Lançamentos Individuais, Resumo Coletivo */}
+      {/* Cards: Produção do dia and Resumo Coletivo */}
       {isToday && dayView && (dayView.launches.length > 0 || unifiedRows.length > 0) && (
         <MassasCollectiveTable
           products={dayView.products}

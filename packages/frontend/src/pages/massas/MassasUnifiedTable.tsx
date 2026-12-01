@@ -1,3 +1,7 @@
+import { Button } from '../../components/ui/button';
+import { Input } from '../../components/ui/input';
+import { Edit2, Trash2, Check, X, ShieldAlert, ShieldCheck } from 'lucide-react';
+import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
 import { CloudUpload, Loader2, Smartphone, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
@@ -15,6 +19,17 @@ import {
 
 interface MassasUnifiedTableProps {
   rows: MassasUnifiedRow[];
+  launches?: MassaIndividualLaunch[];
+  readOnly?: boolean;
+  editingLaunchId?: number | null;
+  editingBoxes?: string;
+  editingBusy?: boolean;
+  onStartEdit?: (launch: MassaIndividualLaunch) => void;
+  onCancelEdit?: () => void;
+  onSaveEdit?: (id: number) => void;
+  onEditBoxesChange?: (value: string) => void;
+  onDelete?: (id: number) => void;
+  deletingId?: number | null;
   date: string;
   /** Who is reading, so the import action follows the same rule the backend enforces. */
   currentUserId?: number;
@@ -65,6 +80,17 @@ const STATE_CLASS: Record<MassasRowState, string> = {
  */
 export function MassasUnifiedTable({
   rows,
+  launches = [],
+  readOnly = false,
+  editingLaunchId = null,
+  editingBoxes = '',
+  editingBusy = false,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onEditBoxesChange,
+  onDelete,
+  deletingId = null,
   date,
   currentUserId,
   isAdmin = false,
@@ -102,6 +128,7 @@ export function MassasUnifiedTable({
       ) : (
         <ul className="space-y-3" data-testid="massas-unified-rows">
           {rows.map((row) => {
+            const children = row.launchIds.map((id) => launches.find((launch) => launch.id === id)).filter((launch): launch is MassaIndividualLaunch => launch !== undefined);
             const busy = importingEntLan !== null && row.entLans.includes(importingEntLan);
             return (
               <li
@@ -238,6 +265,51 @@ export function MassasUnifiedTable({
                     )}
                   </div>
                 </div>
+                {children.length > 0 && (
+                      <div className="mt-2 space-y-2">
+                        {children.map((launch) => {
+                          const reconciled = row.state === 'reconciled';
+                          const canManage = (currentUserId === launch.user_id || isAdmin) && !reconciled;
+                          const isEditing = editingLaunchId === launch.id;
+                          return (
+                            <div key={launch.id} data-testid={`massas-launch-detail-${launch.id}`} className="border-t border-gray-100 pt-2">
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                                <span>#{launch.id}</span>
+                                <span>{t('massas.user')}: <strong>{launch.display_name || launch.username}</strong></span>
+                                <span>{new Date(launch.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                {isEditing && !readOnly ? (
+                                  <div className="flex items-center gap-2">
+                                    <Input type="number" min="1" step="1" inputMode="numeric" value={editingBoxes}
+                                      onChange={(event) => onEditBoxesChange?.(event.target.value)} className="h-9 w-20 text-center font-bold" />
+                                    <span className="text-xs text-gray-500">cx</span>
+                                    <Button size="sm" onClick={() => onSaveEdit?.(launch.id)} disabled={editingBusy || !editingBoxes || parseInt(editingBoxes, 10) <= 0} title={t('massas.save')}><Check className="h-4 w-4" /></Button>
+                                    <Button size="sm" variant="outline" onClick={() => onCancelEdit?.()} title={t('massas.cancel')}><X className="h-4 w-4" /></Button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    {children.length > 1 && <div className="text-sm font-bold">{launch.boxes} cx · {launch.units} un
+                                      {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-[11px] text-amber-700">{t('massas.unified.openBox')}</p>}
+                                    </div>}
+                                    {!readOnly && (canManage ? (
+                                      <div className="flex gap-1">
+                                        <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
+                                        <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
+                                      </div>
+                                    ) : reconciled ? (
+                                      <span data-testid={`massas-settled-${launch.id}`} title={t('massas.unified.settled')} className="inline-flex items-center gap-1 text-xs text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" />{t('massas.unified.stateReconciled')}</span>
+                                    ) : (
+                                      <span title={t('massas.unified.otherOperator')} className="inline-flex items-center gap-1 text-xs text-gray-500"><ShieldAlert className="h-3.5 w-3.5" />{launch.username}</span>
+                                    ))}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                )}
               </li>
             );
           })}

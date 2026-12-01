@@ -105,7 +105,7 @@ describe('MassasLaunchPage — requirements 1, 3, 4, 5', () => {
     // Removed: Produção do dia, Lançamentos Individuais, Resumo Coletivo do Dia, WhatsApp share
     expect(screen.queryByTestId('massas-unified')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-unified-card')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('massas-individual-launches')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('massas-unified-rows')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-collective-summary')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-whatsapp-phone')).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-whatsapp-preview')).not.toBeInTheDocument();

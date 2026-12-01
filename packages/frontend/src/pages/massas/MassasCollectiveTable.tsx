@@ -1,9 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent } from '../../components/ui/card';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
-import { Edit2, Trash2, Check, X, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { MassasUnifiedTable } from './MassasUnifiedTable';
 import {
   massasUnifiedOperators,
@@ -140,8 +137,7 @@ export function MassasCollectiveTable({
 
   return (
     <div className="space-y-6">
-      {unifiedRows && (
-        <Card className="border-gray-200 shadow-sm" data-testid="massas-unified-card">
+      <Card className="border-gray-200 shadow-sm" data-testid="massas-unified-card">
           <CardContent className="pt-6">
             {/* Filtro por Trabajador: gobierna la producción del día y los lanzamientos individuales, así que
                 vive en la sección del día. Abajo se leía como si sólo filtrara la lista individual. */}
@@ -199,6 +195,17 @@ export function MassasCollectiveTable({
               // abajo, así que elegir un operario en los chips dejaba arriba el día entero: se leía como si el
               // filtro hubiera desaparecido.
               rows={displayedRows}
+              launches={launches}
+              readOnly={readOnly}
+              editingLaunchId={editingLaunchId}
+              editingBoxes={editingBoxes}
+              editingBusy={editingBusy}
+              onStartEdit={onStartEdit}
+              onCancelEdit={onCancelEdit}
+              onSaveEdit={onSaveEdit}
+              onEditBoxesChange={onEditBoxesChange}
+              onDelete={onDelete}
+              deletingId={deletingId}
               date={unifiedDate}
               currentUserId={currentUserId}
               isAdmin={isAdmin}
@@ -213,206 +220,8 @@ export function MassasCollectiveTable({
             />
           </CardContent>
         </Card>
-      )}
 
       <div className="space-y-6">
-      {/* Desglose Individual de Lanzamientos por Operario con RBAC */}
-      <Card className="border-gray-200 shadow-sm">
-        <CardContent className="pt-6">
-          <div className="mb-4">
-            <h2 className="text-lg font-semibold text-gray-900">{t('massas.userLaunchesTitle')}</h2>
-            <p className="text-xs text-gray-500">{t('massas.userLaunchesSubtitle')}</p>
-          </div>
-
-
-          {displayedRows.length === 0 ? (
-            <div className="py-8 text-center text-gray-500 bg-gray-50 rounded-lg border border-dashed border-gray-200 text-sm">
-              {t('massas.noLaunches')}
-            </div>
-          ) : (
-            <div className="space-y-2.5" data-testid="massas-individual-launches">
-              {displayedRows.map((row) => {
-                const launch =
-                  row.launchIds.length > 0
-                    ? launches.find((candidate) => row.launchIds.includes(candidate.id))
-                    : undefined;
-                const reconciled = row.state === 'reconciled';
-
-                // A seat nobody launched here is the ERP's record: it reads, it does not get edited or
-                // imported from this section. The unified card above owns the actions that belong to the seat.
-                if (!launch) {
-                  return (
-                    <div
-                      key={row.key}
-                      data-testid={`massas-individual-row-${row.key}`}
-                      className="p-3.5 rounded-lg border border-sky-200 bg-sky-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-gray-900 text-sm break-words min-w-0">
-                            {row.productName}
-                          </span>
-                          <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800">
-                            {t('massas.unified.stateErpOnly')}
-                          </span>
-                          <span className="text-[11px] text-gray-500">{t('massas.erpOnlyReadOnly')}</span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mt-1">
-                          <span>
-                            {t('massas.user')}: <strong className="text-gray-700">{row.operatorName}</strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-left sm:text-right shrink-0">
-                        <span className="text-sm font-bold text-gray-900">{row.boxes} cx</span>
-                        <span className="text-xs text-gray-400 mx-1">·</span>
-                        <span className="text-sm font-bold text-amber-800">{row.units} un</span>
-                        {row.openBoxUnits > 0 && (
-                          <p className="text-[11px] text-amber-700" data-testid={`massas-open-box-${row.key}`}>
-                            {t('massas.unified.openBox')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                }
-
-                const isOwner = currentUserId === launch.user_id;
-                // Conciliado manda sobre el rol: ni el administrador edita lo que el ERP ya asentó.
-                const canManage = (isOwner || isAdmin) && !reconciled;
-                const isEditing = editingLaunchId === launch.id;
-
-                return (
-                  <div
-                    key={row.key}
-                    data-testid={`massas-individual-row-${row.key}`}
-                    className={`p-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      canManage ? 'bg-amber-50/40 border-amber-200' : 'bg-gray-50/60 border-gray-200'
-                    }`}
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-gray-900 text-sm break-words min-w-0">{row.productName}</span>
-                        <span className="text-[11px] text-gray-500 shrink-0">#{launch.id}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mt-1">
-                        <span>
-                          {t('massas.user')}: <strong className="text-gray-700">{launch.display_name || launch.username}</strong>
-                        </span>
-                        <span>·</span>
-                        <span>
-                          {new Date(launch.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Cantidades y Acciones táctiles sin encimarse en móviles */}
-                    <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-200/60">
-                      {isEditing ? (
-                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                          <Input
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputMode="numeric"
-                            value={editingBoxes}
-                            onChange={(e) => onEditBoxesChange?.(e.target.value)}
-                            className="h-9 w-20 text-center font-bold"
-                          />
-                          <span className="text-xs text-gray-500">cx</span>
-                          <Button
-                            size="sm"
-                            onClick={() => onSaveEdit?.(launch.id)}
-                            disabled={editingBusy || !editingBoxes || parseInt(editingBoxes, 10) <= 0}
-                            className="h-9 px-3 bg-green-600 hover:bg-green-700 text-white"
-                            title={t('massas.save')}
-                          >
-                            <Check className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => onCancelEdit?.()}
-                            className="h-9 px-3"
-                            title={t('massas.cancel')}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="text-left sm:text-right">
-                            <span className="text-sm font-bold text-gray-900">
-                              {row.boxes} cx
-                            </span>
-                            <span className="text-xs text-gray-400 mx-1">·</span>
-                            <span className="text-sm font-bold text-amber-800">
-                              {row.units} un
-                            </span>
-                            {row.openBoxUnits > 0 && (
-                              <p className="text-[11px] text-amber-700" data-testid={`massas-open-box-${row.key}`}>
-                                {t('massas.unified.openBox')}
-                              </p>
-                            )}
-                          </div>
-
-                          {!readOnly && (
-                            <div className="flex items-center gap-1 shrink-0 ml-2">
-                              {canManage ? (
-                                <>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => onStartEdit?.(launch)}
-                                    className="h-9 w-9 p-0 text-gray-600 hover:text-amber-700 active:bg-amber-100 max-sm:h-11 max-sm:w-11"
-                                    title={t('massas.edit')}
-                                  >
-                                    <Edit2 className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => onDelete?.(launch.id)}
-                                    disabled={deletingId === launch.id}
-                                    className="h-9 w-9 p-0 text-gray-600 hover:text-red-700 active:bg-red-50 max-sm:h-11 max-sm:w-11"
-                                    title={t('massas.delete')}
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </>
-                              ) : reconciled ? (
-                                // El motivo importa: no es «de otro operador», es que el ERP ya lo tiene.
-                                <span
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md"
-                                  title={t('massas.unified.settled')}
-                                  data-testid={`massas-settled-${launch.id}`}
-                                >
-                                  <ShieldCheck className="h-3.5 w-3.5" />
-                                  {t('massas.unified.stateReconciled')}
-                                </span>
-                              ) : (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[11px] text-gray-500 bg-gray-100/90 px-2.5 py-1 rounded-md"
-                                  title="Lançamento feito por outro operador (somente leitura)"
-                                >
-                                  <ShieldAlert className="h-3.5 w-3.5 text-gray-400" />
-                                  {launch.username}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
       {/* Resumen Colectivo de Productos con Lançamentos */}
       <Card className="border-gray-200 shadow-sm" data-testid="massas-collective-summary">
         <CardContent className="pt-6">
