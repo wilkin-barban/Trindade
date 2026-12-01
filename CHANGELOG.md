@@ -31,6 +31,20 @@ que los teléfonos instalados vean la actualización.
   sección de fotos detrás de `readOnly`/`canEdit`, que sigue gobernando el formulario
   (`reports.routes.ts`, `reports.lifecycle.service.ts`, `ReportDetailViewModel`, `ReportEditViewModel`,
   `ReportEditPage`).
+- **Propiedad del envío al ERP, decidida por la base y no por un texto.** El ticket del puente declara
+  `launchIds`/`movementIds` y el servidor decide con ellos; antes la guarda leía la observación `Trindade #id`, que
+  el cliente podía omitir, y el ticket de una baja nunca la llevaba. Un Administrador conserva la facultad de
+  reenviar lo de cualquiera; un operario, la de reenviar lo suyo.
+- **Lo que el ERP ya registró no se deshace.** `POST /salida/:id/erp-result` no acepta `sent → failed`, el
+  borrado de un movimiento de otro día responde `409`, y con eso deja de existir el camino que permitía borrar un
+  documento confirmado.
+- **Android ya no cierra la app al abrir Salida sin backend**: el catálogo se pide dentro de la misma guarda que el
+  día y el historial.
+- **La cola del teléfono no despacha trabajo ajeno**: un item con dueño sólo lo drena su dueño y uno sin dueño se
+  compara por el operario que firma el asiento; antes cualquier tablet mandaba las cajas de otro al abrir el día.
+- **Web: la cola se fusiona al enviar una fila** (antes se pisaba y lo pendiente de un lote parcial se perdía), un
+  viaje de Salida sin respuesta vuelve a ofrecer «Reenviar» pasados tres minutos, el Administrador ve las bajas de
+  todos, y los reenvíos que no hacían nada ahora dicen por qué.
 - **Un lanzamiento no se despacha dos veces.** Migración 16 con `massa_launch_dispatches`: el despacho se reclama
   una vez por fila, con vencimiento, y un lanzamiento que ya tiene `ent_lan` se rechaza como enviado. El puente
   responde `409 AERO_BRIDGE_ALREADY_SENT` / `AERO_BRIDGE_IN_FLIGHT`, y Android reclama antes de escribir directo en
