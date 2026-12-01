@@ -19,6 +19,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.trindade.app.network.MassaIndividualLaunch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +48,17 @@ fun MassasUnifiedTable(
     onUndoAcknowledge: (MassasUnifiedRow) -> Unit = onAcknowledge,
     onImport: (MassasUnifiedRow) -> Unit,
     onCreateOperator: ((MassasUnifiedRow) -> Unit)? = null,
+    /** Las filas ya filtradas por el trabajador elegido: el chip gobierna la tabla, no sólo una lista aparte. */
+    rows: List<MassasUnifiedRow> = state.unifiedRows,
+    /** Abrir los lanzamientos de una fila es leer; las acciones de cada uno son las de siempre. */
+    canEdit: (MassaIndividualLaunch) -> Boolean = { true },
+    onEdit: (MassaIndividualLaunch) -> Unit = {},
+    onDelete: (MassaIndividualLaunch) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val rows = state.unifiedRows
-    val balance = state.unifiedBalance
+    val balance = massasBalance(rows)
     val viewer = state.currentUser
+    val launches = state.dayView?.launches.orEmpty()
     val isAdmin = viewer?.role == ADMIN_ROLE
     val products = state.dayView?.products.orEmpty().map {
         AeroImportProduct(code = it.code, name = it.name, unitsPerBox = it.unitsPerBox)
@@ -115,8 +122,13 @@ fun MassasUnifiedTable(
                         onUndoAcknowledge = { onUndoAcknowledge(row) },
                         onImport = { onImport(row) },
                         onCreateOperator = { onCreateOperator?.invoke(row) },
+                        launches = launches.filter { it.id in row.launchIds },
+                        canEdit = canEdit,
+                        onEdit = onEdit,
+                        onDelete = onDelete,
                     )
                 }
+
             }
         }
     }
@@ -177,6 +189,10 @@ private fun UnifiedRow(
     onUndoAcknowledge: () -> Unit,
     onImport: () -> Unit,
     onCreateOperator: () -> Unit,
+    launches: List<MassaIndividualLaunch>,
+    canEdit: (MassaIndividualLaunch) -> Boolean,
+    onEdit: (MassaIndividualLaunch) -> Unit,
+    onDelete: (MassaIndividualLaunch) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -265,6 +281,18 @@ private fun UnifiedRow(
                     else -> ImportHint(importHint)
                 }
             }
+        }
+        // Las acciones del lanzamiento viven en su propia fila: la tarjeta «Lançamentos Individuais»
+        // era la misma lista otra vez, con editar y borrar en lugar de las acciones del ERP. Una fila
+        // del día es un registro, así que no hace falta desplegar nada para corregirlo.
+        launches.forEach { launch ->
+            MassasLaunchRowActions(
+                state = row.state,
+                launch = launch,
+                canEdit = canEdit,
+                onEdit = onEdit,
+                onDelete = onDelete,
+            )
         }
     }
 }

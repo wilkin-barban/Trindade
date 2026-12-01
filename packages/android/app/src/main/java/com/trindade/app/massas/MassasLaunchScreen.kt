@@ -508,6 +508,11 @@ fun MassasLaunchScreen(
             onUndoAcknowledge = viewModel::undoAcknowledgeLaunch,
             onImport = viewModel::importErpSeat,
             onCreateOperator = viewModel::createOperatorFromSeat,
+            // El chip filtra la tabla del día, que es la única sección de producción que queda.
+            rows = displayedRows,
+            canEdit = viewModel::canEdit,
+            onEdit = viewModel::startEdit,
+            onDelete = { viewModel.promptDelete(it.id) },
         )
 
         // Lo que quedó en la cola se puede mandar sin cerrar la app, que es lo que hace el operario cuando
@@ -519,96 +524,6 @@ fun MassasLaunchScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.massas_queue_retry, state.queuedLaunches))
-            }
-        }
-
-        // PASO 4: Lançamentos Individuais do Dia
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // Título com foco em lançamentos de trabalhadores
-                Text(
-                    text = stringResource(R.string.massas_recent_launches),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                // 3. Lista de lançamentos individuais (máxima prioridade visual)
-                if (displayedRows.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.massas_no_launches_today),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    displayedRows.forEach { row ->
-                        val launch = state.dayView?.launches?.firstOrNull { it.id in row.launchIds }
-
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = row.productName,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                    Text(
-                                        text = "${row.boxes} cx (${row.units} un)",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-
-                                // A caixa aberta é um dado, não uma frase: o resto em unidades basta.
-                                if (row.openBoxUnits > 0) {
-                                    Text(
-                                        text = stringResource(R.string.massas_open_box_compact, row.openBoxUnits),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.massas_by_operator, row.operatorName),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-
-                                    MassasLaunchRowActions(
-                                        state = row.state,
-                                        launch = launch,
-                                        canEdit = viewModel::canEdit,
-                                        onEdit = viewModel::startEdit,
-                                        onDelete = { viewModel.promptDelete(it.id) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
