@@ -119,7 +119,15 @@ data class AeroFailure(
         AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE -> UiText.of(R.string.aero_failure_snapshot_backend_unreachable)
         AeroFailureCode.BACKEND_DAY_CLOSED -> UiText.of(R.string.aero_failure_day_closed)
         // The plant's own sentence is the whole message; without one, the generic refusal is all that is left.
-        AeroFailureCode.DISPATCH_REFUSED -> UiText.of(R.string.massas_error_already_sent)
+        // El rechazo del reclamo tiene dos causas y el operario actúa distinto en cada una: «ya está en el ERP»
+        // invita a mirar la conciliación, «lo está enviando otro dispositivo» invita a esperar. Decir siempre la
+        // primera es la frase accionable equivocada, y es lo que pasó al probarlo en el emulador.
+        AeroFailureCode.DISPATCH_REFUSED ->
+            if (detail == "already-sent") {
+                UiText.of(R.string.massas_error_already_sent)
+            } else {
+                UiText.of(R.string.massas_error_in_flight)
+            }
         AeroFailureCode.ERP_REFUSED -> detail?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { UiText.of(R.string.aero_failure_erp_refused, it) }
             ?: UiText.of(R.string.aero_failure_no_answer)
