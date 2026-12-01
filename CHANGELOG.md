@@ -12,6 +12,17 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Filtro por trabajador y tope de fotos (build interno posterior a 8020)
+
+- **El filtro por trabajador vive donde gobierna.** En Histórico de Masas filtraba las dos tablas desde el pase
+  anterior, pero se dibujaba dentro de «Lançamentos Individuais»: elegir un operario y ver arriba el día entero
+  parecía un filtro roto. Los chips y el subtotal del operario pasan arriba, en la sección de «Produção do dia»,
+  en web (`MassasCollectiveTable.tsx`) y en Android (`MassasLaunchScreen.kt`).
+- **Tres fotos por movimiento, garantizadas al guardar.** El tope era un conteo seguido de un `INSERT` con una
+  escritura de archivo en el medio: dos altas simultáneas podían contar dos, pasar las dos, y dejar cuatro. El
+  conteo y el alta comparten ahora una transacción en `saveSalidaPhoto`, y la ruta responde `409 PHOTO_LIMIT` con el
+  archivo ya borrado cuando la negativa viene del almacenamiento.
+
 ### Correcciones posteriores a 0.8.13 (reemplazo interno del APK, build 8019)
 
 No hay release nueva: el binario se reemplaza en el mismo `versionName` `0.8.13` con un `versionCode` mayor, para
