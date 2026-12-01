@@ -176,10 +176,10 @@ describe('aero bridge wiring: a reconciled launch is settled', () => {
     // company's book disagreeing, so the rule is drawn into the row instead of trusted to the operator.
     // The row carries the state now: a reconciled row is drawn without controls, and its launch is looked up
     // only to render the number and the author.
-    assert.ok(collective.includes("const reconciled = row.state === 'reconciled'"));
-    assert.ok(collective.includes('!reconciled'));
+    assert.ok(unified.includes("const reconciled = row.state === 'reconciled'"));
+    assert.ok(unified.includes('!reconciled'));
     // Y el listado del historial, que no tiene mitad ERP, no se vuelve de sólo lectura por esto.
-    assert.ok(collective.includes('const canManage = '));
+    assert.ok(unified.includes('const canManage = '));
   });
 });
 
@@ -317,10 +317,11 @@ describe('aero bridge wiring: the ERP mirror', () => {
     assert.ok(history.includes('loadAckedLaunchIds('));
   });
 
-  it('keeps the unified table read-only and every control at the 44px touch floor', () => {
-    // La tabla muestra el día; editar y borrar siguen siendo del desglose por operario.
-    assert.equal(unified.includes('onDelete'), false);
-    assert.equal(unified.includes('onStartEdit'), false);
+  it('carries the launch actions on the day row and keeps every control at the 44px touch floor', () => {
+    // Una fila del día es el registro completo: además de las acciones del ERP lleva editar y borrar su
+    // lanzamiento. Antes vivían en una segunda tarjeta que repetía la misma lista.
+    assert.ok(unified.includes('onEdit'));
+    assert.ok(unified.includes('onDelete'));
     const buttons = [...unified.matchAll(/<button[\s\S]*?className="([^"]*)"/g)].map((m) => m[1]);
     assert.ok(buttons.length > 0);
     for (const className of buttons) {
