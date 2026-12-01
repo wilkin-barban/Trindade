@@ -434,6 +434,72 @@ fun MassasLaunchScreen(
             )
             return@Column
         }
+        // O filtro por trabalhador fica na seção do dia, acima da produção: governa as duas listas e,
+        // dentro dos lançamentos individuais, parecia filtrar só aquela.
+        // The sections read the unified day, not the local launches: a seat that only the tablet
+        // recorded has a worker, boxes and a place here, and the filter has to offer him.
+        val rows = state.unifiedRows
+        val operators = remember(rows) { massasUnifiedOperators(rows) }
+        val selectedKey = state.selectedOperatorKey
+        val displayedRows = remember(rows, selectedKey) {
+            rows.filter { selectedKey == null || it.operatorKey == selectedKey }
+        }
+
+        // 1. Chips de filtro por operador no topo
+        if (operators.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MassasFilterChip(
+                        selected = selectedKey == null,
+                        onClick = { viewModel.selectOperatorKey(null) },
+                        label = stringResource(R.string.massas_all_workers),
+                    )
+
+                    operators.forEach { op ->
+                        MassasFilterChip(
+                            selected = selectedKey == op.key,
+                            onClick = { viewModel.selectOperatorKey(op.key) },
+                            label = "👤 ${op.name}",
+                        )
+                    }
+                }
+
+                // 2. Subtotal do operador selecionado: as caixas de cada produto, as unidades exatas.
+                val worker = operators.firstOrNull { it.key == selectedKey }
+                if (worker != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.massas_worker_subtotal, worker.name),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${worker.boxes} cx (${worker.units} un)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // PASO 3: Produção do Dia (tabela unificada: lançado aqui, no ERP e só no ERP).
         MassasUnifiedTable(
             state = state,
@@ -456,7 +522,7 @@ fun MassasLaunchScreen(
             }
         }
 
-        // PASO 4: Lançamentos Individuais do Dia (filtro por trabalhador no topo)
+        // PASO 4: Lançamentos Individuais do Dia
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier.fillMaxWidth(),
@@ -473,70 +539,6 @@ fun MassasLaunchScreen(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-
-                // The sections read the unified day, not the local launches: a seat that only the tablet
-                // recorded has a worker, boxes and a place here, and the filter has to offer him.
-                val rows = state.unifiedRows
-                val operators = remember(rows) { massasUnifiedOperators(rows) }
-                val selectedKey = state.selectedOperatorKey
-                val displayedRows = remember(rows, selectedKey) {
-                    rows.filter { selectedKey == null || it.operatorKey == selectedKey }
-                }
-
-                // 1. Chips de filtro por operador no topo
-                if (operators.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            MassasFilterChip(
-                                selected = selectedKey == null,
-                                onClick = { viewModel.selectOperatorKey(null) },
-                                label = stringResource(R.string.massas_all_workers),
-                            )
-
-                            operators.forEach { op ->
-                                MassasFilterChip(
-                                    selected = selectedKey == op.key,
-                                    onClick = { viewModel.selectOperatorKey(op.key) },
-                                    label = "👤 ${op.name}",
-                                )
-                            }
-                        }
-
-                        // 2. Subtotal do operador selecionado: as caixas de cada produto, as unidades exatas.
-                        val worker = operators.firstOrNull { it.key == selectedKey }
-                        if (worker != null) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.massas_worker_subtotal, worker.name),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "${worker.boxes} cx (${worker.units} un)",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
                 // 3. Lista de lançamentos individuais (máxima prioridade visual)
                 if (displayedRows.isEmpty()) {
