@@ -857,6 +857,7 @@
     <string name="share_apk_prepared_body">Versión %1$s, build %2$d, %3$s.\nSHA-256: %4$s\nEl archivo ya está en el enlace de descarga: abrí WhatsApp y enviá el APK al operario.</string>
     <string name="share_apk_prepare_channel_unreachable">No se pudo leer el canal interno: puede que no exista o que el servidor no haya podido hablar con GitHub. Revisá la publicación y la conexión, y volvé a intentarlo; no se reemplazó nada.</string>
     <string name="share_apk_prepare_channel_incomplete">El canal interno no publica los tres archivos que la preparación necesita (trindade.apk, su .sha256 y build.json), o el build.json no es confiable. Corregí la publicación y volvé a intentarlo; no se reemplazó nada.</string>
+    <string name="share_apk_prepare_target_busy">La carpeta de descarga ya tiene un archivo con el nombre de este binario y otro contenido, así que no se reemplazó nada. Alguien modificó el archivo servido: revisá la carpeta antes de preparar de nuevo.</string>
     <string name="share_apk_prepare_build_disagrees">El build.json del canal anuncia un número de build y el APK descargado trae otro. No se reemplazó nada: publicá el APK que describe el build.json.</string>
     <string name="share_apk_prepare_release_unreachable">No se pudo consultar la última versión en GitHub. Verificá la conexión del servidor y volvé a intentarlo; no se reemplazó nada.</string>
     <string name="share_apk_prepare_asset_missing">La release no publica el APK ni su archivo .sha256. Corregí la publicación y volvé a intentarlo; no se reemplazó nada.</string>

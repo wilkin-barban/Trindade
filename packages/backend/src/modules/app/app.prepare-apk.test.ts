@@ -1,12 +1,13 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { buildTestApp, type TestFixtures } from '../../test-helper.js';
+import { readApkVersionCode } from './app.apk-version.js';
 import {
   PREPARED_RELEASE_FILENAME,
   TRINDADE_APK_DOWNLOAD_URL,
@@ -14,6 +15,10 @@ import {
   setApkDirectoryForTest,
   setLocalApkPathForTest,
   setReleaseFetcherForTest,
+  setRenameFileForTest,
+  setUnlinkFileForTest,
+  setLinkFileForTest,
+  setStagingSuffixForTest,
 } from './app.service.js';
 
 const REPOSITORY_APK_DIR = path.resolve(
@@ -53,6 +58,21 @@ const CHANNEL_RELEASE: ChannelRelease = {
   buildNumber: 8021,
 };
 
+/**
+ * El nombre que la preparación le da al binario del canal: la versión, el build **y** el hash entero del contenido.
+ *
+ * El build está adentro a propósito: es lo que hace que preparar un release nuevo no escriba encima del archivo que
+ * los teléfonos están bajando en ese momento. El hash del contenido es lo que hace que preparar **el mismo build dos
+ * veces** sólo pueda sobrescribir un archivo con los mismos bytes, y no uno que declare el mismo build con otro
+ * contenido. El hash va completo y no como prefijo: con ocho caracteres hexadecimales dos binarios distintos podían
+ * compartir destino, y el que llegaba segundo pisaba el archivo que los teléfonos estaban bajando.
+ */
+const CHANNEL_FILE_NAME = `trindade-0.8.13-8021-${sha256(CHANNEL_RELEASE.apk)}.apk`;
+
+/** El tamaño del registro que cierra el ZIP de un APK, que en estos binarios está al final y sin comentario. */
+const END_OF_CENTRAL_DIRECTORY_SIZE = 22;
+const END_OF_CENTRAL_DIRECTORY_SIGNATURE = 0x06054b50;
+
 /** Lo que una preparación anterior dejó servido: `v0.8.6`, build 8011, menor que el del canal. */
 const PREVIOUS_RELEASE: ChannelRelease = {
   apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.6.apk')),
@@ -69,6 +89,28 @@ const OLDER_RELEASE: ChannelRelease = {
 
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/**
+ * Un APK válido **distinto** que declara el mismo `versionCode`.
+ *
+ * Se le agrega un comentario al ZIP: los bytes cambian, el manifiesto no, y `readApkVersionCode` lo sigue leyendo --
+ * que es lo que hace que sea «otro binario con el mismo `buildNumber`» y no bytes que ningún teléfono podría
+ * instalar. Es la forma realista del caso: dos builds distintos publicados con el mismo número.
+ */
+function withArchiveComment(apk: Buffer, comment: string): Buffer {
+  const end = apk.length - END_OF_CENTRAL_DIRECTORY_SIZE;
+  assert.strictEqual(
+    apk.readUInt32LE(end),
+    END_OF_CENTRAL_DIRECTORY_SIGNATURE,
+    'the repository APK does not end with an end of central directory record',
+  );
+  assert.strictEqual(apk.readUInt16LE(end + 20), 0, 'the repository APK already carries an archive comment');
+
+  const commentBytes = Buffer.from(comment, 'utf8');
+  const updated = Buffer.from(apk);
+  updated.writeUInt16LE(commentBytes.length, end + 20);
+  return Buffer.concat([updated, commentBytes]);
 }
 
 /** Lo que el CI escribe en `build.json` para el release que publica. */
@@ -165,6 +207,10 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   after(async () => {
     setReleaseFetcherForTest(null);
     setApkDirectoryForTest(null);
+    setRenameFileForTest(null);
+    setUnlinkFileForTest(null);
+    setLinkFileForTest(null);
+    setStagingSuffixForTest(null);
     resetReleaseCache();
     await app.close();
     closeDatabases();
@@ -173,6 +219,11 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   beforeEach(() => {
     resetReleaseCache();
     setReleaseFetcherForTest(null);
+    // Un caso que inyecta el fallo del sidecar no puede dejarlo instalado para el siguiente.
+    setRenameFileForTest(null);
+    setUnlinkFileForTest(null);
+    setLinkFileForTest(null);
+    setStagingSuffixForTest(null);
     // La preparación escribe al lado del binario servido, así que cada caso tiene su propio directorio: un fallo que
     // haya escrito algo tiene que verse aquí y en ningún lado cerca del repositorio.
     apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-'));
@@ -190,13 +241,39 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     return existsSync(apkDir) ? readdirSync(apkDir).sort() : [];
   }
 
+  /**
+   * Los temporales que quedaron en el directorio, con el nombre que tenga el staging de este intento.
+   *
+   * El nombre es único por corrida, así que un caso no puede saberlo de antemano: lo que se afirma es que no quedó
+   * ninguno, no cómo se llamaba el que no quedó.
+   */
+  function stagingLeftovers(): string[] {
+    return entries().filter((name) => name.includes('.part'));
+  }
+
+  /**
+   * El directorio entero: los nombres y los bytes de cada archivo.
+   *
+   * Es la afirmación que un caso de fallo necesita. «Nada se reemplazó» no se comprueba mirando si el binario
+   * anterior sigue nombrado: el par servido puede quedar nombrado y con otros bytes, y eso también es un reemplazo.
+   */
+  function snapshot(): Map<string, Buffer> {
+    return new Map(entries().map((name) => [name, readFileSync(path.join(apkDir, name))]));
+  }
+
   function sidecarPath(): string {
     return path.join(apkDir, PREPARED_RELEASE_FILENAME);
   }
 
-  /** Deja servido el release que una preparación anterior guardó, para comparar contra bytes reales. */
+  /**
+   * Deja servido el release que una preparación anterior guardó, para comparar contra bytes reales.
+   *
+   * El nombre no lleva el hash del contenido a propósito: es el que dejó un sidecar escrito antes de que el nombre
+   * cargara el hash, y ese es justamente el caso en el que preparar el mismo build con otros bytes podía pisar el
+   * archivo servido.
+   */
   function seedServed(release: ChannelRelease): { fileName: string; sidecar: Record<string, unknown> } {
-    const fileName = `trindade-${release.version.replace(/^v/i, '')}.apk`;
+    const fileName = `trindade-${release.version.replace(/^v/i, '')}-${release.buildNumber}.apk`;
     const sidecar = {
       version: release.version,
       buildNumber: release.buildNumber,
@@ -242,7 +319,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     // El tag del canal siempre se llama `internal`: la versión que se anuncia sale de `build.json`.
     assert.strictEqual(body.version, 'v0.8.13');
     assert.strictEqual(body.buildNumber, 8021);
-    assert.strictEqual(body.fileName, 'trindade-0.8.13.apk');
+    assert.strictEqual(body.fileName, CHANNEL_FILE_NAME);
     assert.strictEqual(body.sha256, sha256(CHANNEL_RELEASE.apk));
     assert.strictEqual(body.size, CHANNEL_RELEASE.apk.length);
     assert.ok(!Number.isNaN(Date.parse(body.preparedAt)), 'preparedAt is not a date');
@@ -256,7 +333,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
 
     assert.deepStrictEqual(readFileSync(path.join(apkDir, body.fileName)), CHANNEL_RELEASE.apk);
     assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
-    assert.deepStrictEqual(entries().filter((name) => name.endsWith('.part')), []);
+    assert.deepStrictEqual(stagingLeftovers(), []);
     // Preparar agrega: el binario anterior sigue en disco, sólo deja de ser el que se anuncia.
     assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
 
@@ -275,6 +352,457 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
   });
 
+  it('writes the new binary under a name that carries its build, without replacing the served file', async () => {
+    // El binario nuevo no se llama como el que se está sirviendo: mientras se escribe, un teléfono que baja el
+    // archivo sigue bajando el release anterior entero, no una mezcla.
+    const served = seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    /** Lo que había en el directorio en el instante exacto en que el binario nuevo se hizo visible. */
+    const observed: {
+      commit?: { target: string; servedBytes: Buffer; servedSidecar: unknown };
+    } = {};
+    setLinkFileForTest((from, to) => {
+      if (to.endsWith('.apk')) {
+        observed.commit = {
+          target: to,
+          servedBytes: readFileSync(path.join(apkDir, served.fileName)),
+          servedSidecar: JSON.parse(readFileSync(sidecarPath(), 'utf8')),
+        };
+      }
+      linkSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.fileName, CHANNEL_FILE_NAME);
+    assert.notStrictEqual(body.fileName, served.fileName);
+
+    const commit = observed.commit;
+    assert.ok(commit, 'the binary was never committed');
+    assert.strictEqual(commit.target, path.join(apkDir, CHANNEL_FILE_NAME));
+    // En ese instante lo servido seguía siendo el par anterior, byte por byte y anuncio por anuncio.
+    assert.deepStrictEqual(commit.servedBytes, PREVIOUS_RELEASE.apk);
+    assert.deepStrictEqual(commit.servedSidecar, served.sidecar);
+
+    // Y después del commit el binario anterior sigue en disco, sin haber sido escrito encima.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
+    assert.deepStrictEqual(stagingLeftovers(), []);
+  });
+
+  it('leaves the served binary and its sidecar intact when the sidecar cannot be committed', async () => {
+    // El sidecar se renombra después del binario. Si ese rename falla, el binario que se acaba de escribir tiene que
+    // desaparecer: si quedara, el sidecar -- todavía el anterior -- anunciaría el build viejo con los bytes nuevos.
+    const served = seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+    assert.ok(body.message.length > 0, 'the refusal carried no sentence');
+
+    // Nada se reemplazó: el par que estaba servido sigue ahí, y el binario nuevo no quedó en disco.
+    assertServedUntouched(served);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, PREVIOUS_RELEASE.apk);
+
+    const release = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+    const announced = JSON.parse(release.body);
+    assert.strictEqual(announced.version, PREVIOUS_RELEASE.version);
+    assert.strictEqual(announced.buildNumber, PREVIOUS_RELEASE.buildNumber);
+    assert.strictEqual(announced.apkSize, PREVIOUS_RELEASE.apk.length);
+  });
+
+  it('leaves the directory byte for byte as it was when the same build is prepared twice and the sidecar fails', async () => {
+    // El caso que el verificador reprodujo: preparar un release y prepararlo otra vez. El nombre del preparado es el
+    // mismo, así que el primer rename reemplaza el archivo servido; si el del sidecar falla después, la limpieza no
+    // puede llevarse el archivo que encontró ahí, porque esos bytes son los que se están sirviendo.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const first = await prepare(app, adminToken);
+
+    assert.strictEqual(first.statusCode, 200, first.body);
+    assert.strictEqual(JSON.parse(first.body).fileName, CHANNEL_FILE_NAME);
+
+    // Lo que queda servido después de la primera preparación: nombres, bytes, anuncio y descarga.
+    const before = snapshot();
+    assert.ok(before.has(CHANNEL_FILE_NAME), 'the first preparation did not store the binary');
+    const announcedBefore = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    const downloadedBefore = (await app.inject({ method: 'GET', url: '/api/app/download-apk' })).rawPayload;
+
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const second = await prepare(app, adminToken);
+
+    assert.strictEqual(second.statusCode, 502);
+    assert.strictEqual(JSON.parse(second.body).code, 'APK_WRITE_FAILED');
+
+    // El directorio entero quedó como estaba: los mismos nombres, los mismos bytes.
+    assert.deepStrictEqual(entries(), [...before.keys()].sort());
+    for (const [name, bytes] of before) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
+    }
+
+    // Y lo que se anuncia y se sirve sigue siendo el binario que la primera preparación dejó.
+    const announcedAfter = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.deepStrictEqual(announcedAfter, announcedBefore);
+
+    const downloadedAfter = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(downloadedAfter.statusCode, 200);
+    assert.deepStrictEqual(downloadedAfter.rawPayload, downloadedBefore);
+  });
+
+  it('leaves the served binary, the announcement and the download alone when another binary of the same build is prepared and the sidecar fails', async () => {
+    // Dos APK **válidos** que declaran el mismo build. El nombre lleva el hash del contenido, así que el que llega del
+    // canal escribe un archivo distinto y no toca el que los teléfonos están bajando; si el sidecar no entra, el
+    // directorio, el anuncio y la descarga tienen que quedar idénticos al estado inicial. La limpieza sí borra el
+    // binario que este intento creó: dejarlo sería un archivo huérfano en el directorio servido.
+    const servedApk = withArchiveComment(CHANNEL_RELEASE.apk, 'otro binario que declara el build 8021');
+    assert.notDeepStrictEqual(servedApk, CHANNEL_RELEASE.apk, 'the two binaries have to differ');
+    assert.strictEqual(
+      readApkVersionCode(servedApk),
+      CHANNEL_RELEASE.buildNumber,
+      'the fabricated binary no longer declares the build it shares',
+    );
+
+    const served = seedServed({
+      apk: servedApk,
+      version: 'v0.8.13',
+      buildNumber: CHANNEL_RELEASE.buildNumber,
+    });
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    // El estado inicial: nombres, bytes, anuncio y descarga del binario que ya estaba servido.
+    const before = snapshot();
+    assert.ok(before.has(served.fileName), 'the served binary is not in the directory');
+    assert.ok(!before.has(CHANNEL_FILE_NAME), 'the two binaries cannot share a name');
+    const announcedBefore = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.strictEqual(announcedBefore.version, 'v0.8.13');
+    const downloadedBefore = (await app.inject({ method: 'GET', url: '/api/app/download-apk' })).rawPayload;
+    assert.deepStrictEqual(downloadedBefore, servedApk);
+
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
+
+    // Directorio: los mismos nombres y los mismos bytes, sin el binario que este intento escribió.
+    assert.deepStrictEqual(entries(), [...before.keys()].sort());
+    for (const [name, bytes] of before) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
+    }
+    assert.ok(!existsSync(path.join(apkDir, CHANNEL_FILE_NAME)), 'the binary this attempt wrote stayed behind');
+
+    // Anuncio: el mismo de antes, todavía nombrando el binario que se sigue sirviendo.
+    const announcedAfter = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.deepStrictEqual(announcedAfter, announcedBefore);
+
+    // Descarga: los mismos bytes, no los del canal que no se pudo preparar.
+    const downloadedAfter = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(downloadedAfter.statusCode, 200);
+    assert.deepStrictEqual(downloadedAfter.rawPayload, downloadedBefore);
+    assert.notDeepStrictEqual(downloadedAfter.rawPayload, CHANNEL_RELEASE.apk);
+  });
+
+  it('names the prepared binary with its whole hash, so two binaries of the same build never share a destination', async () => {
+    // El sufijo era de ocho caracteres hexadecimales: dos binarios distintos que declararan el mismo build podían
+    // coincidir y compartir destino, y el que llegaba segundo pisaba el archivo que los teléfonos estaban bajando. Con
+    // el hash entero, compartir nombre exige compartir el sha256 -- los mismos bytes -- y la clase de colisión se va.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    const body = JSON.parse(response.body);
+    const digest = sha256(CHANNEL_RELEASE.apk);
+    assert.strictEqual(digest.length, 64);
+
+    assert.ok(
+      body.fileName.includes(digest),
+      `the name does not carry the whole hash: ${body.fileName}`,
+    );
+    assert.strictEqual(body.fileName, `trindade-0.8.13-8021-${digest}.apk`);
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, body.fileName].sort());
+  });
+
+  it('leaves staging files another run left behind exactly as they were when the preparation fails', async () => {
+    // Los temporales llevan un nombre único por intento. Antes eran dos nombres fijos -- `<destino>.part` y
+    // `prepared-release.json.part` --, así que un `.part` de otra corrida se sobrescribía y, en el fallo, la limpieza
+    // se lo llevaba. El directorio tiene que quedar como estaba, y eso incluye lo que no escribió este intento.
+    const foreignBytes = new Map([
+      // El nombre fijo que dejaba la fórmula anterior: el binario a medio escribir por otra corrida.
+      [
+        `trindade-0.8.13-8021-${sha256(CHANNEL_RELEASE.apk).slice(0, 8)}.apk.part`,
+        Buffer.from('un temporal de otra corrida'),
+      ],
+      // Y el del sidecar, por el mismo camino.
+      [`${PREPARED_RELEASE_FILENAME}.part`, Buffer.from('el sidecar a medio escribir de otra corrida')],
+    ]);
+    for (const [name, bytes] of foreignBytes) writeFileSync(path.join(apkDir, name), bytes);
+
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+
+    // Cada `.part` que ya estaba sigue con sus bytes, y la frase no lo nombra: este intento no lo escribió.
+    assert.deepStrictEqual(entries(), [...foreignBytes.keys()].sort());
+    for (const [name, bytes] of foreignBytes) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} was overwritten`);
+      assert.ok(
+        !body.message.includes(name),
+        `the sentence names a file this attempt did not write, ${name}: ${body.message}`,
+      );
+    }
+  });
+
+  it('never overwrites a staging file another run left with the name this attempt would choose', async () => {
+    // El temporal se abre con bandera exclusiva: si el nombre ya existe, la escritura falla en vez de pisar el archivo
+    // de otra corrida. Se fuerza la colisión con el sufijo del seam -- un nombre aleatorio de verdad no colisiona -- y
+    // el intento toma otro nombre: el ajeno no se toca, ni al escribir ni al limpiar.
+    const foreignName = `.${CHANNEL_FILE_NAME}.part-colision`;
+    const foreignBytes = Buffer.from('un temporal de otra corrida con el nombre que este intento eligiría');
+    writeFileSync(path.join(apkDir, foreignName), foreignBytes);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    let calls = 0;
+    setStagingSuffixForTest(() => {
+      calls += 1;
+      return calls === 1 ? 'colision' : `libre-${calls}`;
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    assert.strictEqual(JSON.parse(response.body).fileName, CHANNEL_FILE_NAME);
+    assert.deepStrictEqual(
+      readFileSync(path.join(apkDir, foreignName)),
+      foreignBytes,
+      'the staging file another run left was overwritten',
+    );
+    // El temporal propio se renombró; el ajeno sigue ahí, con su nombre y sus bytes.
+    assert.deepStrictEqual(
+      entries(),
+      [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME, foreignName].sort(),
+    );
+  });
+
+  it('refuses with APK_WRITE_FAILED and names the file when every staging name this attempt would choose is taken', async () => {
+    // Ningún nombre libre: el intento se rechaza nombrando el archivo que ocupó el lugar, porque un temporal suelto en
+    // el directorio servido es algo que el operario tiene que poder encontrar.
+    const foreignName = `.${CHANNEL_FILE_NAME}.part-colision`;
+    const foreignBytes = Buffer.from('un temporal de otra corrida que ningún intento puede tocar');
+    writeFileSync(path.join(apkDir, foreignName), foreignBytes);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setStagingSuffixForTest(() => 'colision');
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+    assert.ok(
+      body.message.includes(foreignName),
+      `the sentence does not name the taken file: ${body.message}`,
+    );
+    // El archivo ajeno sigue con sus bytes: no se pisó ni se llevó la limpieza.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, foreignName)), foreignBytes);
+    assert.deepStrictEqual(entries(), [foreignName]);
+  });
+
+  it('refuses to touch a file whose name announces a binary it does not carry', async () => {
+    // Alguien puso otra cosa con el nombre de un binario. El nombre es lo que anuncia qué bajan los teléfonos: si se
+    // reemplazara en silencio, el sidecar describiría un archivo que no es. Se rechaza nombrando el archivo, y el
+    // archivo queda exactamente como estaba.
+    const impostor = Buffer.from('esto no es el APK que el nombre declara');
+    const targetPath = path.join(apkDir, CHANNEL_FILE_NAME);
+    writeFileSync(targetPath, impostor);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_TARGET_BUSY');
+    assert.ok(
+      body.message.includes(CHANNEL_FILE_NAME),
+      `the sentence does not name the file: ${body.message}`,
+    );
+
+    assert.deepStrictEqual(readFileSync(targetPath), impostor, 'the foreign file was touched');
+    assert.deepStrictEqual(entries(), [CHANNEL_FILE_NAME]);
+    assert.ok(
+      !existsSync(sidecarPath()),
+      'the sidecar was written over a binary that is not the one it describes',
+    );
+  });
+
+  it('keeps the destination untouched when it already carries the bytes its name announces', async () => {
+    // Preparar el mismo build otra vez: el nombre ya describe estos bytes, así que no hay nada que escribir. El archivo
+    // que los teléfonos están bajando no se reemplaza: se compara su hash y se sigue con el sidecar.
+    const targetPath = path.join(apkDir, CHANNEL_FILE_NAME);
+    writeFileSync(targetPath, CHANNEL_RELEASE.apk);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const before = statSync(targetPath);
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.fileName, CHANNEL_FILE_NAME);
+
+    // El mismo archivo y no uno nuevo con los mismos bytes: un rename lo habría reemplazado por otro inodo.
+    const after = statSync(targetPath);
+    assert.strictEqual(after.ino, before.ino, 'the served binary was replaced');
+    assert.strictEqual(after.mtimeMs, before.mtimeMs, 'the served binary was rewritten');
+    assert.deepStrictEqual(readFileSync(targetPath), CHANNEL_RELEASE.apk);
+
+    // El sidecar sí se escribe: es el anuncio que hace que el binario pase a ser el servido.
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    assert.deepStrictEqual(stagingLeftovers(), []);
+  });
+
+  it('removes the directory this attempt created when the preparation fails', async () => {
+    // El directorio puede no existir: preparar es lo que lo crea. Si el intento falla no puede dejar una carpeta nueva a
+    // medio usar entre los binarios servidos, y la limpieza sólo puede quitarla si quedó vacía.
+    const missingDir = path.join(apkDir, 'apk-que-no-existia');
+    setApkDirectoryForTest(missingDir);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === path.join(missingDir, PREPARED_RELEASE_FILENAME)) {
+        throw new Error('EACCES: permission denied, rename the sidecar');
+      }
+      renameSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
+    assert.ok(!existsSync(missingDir), 'the directory this attempt created stayed behind');
+  });
+
+  it('names the directory this attempt created when it could not remove it', async () => {
+    // La limpieza no pudo borrar los residuos, así que el directorio nuevo tampoco se puede quitar: tiene que estar en
+    // la frase, o queda una carpeta que nadie sabe que existe.
+    const createdDir = path.join(apkDir, 'apk-con-residuo');
+    setApkDirectoryForTest(createdDir);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === path.join(createdDir, PREPARED_RELEASE_FILENAME)) {
+        throw new Error('EACCES: permission denied, rename the sidecar');
+      }
+      renameSync(from, to);
+    });
+    setUnlinkFileForTest(() => {
+      throw new Error('EACCES: permission denied, unlink');
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+    assert.ok(
+      body.message.includes(path.basename(createdDir)),
+      `the sentence does not name the directory that stayed behind: ${body.message}`,
+    );
+    assert.ok(existsSync(createdDir), 'the test needs the directory to stay behind');
+  });
+
+  it('prepares the same build twice without leaving a second copy behind', async () => {
+    // El caso exitoso del mismo build: el nombre no cambia, así que el segundo intento reescribe el mismo archivo con
+    // los mismos bytes y el directorio no gana copias ni pierde el anuncio.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const first = await prepare(app, adminToken);
+    assert.strictEqual(first.statusCode, 200, first.body);
+
+    const second = await prepare(app, adminToken);
+    assert.strictEqual(second.statusCode, 200, second.body);
+    assert.strictEqual(JSON.parse(second.body).fileName, CHANNEL_FILE_NAME);
+
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
+
+    const announced = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.strictEqual(announced.buildNumber, 8021);
+    assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
+  });
+
+  it('names the file that stayed behind when the cleanup cannot remove it', async () => {
+    // Un residuo silencioso es peor que un error explícito: si la limpieza no puede borrar lo que escribió, la frase
+    // tiene que nombrarlo, porque un archivo suelto en el directorio servido es algo que el operario tiene que quitar a
+    // mano antes de volver a preparar.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+    setUnlinkFileForTest(() => {
+      throw new Error('EACCES: permission denied, unlink');
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+
+    // Lo que de verdad quedó: el binario que este intento publicó, su temporal y el del sidecar, todos con el nombre
+    // único que este intento les puso. Cada uno tiene que estar en la frase, y el sidecar anterior no.
+    const residues = entries().filter((name) => name !== PREPARED_RELEASE_FILENAME);
+    assert.ok(residues.length > 0, 'the test needs the cleanup to leave something behind');
+    assert.ok(residues.includes(CHANNEL_FILE_NAME), `the kept binary is missing: ${residues.join(', ')}`);
+    const staging = residues.filter((name) => name !== CHANNEL_FILE_NAME);
+    assert.ok(staging.length > 0, `no staging file stayed behind: ${residues.join(', ')}`);
+    // Un temporal de esta corrida: el nombre lo hace único, y por eso el residuo se puede nombrar sin confundirlo con
+    // el de ninguna otra.
+    for (const name of staging) {
+      assert.match(name, /\.part-\d+-[0-9a-f]+$/, `the staging name is not unique to this run: ${name}`);
+    }
+    for (const residue of residues) {
+      assert.ok(
+        body.message.includes(residue),
+        `the sentence does not name the file that stayed behind, ${residue}: ${body.message}`,
+      );
+    }
+    assert.ok(
+      !body.message.includes(`${PREPARED_RELEASE_FILENAME} `),
+      `the sentence names the served sidecar, which was not written: ${body.message}`,
+    );
+  });
+
   it('refuses a build.json that announces a different build than the APK carries', async () => {
     // build.json dice 8023 y el APK que describe es el 8021: anunciarlo dejaría teléfonos sin actualizar.
     const served = seedServed(PREVIOUS_RELEASE);
@@ -289,7 +817,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
 
     assertServedUntouched(served);
     assert.ok(
-      !existsSync(path.join(apkDir, 'trindade-0.8.13.apk')),
+      !existsSync(path.join(apkDir, CHANNEL_FILE_NAME)),
       'the binary the channel published was written although its build disagreed',
     );
   });
@@ -308,7 +836,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.ok(body.message.length > 0, 'the refusal carried no sentence');
 
     assertServedUntouched(served);
-    assert.deepStrictEqual(entries().filter((name) => name.endsWith('.part')), []);
+    assert.deepStrictEqual(stagingLeftovers(), []);
 
     // La descarga sigue sirviendo lo que ya estaba: el rechazo no deja el servidor sin binario.
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
@@ -327,7 +855,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const body = JSON.parse(response.body);
     assert.strictEqual(body.code, 'APK_CHECKSUM_MISMATCH');
     assertServedUntouched(served);
-    assert.ok(!existsSync(path.join(apkDir, 'trindade-0.8.13.apk')));
+    assert.ok(!existsSync(path.join(apkDir, CHANNEL_FILE_NAME)));
   });
 
   it('refuses an incomplete channel, whichever of the three assets is missing', async (t) => {
@@ -490,6 +1018,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
 
   after(async () => {
     setApkDirectoryForTest(null);
+    setRenameFileForTest(null);
     resetReleaseCache();
     await app.close();
     closeDatabases();
@@ -497,6 +1026,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
 
   beforeEach(() => {
     resetReleaseCache();
+    setRenameFileForTest(null);
     setReleaseFetcherForTest(async () => {
       throw new Error('the prepared release must be announced without asking GitHub');
     });
@@ -511,18 +1041,19 @@ describe('App Routes - the prepared release is what gets announced', () => {
     if (apkDir) rmSync(apkDir, { recursive: true, force: true });
   });
 
-  function writePrepared(overrides: Record<string, unknown> = {}): void {
+  function writePrepared(overrides: Record<string, unknown> = {}, diskBytes: Buffer = preparedBytes): void {
     const sidecar = {
       version: 'v0.9.0',
       buildNumber: 9001,
-      fileName: 'trindade-0.9.0.apk',
+      fileName: 'trindade-0.9.0-9001.apk',
       sha256: sha256(preparedBytes),
       size: preparedBytes.length,
       preparedAt: '2026-11-20T09:30:00.000Z',
       ...overrides,
     };
-    // Los bytes son siempre el archivo entero: lo que un caso varía es lo que el sidecar afirma sobre ellos.
-    writeFileSync(path.join(apkDir, String(sidecar.fileName)), preparedBytes);
+    // Los bytes son los del archivo entero; lo que un caso varía es lo que el sidecar afirma sobre ellos, o el archivo
+    // que quedó en disco bajo el nombre que el sidecar describe.
+    writeFileSync(path.join(apkDir, String(sidecar.fileName)), diskBytes);
     writeFileSync(path.join(apkDir, PREPARED_RELEASE_FILENAME), JSON.stringify(sidecar));
   }
 
@@ -568,5 +1099,35 @@ describe('App Routes - the prepared release is what gets announced', () => {
     const body = JSON.parse(response.body);
     assert.strictEqual(body.version, 'v0.8.13');
     assert.strictEqual(body.buildNumber, 8021);
+  });
+
+  it('ignores a sidecar whose file on disk does not carry the hash it describes', async (t) => {
+    // Mismo tamaño, otro archivo: el tamaño no dice qué se está sirviendo. El sidecar describe el binario anterior,
+    // así que anunciarlo con estos bytes le daría a cada teléfono un build que el archivo desmiente.
+    const impostor = Buffer.alloc(preparedBytes.length, 0x41);
+    assert.strictEqual(impostor.length, preparedBytes.length);
+    assert.notDeepStrictEqual(impostor, preparedBytes);
+    writePrepared({}, impostor);
+
+    // El binario empaquetado, para comprobar que la descarga también vuelve a él y no al archivo impostado.
+    const shipped = Buffer.from('PK\x03\x04shipped-binary');
+    const shippedPath = path.join(apkDir, 'shipped-trindade.apk');
+    writeFileSync(shippedPath, shipped);
+    setLocalApkPathForTest(shippedPath);
+    t.after(() => setLocalApkPathForTest(null));
+
+    const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+
+    assert.strictEqual(response.statusCode, 200);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.version, 'v0.8.13');
+    assert.strictEqual(body.buildNumber, 8021);
+    assert.strictEqual(body.apkSize, shipped.length);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, shipped);
+    assert.notDeepStrictEqual(download.rawPayload, impostor);
   });
 });

@@ -184,6 +184,12 @@ describe('los rechazos del canal interno también se leen en el idioma de la pan
         'The internal channel does not publish trindade.apk, so nothing was replaced. Run the build that uploads the three assets and try again.',
     },
     {
+      code: 'APK_TARGET_BUSY',
+      key: 'share.apkPrepareTargetBusy',
+      serverMessage:
+        'The APK folder already holds trindade-0.8.13-8022-aaaa.apk with another content, so nothing was replaced.',
+    },
+    {
       code: 'APK_BUILD_DISAGREES',
       key: 'share.apkPrepareBuildDisagrees',
       serverMessage:

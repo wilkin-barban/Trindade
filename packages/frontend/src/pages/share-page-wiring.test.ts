@@ -46,6 +46,7 @@ describe('the refusals of the internal channel have a phrase of their own', () =
       APK_CHANNEL_UNREACHABLE: 'apkPrepareChannelUnreachable',
       APK_CHANNEL_INCOMPLETE: 'apkPrepareChannelIncomplete',
       APK_BUILD_DISAGREES: 'apkPrepareBuildDisagrees',
+      APK_TARGET_BUSY: 'apkPrepareTargetBusy',
     };
 
     for (const [code, key] of Object.entries(expected)) {

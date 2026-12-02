@@ -1,5 +1,15 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -90,6 +100,63 @@ export function setLocalApkPathForTest(next: string | null): void {
   localApkPath = next;
 }
 
+/**
+ * The rename the commit is made of.
+ *
+ * It is a seam for one reason: the guarantee is that a failure at the *sidecar* rename leaves the previous release
+ * served, and that failure cannot be produced with permissions -- the two files share a directory. A test replaces
+ * this to fail exactly there; production always renames.
+ */
+let renameFile: (from: string, to: string) => void = renameSync;
+
+export function setRenameFileForTest(next: ((from: string, to: string) => void) | null): void {
+  renameFile = next ?? renameSync;
+}
+
+/**
+ * The removal the cleanup is made of.
+ *
+ * It is a seam for the same reason as the rename: the sentence that names a leftover file only exists for the case where
+ * the cleanup cannot remove it, and that failure cannot be produced with permissions -- the directory has to stay
+ * writable for the writes that come before it. A test replaces this to fail exactly at the cleanup; production always
+ * unlinks.
+ */
+let unlinkFile: (filePath: string) => void = unlinkSync;
+
+export function setUnlinkFileForTest(next: ((filePath: string) => void) | null): void {
+  unlinkFile = next ?? unlinkSync;
+}
+
+/**
+ * El link con el que el binario se publica, sin reemplazar lo que ya está.
+ *
+ * Es un seam por la misma razón que el rename: un caso tiene que observar el instante exacto en que el destino
+ * aparece -- y comprobar que el archivo que ya estaba servido sigue intacto justo ahí --, y eso no se puede producir
+ * desde afuera. Producción siempre linkea.
+ */
+let linkFile: (existingPath: string, newPath: string) => void = linkSync;
+
+export function setLinkFileForTest(next: ((existingPath: string, newPath: string) => void) | null): void {
+  linkFile = next ?? linkSync;
+}
+
+/**
+ * El sufijo único del nombre de staging.
+ *
+ * Es un seam por la misma razón que los anteriores: la garantía es que un temporal ajeno con el nombre que este intento
+ * elegiría no se pisa ni se borra, y un nombre aleatorio de verdad no colisiona nunca. Un caso fija el sufijo para
+ * forzar la colisión; producción siempre usa el pid y ocho bytes al azar.
+ */
+function defaultStagingSuffix(): string {
+  return `${process.pid}-${randomBytes(8).toString('hex')}`;
+}
+
+let stagingSuffix: () => string = defaultStagingSuffix;
+
+export function setStagingSuffixForTest(next: (() => string) | null): void {
+  stagingSuffix = next ?? defaultStagingSuffix;
+}
+
 /** The APK on disk, with the size the page reports, or nothing when it is not there yet. */
 function localApk(): { path: string; size: number; modifiedAt: string } | null {
   if (!localApkPath) return null;
@@ -105,15 +172,23 @@ function localApk(): { path: string; size: number; modifiedAt: string } | null {
 interface PreparedApk {
   path: string;
   release: PreparedRelease;
+  /** The bytes the digest was computed over: the download serves exactly the file that was verified. */
+  bytes: Buffer;
 }
 
 /**
  * The release the last preparation stored, or `null` when there is none.
  *
- * The sidecar is only trusted while the file it describes is the file on disk: an announcement that names a version
- * and a size the download cannot produce is worse than the constants, because it would make every installed phone
- * poll for a build nobody can fetch. A sidecar that does not parse, names a file that is not there, or disagrees
- * with its size is ignored, and the shipped constants answer as they always did.
+ * The sidecar is only trusted while the file it describes is the file on disk: an announcement that names a version,
+ * a build and a size the download cannot produce is worse than the constants, because it would make every installed
+ * phone poll for a build nobody can fetch. A sidecar that does not parse, names a file that is not there, disagrees
+ * with its size, or describes bytes whose SHA-256 is not the one it declares is ignored, and the shipped constants
+ * answer as they always did.
+ *
+ * The digest is checked and not only the size because a size is not an identity: a different file of the same length
+ * would be announced with the build of the file it replaced, and every phone would wait for an update the binary
+ * it just downloaded does not contain. The hash is computed over the bytes that are read, so the download route can
+ * serve the very buffer that was verified instead of reading the file a second time.
  */
 function preparedApk(): PreparedApk | null {
   const sidecarPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
@@ -126,14 +201,19 @@ function preparedApk(): PreparedApk | null {
   }
 
   const apkPath = path.join(apkDirectory, release.fileName);
+  let bytes: Buffer;
   try {
     const stat = statSync(apkPath);
     if (!stat.isFile() || stat.size !== release.size) return null;
+    bytes = readFileSync(apkPath);
   } catch {
     return null;
   }
 
-  return { path: apkPath, release };
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  if (digest !== release.sha256.toLowerCase()) return null;
+
+  return { path: apkPath, release, bytes };
 }
 
 /**
@@ -281,11 +361,9 @@ export async function downloadApkBinary(): Promise<{ buffer: Buffer; filename: s
   // the version describes, or a phone compares one build and installs another.
   const prepared = preparedApk();
   if (prepared) {
-    try {
-      return { buffer: readFileSync(prepared.path), filename: prepared.release.fileName };
-    } catch {
-      // The file was there a moment ago: fall through to the shipped binary instead of failing the download.
-    }
+    // The buffer that was verified is the buffer that is served: re-reading the file here would open a window for it
+    // to change between the digest and the download.
+    return { buffer: prepared.bytes, filename: prepared.release.fileName };
   }
 
   const local = localApk();
@@ -336,6 +414,9 @@ export type PrepareApkFailureCode =
   | 'APK_CHECKSUM_MISMATCH'
   | 'APK_VERSION_CODE_UNREADABLE'
   | 'APK_RELEASE_NOT_NEWER'
+  // Un archivo con el nombre del binario que se iba a publicar ya está ahí y no lleva los bytes que su nombre anuncia:
+  // lo puso alguien, no una preparación, y se rechaza sin tocarlo.
+  | 'APK_TARGET_BUSY'
   | 'APK_WRITE_FAILED'
   // Los del feed anterior: la preparación ya no los emite -- el canal los reemplazó por los tres primeros -- pero se
   // conservan porque un cliente que todavía los conoce tiene que poder traducirlos, y el contrato no cambia de forma.
@@ -360,13 +441,127 @@ function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Removes a staging file the caller owns. Never touches a file that is being served. */
-function removeQuietly(filePath: string): void {
+/**
+ * Removes a file this attempt owns, and answers with its name when it could not.
+ *
+ * Un archivo que no se puede borrar no se puede olvidar: queda en el directorio que el servidor entrega, y el operario
+ * es el único que puede sacarlo. Por eso el nombre viaja con el rechazo en vez de perderse en un `catch` silencioso.
+ * Un archivo que no está -- porque nunca se escribió o porque el rename ya lo movió -- no es un residuo.
+ */
+function removeOrKeep(filePath: string): string | null {
+  if (!existsSync(filePath)) return null;
   try {
-    unlinkSync(filePath);
+    unlinkFile(filePath);
+    return null;
   } catch {
-    // It was never written, or it is already gone: either way there is nothing to clean up.
+    return path.basename(filePath);
   }
+}
+
+/**
+ * El nombre de staging de un archivo que este intento todavía no escribió.
+ *
+ * Lleva el pid y un valor aleatorio a propósito: un `.part` de otra corrida -- el proceso anterior que murió a mitad de
+ * la escritura, o el de una preparación simultánea -- no se toca, y la limpieza sólo puede borrar lo que escribió este
+ * intento. Con un nombre fijo, dos intentos compartían destino: el segundo sobrescribía el archivo ajeno y, si fallaba,
+ * se lo llevaba en la limpieza.
+ */
+function stagingPathFor(targetPath: string): string {
+  return path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.part-${stagingSuffix()}`);
+}
+
+/** Cuántos nombres de staging se prueban antes de rechazar la preparación. */
+const STAGING_ATTEMPTS = 5;
+
+/** Todos los nombres que este intento probó ya estaban ocupados por archivos que no son suyos. */
+class StagingNameBusy extends Error {
+  constructor(readonly fileName: string) {
+    super(`every staging name tried for ${fileName} was already taken`);
+    this.name = 'StagingNameBusy';
+  }
+}
+
+/** El destino apareció con otro contenido entre la comprobación y el link: nadie lo reemplaza. */
+class TargetBusy extends Error {
+  constructor(readonly fileName: string) {
+    super(`${fileName} appeared with other bytes while it was being published`);
+    this.name = 'TargetBusy';
+  }
+}
+
+/**
+ * Escribe los bytes en un temporal que este intento crea, nunca en uno que ya exista.
+ *
+ * `wx` y no el modo por defecto: si el nombre ya existe, la escritura falla en vez de pisar lo que dejó otra corrida.
+ * Una colisión cuesta otro nombre -- el archivo ajeno no se abre ni se borra -- y cuando no queda ninguno libre se
+ * rechaza nombrando el que ocupó el lugar: un temporal suelto en el directorio servido es algo que el operario tiene
+ * que poder encontrar.
+ */
+function writeStaging(targetPath: string, bytes: Buffer): string {
+  let busyName: string | null = null;
+  for (let attempt = 0; attempt < STAGING_ATTEMPTS; attempt += 1) {
+    const partPath = stagingPathFor(targetPath);
+    try {
+      writeFileSync(partPath, bytes, { flag: 'wx' });
+      return partPath;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      busyName = path.basename(partPath);
+    }
+  }
+  throw new StagingNameBusy(busyName ?? path.basename(targetPath));
+}
+
+/** El hash del archivo que ya está en el directorio, para saber si es el binario que su nombre anuncia. */
+function sha256Of(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** La frase de un destino ocupado por algo que no es el binario que su nombre anuncia. */
+function targetBusyMessage(fileName: string): string {
+  return `The APK directory already holds a ${fileName} that is not the binary its name announces, so nothing was replaced and that file was not touched. Remove it by hand before preparing again: the name is what tells every phone which build it is downloading.`;
+}
+
+/**
+ * La frase que nombra lo que la limpieza no pudo borrar.
+ *
+ * Un residuo callado es peor que un error explícito: queda en el directorio servido y el operario es el único que
+ * puede sacarlo. Un directorio que este intento creó y no pudo quitar es el caso extremo de lo mismo.
+ */
+function leftoversSentence(residues: string[], directory: string | null): string {
+  const sentences: string[] = [];
+  if (residues.length > 0) {
+    const noun = residues.length === 1 ? 'the file' : 'the files';
+    const subject = residues.length === 1 ? 'it' : 'they';
+    const verb = residues.length === 1 ? 'has' : 'have';
+    sentences.push(
+      `The cleanup could not remove ${noun} ${residues.join(', ')}: ${subject} stayed behind in that directory, and ${subject} ${verb} to be removed by hand before preparing again.`,
+    );
+  }
+  if (directory) {
+    sentences.push(
+      `The directory ${directory} was created by this preparation and could not be removed: it stayed behind, and it has to be removed by hand once the files above are gone.`,
+    );
+  }
+  return sentences.length > 0 ? ` ${sentences.join(' ')}` : '';
+}
+
+/**
+ * La frase del fallo de escritura.
+ *
+ * Cuando la limpieza no pudo borrar lo que el intento escribió, o no pudo quitar el directorio que creó, la frase lo
+ * nombra: un residuo callado en el directorio servido es peor que un error explícito, porque el operario no tiene
+ * forma de enterarse de que está ahí.
+ */
+function writeFailedMessage(
+  fileName: string,
+  cause: string,
+  residues: string[],
+  directory: string | null,
+): string {
+  const base = `The ${fileName} could not be written to the APK directory (${cause}), so nothing was replaced.`;
+  const leftovers = leftoversSentence(residues, directory);
+  return leftovers ? `${base}${leftovers}` : `${base} Check the permissions of that directory.`;
 }
 
 /**
@@ -454,8 +649,9 @@ async function downloadChannelAsset(
  *
  * The order is the guarantee. Nothing touches the disk until the release has been read, the three assets are present,
  * `build.json` describes a version this server can store, and the bytes have passed both digests and the build number.
- * Then they land in a `.part` file and the rename is what makes them the served release, so every failure path leaves
- * the binary and the sidecar that describe the current release exactly as they were.
+ * Then they land in a staging file whose name belongs to this attempt and the rename is what makes them the served
+ * release, so every failure path leaves the binary and the sidecar that describe the current release exactly as they
+ * were -- and a staging file another run left behind is never touched.
  *
  * Two hashes are verified and not one: the `.sha256` asset and the `sha256` inside `build.json` both have to describe
  * the file that arrived. And `versionCode` is read from the downloaded binary, then compared with the `buildNumber`
@@ -522,12 +718,17 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
   }
 
   const version = build.version.trim();
-  const fileName = `trindade-${version.replace(/^v/i, '')}.apk`;
+  const cleanVersion = version.replace(/^v/i, '');
+  // El nombre lleva el build **y** el hash del contenido. El build hace que preparar un release nuevo no escriba encima
+  // del archivo que se está sirviendo. El hash hace que preparar *el mismo build* dos veces sólo pueda sobrescribir un
+  // archivo con los mismos bytes: dos binarios distintos que declaren el mismo `buildNumber` ya no comparten nombre, así
+  // que uno no puede ocupar el lugar del que los teléfonos están bajando.
+  //
+  // El hash se conoce después de verificar los bytes, y el prefijo se valida antes de bajar el APK: la versión sale de
+  // `build.json` y termina unida a una ruta, así que una que no pueda nombrar un archivo se rechaza sin descargar nada.
+  const fileNamePrefix = `trindade-${cleanVersion}-${build.buildNumber}`;
 
-  // La versión sale de `build.json` y termina unida a una ruta junto a los binarios servidos. Una que no pueda nombrar
-  // un archivo ahí -- una barra, una barra invertida, un `..` -- se rechaza antes de bajar el APK, y no se normaliza en
-  // algo que casualmente sea seguro.
-  if (!version.replace(/^v/i, '') || !/^[^/\\]+\.apk$/i.test(fileName)) {
+  if (!cleanVersion || !/^[^/\\]+\.apk$/i.test(`${fileNamePrefix}-${'0'.repeat(64)}.apk`)) {
     return prepareFailed(
       'APK_CHANNEL_INCOMPLETE',
       `The channel's ${CHANNEL_BUILD_ASSET} announces ${JSON.stringify(build.version)}, which does not name a version this server can store, so nothing was replaced. Fix the file the build publishes and try again.`,
@@ -551,6 +752,13 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
   }
 
   const actual = createHash('sha256').update(bytes).digest('hex');
+
+  // El hash **entero**, no un prefijo, y por eso el nombre que se escribe sólo puede coincidir con otro cuyos bytes
+  // sean éstos: compartir nombre exige un sha256 igual, no los primeros ocho caracteres hexadecimales. Con el prefijo,
+  // dos binarios distintos del mismo build podían compartir destino y el segundo pisaba el archivo que los teléfonos
+  // estaban bajando; con el hash completo, esa clase de colisión desaparece, y preparar el mismo build otra vez sólo
+  // reescribe el archivo con los mismos bytes.
+  const fileName = `${fileNamePrefix}-${actual}.apk`;
 
   // Dos verificaciones y no una: el asset `.sha256` y el `sha256` de `build.json` tienen que describir el archivo que
   // llegó. Cualquiera de las dos que no coincida -- y por eso también las dos entre sí -- es un archivo que el canal no
@@ -607,24 +815,100 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
   };
 
   const targetPath = path.join(apkDirectory, fileName);
-  const partPath = `${targetPath}.part`;
   const sidecarPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
-  const sidecarPartPath = `${sidecarPath}.part`;
+  const sidecarBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
+
+  // El directorio puede no existir todavía: preparar es lo que lo crea. Se mira antes, porque sólo se puede quitar uno
+  // que creó este intento -- y sólo si quedó vacío --, y nunca uno que ya estaba.
+  const directoryExisted = existsSync(apkDirectory);
+  let directoryCreated = false;
+
+  let partPath: string | null = null;
+  let sidecarPartPath: string | null = null;
+  let targetCreated = false;
 
   try {
-    mkdirSync(apkDirectory, { recursive: true });
-    // Both files are completed under a staging name before either becomes visible: the rename is the commit point,
-    // and renaming the binary first keeps the sidecar pointing at a file that exists while it is being updated.
-    writeFileSync(partPath, bytes);
-    writeFileSync(sidecarPartPath, `${JSON.stringify(prepared, null, 2)}\n`);
-    renameSync(partPath, targetPath);
-    renameSync(sidecarPartPath, sidecarPath);
+    directoryCreated = !directoryExisted && mkdirSync(apkDirectory, { recursive: true }) !== undefined;
+
+    // Un destino que ya existe puede ser este mismo binario -- el nombre lleva el hash entero, así que compartir nombre
+    // exige compartir bytes -- o algo que alguien puso con ese nombre. Se compara antes de escribir nada: lo ajeno no se
+    // toca, ni se reemplaza ni se borra.
+    const targetExists = existsSync(targetPath);
+    if (targetExists) {
+      if (sha256Of(readFileSync(targetPath)) !== actual) {
+        return prepareFailed('APK_TARGET_BUSY', targetBusyMessage(fileName));
+      }
+      // Mismo contenido: el binario ya está publicado y no hay nada que escribir. Falta sólo el sidecar.
+    } else {
+      // Los dos archivos se completan bajo un nombre de staging que nadie más usa antes de que ninguno sea visible.
+      partPath = writeStaging(targetPath, bytes);
+    }
+
+    sidecarPartPath = writeStaging(sidecarPath, sidecarBytes);
+
+    if (partPath) {
+      // Publicar sin reemplazo: `link` falla con `EEXIST` si el destino apareció en el medio, así que el archivo que
+      // los teléfonos están bajando no puede ser pisado. Después se quita el nombre de staging, que es otro nombre para
+      // los mismos bytes.
+      try {
+        linkFile(partPath, targetPath);
+        targetCreated = true;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'EEXIST') throw err;
+        // Si sus bytes son los de su nombre, ya está publicado y el sidecar es lo único que falta; si no, es ajeno.
+        if (sha256Of(readFileSync(targetPath)) !== actual) throw new TargetBusy(fileName);
+      }
+      unlinkFile(partPath);
+    }
+
+    // El rename del sidecar es el punto de commit del anuncio: hasta acá lo servido sigue siendo el release anterior.
+    renameFile(sidecarPartPath, sidecarPath);
   } catch (err) {
-    removeQuietly(partPath);
-    removeQuietly(sidecarPartPath);
+    const residues: string[] = [];
+    const cleanUp = (filePath: string | null): void => {
+      if (!filePath) return;
+      const kept = removeOrKeep(filePath);
+      if (kept) residues.push(kept);
+    };
+
+    cleanUp(partPath);
+    cleanUp(sidecarPartPath);
+    // Un residuo que el sistema de archivos no deja borrar se informa, no se puede evitar: el directorio no puede quedar
+    // idéntico y la frase nombra lo que quedó -- eso es lo máximo que se puede prometer.
+    // Si el sidecar no entró, el binario nuevo queda huérfano y -- peor -- el sidecar anterior nombraría el build viejo
+    // con bytes nuevos. Se borra **el que este intento creó**: si el destino ya estaba, es el mismo binario que se está
+    // sirviendo y borrarlo dejaría el sidecar anterior nombrando un archivo inexistente.
+    if (targetCreated) cleanUp(targetPath);
+
+    // El directorio se quita sólo si lo creó este intento y quedó vacío: `rmdir` falla con `ENOTEMPTY` cuando todavía
+    // hay algo adentro, y un directorio que ya estaba no se toca nunca.
+    let directoryKept: string | null = null;
+    if (directoryCreated && existsSync(apkDirectory)) {
+      try {
+        rmdirSync(apkDirectory);
+      } catch {
+        directoryKept = path.basename(apkDirectory);
+      }
+    }
+
+    if (err instanceof TargetBusy) {
+      return prepareFailed(
+        'APK_TARGET_BUSY',
+        `${targetBusyMessage(fileName)}${leftoversSentence(residues, directoryKept)}`,
+      );
+    }
+
+    if (err instanceof StagingNameBusy) {
+      return prepareFailed(
+        'APK_WRITE_FAILED',
+        `The ${fileName} could not be written to the APK directory because every staging name this preparation tried is already taken (${err.fileName} among them), so nothing was replaced. Those files do not belong to this preparation and were not touched: remove them by hand, or wait for the other preparation to finish, and try again.${leftoversSentence(residues, directoryKept)}`,
+      );
+    }
+
     return prepareFailed(
       'APK_WRITE_FAILED',
-      `The ${fileName} could not be written to the APK directory (${describe(err)}), so nothing was replaced. Check the permissions of that directory.`,
+      writeFailedMessage(fileName, describe(err), residues, directoryKept),
     );
   }
 

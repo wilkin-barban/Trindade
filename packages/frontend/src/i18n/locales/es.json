@@ -1214,7 +1214,8 @@
     "qrError": "No se pudo generar el código QR.",
     "usersError": "No se pudieron cargar los usuarios registrados.",
     "createOnSend": "La cuenta se crea al enviar por WhatsApp: ese botón es el que da de alta al operario o actualiza su contraseña.",
-    "apkPrepareNotNewer": "La release publicada no es más nueva que el build que ya se sirve, así que no se reemplazó nada. Publicá un build mayor antes de preparar de nuevo."
+    "apkPrepareNotNewer": "La release publicada no es más nueva que el build que ya se sirve, así que no se reemplazó nada. Publicá un build mayor antes de preparar de nuevo.",
+    "apkPrepareTargetBusy": "La carpeta de descarga ya tiene un archivo con el nombre de este binario y otro contenido, así que no se reemplazó nada. Alguien modificó el archivo servido: revisá la carpeta antes de preparar de nuevo."
   },
   "aeroDevice": {
     "title": "Conexión con Aero32 ERP no disponible en {{os}}",
