@@ -6,8 +6,6 @@ import {
   Smartphone,
   Globe,
   Layers,
-  Copy,
-  Check,
   MessageCircle,
   QrCode,
   KeyRound,
@@ -17,8 +15,9 @@ import {
 } from 'lucide-react';
 import { api, ApiClientError } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
-import { waMeLink, shareOrCopy } from '../lib/whatsapp';
+import { waMeLink } from '../lib/whatsapp';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
+import { MessageDialog } from '../components/ui/message-dialog';
 import { isNetworkError } from '../lib/api-error-normalizer';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import {
@@ -58,6 +57,18 @@ const DEFAULT_RELEASE: ShareReleaseInfo = {
   webUrl: 'https://trindademasas.duckdns.org',
 };
 
+/**
+ * Lo que acaba de pasar en el módulo, en una sola forma.
+ *
+ * El diálogo necesita un título que nombre la acción y un texto que diga el hecho. Tenerlo tipado en un solo estado
+ * es lo que impide que un rechazo vuelva a dibujarse suelto en la página: quien rechaza tiene que abrir el diálogo.
+ */
+interface ShareFeedback {
+  tone: 'ok' | 'error';
+  title: string;
+  text: string;
+}
+
 export function ShareAppPage() {
   const { t, i18n } = useTranslation();
   const { user: currentUser } = useAuth();
@@ -83,7 +94,7 @@ export function ShareAppPage() {
   /** El par (trabajador, contraseña) que el servidor ya confirmó; evita revocar sesiones dos veces. */
   const [savedPassword, setSavedPassword] = useState<SavedPassword | null>(null);
   const [savingPassword, setSavingPassword] = useState<boolean>(false);
-  const [passwordNotice, setPasswordNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<ShareFeedback | null>(null);
   const [includeCredentials, setIncludeCredentials] = useState<boolean>(true);
   /**
    * A worker is created from this screen by default: the admin already knows the person's name, and asking them
@@ -97,12 +108,9 @@ export function ShareAppPage() {
   const [usernameEdited, setUsernameEdited] = useState<boolean>(false);
   /** The login whose account was already created in this visit, so sharing twice does not create twice. */
   const [createdUsername, setCreatedUsername] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string>('');
   const [creating, setCreating] = useState<boolean>(false);
   const [phone, setPhone] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
   const [sharingApk, setSharingApk] = useState<boolean>(false);
-  const [downloadedNotice, setDownloadedNotice] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [releaseError, setReleaseError] = useState(false);
   const [qrError, setQrError] = useState(false);
@@ -164,13 +172,11 @@ export function ShareAppPage() {
 
   const handleQuickNameChange = (value: string) => {
     setQuickName(value);
-    setCreateError('');
     if (!usernameEdited) setQuickUsername(deriveUsername(value));
   };
 
   const handleQuickUsernameChange = (value: string) => {
     setUsernameEdited(true);
-    setCreateError('');
     setQuickUsername(deriveUsername(value));
   };
 
@@ -188,11 +194,18 @@ export function ShareAppPage() {
       setUsername(derived);
       // Una contraseña temporal válida, visible y editable: la anterior por defecto no cumplía la política.
       setPassword(generateTemporaryPassword());
-      setPasswordNotice(null);
     }
   };
 
   const currentLocale = (i18n.resolvedLanguage || i18n.language || 'pt-BR').startsWith('es') ? 'es' : 'pt';
+
+  /** Los títulos del diálogo: nombran la acción a la que pertenece el aviso. */
+  const titles = {
+    worker: t('share.feedbackWorkerTitle', 'Registro de operário'),
+    password: t('share.feedbackPasswordTitle', 'Senha do trabalhador'),
+    whatsapp: t('share.feedbackWhatsAppTitle', 'Abrir WhatsApp'),
+    apk: t('share.feedbackApkTitle', 'Arquivo APK'),
+  };
 
   const message = useMemo(() => buildShareMessage({
     platform,
@@ -222,7 +235,7 @@ export function ShareAppPage() {
   /** Solo trabajadores activos: ni administradores, ni inactivos, ni el invitado. */
   const candidates = useMemo(() => activeWorkerCandidates(users), [users]);
 
-  /** El próximo abrir/copiar tiene que persistir esta contraseña antes de salir. */
+  /** El próximo abrir o compartir tiene que persistir esta contraseña antes de salir. */
   const passwordPending =
     isAdmin &&
     needsPasswordSave({
@@ -233,7 +246,7 @@ export function ShareAppPage() {
       saved: savedPassword,
     });
 
-  /** Una contraseña vacía o fuera de política no puede llegar al servidor ni al QR. */
+  /** Una contraseña vacía o fuera de política no puede llegar al servidor ni al mensaje. */
   const passwordUnusable =
     isAdmin &&
     includeCredentials &&
@@ -258,8 +271,9 @@ export function ShareAppPage() {
   /**
    * Persiste la contraseña del trabajador existente antes de cualquier salida.
    *
-   * Devuelve `false` cuando el servidor no la aceptó: quien llama tiene que abortar sin abrir WhatsApp ni copiar,
-   * porque un mensaje con una clave que la cuenta no tiene es peor que no enviar nada.
+   * Devuelve `false` cuando el servidor no la aceptó: quien llama tiene que abortar sin abrir WhatsApp ni compartir
+   * el APK, porque un mensaje con una clave que la cuenta no tiene es peor que no enviar nada. Toda negativa abre el
+   * diálogo antes de responder: un `false` sin frase deja al administrador sin saber qué pasó.
    */
   const ensurePasswordSaved = async (workerId = selectedUserId, workerPassword = password, pending = passwordPending): Promise<boolean> => {
     if (!pending) return true;
@@ -267,23 +281,23 @@ export function ShareAppPage() {
     // La política se valida acá para no hacer el viaje: el servidor sigue siendo la autoridad, pero un 400
     // anunciado se evita en origen.
     if (passwordHasEdgeSpaces(workerPassword)) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordEdgeSpaces', 'La contraseña no puede empezar ni terminar con espacios: el trabajador recibiría una clave distinta de la guardada.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordEdgeSpaces', 'La contraseña no puede empezar ni terminar con espacios: el trabajador recibiría una clave distinta de la guardada.') });
       return false;
     }
     if (passwordIssue(workerPassword) !== null) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return false;
     }
     savingRef.current = true;
     setSavingPassword(true);
-    setPasswordNotice(null);
+    setFeedback(null);
     try {
       await patchWorkerPassword(api, workerId, workerPassword);
       setSavedPassword({ userId: workerId, password: workerPassword });
-      setPasswordNotice({ tone: 'ok', text: t('share.passwordUpdated', 'Senha atualizada. As sessões deste trabalhador foram encerradas.') });
+      setFeedback({ tone: 'ok', title: titles.password, text: t('share.passwordUpdated', 'Senha atualizada. As sessões deste trabalhador foram encerradas.') });
       return true;
     } catch (err) {
-      setPasswordNotice({ tone: 'error', text: describePasswordError(err) });
+      setFeedback({ tone: 'error', title: titles.password, text: describePasswordError(err) });
       return false;
     } finally {
       savingRef.current = false;
@@ -294,14 +308,15 @@ export function ShareAppPage() {
   const rawDialDigits = toWhatsAppNumber(phone);
   const waLink = useMemo(() => rawDialDigits ? waMeLink(rawDialDigits, message) : null, [rawDialDigits, message]);
 
+  /**
+   * El QR, sin credenciales: es el código de descarga.
+   *
+   * Su destino es la conversación cuando hay número y el enlace de la plataforma elegida cuando no lo hay, y ninguno
+   * de los dos lleva una contraseña. Por eso no espera a que exista el operario ni a que la clave esté guardada:
+   * atarlo a esas condiciones dejaba el código en blanco justo mientras el administrador escribía el nombre.
+   */
   useEffect(() => {
     let active = true;
-    // Con una contraseña pendiente el QR no puede entregar una clave que la cuenta todavía no tiene.
-    if (passwordPending || passwordUnusable || (isAdmin && includeCredentials && credentialMode === 'create' && createdUsername !== quickLogin.trim().toLowerCase())) {
-      setQrError(false);
-      setQrDataUrl('');
-      return () => { active = false; };
-    }
     const qrTarget = waLink || (platform === 'android' ? release.apkUrl : release.webUrl);
     setQrError(false);
     setQrDataUrl('');
@@ -309,7 +324,7 @@ export function ShareAppPage() {
       .then((url) => { if (active) setQrDataUrl(url); })
       .catch(() => { if (active) setQrError(true); });
     return () => { active = false; };
-  }, [waLink, platform, release, reloadToken, passwordPending, passwordUnusable, isAdmin, includeCredentials, credentialMode, createdUsername, quickLogin]);
+  }, [waLink, platform, release, reloadToken]);
 
   /**
    * Creates the worker explicitly when the administrator clicks "+ Cadastrar Operário".
@@ -321,30 +336,29 @@ export function ShareAppPage() {
     const display_name = quickName.trim();
     const username = quickLogin.trim().toLowerCase();
     if (!display_name) {
-      setCreateError(t('share.createNameRequired', 'Informe o nome de exibição do novo operário.'));
+      setFeedback({ tone: 'error', title: titles.worker, text: t('share.createNameRequired', 'Informe o nome de exibição do novo operário.') });
       return false;
     }
     if (!username) {
-      setCreateError(t('share.createUsernameRequired', 'Informe o nome de usuário do novo operário.'));
+      setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUsernameRequired', 'Informe o nome de usuário do novo operário.') });
       return false;
     }
     if (usersError || !usersLoaded) {
-      setCreateError(t('share.passwordUsersUnavailable'));
+      setFeedback({ tone: 'error', title: titles.worker, text: t('share.passwordUsersUnavailable') });
       return false;
     }
     const existing = users.find((u) => u.username?.toLowerCase() === username);
     if (existing) {
       if (!candidates.some((u) => u.id === existing.id)) {
-        setCreateError(t('share.createUserAlreadyExists'));
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExists') });
         return false;
       }
+      // Si el guardado falla, `ensurePasswordSaved` ya abrió el diálogo con la causa: otra frase la taparía.
       const saved = await ensurePasswordSaved(String(existing.id), quickPassword, savedPassword?.userId !== String(existing.id) || savedPassword.password !== quickPassword);
       if (saved) setCreatedUsername(username);
-      else setCreateError(t('share.passwordServerError', 'Não foi possível guardar a senha.'));
       return saved;
     }
     setCreating(true);
-    setCreateError('');
     try {
       await api.post('/admin/users', {
         username,
@@ -356,7 +370,7 @@ export function ShareAppPage() {
       return true;
     } catch (err) {
       if (isNetworkError(err)) {
-        setCreateError(t('share.createNetworkError', 'Servidor inalcançável. Verifique sua conexão e tente novamente.'));
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createNetworkError', 'Servidor inalcançável. Verifique sua conexão e tente novamente.') });
       } else if (
         err instanceof ApiClientError &&
         (err.status === 409 ||
@@ -365,10 +379,10 @@ export function ShareAppPage() {
           err.message.includes('UNIQUE') ||
           err.message.toLowerCase().includes('already'))
       ) {
-        setCreateError(t('share.createUserAlreadyExists', 'Este nome de usuário já está em uso. Escolha outro login.'));
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExists', 'Este nome de usuário já está em uso. Escolha outro login.') });
       } else {
         const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
-        setCreateError(t('share.createServerError', 'Não foi possível cadastrar o operário.') + detail);
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createServerError', 'Não foi possível cadastrar o operário.') + detail });
       }
       return false;
     } finally {
@@ -378,7 +392,7 @@ export function ShareAppPage() {
 
   /**
    * Verifies that the worker account was explicitly created before sharing credentials (S12).
-   * WhatsApp, Copy, and Share APK do not create accounts on their own.
+   * WhatsApp and Share APK do not create accounts on their own.
    */
   const checkWorkerCreatedBeforeAction = async (): Promise<boolean> => {
     if (!isAdmin || !includeCredentials || credentialMode !== 'create') return true;
@@ -387,7 +401,7 @@ export function ShareAppPage() {
       return handleCreateWorker();
     }
     if (createdUsername !== username) {
-      setCreateError(t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.'));
+      setFeedback({ tone: 'error', title: titles.worker, text: t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.') });
       return false;
     }
     return true;
@@ -397,14 +411,18 @@ export function ShareAppPage() {
     // El error de /admin/users solo cierra el flujo de credenciales existentes: crear un operario no depende
     // de esa lista.
     if (usersError && credentialMode === 'existing' && includeCredentials) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
       return;
     }
     if (passwordUnusable) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return;
     }
-    if (!waLink) return;
+    // El botón se deshabilita sin número, pero si igual se llega acá sin enlace, la frase reemplaza al silencio.
+    if (!waLink) {
+      setFeedback({ tone: 'error', title: titles.whatsapp, text: t('share.waNoLink', 'Informe o celular do destinatário para abrir o chat do WhatsApp.') });
+      return;
+    }
     // Abrir durante el gesto; cerrar si no se puede guardar la contraseña.
     const popup = typeof window === 'undefined' ? null : window.open('', '_blank');
     if (popup) popup.opener = null;
@@ -421,42 +439,21 @@ export function ShareAppPage() {
     else window.open(waLink, '_blank', 'noopener,noreferrer');
   };
 
-  const handleCopy = async () => {
-    // El error de /admin/users solo cierra el flujo de credenciales existentes: crear un operario no depende
-    // de esa lista.
-    if (usersError && credentialMode === 'existing' && includeCredentials) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
-      return;
-    }
-    if (passwordUnusable) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
-      return;
-    }
-    if (!(await checkWorkerCreatedBeforeAction())) return;
-    if (!(await ensurePasswordSaved())) return;
-    const outcome = await shareOrCopy(message);
-    if (outcome === 'copied' || outcome === 'shared') {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    }
-  };
-
   const handleShareApk = async () => {
     // El error de /admin/users solo cierra el flujo de credenciales existentes: crear un operario no depende
     // de esa lista.
     if (usersError && credentialMode === 'existing' && includeCredentials) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
       return;
     }
     if (passwordUnusable) {
-      setPasswordNotice({ tone: 'error', text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
       return;
     }
     if (!(await checkWorkerCreatedBeforeAction())) return;
     // Compartir el APK también lleva el mensaje con la contraseña: se guarda antes de descargar nada.
     if (!(await ensurePasswordSaved())) return;
     setSharingApk(true);
-    setDownloadedNotice(false);
     try {
       const res = await fetch('/api/app/download-apk');
       if (!res.ok) throw new Error('Download failed');
@@ -485,11 +482,21 @@ export function ShareAppPage() {
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-        setDownloadedNotice(true);
+        setFeedback({
+          tone: 'ok',
+          title: t('share.apkDownloadedTitle', 'APK baixado com sucesso!'),
+          text: t('share.apkDownloadedDesc', 'O arquivo trindade.apk foi salvo no seu aparelho. Abra o WhatsApp e anexe o arquivo na conversa.'),
+        });
       }
     } catch (err) {
+      // El compartir nativo también puede negarse -- un navegador sin hoja, un archivo que no entrega -- y eso se
+      // dice, en vez de caer en un copiado que ya no existe como acción.
       if ((err as Error)?.name !== 'AbortError') {
-        await handleCopy();
+        setFeedback({
+          tone: 'error',
+          title: titles.apk,
+          text: t('share.apkShareFailed', 'Não foi possível compartilhar o arquivo. Baixe pelo link e anexe na conversa do WhatsApp.'),
+        });
       }
     } finally {
       setSharingApk(false);
@@ -617,7 +624,7 @@ export function ShareAppPage() {
                       type="button"
                       role="radio"
                       aria-checked={credentialMode === 'create'}
-                      onClick={() => { setCredentialMode('create'); setCreateError(''); }}
+                      onClick={() => setCredentialMode('create')}
                       className={`min-h-[44px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         credentialMode === 'create'
                           ? 'border-blue-600 bg-blue-50/70 text-blue-800'
@@ -631,7 +638,7 @@ export function ShareAppPage() {
                       type="button"
                       role="radio"
                       aria-checked={credentialMode === 'existing'}
-                      onClick={() => { setCredentialMode('existing'); setCreateError(''); }}
+                      onClick={() => setCredentialMode('existing')}
                       className={`min-h-[44px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         credentialMode === 'existing'
                           ? 'border-blue-600 bg-blue-50/70 text-blue-800'
@@ -740,12 +747,6 @@ export function ShareAppPage() {
                           <span>{t('share.createSuccess', 'Operário cadastrado com sucesso! A conta está habilitada para uso.')}</span>
                         </div>
                       )}
-
-                      {createError && (
-                        <p className="text-xs text-red-600" role="alert" data-testid="share-quick-error">
-                          {createError}
-                        </p>
-                      )}
                     </div>
                   ) : (
                   <>
@@ -809,28 +810,19 @@ export function ShareAppPage() {
                       id={passwordInputId}
                       type="text"
                       value={password}
-                      onChange={(e) => { setPassword(e.target.value); setPasswordNotice(null); }}
+                      onChange={(e) => setPassword(e.target.value)}
                       placeholder={t('share.passwordPlaceholder', 'Senha temporária')}
                       className="h-10 text-sm font-mono border-gray-300"
                     />
                     <p className="text-[11px] text-gray-500 mt-1">
-                      {t('share.adminPasswordHint', 'Geramos uma senha temporária válida ao escolher o trabalhador. Você pode editá-la antes de compartilhar; ela só entra na conta quando você abre o chat, copia ou compartilha o APK.')}
+                      {t('share.adminPasswordHint', 'Geramos uma senha temporária válida ao escolher o trabalhador. Você pode editá-la antes de compartilhar; ela só entra na conta quando você abre o chat ou compartilha o APK.')}
                     </p>
                     <p className="text-[11px] text-amber-700 mt-1">
-                      {t('share.passwordRevokesSessions', 'Abrir ou copiar altera a senha deste trabalhador e encerra as sessões dele.')}
+                      {t('share.passwordRevokesSessions', 'Abrir o chat altera a senha deste trabalhador e encerra as sessões dele.')}
                     </p>
                     {savingPassword && (
                       <p className="text-[11px] text-blue-700 mt-1" role="status">
                         {t('share.passwordSaving', 'Guardando senha…')}
-                      </p>
-                    )}
-                    {!savingPassword && passwordNotice && (
-                      <p
-                        className={`text-[11px] mt-1 ${passwordNotice.tone === 'ok' ? 'text-green-700' : 'text-red-600'}`}
-                        role={passwordNotice.tone === 'ok' ? 'status' : 'alert'}
-                        data-testid="share-password-notice"
-                      >
-                        {passwordNotice.text}
                       </p>
                     )}
                   </div>
@@ -860,29 +852,6 @@ export function ShareAppPage() {
             </div>
 
             <div className="space-y-2 pt-2">
-              {downloadedNotice && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
-                  <div className="font-semibold flex items-center gap-1.5 text-amber-800">
-                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>{t('share.apkDownloadedTitle', 'APK baixado com sucesso!')}</span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-amber-800">
-                    {t('share.apkDownloadedDesc', 'O arquivo trindade.apk foi salvo no seu aparelho. Abra o WhatsApp e anexe o arquivo na conversa.')}
-                  </p>
-                  {waLink && (
-                    <a
-                      href={waLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded text-xs transition-colors"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      {t('share.openWaAttach', 'Abrir WhatsApp e Anexar')}
-                    </a>
-                  )}
-                </div>
-              )}
-
               {platform !== 'ios' && (
                 <Button
                   type="button"
@@ -901,54 +870,27 @@ export function ShareAppPage() {
                 </Button>
               )}
 
-              {waLink ? (
-                // A button, not a link: when the credentials belong to a worker this screen is about to create,
-                // the account has to exist before WhatsApp opens, and an anchor cannot wait.
-                <button
-                  type="button"
-                  onClick={() => void handleOpenWhatsApp()}
-                  disabled={creating}
-                  className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors disabled:opacity-60 ${
-                    platform === 'ios'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                      : 'border border-emerald-600 text-emerald-700 hover:bg-emerald-50'
-                  }`}
-                  data-testid="share-open-whatsapp"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  {creating
-                    ? t('share.creatingWorker', 'Criando operário...')
-                    : t('share.openTextChat', 'Abrir Chat no WhatsApp')}
-                </button>
-              ) : (
-                <Button
-                  disabled
-                  variant="outline"
-                  className="w-full min-h-[44px] border-gray-200 text-gray-400 bg-gray-50 opacity-70"
-                >
-                  <MessageCircle className="h-4 w-4 mr-1" />
-                  {t('share.enterPhoneToSend', 'Informe o celular para abrir chat')}
-                </Button>
-              )}
-
-              <Button
+              {/* A button, not a link: when the credentials belong to a worker this screen is about to create,
+                  the account has to exist before WhatsApp opens, and an anchor cannot wait. Without a number the
+                  button is disabled, as on Android, and the label says why. */}
+              <button
                 type="button"
-                onClick={handleCopy}
-                variant="outline"
-                className="w-full min-h-[44px] text-gray-700 border-gray-300 hover:bg-gray-50 flex items-center justify-center gap-2"
+                onClick={() => void handleOpenWhatsApp()}
+                disabled={creating || !waLink}
+                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                  waLink && platform === 'ios'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                    : 'border border-emerald-600 text-emerald-700 hover:bg-emerald-50'
+                }`}
+                data-testid="share-open-whatsapp"
               >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4 text-emerald-600" />
-                    <span className="text-emerald-700 font-semibold">{t('share.copied', 'Copiado para a Área de Transferência!')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4 text-gray-500" />
-                    <span>{t('share.copyMessage', 'Copiar Mensagem')}</span>
-                  </>
-                )}
-              </Button>
+                <MessageCircle className="h-4 w-4" />
+                {creating
+                  ? t('share.creatingWorker', 'Criando operário...')
+                  : waLink
+                    ? t('share.openTextChat', 'Abrir Chat no WhatsApp')
+                    : t('share.enterPhoneToSend', 'Informe o celular para abrir chat')}
+              </button>
             </div>
           </div>
 
@@ -979,14 +921,6 @@ export function ShareAppPage() {
                     {t('ui.retry')}
                   </Button>
                 </div>
-              ) : passwordPending || passwordUnusable ? (
-                <div
-                  className="w-48 h-48 flex flex-col items-center justify-center gap-2 bg-amber-50 rounded-xl border border-dashed border-amber-300 text-xs text-amber-800 px-3 text-center"
-                  role="status"
-                  data-testid="share-qr-pending"
-                >
-                  {t('share.qrPendingPassword', 'O QR com a senha aparece depois de guardá-la: ele nunca entrega uma senha que a conta ainda não tem.')}
-                </div>
               ) : (
                 <div className="w-48 h-48 flex items-center justify-center bg-gray-50 rounded-xl border border-dashed border-gray-300 text-xs text-gray-400">
                   {t('share.generatingQr', 'Gerando QR Code...')}
@@ -996,6 +930,16 @@ export function ShareAppPage() {
           </div>
         </div>
       </div>
+
+      {/* El único camino de los avisos del módulo: éxito y rechazo se leen en la misma ventana. */}
+      <MessageDialog
+        open={feedback !== null}
+        tone={feedback?.tone === 'ok' ? 'success' : 'error'}
+        title={feedback?.title}
+        message={feedback?.text ?? ''}
+        onClose={() => setFeedback(null)}
+        testId="share-message"
+      />
     </div>
   );
 }

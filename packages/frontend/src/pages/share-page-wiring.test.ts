@@ -11,6 +11,11 @@ import { describe, it } from 'node:test';
  */
 const page = readFileSync(new URL('../pages/ShareAppPage.tsx', import.meta.url), 'utf8');
 
+function locale(name: 'es' | 'pt-BR'): Record<string, string> {
+  const raw = readFileSync(new URL(`../i18n/locales/${name}.json`, import.meta.url), 'utf8');
+  return (JSON.parse(raw) as { share: Record<string, string> }).share;
+}
+
 function block(start: string, end: string): string {
   const from = page.indexOf(start);
   assert.ok(from >= 0, `missing block: ${start}`);
@@ -18,6 +23,20 @@ function block(start: string, end: string): string {
   assert.ok(to > from, `missing end of block: ${end}`);
   return page.slice(from, to);
 }
+
+describe('the notices the page asks for exist where it looks for them', () => {
+  it('finds every `share.` key the page renders in the share dictionary', () => {
+    // Tres de estas claves vivían bajo `moduleHelp.share`, así que la pantalla imprimía la clave cruda en lugar
+    // de la frase. El test las busca donde la página las pide.
+    const asked = [...page.matchAll(/t\('(share\.[a-zA-Z0-9_.]+)'/g)].map((match) => match[1].slice('share.'.length));
+    assert.ok(asked.length > 0);
+    for (const dictionary of [locale('es'), locale('pt-BR')]) {
+      for (const key of new Set(asked)) {
+        assert.equal(typeof dictionary[key], 'string', `missing share.${key} in the dictionary`);
+      }
+    }
+  });
+});
 
 describe('the Share screen and the existing worker password', () => {
   it('starts with no password at all, so the retired default cannot come back', () => {
@@ -31,12 +50,11 @@ describe('the Share screen and the existing worker password', () => {
     assert.equal(/users\.map\(\(u\)/.test(page), false, 'the unfiltered list must not reach the select');
   });
 
-  it('persists the password with the selected worker id before opening, copying or sharing', () => {
-    const open = block('const handleOpenWhatsApp = async () => {', 'const handleCopy = async () => {');
-    const copy = block('const handleCopy = async () => {', 'const handleShareApk = async () => {');
+  it('persists the password with the selected worker id before opening or sharing', () => {
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
     const apk = block('const handleShareApk = async () => {', '\n  return (');
 
-    for (const [name, source] of [['open', open], ['copy', copy], ['apk', apk]] as const) {
+    for (const [name, source] of [['open', open], ['apk', apk]] as const) {
       assert.ok(
         source.includes('await ensurePasswordSaved()'),
         `${name} must save before it continues`,
@@ -55,7 +73,7 @@ describe('the Share screen and the existing worker password', () => {
   });
 
   it('opens the window in the gesture, before the await, and closes it when the save fails', () => {
-    const open = block('const handleOpenWhatsApp = async () => {', 'const handleCopy = async () => {');
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
     const popupAt = open.indexOf("window.open('', '_blank')");
     const awaitAt = open.indexOf('await ensurePasswordSaved()');
 
@@ -67,10 +85,22 @@ describe('the Share screen and the existing worker password', () => {
       'without a handle, the fallback still opens the chat');
   });
 
-  it('keeps the QR blocked while the password is pending', () => {
-    const qr = block('if (passwordPending || passwordUnusable', 'const handleCreateWorker');
-    assert.ok(qr.includes('if (passwordPending || passwordUnusable'), 'the QR effect must stop while the password is pending or unusable');
-    assert.ok(page.includes("data-testid=\"share-qr-pending\""));
+  it('draws the QR from the destination alone, with no credential in the way', () => {
+    // El QR es el código de descarga: no espera a que exista un operario ni a que la clave esté guardada.
+    // El bloque arranca en el comentario del efecto, para que un guard que volviera quede adentro de la lectura.
+    const qr = block('El QR, sin credenciales', 'const handleCreateWorker');
+    assert.ok(
+      qr.includes("const qrTarget = waLink || (platform === 'android' ? release.apkUrl : release.webUrl);"),
+      'the QR destination is the chat when there is a number and the download link when there is not',
+    );
+    for (const credential of ['passwordPending', 'passwordUnusable', 'createdUsername', 'quickLogin', 'includeCredentials']) {
+      assert.equal(qr.includes(credential), false, `the QR cannot wait for ${credential}`);
+    }
+    assert.ok(
+      qr.includes('[waLink, platform, release, reloadToken]'),
+      'only the destination decides when the QR is redrawn',
+    );
+    assert.equal(page.includes('share-qr-pending'), false, 'the pending-password box must be gone');
   });
 
   it('never patches in the create mode or without credentials, because the decision owns that rule', () => {
@@ -86,7 +116,7 @@ describe('the Share screen and the existing worker password', () => {
 describe('the guards the approved change added', () => {
   // La firma recibe el trabajador y la contraseña: el modo existente puede guardar la de una cuenta que ya
   // existe, elegida en ese momento.
-  const ensure = block('const ensurePasswordSaved = async (', 'const handleOpenWhatsApp');
+  const ensure = block('const ensurePasswordSaved = async (', 'const rawDialDigits');
 
   it('rejects edge spaces before the round trip, so message and account hold the same string', () => {
     const spacesAt = ensure.indexOf('passwordHasEdgeSpaces(workerPassword)');
@@ -102,7 +132,7 @@ describe('the guards the approved change added', () => {
 
     assert.ok(policyAt >= 0, 'the policy must be checked locally first');
     assert.ok(patchAt > policyAt, 'no PATCH can happen before the local policy check');
-    assert.ok(ensure.includes("setPasswordNotice({ tone: 'error'"), 'a refused policy must be explained');
+    assert.ok(ensure.includes("setFeedback({ tone: 'error'"), 'a refused policy must be explained');
   });
 
   it('does not let two clicks fire two PATCHes', () => {
@@ -116,7 +146,7 @@ describe('the guards the approved change added', () => {
       /setUsers\(res\.users\);\s*\n\s*setUsersError\(true\);/.test(page),
       'the role-less fallback must raise the error the existing mode shows',
     );
-    for (const name of ['handleOpenWhatsApp', 'handleCopy', 'handleShareApk']) {
+    for (const name of ['handleOpenWhatsApp', 'handleShareApk']) {
       const source = block(`const ${name} = async () => {`, '};');
       assert.ok(
         source.includes("if (usersError && credentialMode === 'existing' && includeCredentials)"),
@@ -124,13 +154,50 @@ describe('the guards the approved change added', () => {
       );
     }
   });
+});
 
-  it('blocks the QR for an unusable password, not only for a pending pair', () => {
-    assert.ok(page.includes('passwordPending || passwordUnusable'));
-    assert.match(
-      page,
-      /password\.trim\(\) === ''[\s\S]{0,80}passwordIssue\(password\) !== null/,
-      'an empty, space-padded or policy-breaking password must block the QR',
+describe('the change that removed the credential gate from the QR and the loose notices', () => {
+  it('disables WhatsApp without a number and explains itself instead of returning in silence', () => {
+    assert.ok(page.includes('disabled={creating || !waLink}'), 'sin número el botón se deshabilita, como en Android');
+
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
+    assert.equal(
+      /if \(!waLink\) return;/.test(open),
+      false,
+      'a mute return leaves the administrator with a window that never opens and no sentence',
     );
+    assert.match(
+      open,
+      /if \(!waLink\) \{\n\s*setFeedback\(/,
+      'reaching the handler without a link has to open the dialog',
+    );
+  });
+
+  it('routes the action notices through MessageDialog and leaves none of the old inline blocks', () => {
+    assert.ok(
+      page.includes("import { MessageDialog } from '../components/ui/message-dialog';"),
+      'the module must use the same dialog as Massas, Salida and Estoque',
+    );
+    assert.ok(page.includes('testId="share-message"'));
+
+    for (const gone of [
+      'passwordNotice',
+      'createError',
+      'downloadedNotice',
+      'share-password-notice',
+      'share-quick-error',
+      'share.copyMessage',
+    ]) {
+      assert.equal(page.includes(gone), false, `${gone} must not survive as a loose notice or a removed action`);
+    }
+  });
+
+  it('deletes the copy action from both dictionaries', () => {
+    for (const name of ['es', 'pt-BR'] as const) {
+      const strings = locale(name);
+      for (const gone of ['copyMessage', 'copied', 'qrPendingPassword', 'openWaAttach']) {
+        assert.equal(gone in strings, false, `${name} kept share.${gone} with no reader left`);
+      }
+    }
   });
 });
