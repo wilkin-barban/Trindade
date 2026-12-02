@@ -1179,6 +1179,7 @@
     <string name="salida_report_block">Saídas / Baixas</string>
     <string name="report_photo_too_big">A foto passa de 5 MB.</string>
     <string name="report_photo_chooser_title">Foto do relatório</string>
+    <string name="report_share_photo_not_attached">A foto não foi anexada ao compartilhamento.</string>
     <string name="reports_edit_action">Editar</string>
     <string name="report_products_unavailable">Lista de produtos indisponível.</string>
     <string name="report_temperature_reading_label">Leitura %1$d</string>

@@ -61,9 +61,10 @@ class ReportDetailViewModelTest {
     @Test
     fun `sharing the report hands its export text to the platform chooser`() {
         val payload = "Relatório — segunda linha"
+        val fullText = "$payload\n📸 *FOTOS:*\nhttps://example.test/photo.jpg"
         val shareManager = RecordingShareManager()
         val model = ReportDetailViewModel(
-            ReportsRepository(FakeReportsApi(exportToReturn = payload)),
+            ReportsRepository(FakeReportsApi(exportToReturn = fullText, captionToReturn = payload)),
             FakePhotoCompressor(),
             shareManager,
         )
@@ -113,6 +114,8 @@ class ReportDetailViewModelTest {
     @Test
     fun `shareExport sends the photos with the server text`() = runTest {
         val fakeApi = FakeReportsApi(
+          exportToReturn = "Relatório\n📸 *FOTOS:*\nhttps://example.test/p/a.jpg",
+          captionToReturn = "Relatório",
           photosToReturn = listOf(
             com.trindade.app.contract.models.PhotosResponsePhotosInner(
                 id = 41,
@@ -156,8 +159,33 @@ class ReportDetailViewModelTest {
         model.shareExport()
 
         // El texto es el que el servidor rindió para este reporte, tal cual.
-        assertEquals("CRONOGRAMA DE CARREGAMENTO", shareManager.lastSharedText)
+        assertEquals("Relatório", shareManager.lastSharedText)
         assertEquals(files, shareManager.sharedPhotos)
+    }
+
+    @Test
+    fun `sharing without downloadable files uses caption and warns`() {
+        for (throws in listOf(false, true)) {
+            val api = FakeReportsApi(
+                photosToReturn = listOf(FakeReportsApi.aPhoto(id = 61)),
+                exportToReturn = "Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg",
+                captionToReturn = "Relatório",
+            )
+            val downloader = object : ReportPhotoFiles {
+                override suspend fun download(urls: List<String>): List<File> {
+                    if (throws) throw IllegalStateException("download failed")
+                    return emptyList()
+                }
+            }
+            val manager = RecordingShareManager()
+            val model = ReportDetailViewModel(ReportsRepository(api), FakePhotoCompressor(), manager, photoFiles = downloader)
+            model.load(REPORT_ID)
+            model.loadExport()
+            model.shareExport()
+            assertEquals("Relatório", manager.lastSharedText)
+            assertTrue(manager.sharedPhotos.isEmpty())
+            assertEquals(R.string.report_share_photo_not_attached, model.state.value.message?.resId)
+        }
     }
 
     /**

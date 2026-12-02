@@ -329,21 +329,25 @@ class ReportDetailViewModel @Inject constructor(
      * nativa. Una foto que falla no retiene el texto: si no queda ninguna, se comparte el texto solo.
      */
     fun shareExport() {
-        val text = state.value.exportText ?: return
-        // La miniatura usa `publicUrl ?: url`: el share tiene que mirar las mismas fotos con respaldo autenticado.
+        if (state.value.exportText == null) return
+        val reportId = state.value.reportId ?: return
         val candidates = state.value.photos.map { photoCandidateUrls(it.publicUrl, it.url) }.filter { it.isNotEmpty() }
-        if (candidates.isEmpty() || photoFiles == null) {
-            shareManager.shareText(text)
-            return
-        }
         viewModelScope.launch {
-            val files = photoFiles.downloadWithFallbacks(candidates)
+            val caption = repository.exportCaption(reportId)
+            if (caption == null) {
+                _state.update { it.copy(message = GENERIC, messageIsError = true) }
+                return@launch
+            }
+            val files = if (candidates.isEmpty() || photoFiles == null) emptyList() else try {
+                photoFiles.downloadWithFallbacks(candidates)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyList()
+            }
             if (files.isEmpty()) {
-                shareManager.shareText(text)
+                _state.update { it.copy(message = UiText.of(R.string.report_share_photo_not_attached), messageIsError = false) }
+                shareManager.shareText(caption)
             } else {
-                // Con fotos, el pie sale sin la lista de enlaces: WhatsApp toma `EXTRA_TEXT` como caption, y una
-                // lista de URLs ahí adentro se lee como una vista previa del dominio en vez del mensaje del turno.
-                val caption = repository.exportCaption(state.value.reportId ?: 0) ?: text
                 shareManager.shareTextWithPhotos(caption, files)
             }
         }
