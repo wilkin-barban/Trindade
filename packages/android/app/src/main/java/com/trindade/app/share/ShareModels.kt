@@ -72,6 +72,29 @@ data class ShareReleaseInfo(
     val webUrl: String = "https://trindademasas.duckdns.org",
 )
 
+/**
+ * Where the QR code points.
+ *
+ * The web's rule, character for character (`ShareAppPage.tsx`: `waLink || (platform === 'android' ?
+ * release.apkUrl : release.webUrl)`): a written phone hands the camera the conversation with the message
+ * already loaded, and a blank one hands it the download link of the chosen platform. Only Android takes the
+ * binary; the other two answers are the address an iPhone opens, since an APK is not something an iPhone can
+ * install.
+ *
+ * It takes the platform, the release and the link -- and nothing else. Credentials and the worker are not
+ * parameters here because they are not inputs to this decision: tying the code to them is what once left the
+ * web screen with an empty square while the administrator typed a name, and the download link never needed a
+ * worker to exist.
+ */
+fun qrTarget(
+    platform: SharePlatform,
+    release: ShareReleaseInfo,
+    whatsappLink: String?,
+): String {
+    if (!whatsappLink.isNullOrBlank()) return whatsappLink
+    return if (platform == SharePlatform.ANDROID) release.apkUrl else release.webUrl
+}
+
 data class ShareCredentials(
     val enabled: Boolean = true,
     val displayName: String? = null,

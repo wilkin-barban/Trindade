@@ -27,6 +27,10 @@ robolectric = "4.17"
 # On a JVM this runner dispatches to Robolectric and on a device to the instrumented runner, so a
 # test in this lane is not JVM-only by construction.
 androidxTestExtJunit = "1.3.0"
+# The QR encoder of the Compartilhar App screen. `core` is the symbology alone -- no camera, no Android
+# views, nothing that needs a device -- which is what lets the matrix be produced and tested as a pure
+# value and the screen do nothing but paint it.
+zxing = "3.5.4"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -50,6 +54,7 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

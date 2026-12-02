@@ -483,6 +483,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    // The QR encoder behind the "Escanear Código QR" card. It is the symbology only, which is the point: the
+    // screen receives a matrix of modules and paints it, so the code is asserted in a JVM test with no device.
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

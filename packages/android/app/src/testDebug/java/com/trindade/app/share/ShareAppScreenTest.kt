@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -96,6 +97,34 @@ class ShareAppScreenTest {
         // R6: crear la cuenta o cambiar la contraseña ocurre al enviar por WhatsApp. Un botón aparte que cree
         // cuentas por su cuenta ya no existe.
         composeRule.onAllNodesWithText(str(R.string.share_create_button)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `the QR card is drawn with no operator chosen and a password still pending`() {
+        // El estado inicial es justo el que dejaba el QR en blanco en la web: modo crear, sin nombre escrito y
+        // sin operario creado. El código es el enlace de descarga, así que se dibuja igual.
+        val vm = viewModel()
+        composeRule.setContent {
+            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+        }
+
+        composeRule.onNodeWithText(str(R.string.share_qr_code_title)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(str(R.string.share_qr_without_phone)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(str(R.string.share_qr_code_alt)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the QR card points at the conversation once a phone is written`() {
+        val vm = viewModel()
+        vm.onPhoneChange("11999998888")
+        composeRule.setContent {
+            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+        }
+
+        // Con celular escrito el destino es la conversación con el mensaje, y la frase lo dice; el código sigue
+        // ahí porque la regla del destino no mira credenciales ni operario.
+        composeRule.onNodeWithText(str(R.string.share_qr_with_phone)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(str(R.string.share_qr_code_alt)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

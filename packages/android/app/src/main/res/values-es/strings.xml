@@ -896,6 +896,13 @@
     <string name="share_note_opening_whatsapp">Abriendo WhatsApp…</string>
     <string name="share_select_user_required">Seleccioná un usuario.</string>
     <string name="share_existing_password_sync_error">No se pudo actualizar la contraseña del usuario.</string>
+    <!-- Las mismas frases que la web usa en su tarjeta de QR (`share.qr*`), para que las dos pantallas
+         digan lo mismo cuando no hay código. -->
+    <string name="share_qr_code_title">Escanear Código QR</string>
+    <string name="share_qr_with_phone">Apunta la cámara del celular para abrir la conversación con el mensaje completo.</string>
+    <string name="share_qr_without_phone">Apunta la cámara para acceder al enlace de descarga o aplicación web.</string>
+    <string name="share_qr_code_alt">Código QR de Acceso</string>
+    <string name="share_qr_code_error">No se pudo generar el código QR.</string>
     <string name="open_app_failed">No se pudo abrir la aplicación.</string>
     <string name="help_share_platforms_title">Enlaces por Plataforma</string>
     <string name="help_share_platforms_desc">Genere mensajes personalizados para usuarios de Android, iPhone o acceso Web con o sin credenciales.</string>

@@ -1,5 +1,7 @@
 package com.trindade.app.share
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -33,12 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
@@ -373,6 +382,58 @@ fun ShareAppScreen(
             }
         }
 
+        // The web's own card, in the place the web gives it: below the actions. It carries the download link
+        // of the platform chosen, or -- when a phone is written -- the conversation with the message loaded,
+        // and it carries no credential in either case. That is why it is drawn whatever the credentials block
+        // above says: no worker picked, the name still being typed, a password not yet saved. On the web the
+        // code was once tied to those and went blank exactly while the administrator typed a name.
+        SectionCard {
+            Text(
+                text = stringResource(R.string.share_qr_code_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            val whatsappLink = viewModel.whatsappLink()
+            val target = qrTarget(state.platform, state.release, whatsappLink)
+            // Keyed on the destination, so the code is rebuilt when the link changes and not on every
+            // keystroke elsewhere in the form.
+            val qrCode = remember(target) { encodeShareQrCode(target) }
+            Text(
+                text = stringResource(
+                    if (whatsappLink != null) R.string.share_qr_with_phone else R.string.share_qr_without_phone,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (qrCode != null) {
+                    QrCodeCanvas(
+                        code = qrCode,
+                        description = stringResource(R.string.share_qr_code_alt),
+                        modifier = Modifier.size(SHARE_QR_SIZE),
+                    )
+                } else {
+                    // The sentence the web shows when it cannot produce the image, in the same place the
+                    // square would be: a code nobody could read is worse than saying there is none.
+                    Box(
+                        modifier = Modifier
+                            .size(SHARE_QR_SIZE)
+                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.share_qr_code_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         val modalFeedback: Pair<String, Boolean>? = when {
             state.actionFeedback != null ->
                 state.actionFeedback!!.message.resolve() to state.actionFeedback!!.isSuccess
@@ -439,3 +500,49 @@ private fun preparedApkFeedback(prepared: PreparedApk): String =
         formatApkSize(prepared.size),
         prepared.sha256,
     )
+
+/** The square the code is drawn in: the web's own 220 px, so the two screens show the same size symbol. */
+private val SHARE_QR_SIZE = 220.dp
+
+/**
+ * Modules of white around the symbol -- the web's `margin: 2`.
+ *
+ * A scanner reads a code against its surroundings, so the quiet zone is part of the code rather than whitespace
+ * somebody chose to add: the same two modules the browser draws keep the two screens showing the same symbol.
+ */
+private const val SHARE_QR_QUIET_ZONE_MODULES = 2
+
+/**
+ * Paints a [ShareQrCode] as the code itself: white paper, black modules, and the margin around them.
+ *
+ * The matrix arrives ready. Nothing is encoded here, which is the point: the part that can be wrong -- the symbol
+ * -- is a pure value with its own test, and this function's only job is that every dark module reaches the screen
+ * as a square in the right place.
+ */
+@Composable
+private fun QrCodeCanvas(
+    code: ShareQrCode,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.semantics { contentDescription = description }) {
+        // Drawn rather than inherited from the theme: a code is read by a camera, and on a dark theme an
+        // inverted one is not read at all.
+        drawRect(color = Color.White)
+        val side = code.size + 2 * SHARE_QR_QUIET_ZONE_MODULES
+        val cell = size.minDimension / side
+        for (y in 0 until code.size) {
+            for (x in 0 until code.size) {
+                if (!code.isDark(x, y)) continue
+                drawRect(
+                    color = Color.Black,
+                    topLeft = Offset(
+                        (x + SHARE_QR_QUIET_ZONE_MODULES) * cell,
+                        (y + SHARE_QR_QUIET_ZONE_MODULES) * cell,
+                    ),
+                    size = Size(cell, cell),
+                )
+            }
+        }
+    }
+}
