@@ -91,6 +91,14 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
   hoy hay rechazos que sólo se dibujan inline.
 - Android (build futura): mantener el modal existente y hacer que **todos** los avisos del módulo pasen por él.
 
+## Tasks
+
+- T1 · R2, R3, R4, R5 · Web: el QR no mira credenciales; WhatsApp deshabilitado sin número con aviso en modal; fuera
+  «Copiar mensagem»; todos los avisos del módulo por `MessageDialog`. Tests y despliegue. Commit.
+- T2 · R1 · Backend + web: `POST /api/app/prepare-apk` y el botón que prepara en vez de descargar, con el resultado en
+  modal. Tests y despliegue. Commit.
+- T3 · R1-R5 · Android: la misma paridad, incluido el QR que hoy no existe. Para la build futura.
+
 ## Orden propuesto
 
 1. R2 y R4 (web): dos cambios chicos, sin backend, quitan dos defectos de uso.
