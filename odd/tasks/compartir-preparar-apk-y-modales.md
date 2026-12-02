@@ -100,7 +100,8 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
 - T3 · R1-R5 · Android: la misma paridad, incluido el QR que hoy no existe. Para la build futura.
 - T4 · R6 · Web: se quita la acción suelta de crear operario. Crear la cuenta y cambiar la contraseña ocurren
   únicamente al pulsar «Enviar por WhatsApp». El botón de preparar el APK no toca cuentas. Commit.
-- T5 · R6 · Android: la misma regla, junto con el resto de la paridad. Para la build futura.
+- T5 · R6 · Android: la misma regla, junto con el resto de la paridad (R2-R5). El código se cambia ahora; el
+  binario sale en la próxima build, junto con el resto de los cambios de Android.
 
 ## Diseño de T2 · preparar el APK
 
@@ -142,4 +143,6 @@ Cada paso con su test: el del QR sin operario y el del botón deshabilitado se p
 verlos fallar hoy.
 - L1 (usuario, decisión): «solamente el boton "Enviar por WhatsApp" debe crear operario y cambiar senha», y al
   preguntar por el botón suelto: quitarlo, «sólo WhatsApp crea».
+- L2 (usuario): «eso es en ambas aplicaciones». La regla R6 no es sólo de la web: Android también deja de tener un
+  botón que cree cuentas por su cuenta, y «Copiar mensagem» desaparece allí también.
 
