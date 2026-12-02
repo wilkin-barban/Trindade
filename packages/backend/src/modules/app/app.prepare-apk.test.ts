@@ -477,6 +477,68 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     );
   });
 
+  /** Una preparación cuyo anuncio falla, con el binario ya publicado. */
+  async function prepareWithSidecarFailure() {
+    seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+    const response = await prepare(app, adminToken);
+    return { statusCode: response.statusCode, body: JSON.parse(response.body) };
+  }
+
+  /**
+   * La preparación llega al anuncio cuando otra ya anunció un build mayor.
+   *
+   * Se simula en el rename del anuncio, que es el instante exacto en que el control se repite: el sidecar que
+   * aparece es el de la otra preparación, con un build mayor, y el nuestro no puede retrocederlo.
+   */
+  async function prepareSupersededAtAnnounce() {
+    seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    // El intercalado ocurre mientras esta preparación publica: la otra anuncia un build mayor con el binario ya en
+    // su sitio, y cuando ésta llega al anuncio el control repetido la detiene.
+    setLinkFileForTest((from, to) => {
+      linkSync(from, to);
+      writeFileSync(
+        sidecarPath(),
+        `${JSON.stringify(
+          {
+            version: 'v0.9.9',
+            buildNumber: CHANNEL_RELEASE.buildNumber + 1,
+            fileName: CHANNEL_FILE_NAME,
+            sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
+            size: CHANNEL_RELEASE.apk.length,
+            preparedAt: new Date().toISOString(),
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    });
+    const response = await prepare(app, adminToken);
+    return { statusCode: response.statusCode, body: JSON.parse(response.body) };
+  }
+
+  it('does not tell the operator to delete a binary another preparation may be announcing', async () => {
+    // La frase anterior decía que el binario quedaba huérfano y había que borrarlo a mano. En el intercalado real
+    // otra preparación ya lo anunció: seguir esa indicación retiraría el archivo que los teléfonos descargan.
+    const { body } = await prepareWithSidecarFailure();
+    assert.match(body.message, /Do not delete it by hand/i);
+    assert.doesNotMatch(body.message, /has to be removed by hand\.$/i);
+  });
+
+  it('refuses to announce a build that another preparation already superseded', async () => {
+    // Entre la verificación del build y el anuncio, otra preparación pudo anunciar uno mayor. Anunciar el nuestro
+    // retrocedería la versión que los teléfonos ven, así que el binario se queda y el anuncio no se escribe.
+    const { body, statusCode } = await prepareSupersededAtAnnounce();
+    assert.strictEqual(statusCode, 502);
+    assert.strictEqual(body.code, 'APK_RELEASE_NOT_NEWER');
+    assert.match(body.message, /was announced while this preparation ran/i);
+  });
+
   it('keeps the binary another preparation already announced when this attempt fails to write its sidecar', async () => {
     // El intercalado que el verificador reprodujo: A publica el destino, B -- con el cerrojo de A vencido -- publica
     // **su** sidecar para ese mismo binario, y A falla al escribir el suyo. La causa no era el cerrojo: era que A

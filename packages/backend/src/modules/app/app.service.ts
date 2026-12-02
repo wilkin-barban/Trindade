@@ -561,6 +561,19 @@ class StagingWriteFailed extends Error {
 }
 
 /**
+ * Se lanza cuando otra preparación anunció un build mayor mientras ésta trabajaba.
+ *
+ * El binario ya está publicado y se queda; lo que no se escribe es el anuncio, porque retroceder la versión que
+ * los teléfonos ven es peor que dejar un huérfano. La frase viaja al operario con esa explicación.
+ */
+class AnnounceSuperseded extends Error {
+  constructor(readonly sentence: string) {
+    super(sentence);
+    this.name = 'AnnounceSuperseded';
+  }
+}
+
+/**
  * Escribe los bytes en un temporal que este intento crea, nunca en uno que ya exista.
  *
  * `wx` y no el modo por defecto: si el nombre ya existe, la apertura falla en vez de pisar lo que dejó otra corrida.
@@ -685,7 +698,7 @@ function sidecarFailedMessage(
   residues: string[],
   directory: string | null,
 ): string {
-  return `The ${fileName} is on disk, but its announcement could not be written (${cause}), so it was not announced: the version this server serves did not change, and /latest-release and /download-apk still answer the release that was already announced and served. The binary is not removed -- publishing it is irreversible here, because another preparation may already be announcing this same file -- so it stays in the APK directory as an orphan next to the ones served. Try again: the name already carries these bytes, so a retry only has to write the announcement. If the announcement never gets written, ${fileName} is left behind and has to be removed by hand.${leftoversSentence(residues, directory)}`;
+  return `The ${fileName} is on disk, but its announcement could not be written (${cause}), so it was not announced: the version this server serves did not change, and /latest-release and /download-apk still answer the release that was already announced and served. The binary is not removed -- publishing it is irreversible here, because another preparation may already be announcing this same file -- so it stays in the APK directory as an orphan next to the ones served. Try again: the name already carries these bytes, so a retry only has to write the announcement. Do not delete it by hand: another preparation may already be announcing this very file. If it is still unannounced later, remove it from the folder knowing that nothing serves it.${leftoversSentence(residues, directory)}`;
 }
 
 /**
@@ -1202,6 +1215,18 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
     }
 
     // El rename del sidecar es el punto de commit del anuncio: hasta acá lo servido sigue siendo el release anterior.
+    // Última pregunta antes de anunciar: entre la verificación y este punto, otra preparación pudo anunciar un
+    // build mayor. Anunciar el nuestro retrocedería la versión que los teléfonos ven, así que el binario se queda
+    // y el anuncio no se escribe.
+    const announced = preparedApk();
+    const announcedBuild = announced?.release.buildNumber ?? LOCAL_APK_BUILD_NUMBER;
+    if (prepared.buildNumber < announcedBuild) {
+      const kept = removeOrKeep(sidecarPartPath);
+      throw new AnnounceSuperseded(
+        `Build ${announcedBuild} was announced while this preparation ran, and build ${prepared.buildNumber} is older, so this release was not announced. The version this server serves did not change.` +
+          (kept ? ` The announcement ${kept} stayed behind and has to be removed by hand.` : ''),
+      );
+    }
     renameFile(sidecarPartPath, sidecarPath);
   } catch (err) {
     const residues: string[] = [];
@@ -1237,6 +1262,15 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       return prepareFailed(
         'APK_TARGET_BUSY',
         `${targetBusyMessage(fileName)}${leftoversSentence(residues, directoryKept)}`,
+      );
+    }
+
+    // Otra preparación anunció un build mayor mientras ésta trabajaba: el binario se queda y el anuncio no se
+    // escribe. La causa se devuelve como «no es más nuevo», que es exactamente lo que le pasó a este intento.
+    if (err instanceof AnnounceSuperseded) {
+      return prepareFailed(
+        'APK_RELEASE_NOT_NEWER',
+        `${err.sentence}${leftoversSentence(residues, directoryKept)}`,
       );
     }
 
