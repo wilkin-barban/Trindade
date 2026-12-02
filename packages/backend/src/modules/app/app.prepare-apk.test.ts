@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,65 +24,110 @@ const REPOSITORY_APK_DIR = path.resolve(
   'apk',
 );
 
-/** The committed release, used as the bytes of the "new" release so `versionCode` is read from a real APK. */
-const SHIPPED_APK = readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.13.apk'));
+/**
+ * El contrato del canal interno, escrito como lo publica el CI y no importado del servicio: lo que se comprueba es
+ * que la preparación lee *ese* release, con *esos* nombres de asset. El doble de GitHub sólo contesta estas URLs, así
+ * que preguntar por `releases/latest` falla aquí en vez de sorprender en producción.
+ */
+const CHANNEL_URL = 'https://api.github.com/repos/wilkin-barban/Trindade/releases/tags/internal';
+const APK_ASSET = 'trindade.apk';
+const CHECKSUM_ASSET = 'trindade.apk.sha256';
+const BUILD_ASSET = 'build.json';
+const APK_ASSET_URL = 'https://github.test/channel/trindade.apk';
+const CHECKSUM_ASSET_URL = 'https://github.test/channel/trindade.apk.sha256';
+const BUILD_ASSET_URL = 'https://github.test/channel/build.json';
+
+interface ChannelRelease {
+  /** Los bytes que el canal publica como `trindade.apk`; su `versionCode` es el build que el archivo dice ser. */
+  apk: Buffer;
+  /** El `version` que `build.json` anuncia, con la `v` que escribe el CI. */
+  version: string;
+  /** El `buildNumber` que `build.json` anuncia. */
+  buildNumber: number;
+}
+
+/** El release que el canal publica: `v0.8.13`, build 8021, el que `aapt2 dump badging` informa en el asset. */
+const CHANNEL_RELEASE: ChannelRelease = {
+  apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.13.apk')),
+  version: 'v0.8.13',
+  buildNumber: 8021,
+};
+
+/** Lo que una preparación anterior dejó servido: `v0.8.6`, build 8011, menor que el del canal. */
+const PREVIOUS_RELEASE: ChannelRelease = {
+  apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.6.apk')),
+  version: 'v0.8.6',
+  buildNumber: 8011,
+};
+
+/** Un build más viejo que lo servido: el que la guardia de no degradación tiene que rechazar. */
+const OLDER_RELEASE: ChannelRelease = {
+  apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.12.apk')),
+  version: 'v0.8.12',
+  buildNumber: 8017,
+};
 
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** The SHA-256 sidecar asset, in the `sha256sum` format the release publishes. */
-function sha256AssetSuffix(bytes: Buffer, name: string): string {
-  return `${sha256(bytes)}  ${name}\n`;
+/** Lo que el CI escribe en `build.json` para el release que publica. */
+function buildMetadata(release: ChannelRelease): Record<string, unknown> {
+  return {
+    version: release.version,
+    buildNumber: release.buildNumber,
+    sha256: sha256(release.apk),
+    size: release.apk.length,
+  };
 }
 
-interface PrepareFetcherOptions {
-  /** What the `.sha256` asset answers; defaults to the digest of `apk`. */
-  checksum?: (apk: Buffer) => string;
-  /** Whether the release publishes the `.sha256` asset at all. */
-  withChecksumAsset?: boolean;
+interface ChannelDoubleOptions {
+  /** Sustituye la respuesta del canal: el tag no existe, o la red no llega. */
+  channel?: () => Response;
+  /** Omite uno de los tres assets, como un canal que no publicó todo. */
+  omit?: string;
+  /** Sustituye el contenido del asset `.sha256` (el formato de `sha256sum`). */
+  checksum?: string;
+  /** Sustituye el contenido del asset `build.json`. */
+  build?: string;
+  /** Las URLs pedidas, en orden, para afirmar de qué canal se leyó y qué no se descargó. */
+  requested?: string[];
 }
 
 /**
- * A GitHub double for the two request the preparation makes: the release feed and the two asset downloads.
+ * Un GitHub doble del canal interno y de sus tres assets.
  *
- * The URLs are the ones the release actually publishes, so a change in how the service reads `browser_download_url`
- * fails here instead of in production.
+ * El release contesta sólo en la URL del tag `internal`, y los assets sólo en las URLs que `browser_download_url`
+ * publica: si la preparación cambia de fuente, o inventa una URL, el caso falla en vez de pasar por casualidad.
  */
-function githubDouble(apk: Buffer, options: PrepareFetcherOptions = {}): typeof fetch {
-  const version = '0.9.0';
-  const apkName = `trindade-${version}.apk`;
+function channelDouble(release: ChannelRelease, options: ChannelDoubleOptions = {}): typeof fetch {
   const assets = [
-    { name: apkName, browser_download_url: 'https://github.test/apk', size: apk.length },
-    {
-      name: `${apkName}.sha256`,
-      browser_download_url: 'https://github.test/apk.sha256',
-      size: 96,
-    },
-  ];
+    { name: APK_ASSET, browser_download_url: APK_ASSET_URL, size: release.apk.length },
+    { name: CHECKSUM_ASSET, browser_download_url: CHECKSUM_ASSET_URL, size: 96 },
+    { name: BUILD_ASSET, browser_download_url: BUILD_ASSET_URL, size: 160 },
+  ].filter((asset) => asset.name !== options.omit);
+
+  const checksumText = options.checksum ?? `${sha256(release.apk)}  ${APK_ASSET}\n`;
+  const buildText = options.build ?? JSON.stringify(buildMetadata(release));
 
   return (async (input: string | URL | Request) => {
     const url = String(input);
-    if (url.includes('releases/latest')) {
-      return new Response(
-        JSON.stringify({
-          tag_name: `v${version}`,
-          published_at: '2026-11-14T12:00:00Z',
-          assets: options.withChecksumAsset === false ? assets.slice(0, 1) : assets,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    }
-    if (url === 'https://github.test/apk') {
-      // A copy as a plain view: `Response` in the Node typings does not accept a `Buffer` as a body, and the bytes
-      // are what matters here, not the type they arrived in.
-      return new Response(new Uint8Array(apk), { status: 200 });
-    }
-    if (url === 'https://github.test/apk.sha256') {
-      return new Response(options.checksum ? options.checksum(apk) : sha256AssetSuffix(apk, apkName), {
+    options.requested?.push(url);
+
+    if (url === CHANNEL_URL) {
+      if (options.channel) return options.channel();
+      return new Response(JSON.stringify({ tag_name: 'internal', prerelease: true, assets }), {
         status: 200,
+        headers: { 'Content-Type': 'application/json' },
       });
     }
+    if (url === APK_ASSET_URL) {
+      // Una vista plana de los bytes: `Response` no acepta un `Buffer` como cuerpo en los tipos de Node.
+      return new Response(new Uint8Array(release.apk), { status: 200 });
+    }
+    if (url === CHECKSUM_ASSET_URL) return new Response(checksumText, { status: 200 });
+    if (url === BUILD_ASSET_URL) return new Response(buildText, { status: 200 });
+
     throw new Error(`the preparation asked for an unexpected URL: ${url}`);
   }) as unknown as typeof fetch;
 }
@@ -128,11 +173,11 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   beforeEach(() => {
     resetReleaseCache();
     setReleaseFetcherForTest(null);
-    // The preparation writes next to the served binary, so every case gets a directory of its own: a failure that
-    // wrote anything has to be visible here and nowhere near the repository.
+    // La preparación escribe al lado del binario servido, así que cada caso tiene su propio directorio: un fallo que
+    // haya escrito algo tiene que verse aquí y en ningún lado cerca del repositorio.
     apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-'));
     setApkDirectoryForTest(apkDir);
-    // No shipped binary in play: these cases answer from the release feed or from the sidecar only.
+    // Sin binario empaquetado en juego: estos casos contestan desde el canal o desde el sidecar.
     setLocalApkPathForTest(null);
   });
 
@@ -140,7 +185,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     if (apkDir) rmSync(apkDir, { recursive: true, force: true });
   });
 
-  /** The files a case left behind, so "nothing was replaced" is asserted rather than assumed. */
+  /** Los archivos que un caso dejó, para afirmar «nada se reemplazó» en vez de suponerlo. */
   function entries(): string[] {
     return existsSync(apkDir) ? readdirSync(apkDir).sort() : [];
   }
@@ -149,8 +194,32 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     return path.join(apkDir, PREPARED_RELEASE_FILENAME);
   }
 
+  /** Deja servido el release que una preparación anterior guardó, para comparar contra bytes reales. */
+  function seedServed(release: ChannelRelease): { fileName: string; sidecar: Record<string, unknown> } {
+    const fileName = `trindade-${release.version.replace(/^v/i, '')}.apk`;
+    const sidecar = {
+      version: release.version,
+      buildNumber: release.buildNumber,
+      fileName,
+      sha256: sha256(release.apk),
+      size: release.apk.length,
+      preparedAt: '2026-11-01T10:00:00.000Z',
+    };
+    writeFileSync(path.join(apkDir, fileName), release.apk);
+    writeFileSync(sidecarPath(), JSON.stringify(sidecar));
+    resetReleaseCache();
+    return { fileName, sidecar };
+  }
+
+  /** El binario y el sidecar que ya estaban servidos siguen siendo exactamente los mismos. */
+  function assertServedUntouched(served: { fileName: string; sidecar: Record<string, unknown> }): void {
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), served.sidecar);
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, served.fileName].sort());
+  }
+
   it('refuses anyone who is not an administrator, and writes nothing', async () => {
-    setReleaseFetcherForTest(githubDouble(SHIPPED_APK));
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
 
     const asWorker = await prepare(app, workerToken);
     assert.strictEqual(asWorker.statusCode, 403);
@@ -161,110 +230,242 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(entries(), []);
   });
 
-  it('downloads, verifies and stores the release, and announces what it stored', async () => {
-    setReleaseFetcherForTest(githubDouble(SHIPPED_APK));
+  it('reads the internal channel, verifies the three assets and stores what build.json describes', async () => {
+    const served = seedServed(PREVIOUS_RELEASE);
+    const requested: string[] = [];
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { requested }));
 
     const response = await prepare(app, adminToken);
 
     assert.strictEqual(response.statusCode, 200, response.body);
     const body = JSON.parse(response.body);
-    assert.strictEqual(body.version, 'v0.9.0');
-    // Read out of the binary that was just downloaded: the build number is not taken from the tag or a constant.
+    // El tag del canal siempre se llama `internal`: la versión que se anuncia sale de `build.json`.
+    assert.strictEqual(body.version, 'v0.8.13');
     assert.strictEqual(body.buildNumber, 8021);
-    assert.strictEqual(body.fileName, 'trindade-0.9.0.apk');
-    assert.strictEqual(body.sha256, sha256(SHIPPED_APK));
-    assert.strictEqual(body.size, SHIPPED_APK.length);
+    assert.strictEqual(body.fileName, 'trindade-0.8.13.apk');
+    assert.strictEqual(body.sha256, sha256(CHANNEL_RELEASE.apk));
+    assert.strictEqual(body.size, CHANNEL_RELEASE.apk.length);
     assert.ok(!Number.isNaN(Date.parse(body.preparedAt)), 'preparedAt is not a date');
 
-    assert.deepStrictEqual(readFileSync(path.join(apkDir, 'trindade-0.9.0.apk')), SHIPPED_APK);
+    // Se leyó el canal del tag fijo y se bajaron los tres assets que publica.
+    assert.strictEqual(requested[0], CHANNEL_URL);
+    assert.deepStrictEqual(
+      new Set(requested),
+      new Set([CHANNEL_URL, APK_ASSET_URL, CHECKSUM_ASSET_URL, BUILD_ASSET_URL]),
+    );
+
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, body.fileName)), CHANNEL_RELEASE.apk);
     assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
     assert.deepStrictEqual(entries().filter((name) => name.endsWith('.part')), []);
+    // Preparar agrega: el binario anterior sigue en disco, sólo deja de ser el que se anuncia.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
 
     const release = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
     assert.strictEqual(release.statusCode, 200);
     const announced = JSON.parse(release.body);
-    assert.strictEqual(announced.version, 'v0.9.0');
+    assert.strictEqual(announced.version, 'v0.8.13');
     assert.strictEqual(announced.buildNumber, 8021);
-    assert.strictEqual(announced.apkSize, SHIPPED_APK.length);
+    assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
     assert.strictEqual(announced.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
     assert.strictEqual(announced.apkName, 'trindade.apk');
     assert.strictEqual(announced.publishedAt, body.preparedAt);
 
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
     assert.strictEqual(download.statusCode, 200);
-    assert.deepStrictEqual(download.rawPayload, SHIPPED_APK);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
   });
 
-  it('refuses to prepare a release older than the one already served', async () => {
-    // El asset del release v0.8.13 es el 8018 original. Si lo servido ya es un build mayor, prepararlo lo
-    // degradaría: una instalación nueva bajaría un binario viejo y un teléfono actualizado dejaría de ver el nuevo.
-    const servedBytes = Buffer.from('PK\x03\x04served-binary');
-    const served = {
-      version: 'v0.9.9',
-      buildNumber: 9001,
-      fileName: 'trindade-0.9.9.apk',
-      sha256: createHash('sha256').update(servedBytes).digest('hex'),
-      size: servedBytes.length,
-      preparedAt: '2026-11-20T09:30:00.000Z',
-    };
-    writeFileSync(path.join(apkDir, served.fileName), servedBytes);
-    writeFileSync(path.join(apkDir, PREPARED_RELEASE_FILENAME), JSON.stringify(served));
-    resetReleaseCache();
+  it('refuses a build.json that announces a different build than the APK carries', async () => {
+    // build.json dice 8023 y el APK que describe es el 8021: anunciarlo dejaría teléfonos sin actualizar.
+    const served = seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble({ ...CHANNEL_RELEASE, buildNumber: 8023 }));
 
     const response = await prepare(app, adminToken);
 
     assert.strictEqual(response.statusCode, 502);
-    assert.strictEqual(JSON.parse(response.body).code, 'APK_RELEASE_NOT_NEWER');
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_BUILD_DISAGREES');
+    assert.ok(body.message.length > 0, 'the refusal carried no sentence');
+
+    assertServedUntouched(served);
+    assert.ok(
+      !existsSync(path.join(apkDir, 'trindade-0.8.13.apk')),
+      'the binary the channel published was written although its build disagreed',
+    );
   });
 
-  it('leaves the previous binary and sidecar untouched when the hash does not match', async () => {
-    const previousBytes = Buffer.from('PK\x03\x04the-binary-that-was-already-served');
-    const previousSidecar = {
-      version: 'v0.8.13',
-      buildNumber: 8021,
-      fileName: 'trindade-0.8.13.apk',
-      sha256: sha256(previousBytes),
-      size: previousBytes.length,
-      preparedAt: '2026-11-01T10:00:00.000Z',
-    };
-    writeFileSync(path.join(apkDir, previousSidecar.fileName), previousBytes);
-    writeFileSync(sidecarPath(), JSON.stringify(previousSidecar));
-    setReleaseFetcherForTest(githubDouble(SHIPPED_APK, { checksum: () => `${'0'.repeat(64)}  trindade-0.9.0.apk\n` }));
+  it('refuses when the published .sha256 does not describe the downloaded APK', async () => {
+    const served = seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(
+      channelDouble(CHANNEL_RELEASE, { checksum: `${'0'.repeat(64)}  ${APK_ASSET}\n` }),
+    );
 
     const response = await prepare(app, adminToken);
 
-    assert.notStrictEqual(response.statusCode, 500);
     assert.strictEqual(response.statusCode, 502);
     const body = JSON.parse(response.body);
     assert.strictEqual(body.code, 'APK_CHECKSUM_MISMATCH');
     assert.ok(body.message.length > 0, 'the refusal carried no sentence');
 
-    // Neither the served bytes nor the sidecar that describes them moved, and the download still serves the old one.
-    assert.deepStrictEqual(readFileSync(path.join(apkDir, previousSidecar.fileName)), previousBytes);
-    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), previousSidecar);
-    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, previousSidecar.fileName].sort());
+    assertServedUntouched(served);
+    assert.deepStrictEqual(entries().filter((name) => name.endsWith('.part')), []);
 
+    // La descarga sigue sirviendo lo que ya estaba: el rechazo no deja el servidor sin binario.
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
-    assert.deepStrictEqual(download.rawPayload, previousBytes);
+    assert.deepStrictEqual(download.rawPayload, PREVIOUS_RELEASE.apk);
   });
 
-  it('refuses a release that publishes no .sha256 asset: nothing can be verified without one', async () => {
-    setReleaseFetcherForTest(githubDouble(SHIPPED_APK, { withChecksumAsset: false }));
+  it('refuses when build.json carries a hash the downloaded APK does not have', async () => {
+    // El asset `.sha256` describe el archivo; `build.json` no. Las dos verificaciones son obligatorias.
+    const served = seedServed(PREVIOUS_RELEASE);
+    const build = JSON.stringify({ ...buildMetadata(CHANNEL_RELEASE), sha256: '1'.repeat(64) });
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { build }));
 
     const response = await prepare(app, adminToken);
 
     assert.strictEqual(response.statusCode, 502);
     const body = JSON.parse(response.body);
-    assert.strictEqual(body.code, 'APK_ASSET_MISSING');
+    assert.strictEqual(body.code, 'APK_CHECKSUM_MISMATCH');
+    assertServedUntouched(served);
+    assert.ok(!existsSync(path.join(apkDir, 'trindade-0.8.13.apk')));
+  });
+
+  it('refuses an incomplete channel, whichever of the three assets is missing', async (t) => {
+    for (const missing of [APK_ASSET, CHECKSUM_ASSET, BUILD_ASSET]) {
+      await t.test(`sin ${missing}`, async () => {
+        setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { omit: missing }));
+
+        const response = await prepare(app, adminToken);
+
+        assert.strictEqual(response.statusCode, 502);
+        const body = JSON.parse(response.body);
+        assert.strictEqual(body.code, 'APK_CHANNEL_INCOMPLETE');
+        assert.ok(
+          body.message.includes(missing),
+          `the sentence does not name the missing asset: ${body.message}`,
+        );
+        assert.deepStrictEqual(entries(), []);
+      });
+    }
+  });
+
+  it('refuses a channel it cannot reach, without writing anything', async (t) => {
+    await t.test('el release del tag internal no existe', async () => {
+      setReleaseFetcherForTest(
+        channelDouble(CHANNEL_RELEASE, {
+          channel: () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }),
+        }),
+      );
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 502);
+      const body = JSON.parse(response.body);
+      assert.strictEqual(body.code, 'APK_CHANNEL_UNREACHABLE');
+      assert.ok(body.message.length > 0);
+      assert.deepStrictEqual(entries(), []);
+    });
+
+    await t.test('la red del servidor no llega a GitHub', async () => {
+      setReleaseFetcherForTest(async () => {
+        throw new Error('Network offline');
+      });
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 502);
+      const body = JSON.parse(response.body);
+      assert.strictEqual(body.code, 'APK_CHANNEL_UNREACHABLE');
+      assert.ok(body.message.length > 0);
+      assert.deepStrictEqual(entries(), []);
+    });
+  });
+
+  it('refuses a channel build older than the one already served', async () => {
+    // Sin sidecar, lo servido es el build de las constantes (8021) y el canal publica el 8017: prepararlo degradaría
+    // el binario que ya tienen los teléfonos.
+    setReleaseFetcherForTest(channelDouble(OLDER_RELEASE));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_RELEASE_NOT_NEWER');
     assert.ok(body.message.length > 0);
     assert.deepStrictEqual(entries(), []);
   });
 
-  it('refuses when the versionCode cannot be read out of the downloaded binary', async () => {
-    // Bytes that carry a matching checksum but are not an APK: the hash proves what arrived, and the binary still
-    // has to name its build before it replaces the served one.
+  it('refuses a build.json this server cannot trust', async (t) => {
+    await t.test('no es JSON', async () => {
+      setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { build: 'not json at all' }));
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 502);
+      assert.strictEqual(JSON.parse(response.body).code, 'APK_CHANNEL_INCOMPLETE');
+      assert.deepStrictEqual(entries(), []);
+    });
+
+    await t.test('la versión no puede nombrar un archivo', async () => {
+      // La versión sale de `build.json` y termina unida a una ruta junto a los binarios servidos: una que traiga `..`
+      // se rechaza antes de bajar el APK, y no se normaliza en algo que casualmente sea seguro.
+      const requested: string[] = [];
+      setReleaseFetcherForTest(
+        channelDouble({ ...CHANNEL_RELEASE, version: 'v../../prepared-traversal-probe' }, { requested }),
+      );
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 502);
+      assert.strictEqual(JSON.parse(response.body).code, 'APK_CHANNEL_INCOMPLETE');
+      assert.ok(
+        !requested.includes(APK_ASSET_URL),
+        'the APK was downloaded for a version that cannot name a file',
+      );
+      assert.deepStrictEqual(entries(), []);
+      assert.ok(
+        !existsSync(path.join(tmpdir(), 'prepared-traversal-probe.apk')),
+        'a build.json version wrote outside the APK directory',
+      );
+    });
+  });
+
+  it('refuses a .sha256 asset that carries no digest at all', async () => {
+    // El código de siempre para el asset que existe pero no verifica nada: sin hash no hay preparación.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { checksum: 'trindade.apk\n' }));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_CHECKSUM_MISSING');
+    assert.deepStrictEqual(entries(), []);
+  });
+
+  it('refuses when an asset the channel announces cannot be downloaded', async () => {
+    // El asset está en el release pero ya no se puede bajar: para el operario es el canal que no entrega, y nada se
+    // escribe. Se comprueba sobre el APK, que es el que decide el éxito.
+    const served = seedServed(PREVIOUS_RELEASE);
+    const channel = channelDouble(CHANNEL_RELEASE);
+    setReleaseFetcherForTest((async (input: string | URL | Request) => {
+      if (String(input) === APK_ASSET_URL) return new Response('gone', { status: 404 });
+      return channel(input as RequestInfo);
+    }) as unknown as typeof fetch);
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_CHANNEL_UNREACHABLE');
+    assert.ok(body.message.includes(APK_ASSET), `the sentence does not name the asset: ${body.message}`);
+    assertServedUntouched(served);
+  });
+
+  it('refuses when the versionCode cannot be read out of the downloaded APK', async () => {
+    // Bytes cuyo hash coincide pero que no son un APK: el hash prueba qué llegó, y el binario todavía tiene que
+    // nombrar su build antes de reemplazar lo servido.
     const notAnApk = Buffer.from('PK\x03\x04this is not a manifest');
-    setReleaseFetcherForTest(githubDouble(notAnApk));
+    setReleaseFetcherForTest(channelDouble({ apk: notAnApk, version: 'v0.9.0', buildNumber: 9001 }));
 
     const response = await prepare(app, adminToken);
 
@@ -272,58 +473,6 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const body = JSON.parse(response.body);
     assert.strictEqual(body.code, 'APK_VERSION_CODE_UNREADABLE');
     assert.deepStrictEqual(entries(), []);
-  });
-
-  it('answers an actionable sentence when GitHub cannot be reached', async () => {
-    setReleaseFetcherForTest(async () => {
-      throw new Error('Network offline');
-    });
-
-    const response = await prepare(app, adminToken);
-
-    assert.strictEqual(response.statusCode, 502);
-    const body = JSON.parse(response.body);
-    assert.strictEqual(body.code, 'APK_RELEASE_UNREACHABLE');
-    assert.ok(body.message.length > 0);
-    assert.deepStrictEqual(entries(), []);
-  });
-
-  it('refuses a tag that would name a file outside the APK directory', async () => {
-    // The tag comes from the release feed and ends up joined into a path, so it is checked before the assets are
-    // even requested: a version carrying `..` must not be a way to write anywhere but next to the served binaries.
-    const requested: string[] = [];
-    setReleaseFetcherForTest((async (input: string | URL | Request) => {
-      requested.push(String(input));
-      return new Response(
-        JSON.stringify({
-          tag_name: 'v../../prepared-traversal-probe',
-          assets: [
-            {
-              name: 'trindade-../../prepared-traversal-probe.apk',
-              browser_download_url: 'https://github.test/apk',
-              size: 16,
-            },
-            {
-              name: 'trindade-../../prepared-traversal-probe.apk.sha256',
-              browser_download_url: 'https://github.test/apk.sha256',
-              size: 96,
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    }) as unknown as typeof fetch);
-
-    const response = await prepare(app, adminToken);
-
-    assert.strictEqual(response.statusCode, 502);
-    assert.strictEqual(JSON.parse(response.body).code, 'APK_ASSET_MISSING');
-    assert.strictEqual(requested.length, 1, 'the assets were requested for a tag that cannot name a file');
-    assert.deepStrictEqual(entries(), []);
-    assert.ok(
-      !existsSync(path.join(tmpdir(), 'prepared-traversal-probe.apk')),
-      'a release tag wrote outside the APK directory',
-    );
   });
 });
 
@@ -356,7 +505,6 @@ describe('App Routes - the prepared release is what gets announced', () => {
     apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-'));
     setApkDirectoryForTest(apkDir);
     preparedBytes = Buffer.from('PK\x03\x04prepared-binary');
-    mkdirSync(apkDir, { recursive: true });
   });
 
   after(() => {
@@ -373,7 +521,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
       preparedAt: '2026-11-20T09:30:00.000Z',
       ...overrides,
     };
-    // The bytes are always the whole file: what a test varies is what the sidecar claims about them.
+    // Los bytes son siempre el archivo entero: lo que un caso varía es lo que el sidecar afirma sobre ellos.
     writeFileSync(path.join(apkDir, String(sidecar.fileName)), preparedBytes);
     writeFileSync(path.join(apkDir, PREPARED_RELEASE_FILENAME), JSON.stringify(sidecar));
   }
@@ -392,7 +540,6 @@ describe('App Routes - the prepared release is what gets announced', () => {
     assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
   });
 
-
   it('serves the prepared binary on the download route', async () => {
     writePrepared();
 
@@ -403,7 +550,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
   });
 
   it('falls back to the shipped constants when there is no sidecar', async () => {
-    // Without the sidecar nothing changed: the constants of this build still answer.
+    // Sin sidecar nada cambió: las constantes de esta build siguen contestando.
     const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
 
     assert.strictEqual(response.statusCode, 200);
