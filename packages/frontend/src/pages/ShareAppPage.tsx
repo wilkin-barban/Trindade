@@ -111,6 +111,11 @@ const APK_PREPARE_ERRORS: Record<string, { key: string; fallback: string }> = {
     key: 'share.apkPrepareVersionUnreadable',
     fallback: 'Não foi possível ler o build (versionCode) do APK baixado. Nada foi substituído; gere o APK de novo e publique.',
   },
+  APK_RELEASE_NOT_NEWER: {
+    key: 'share.apkPrepareNotNewer',
+    fallback:
+      'A release publicada não é mais nova que o build já servido, então nada foi substituído. Publique um build maior antes de preparar de novo.',
+  },
   APK_WRITE_FAILED: {
     key: 'share.apkPrepareWriteFailed',
     fallback: 'O APK foi baixado e verificado, mas não pôde ser gravado na pasta de download. Verifique as permissões do servidor.',

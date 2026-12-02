@@ -144,6 +144,31 @@ describe('Compartir App: los avisos van por el diálogo', () => {
   });
 });
 
+describe('el rechazo de preparar un build viejo se lee en el idioma de la pantalla', () => {
+  it('no muestra el mensaje en inglés que devuelve el servidor', async () => {
+    // El servidor contesta un ApiClientError con su código y una frase en inglés; la pantalla no la muestra.
+    (post as unknown as { mockRejectedValueOnce: (v: unknown) => void }).mockRejectedValueOnce(
+      new (ApiClientError as unknown as new (status: number, message: string, details?: unknown, code?: string) => Error)(
+        502,
+        'The latest release carries build 8018, and build 8021 is already served, so nothing was replaced.',
+        undefined,
+        'APK_RELEASE_NOT_NEWER',
+      ),
+    );
+
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    const dialog = await screen.findByTestId('share-message');
+    const text = dialog.textContent ?? '';
+    // La frase sale del diccionario del módulo, no del mensaje en inglés que devuelve el servidor.
+    expect(text).toContain('share.apkPrepareNotNewer');
+    expect(text).not.toContain('The latest release');
+  });
+});
+
 describe('un solo creador de cuentas', () => {
   it('no ofrece un botón suelto para crear el operario', async () => {
     render(<ShareAppPage />);
