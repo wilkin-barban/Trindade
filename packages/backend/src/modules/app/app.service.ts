@@ -247,12 +247,29 @@ interface PreparedApk {
  * se corrige.
  */
 function preparedApk(): PreparedApk | null {
-  for (const marker of preparedMarkers()) {
-    const prepared = readPreparedAnnouncement(marker.path, marker.buildNumber);
+  // Una sola regla para todas las fuentes: gana el build **más alto** que valide, venga de un marcador o del
+  // heredado. Antes el heredado perdía por su origen y no por su número, así que un heredado con un build mayor
+  // quedaba tapado por un marcador menor.
+  //
+  // El heredado no lleva el build en el nombre, así que hay que leerlo para saber qué número propone: ordenar por
+  // el nombre lo pondría último siempre, que es justo el error que esta regla viene a corregir.
+  const legacyPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
+  const legacy = readPreparedAnnouncement(legacyPath, null);
+  const candidates: Array<{ path: string; buildNumber: number | null }> = preparedMarkers().map((marker) => ({
+    path: marker.path,
+    buildNumber: marker.buildNumber,
+  }));
+  if (legacy) candidates.push({ path: legacyPath, buildNumber: legacy.release.buildNumber });
+
+  candidates.sort((left, right) => (right.buildNumber ?? -1) - (left.buildNumber ?? -1));
+
+  for (const candidate of candidates) {
+    if (legacy && candidate.path === legacyPath) return legacy;
+    const prepared = readPreparedAnnouncement(candidate.path, candidate.buildNumber);
     if (prepared) return prepared;
   }
 
-  return readPreparedAnnouncement(path.join(apkDirectory, PREPARED_RELEASE_FILENAME), null);
+  return null;
 }
 
 /**

@@ -1006,6 +1006,35 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.ok(existsSync(createdDir), 'the test needs the directory to stay behind');
   });
 
+  it('lets a legacy announcement win when its build is higher, because the rule is the number', async () => {
+    // Antes el heredado perdía por su origen: un marcador de 8021 tapaba un heredado de 9001. La regla ahora es una
+    // sola -- gana el build más alto que valide -- y por eso el heredado sigue sirviendo mientras sea el mayor.
+    seedServed(PREVIOUS_RELEASE);
+    const legacy = {
+      version: 'v0.9.9',
+      buildNumber: 9001,
+      fileName: PREVIOUS_RELEASE.buildNumber === 9001 ? 'trindade-0.9.9.apk' : 'trindade-0.9.9.apk',
+      sha256: createHash('sha256').update(PREVIOUS_RELEASE.apk).digest('hex'),
+      size: PREVIOUS_RELEASE.apk.length,
+      preparedAt: new Date().toISOString(),
+    };
+    writeFileSync(path.join(apkDir, legacy.fileName), PREVIOUS_RELEASE.apk);
+    writeFileSync(sidecarPath(), `${JSON.stringify(legacy, null, 2)}\n`);
+    writeFileSync(path.join(apkDir, 'prepared-8021.json'), `${JSON.stringify({
+      version: 'v0.8.13',
+      buildNumber: 8021,
+      fileName: CHANNEL_FILE_NAME,
+      sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
+      size: CHANNEL_RELEASE.apk.length,
+      preparedAt: new Date().toISOString(),
+    }, null, 2)}\n`);
+    writeFileSync(path.join(apkDir, CHANNEL_FILE_NAME), CHANNEL_RELEASE.apk);
+
+    const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+
+    assert.strictEqual(JSON.parse(response.body).buildNumber, 9001);
+  });
+
   it('prepares the same build twice without leaving a second copy behind', async () => {
     // El caso exitoso del mismo build: el nombre no cambia, así que el segundo intento reescribe el mismo archivo con
     // los mismos bytes y el directorio no gana copias ni pierde el anuncio.
@@ -1908,21 +1937,40 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     assert.deepStrictEqual(download.rawPayload, legacyBytes);
   });
 
-  it('gives a marker precedence over the legacy announcement, whatever build each one names', async () => {
-    // El heredado es una fuente de menor precedencia, no un competidor por número: contesta sólo cuando ningún marcador
-    // valida. Un directorio que ya tenía `prepared-release.json` y después preparó algo sirve lo que el marcador anuncia.
-    const legacyBytes = Buffer.from('PK\x03\x04legacy-not-served');
-    writeLegacyAnnouncement(9001, legacyBytes);
-    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES });
+  it('gives the highest build the announcement, whatever source it comes from', async () => {
+    // La precedencia es por número, no por origen: un marcador de 8021 y un heredado de 9001 anuncian 9001, y al
+    // revés también. Cualquier otra regla obliga a explicar por qué un build mayor pierde.
+    const legacy = {
+      version: 'v0.9.9',
+      buildNumber: 9001,
+      fileName: 'trindade-0.9.9.apk',
+      sha256: createHash('sha256').update(PREVIOUS_RELEASE.apk).digest('hex'),
+      size: PREVIOUS_RELEASE.apk.length,
+      preparedAt: new Date().toISOString(),
+    };
+    writeFileSync(path.join(apkDir, legacy.fileName), PREVIOUS_RELEASE.apk);
+    writeFileSync(path.join(apkDir, 'prepared-release.json'), `${JSON.stringify(legacy, null, 2)}\n`);
+    writeFileSync(
+      path.join(apkDir, 'prepared-8021.json'),
+      `${JSON.stringify(
+        {
+          version: 'v0.8.13',
+          buildNumber: 8021,
+          fileName: CHANNEL_FILE_NAME,
+          sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
+          size: CHANNEL_RELEASE.apk.length,
+          preparedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(path.join(apkDir, CHANNEL_FILE_NAME), CHANNEL_RELEASE.apk);
+    resetReleaseCache();
 
-    const body = await announced();
-    assert.strictEqual(body.buildNumber, LOW_BUILD);
-    assert.strictEqual(body.apkSize, LOW_BYTES.length);
+    const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
 
-    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
-    assert.strictEqual(download.statusCode, 200);
-    assert.deepStrictEqual(download.rawPayload, LOW_BYTES);
-    assert.notDeepStrictEqual(download.rawPayload, legacyBytes);
+    assert.strictEqual(JSON.parse(response.body).buildNumber, 9001);
   });
 
   it('refuses to prepare when a greater build is already announced, and writes nothing', async () => {
