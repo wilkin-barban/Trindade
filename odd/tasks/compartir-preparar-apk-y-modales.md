@@ -98,6 +98,9 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
 - T2 · R1 · Backend + web: `POST /api/app/prepare-apk` y el botón que prepara en vez de descargar, con el resultado en
   modal. Tests y despliegue. Commit.
 - T3 · R1-R5 · Android: la misma paridad, incluido el QR que hoy no existe. Para la build futura.
+- T4 · R6 · Web: se quita la acción suelta de crear operario. Crear la cuenta y cambiar la contraseña ocurren
+  únicamente al pulsar «Enviar por WhatsApp». El botón de preparar el APK no toca cuentas. Commit.
+- T5 · R6 · Android: la misma regla, junto con el resto de la paridad. Para la build futura.
 
 ## Diseño de T2 · preparar el APK
 
@@ -116,6 +119,18 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
   tamaño y el hash preparados, o la causa del fallo. El mensaje con credenciales se sigue compartiendo con el botón de
   WhatsApp, que ya existe.
 
+### R6 · Sólo el botón de WhatsApp crea cuentas
+
+Hoy tres caminos crean el operario o le reescriben la contraseña en la web (WhatsApp, Compartir archivo APK, y el
+botón suelto de crear) y dos en Android (WhatsApp y Copiar mensagem). Desde esta tanda:
+
+- Crear la cuenta y cambiar la contraseña ocurren **sólo** al pulsar «Enviar por WhatsApp».
+- La acción suelta de crear operario **desaparece** de las dos apps: no hay un botón que cree cuentas por su cuenta.
+- Preparar el APK y el QR no tocan cuentas ni contraseñas.
+
+Motivo: un botón que dice «compartir» o «preparar» y por detrás resetea la contraseña de un trabajador real es un
+efecto silencioso sobre datos de una persona.
+
 ## Orden propuesto
 
 1. R2 y R4 (web): dos cambios chicos, sin backend, quitan dos defectos de uso.
@@ -125,3 +140,6 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
 
 Cada paso con su test: el del QR sin operario y el del botón deshabilitado se pueden escribir **antes** del cambio y
 verlos fallar hoy.
+- L1 (usuario, decisión): «solamente el boton "Enviar por WhatsApp" debe crear operario y cambiar senha», y al
+  preguntar por el botón suelto: quitarlo, «sólo WhatsApp crea».
+
