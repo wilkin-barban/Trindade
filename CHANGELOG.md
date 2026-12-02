@@ -12,6 +12,27 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Reemplazo interno del APK, build 8021
+
+Mismo `versionName` `0.8.13`, `versionCode` 8021. El binario se sirve por `/api/app/download-apk` y los teléfonos
+con 8020 o anterior lo ven como actualización.
+
+- **Histórico de Masas queda con una sola sección de producción.** «Produção do dia» y «Lançamentos Individuais»
+  eran la misma lista dos veces —`massasUnifiedRows` emite una fila por registro—, una con las acciones del ERP y
+  otra con editar y borrar. Ahora cada fila lleva todas sus acciones, en web y en Android, y el filtro por
+  trabajador gobierna la tabla del día.
+- **Un solo reclamo de despacho.** El ViewModel reclamaba y el despachador volvía a reclamar el mismo
+  lanzamiento: el segundo reclamo se rechazaba a sí mismo y el envío no llegaba al ERP mientras la pantalla
+  culpaba a «outro dispositivo». El despachador es ahora la única puerta, y el reclamo sólo se libera cuando el
+  ERP contestó con un código HTTP (una respuesta perdida deja el reclamo para que expire antes que arriesgar un
+  duplicado).
+- **El relatório se comparte con el pie de foto en Android.** El teléfono caía al texto completo —con la lista de
+  URL de las fotos— cuando la descarga fallaba. Ahora manda siempre el pie que arma el servidor y avisa cuando la
+  imagen no se adjuntó. La web conserva la lista `📸 *FOTOS:*` como guarda, porque Safari en iPhone no garantiza
+  adjuntar el archivo, e intenta la imagen cuando puede.
+- **Compartir App reutiliza una cuenta existente.** En la web, el modo «crear» con un usuario que ya existe deja de
+  rechazarlo: guarda la contraseña derivada y comparte, como ya hacía Android. Sólo aplica a trabajadores activos.
+
 ### Filtro por trabajador y tope de fotos (build interno posterior a 8020)
 
 - **El filtro por trabajador vive donde gobierna.** En Histórico de Masas filtraba las dos tablas desde el pase

@@ -5,6 +5,31 @@ hash. Es la referencia para responder "¿qué build tiene este teléfono?" y par
 
 La guía de firma y publicación está en [release-android.md](release-android.md).
 
+## Build 8021 — reemplazo interno de 0.8.13
+
+| | |
+|---|---|
+| Construido por | `.github/workflows/android-release.yml` (`workflow_dispatch`, run 46776987642) |
+| `versionName` | `0.8.13` |
+| `versionCode` | `8021` |
+| Fecha | 2026-12-02 |
+| Tamaño | 11 686 022 bytes |
+| SHA-256 | `73f99779155715adad87806b0573e7d2ce3e0181c72d66eaab23030341131963` |
+| Certificado | `CN=Trindade Massas Operacoes`, huella `ee0e404b211052b311ae0e0730606e9c7d5554315463d02f9ef33c9573c431f6` |
+| Estado | publicado como reemplazo interno; sin tag ni GitHub Release |
+
+Verificado sobre el artefacto firmado y también sobre el archivo **descargado** de
+`/api/app/download-apk`: `aapt2 dump badging` informa `versionCode='8021' versionName='0.8.13'`, `apksigner verify`
+confirma la huella de producción, y el SHA-256 descargado coincide con el que publica `/api/app/latest-release`.
+
+Probado en el emulador sobre el binario real: arranque, sesión, Histórico de Masas con una sola sección de
+producción, Compartir App en sus dos modos y el detalle del relatório. La hoja de compartir del relatório **no se
+pudo probar** en ese emulador porque su System UI quedó en «no responde» durante toda la sesión; queda pendiente de
+una prueba en un teléfono real.
+
+Contenido: sección única de producción en Masas, reclamo de despacho único, pie de foto en el relatório de Android y
+Compartir App que reutiliza cuentas existentes en la web.
+
 ## Aceptación de 0.8.6 en emulador
 
 La APK de prueba instalada en `emulator-5554` coincide con el SHA-256
