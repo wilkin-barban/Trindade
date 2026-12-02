@@ -488,14 +488,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # `gh` resuelve el repositorio desde el directorio actual: los archivos viven en channel-assets/ y
-          # las rutas se pasan completas, sin salir del workspace.
+          # Este job no hace checkout, así que no hay `.git` donde `gh` resuelva el repositorio: se lo dice
+          # `--repo`. Los archivos viven en channel-assets/ y se pasan con la ruta completa.
           ls -l channel-assets
           assets=(channel-assets/trindade.apk channel-assets/trindade.apk.sha256 channel-assets/build.json)
-          if gh release view internal >/dev/null 2>&1; then
-            gh release upload internal --clobber "${assets[@]}"
+          repo="${GITHUB_REPOSITORY:?the repository is required to publish the channel}"
+          if gh release view internal --repo "$repo" >/dev/null 2>&1; then
+            gh release upload internal --repo "$repo" --clobber "${assets[@]}"
           else
-            gh release create internal \
+            gh release create internal --repo "$repo" \
               --prerelease \
               --title 'Canal interno' \
               --notes 'Binario vigente que sirve la API. Lo reemplaza cada build; no es una versión publicada.' \
