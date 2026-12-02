@@ -31,6 +31,7 @@ const EXPECTED_PATHS = [
   '/api/admin/vehicles/{id}',
   '/api/app/download-apk',
   '/api/app/latest-release',
+  '/api/app/prepare-apk',
   '/api/auth/change-password',
   '/api/auth/login',
   '/api/auth/logout',

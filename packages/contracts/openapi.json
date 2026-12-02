@@ -1486,6 +1486,44 @@
           "webUrl"
         ]
       },
+      "PreparedRelease": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "buildNumber": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "fileName": {
+            "type": "string",
+            "pattern": "^[^/\\\\]+\\.apk$/i"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$/i"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "preparedAt": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "version",
+          "buildNumber",
+          "fileName",
+          "sha256",
+          "size",
+          "preparedAt"
+        ],
+        "additionalProperties": false
+      },
       "MassaProductTotal": {
         "type": "object",
         "properties": {
@@ -2399,6 +2437,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2048
+          },
+          "launchIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 8
+          },
+          "movementIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 8
           }
         },
         "required": [
@@ -13206,7 +13260,7 @@
     "/api/app/latest-release": {
       "get": {
         "summary": "Get the latest GitHub release information and APK download link",
-        "description": "Queries GitHub releases with 15-minute in-memory caching and fallback resilience.",
+        "description": "Queries GitHub releases with 15-minute in-memory caching and fallback resilience. Once a release has been prepared on this server, the sidecar that preparation wrote answers first, so the announced version, build number and size are the ones the download actually serves.",
         "tags": [
           "system"
         ],
@@ -13217,6 +13271,57 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LatestReleaseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/prepare-apk": {
+      "post": {
+        "summary": "Download the latest release and serve it from this server",
+        "description": "Administrator only. Reads the latest GitHub release, requires both its APK asset and that asset's `.sha256`, downloads the binary to a staging file, verifies the digest and the `versionCode` the APK carries, and only then replaces the served binary and its sidecar. Every failure leaves the previously prepared release untouched and answers `code` with a sentence an operator can act on.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "description": "The release that is now served",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The release was not prepared: GitHub was unreachable, an asset is missing, the checksum did not match, the versionCode could not be read, or the file could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }

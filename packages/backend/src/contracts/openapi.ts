@@ -110,7 +110,7 @@ import {
   StockProductSchema,
   StockResetBodySchema,
 } from '../modules/stock/stock.schema.js';
-import { LatestReleaseResponseSchema } from '../modules/app/app.schema.js';
+import { LatestReleaseResponseSchema, PreparedReleaseSchema } from '../modules/app/app.schema.js';
 import {
   CreateSalidaBodySchema,
   SalidaCatalogResponseSchema,
@@ -377,6 +377,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'HealthResponse', HealthResponseSchema);
   registerComponent(registry, 'UserOptionsResponse', UserOptionsResponseSchema);
   registerComponent(registry, 'LatestReleaseResponse', LatestReleaseResponseSchema);
+  registerComponent(registry, 'PreparedRelease', PreparedReleaseSchema);
   registerComponent(registry, 'MassaProductTotal', MassaProductTotalSchema);
   registerComponent(registry, 'MassaIndividualLaunch', MassaIndividualLaunchSchema);
   registerComponent(registry, 'MassasLaunchDayView', MassasLaunchDayViewSchema);
@@ -2336,10 +2337,33 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/app/latest-release',
     summary: 'Get the latest GitHub release information and APK download link',
     description:
-      'Queries GitHub releases with 15-minute in-memory caching and fallback resilience.',
+      'Queries GitHub releases with 15-minute in-memory caching and fallback resilience. Once a release has been ' +
+      'prepared on this server, the sidecar that preparation wrote answers first, so the announced version, build ' +
+      'number and size are the ones the download actually serves.',
     tags: ['system'],
     responses: {
       200: jsonResponse('Latest release information', LatestReleaseResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/app/prepare-apk',
+    summary: 'Download the latest release and serve it from this server',
+    description:
+      'Administrator only. Reads the latest GitHub release, requires both its APK asset and that asset\'s ' +
+      '`.sha256`, downloads the binary to a staging file, verifies the digest and the `versionCode` the APK ' +
+      'carries, and only then replaces the served binary and its sidecar. Every failure leaves the previously ' +
+      'prepared release untouched and answers `code` with a sentence an operator can act on.',
+    tags: ['system'],
+    responses: {
+      200: jsonResponse('The release that is now served', PreparedReleaseSchema),
+      401: UNAUTHORIZED,
+      403: errorResponse('The caller is not an administrator'),
+      502: errorResponse(
+        'The release was not prepared: GitHub was unreachable, an asset is missing, the checksum did not match, ' +
+        'the versionCode could not be read, or the file could not be written',
+      ),
     },
   });
 

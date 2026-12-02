@@ -1,9 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const { get, post, patch } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+const { get, post, patch, ApiClientError } = vi.hoisted(() => {
+  class ApiClientError extends Error {
+    status: number;
+    details?: unknown;
+    code?: string;
+    constructor(status: number, message: string, details?: unknown, code?: string) {
+      super(message);
+      this.name = 'ApiClientError';
+      this.status = status;
+      this.details = details;
+      this.code = code;
+    }
+  }
+  return { get: vi.fn(), post: vi.fn(), patch: vi.fn(), ApiClientError };
+});
 const qr = vi.hoisted(() => ({ toDataURL: vi.fn(async (_text: string) => 'data:image/png;base64,AA') }));
-vi.mock('../api/client', () => ({ api: { get, post, patch }, ApiClientError: class extends Error { status = 500; } }));
+vi.mock('../api/client', () => ({ api: { get, post, patch }, ApiClientError }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'Administrador' } }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'es' } }) }));
 vi.mock('qrcode', () => ({ default: { toDataURL: qr.toDataURL } }));
@@ -11,6 +25,8 @@ const { ShareAppPage } = await import('./ShareAppPage');
 
 /** El chat se abre con `window.open`: el doble registra la dirección y no abre ninguna ventana. */
 const opened = vi.fn((..._args: unknown[]) => null);
+/** La descarga del navegador dejó de existir como camino: el doble falla si alguien la intenta. */
+const fetchMock = vi.fn();
 const PHONE_PLACEHOLDER = '(11) 9XXXX-XXXX';
 
 /** Las direcciones de WhatsApp que llegaron a abrirse: la conversación, no la ventana en blanco del gesto. */
@@ -27,12 +43,27 @@ function typePhone(value = '11988887777') {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(window, 'open').mockImplementation(opened as unknown as typeof window.open);
+  vi.stubGlobal('fetch', fetchMock);
   get.mockImplementation(async (url: string) => url === '/admin/users'
     ? { users: [{ id: 7, username: 'ana', display_name: 'Ana', role_name: 'Trabalhador', is_active: 1 }] }
     : { version: '1', apkUrl: 'https://example.test/a', webUrl: 'https://example.test' });
   patch.mockResolvedValue({});
   post.mockResolvedValue({});
+  // La descarga del navegador no existe como camino: el que habla con el servidor es `api`.
+  fetchMock.mockImplementation(async () => {
+    throw new Error('the page must not fetch the APK: `api` is the only client');
+  });
 });
+
+/** La respuesta del endpoint de preparación, con la forma que declara el backend. */
+const PREPARED = {
+  version: 'v0.9.0',
+  buildNumber: 9001,
+  fileName: 'trindade-0.9.0.apk',
+  sha256: 'a'.repeat(64),
+  size: 11686022,
+  preparedAt: '2026-11-20T09:30:00.000Z',
+};
 
 describe('Compartir App: el QR es el código de descarga', () => {
   it('lo dibuja en modo crear aunque no haya operario elegido ni contraseña guardada', async () => {
@@ -152,5 +183,64 @@ describe('Compartir App en modo crear', () => {
     expect(whatsappLinks()).toEqual([]);
     const dialog = await screen.findByTestId('share-message');
     expect(within(dialog).getByText(/share\.passwordServerError/)).toBeTruthy();
+  });
+});
+
+describe('Compartir App: preparar el APK en el servidor', () => {
+  it('llama al endpoint de preparación y muestra versión, tamaño y hash en el diálogo', async () => {
+    post.mockResolvedValue(PREPARED);
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/app/prepare-apk', {}));
+    const dialog = await screen.findByTestId('share-message');
+    expect(dialog.textContent).toContain('share.apkPreparedTitle');
+    expect(dialog.textContent).toContain('v0.9.0');
+    expect(dialog.textContent).toContain('9001');
+    expect(dialog.textContent).toMatch(/11[.,]1\s*MB/);
+    expect(dialog.textContent).toContain('a'.repeat(64));
+  });
+
+  it('no descarga ni comparte el archivo: la descarga deja de existir en este botón', async () => {
+    post.mockResolvedValue(PREPARED);
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('explica en el diálogo la causa cuando el servidor rechaza la preparación', async () => {
+    // El código del servidor manda sobre la oración: la frase que se muestra es la de la planta.
+    post.mockRejectedValue(new ApiClientError(502, 'The asset carries no SHA-256 digest', undefined, 'APK_CHECKSUM_MISSING'));
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    const dialog = await screen.findByTestId('share-message');
+    expect(within(dialog).getByText('share.apkPrepareChecksumMissing')).toBeTruthy();
+  });
+
+  it('preparar no crea el operario ni reescribe su contraseña', async () => {
+    post.mockResolvedValue(PREPARED);
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    // Un nombre que todavía no es un operario creado: el camino viejo lo creaba antes de compartir el archivo.
+    fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Beto' } });
+    typePhone();
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/app/prepare-apk', {}));
+    expect(post).not.toHaveBeenCalledWith('/admin/users', expect.anything());
+    expect(patch).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('share-message');
+    expect(dialog.textContent).not.toContain('share.createRequiredBeforeSend');
+    expect(dialog.textContent).toContain('share.apkPreparedTitle');
   });
 });

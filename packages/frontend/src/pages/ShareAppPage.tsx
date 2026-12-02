@@ -69,6 +69,54 @@ interface ShareFeedback {
   text: string;
 }
 
+/**
+ * Lo que el endpoint de preparación deja servido.
+ *
+ * Es la misma forma del sidecar que el backend escribe: la página no decide nada, sólo informa lo que el servidor
+ * verificó y guardó.
+ */
+interface PreparedApkInfo {
+  version: string;
+  buildNumber: number;
+  fileName: string;
+  sha256: string;
+  size: number;
+  preparedAt: string;
+}
+
+/**
+ * Las causas de una preparación fallida, cada una con su frase.
+ *
+ * El backend manda un `code` estable además de la oración: el código es lo que sobrevive a una traducción y a un
+ * cambio de redacción, y sin él la pantalla mostraría el texto del servidor en un idioma que no es el de la planta.
+ */
+const APK_PREPARE_ERRORS: Record<string, { key: string; fallback: string }> = {
+  APK_RELEASE_UNREACHABLE: {
+    key: 'share.apkPrepareUnreachable',
+    fallback: 'Não foi possível consultar a última versão no GitHub. Verifique a conexão do servidor e tente novamente.',
+  },
+  APK_ASSET_MISSING: {
+    key: 'share.apkPrepareAssetMissing',
+    fallback: 'A release não publica o APK ou o arquivo .sha256. Corrija a publicação e tente novamente; nada foi substituído.',
+  },
+  APK_CHECKSUM_MISSING: {
+    key: 'share.apkPrepareChecksumMissing',
+    fallback: 'O arquivo .sha256 da release não traz o hash. Sem ele não é possível verificar o download, e nada foi substituído.',
+  },
+  APK_CHECKSUM_MISMATCH: {
+    key: 'share.apkPrepareChecksumMismatch',
+    fallback: 'O APK baixado não confere com o hash publicado. Nada foi substituído: a versão anterior continua no ar.',
+  },
+  APK_VERSION_CODE_UNREADABLE: {
+    key: 'share.apkPrepareVersionUnreadable',
+    fallback: 'Não foi possível ler o build (versionCode) do APK baixado. Nada foi substituído; gere o APK de novo e publique.',
+  },
+  APK_WRITE_FAILED: {
+    key: 'share.apkPrepareWriteFailed',
+    fallback: 'O APK foi baixado e verificado, mas não pôde ser gravado na pasta de download. Verifique as permissões do servidor.',
+  },
+};
+
 export function ShareAppPage() {
   const { t, i18n } = useTranslation();
   const { user: currentUser } = useAuth();
@@ -110,7 +158,7 @@ export function ShareAppPage() {
   const [createdUsername, setCreatedUsername] = useState<string | null>(null);
   const [creating, setCreating] = useState<boolean>(false);
   const [phone, setPhone] = useState<string>('');
-  const [sharingApk, setSharingApk] = useState<boolean>(false);
+  const [preparingApk, setPreparingApk] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [releaseError, setReleaseError] = useState(false);
   const [qrError, setQrError] = useState(false);
@@ -439,67 +487,56 @@ export function ShareAppPage() {
     else window.open(waLink, '_blank', 'noopener,noreferrer');
   };
 
-  const handleShareApk = async () => {
-    // El error de /admin/users solo cierra el flujo de credenciales existentes: crear un operario no depende
-    // de esa lista.
-    if (usersError && credentialMode === 'existing' && includeCredentials) {
-      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
-      return;
+  /** Mega bytes with one decimal: the size the operator compares against what the phone reports. */
+  const formatMegabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+  /** La frase de un fallo de preparación, con el código del servidor como primera fuente. */
+  const describePrepareError = (err: unknown): string => {
+    if (isNetworkError(err)) {
+      return t('share.apkPrepareNetworkError', 'Servidor inalcançável. Verifique sua conexão e tente novamente; nada foi alterado.');
     }
-    if (passwordUnusable) {
-      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
-      return;
+    if (err instanceof ApiClientError) {
+      const known = err.code ? APK_PREPARE_ERRORS[err.code] : undefined;
+      if (known) return t(known.key, known.fallback);
+      if (err.status === 403) {
+        return t('share.apkPrepareForbidden', 'Somente o Administrador pode preparar o APK. Entre com uma conta de administrador e tente novamente.');
+      }
+      if (err.message) return err.message;
     }
-    if (!(await checkWorkerCreatedBeforeAction())) return;
-    // Compartir el APK también lleva el mensaje con la contraseña: se guarda antes de descargar nada.
-    if (!(await ensurePasswordSaved())) return;
-    setSharingApk(true);
+    const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
+    return t('share.apkPrepareFailed', 'Não foi possível preparar o APK.') + detail;
+  };
+
+  /** Lo que se lee cuando la preparación salió bien: versión, build, tamaño y hash, tal como quedaron en el servidor. */
+  const describePreparedApk = (prepared: PreparedApkInfo): string => [
+    `${t('share.apkPreparedVersion', 'Versão')}: ${prepared.version}`,
+    `${t('share.apkPreparedBuild', 'Build')}: ${prepared.buildNumber}`,
+    `${t('share.apkPreparedSize', 'Tamanho')}: ${formatMegabytes(prepared.size)}`,
+    `${t('share.apkPreparedChecksum', 'SHA-256')}: ${prepared.sha256}`,
+    t('share.apkPreparedDesc', 'O arquivo já está no link de download. Abra o WhatsApp e envie o APK ao operário.'),
+  ].join('\n');
+
+  /**
+   * Prepara el APK en el servidor: no descarga, no comparte y no toca ninguna cuenta.
+   *
+   * El botón decía «compartir» y por detrás creaba el operario y reescribía su contraseña, porque el archivo viajaba
+   * junto al mensaje con credenciales. Preparar no comparte nada: quien crea la cuenta y cambia la clave es el botón
+   * de WhatsApp, y dejar esos efectos acá sería un reinicio silencioso de contraseñas detrás de una acción que no lo
+   * anuncia.
+   */
+  const handlePrepareApk = async () => {
+    if (preparingApk) return;
+    setPreparingApk(true);
+    setFeedback(null);
     try {
-      const res = await fetch('/api/app/download-apk');
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const apkFile = new File([blob], 'trindade.apk', {
-        type: 'application/vnd.android.package-archive',
-      });
-
-      const canShareFiles =
-        typeof navigator !== 'undefined' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [apkFile] });
-
-      if (canShareFiles && typeof navigator.share === 'function') {
-        await navigator.share({
-          files: [apkFile],
-          text: message,
-          title: 'Trindade APK',
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'trindade.apk';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        setFeedback({
-          tone: 'ok',
-          title: t('share.apkDownloadedTitle', 'APK baixado com sucesso!'),
-          text: t('share.apkDownloadedDesc', 'O arquivo trindade.apk foi salvo no seu aparelho. Abra o WhatsApp e anexe o arquivo na conversa.'),
-        });
-      }
+      const prepared = await api.post<PreparedApkInfo>('/app/prepare-apk', {});
+      setFeedback({ tone: 'ok', title: t('share.apkPreparedTitle', 'APK preparado'), text: describePreparedApk(prepared) });
+      // El anuncio y el destino del QR cambiaron: la página vuelve a leer lo que el servidor sirve ahora.
+      setReloadToken((n) => n + 1);
     } catch (err) {
-      // El compartir nativo también puede negarse -- un navegador sin hoja, un archivo que no entrega -- y eso se
-      // dice, en vez de caer en un copiado que ya no existe como acción.
-      if ((err as Error)?.name !== 'AbortError') {
-        setFeedback({
-          tone: 'error',
-          title: titles.apk,
-          text: t('share.apkShareFailed', 'Não foi possível compartilhar o arquivo. Baixe pelo link e anexe na conversa do WhatsApp.'),
-        });
-      }
+      setFeedback({ tone: 'error', title: titles.apk, text: describePrepareError(err) });
     } finally {
-      setSharingApk(false);
+      setPreparingApk(false);
     }
   };
 
@@ -855,11 +892,12 @@ export function ShareAppPage() {
               {platform !== 'ios' && (
                 <Button
                   type="button"
-                  disabled={sharingApk}
-                  onClick={handleShareApk}
+                  disabled={preparingApk}
+                  onClick={() => void handlePrepareApk()}
+                  data-testid="share-prepare-apk"
                   className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm"
                 >
-                  {sharingApk ? (
+                  {preparingApk ? (
                     <span>{t('share.preparingApk', 'Preparando arquivo APK...')}</span>
                   ) : (
                     <>

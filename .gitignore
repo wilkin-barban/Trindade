@@ -67,3 +67,7 @@ packages/backend/data/*
 
 # Auditoría de la integración ERP que el operador lee por SSH: se monta en el contenedor, no se versiona.
 packages/backend/logs/
+
+# Estado de ejecución de la preparación del APK: lo escribe el endpoint, no el repositorio.
+packages/backend/apk/prepared-release.json
+packages/backend/apk/*.part

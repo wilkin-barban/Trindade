@@ -50,21 +50,19 @@ describe('the Share screen and the existing worker password', () => {
     assert.equal(/users\.map\(\(u\)/.test(page), false, 'the unfiltered list must not reach the select');
   });
 
-  it('persists the password with the selected worker id before opening or sharing', () => {
-    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
-    const apk = block('const handleShareApk = async () => {', '\n  return (');
+  it('saves the password only on the WhatsApp path, and prepares the APK without touching accounts', () => {
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handlePrepareApk = async () => {');
+    const apk = block('const handlePrepareApk = async () => {', '\n  return (');
 
-    for (const [name, source] of [['open', open], ['apk', apk]] as const) {
-      assert.ok(
-        source.includes('await ensurePasswordSaved()'),
-        `${name} must save before it continues`,
-      );
-      assert.match(
-        source,
-        /if \(!\(await ensurePasswordSaved\(\)\)\) return;|if \(!saved\) \{/,
-        `${name} must abort when the save fails`,
-      );
-    }
+    assert.ok(open.includes('await ensurePasswordSaved()'), 'opening must save before it continues');
+    assert.match(
+      open,
+      /if \(!\(await ensurePasswordSaved\(\)\)\) return;|if \(!saved\) \{/,
+      'opening must abort when the save fails',
+    );
+    // Preparar el APK no crea cuentas ni reescribe contraseñas: es una acción de administración del binario.
+    assert.equal(apk.includes('ensurePasswordSaved'), false, 'preparing must not save a password');
+    assert.equal(apk.includes('checkWorkerCreatedBeforeAction'), false, 'preparing must not create a worker');
 
     // La clave se guarda con el trabajador elegido, y en el modo existente puede venir de la cuenta que ya
     // existe: el guardado recibe el id y la contraseña como parámetros.
@@ -73,7 +71,7 @@ describe('the Share screen and the existing worker password', () => {
   });
 
   it('opens the window in the gesture, before the await, and closes it when the save fails', () => {
-    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handlePrepareApk = async () => {');
     const popupAt = open.indexOf("window.open('', '_blank')");
     const awaitAt = open.indexOf('await ensurePasswordSaved()');
 
@@ -146,13 +144,11 @@ describe('the guards the approved change added', () => {
       /setUsers\(res\.users\);\s*\n\s*setUsersError\(true\);/.test(page),
       'the role-less fallback must raise the error the existing mode shows',
     );
-    for (const name of ['handleOpenWhatsApp', 'handleShareApk']) {
-      const source = block(`const ${name} = async () => {`, '};');
-      assert.ok(
-        source.includes("if (usersError && credentialMode === 'existing' && includeCredentials)"),
-        `${name} must refuse only the existing-credentials flow while the worker list is unavailable`,
-      );
-    }
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handlePrepareApk = async () => {');
+    assert.ok(
+      open.includes("if (usersError && credentialMode === 'existing' && includeCredentials)"),
+      'opening must refuse only the existing-credentials flow while the worker list is unavailable',
+    );
   });
 });
 
@@ -160,7 +156,7 @@ describe('the change that removed the credential gate from the QR and the loose 
   it('disables WhatsApp without a number and explains itself instead of returning in silence', () => {
     assert.ok(page.includes('disabled={creating || !waLink}'), 'sin número el botón se deshabilita, como en Android');
 
-    const open = block('const handleOpenWhatsApp = async () => {', 'const handleShareApk = async () => {');
+    const open = block('const handleOpenWhatsApp = async () => {', 'const handlePrepareApk = async () => {');
     assert.equal(
       /if \(!waLink\) return;/.test(open),
       false,

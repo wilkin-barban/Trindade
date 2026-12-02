@@ -34,6 +34,8 @@ import kotlinx.serialization.Contextual
  * @param action 
  * @param payloads 
  * @param callbackPath 
+ * @param launchIds 
+ * @param movementIds 
  */
 @Serializable
 
@@ -46,7 +48,13 @@ data class AeroBridgeTicketRequest (
     val payloads: kotlin.collections.List<kotlin.collections.Map<kotlin.String, @Contextual kotlin.Any?>>,
 
     @SerialName(value = "callbackPath")
-    val callbackPath: kotlin.String? = null
+    val callbackPath: kotlin.String? = null,
+
+    @SerialName(value = "launchIds")
+    val launchIds: kotlin.collections.List<kotlin.Int>? = null,
+
+    @SerialName(value = "movementIds")
+    val movementIds: kotlin.collections.List<kotlin.Int>? = null
 
 ) {
 
