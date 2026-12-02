@@ -38,6 +38,26 @@ describe('the notices the page asks for exist where it looks for them', () => {
   });
 });
 
+describe('the refusals of the internal channel have a phrase of their own', () => {
+  it('names each new code with a key that exists in both languages', () => {
+    // El servidor dejó de leer `releases/latest`: ahora rechaza nombrando el canal interno, y la oración que
+    // acompaña a cada código sigue en inglés. Sin la entrada en el mapa, ese inglés es lo que se lee.
+    const expected: Record<string, string> = {
+      APK_CHANNEL_UNREACHABLE: 'apkPrepareChannelUnreachable',
+      APK_CHANNEL_INCOMPLETE: 'apkPrepareChannelIncomplete',
+      APK_BUILD_DISAGREES: 'apkPrepareBuildDisagrees',
+    };
+
+    for (const [code, key] of Object.entries(expected)) {
+      assert.ok(page.includes(`${code}: {`), `${code} must have a sentence in APK_PREPARE_ERRORS`);
+      assert.ok(page.includes(`key: 'share.${key}'`), `${code} must point at share.${key}`);
+      for (const name of ['es', 'pt-BR'] as const) {
+        assert.equal(typeof locale(name)[key], 'string', `missing share.${key} in ${name}`);
+      }
+    }
+  });
+});
+
 describe('the Share screen and the existing worker password', () => {
   it('starts with no password at all, so the retired default cannot come back', () => {
     assert.equal(page.includes('123456789'), false, 'the invalid default must not survive anywhere');

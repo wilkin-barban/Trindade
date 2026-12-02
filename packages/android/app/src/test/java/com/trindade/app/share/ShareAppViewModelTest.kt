@@ -353,6 +353,23 @@ class ShareAppViewModelTest {
     }
 
     @Test
+    fun `the three codes of the internal channel never arrive as the generic sentence`() {
+        val sentences = mapOf(
+            "APK_CHANNEL_UNREACHABLE" to R.string.share_apk_prepare_channel_unreachable,
+            "APK_CHANNEL_INCOMPLETE" to R.string.share_apk_prepare_channel_incomplete,
+            "APK_BUILD_DISAGREES" to R.string.share_apk_prepare_build_disagrees,
+        )
+
+        sentences.forEach { (code, sentence) ->
+            val error = ShareApkPrepareError.of(code, 502)
+
+            assertEquals("$code must name its own sentence", sentence, error.message)
+            assertFalse("$code must not draw the generic refusal", error.message == R.string.share_apk_failed)
+            assertFalse("$code must not arrive as an unnamed refusal", error == ShareApkPrepareError.REFUSED)
+        }
+    }
+
+    @Test
     fun `every refusal code the server can answer has a sentence of ours`() {
         val sentences = mapOf(
             "APK_RELEASE_UNREACHABLE" to R.string.share_apk_prepare_release_unreachable,

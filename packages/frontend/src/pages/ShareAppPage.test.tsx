@@ -169,6 +169,44 @@ describe('el rechazo de preparar un build viejo se lee en el idioma de la pantal
   });
 });
 
+describe('los rechazos del canal interno también se leen en el idioma de la pantalla', () => {
+  it.each([
+    {
+      code: 'APK_CHANNEL_UNREACHABLE',
+      key: 'share.apkPrepareChannelUnreachable',
+      serverMessage:
+        'The internal channel answered 404, so nothing was replaced. Publish the channel release and try again when the server can reach GitHub.',
+    },
+    {
+      code: 'APK_CHANNEL_INCOMPLETE',
+      key: 'share.apkPrepareChannelIncomplete',
+      serverMessage:
+        'The internal channel does not publish trindade.apk, so nothing was replaced. Run the build that uploads the three assets and try again.',
+    },
+    {
+      code: 'APK_BUILD_DISAGREES',
+      key: 'share.apkPrepareBuildDisagrees',
+      serverMessage:
+        "The channel's build.json announces build 8022, and the trindade.apk it carries is build 8021, so nothing was replaced. Publish the APK that build.json describes.",
+    },
+  ])('$code muestra la clave del diccionario y no la frase en inglés', async ({ code, key, serverMessage }) => {
+    // La API ya lee el canal `internal` y contesta estos tres códigos: sin entrada en el mapa, la pantalla
+    // mostraría la oración del servidor, que está en inglés.
+    post.mockRejectedValue(new ApiClientError(502, serverMessage, undefined, code));
+
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-prepare-apk'));
+
+    const dialog = await screen.findByTestId('share-message');
+    const text = dialog.textContent ?? '';
+    expect(text).toContain(key);
+    expect(text).not.toContain('nothing was replaced');
+    expect(text).not.toContain(serverMessage);
+  });
+});
+
 describe('un solo creador de cuentas', () => {
   it('no ofrece un botón suelto para crear el operario', async () => {
     render(<ShareAppPage />);

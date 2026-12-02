@@ -30,6 +30,17 @@ data class PreparedApk(
  * travels -- it is the contract -- and the sentence is ours, one resource per code.
  */
 enum class ShareApkPrepareError(@StringRes val message: Int) {
+    /** The internal channel is not there, or GitHub did not answer: neither the release nor an asset could be read. */
+    CHANNEL_UNREACHABLE(R.string.share_apk_prepare_channel_unreachable),
+
+    /** The channel exists but does not publish the three files a preparation needs, or its `build.json` is not trusted. */
+    CHANNEL_INCOMPLETE(R.string.share_apk_prepare_channel_incomplete),
+
+    /** The `build.json` announces one build and the APK it carries is another: the file contradicts the promise. */
+    BUILD_DISAGREES(R.string.share_apk_prepare_build_disagrees),
+
+    // The codes of `releases/latest`, which this API no longer answers. They stay for a screen talking to an older
+    // server: removing them would change more than this slice needs.
     RELEASE_UNREACHABLE(R.string.share_apk_prepare_release_unreachable),
     ASSET_MISSING(R.string.share_apk_prepare_asset_missing),
     CHECKSUM_MISSING(R.string.share_apk_prepare_checksum_missing),
@@ -57,6 +68,9 @@ enum class ShareApkPrepareError(@StringRes val message: Int) {
          * status -- administrator-only, or refused -- rather than to the server's prose.
          */
         fun of(code: String?, status: Int): ShareApkPrepareError = when (code) {
+            "APK_CHANNEL_UNREACHABLE" -> CHANNEL_UNREACHABLE
+            "APK_CHANNEL_INCOMPLETE" -> CHANNEL_INCOMPLETE
+            "APK_BUILD_DISAGREES" -> BUILD_DISAGREES
             "APK_RELEASE_UNREACHABLE" -> RELEASE_UNREACHABLE
             "APK_ASSET_MISSING" -> ASSET_MISSING
             "APK_CHECKSUM_MISSING" -> CHECKSUM_MISSING

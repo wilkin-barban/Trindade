@@ -857,6 +857,9 @@
     <string name="share_apk_failed">Não foi possível preparar o APK. Tente novamente.</string>
     <string name="share_apk_prepared_title">APK preparado</string>
     <string name="share_apk_prepared_body">Versão %1$s, build %2$d, %3$s.\nSHA-256: %4$s\nO arquivo já está no link de download: abra o WhatsApp e envie o APK ao operário.</string>
+    <string name="share_apk_prepare_channel_unreachable">Não foi possível ler o canal interno: ele pode não existir ou o servidor não conseguiu falar com o GitHub. Verifique a publicação e a conexão e tente novamente; nada foi substituído.</string>
+    <string name="share_apk_prepare_channel_incomplete">O canal interno não publica os três arquivos que a preparação precisa (trindade.apk, o .sha256 e o build.json), ou o build.json não é confiável. Corrija a publicação e tente novamente; nada foi substituído.</string>
+    <string name="share_apk_prepare_build_disagrees">O build.json do canal anuncia um número de build e o APK baixado traz outro. Nada foi substituído: publique o APK que o build.json descreve.</string>
     <string name="share_apk_prepare_release_unreachable">Não foi possível consultar a última versão no GitHub. Verifique a conexão do servidor e tente novamente; nada foi substituído.</string>
     <string name="share_apk_prepare_asset_missing">A release não publica o APK ou o arquivo .sha256. Corrija a publicação e tente novamente; nada foi substituído.</string>
     <string name="share_apk_prepare_checksum_missing">O arquivo .sha256 da release não traz o hash. Sem ele não é possível verificar o download, e nada foi substituído.</string>

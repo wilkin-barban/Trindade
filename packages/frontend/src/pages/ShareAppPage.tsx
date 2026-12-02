@@ -91,6 +91,25 @@ interface PreparedApkInfo {
  * cambio de redacción, y sin él la pantalla mostraría el texto del servidor en un idioma que no es el de la planta.
  */
 const APK_PREPARE_ERRORS: Record<string, { key: string; fallback: string }> = {
+  // Los tres del canal interno, que es lo que la API lee ahora: el canal no existe o GitHub no contestó, el canal
+  // existe pero no publica los tres archivos, o el `build.json` anuncia un build que su propio APK desmiente.
+  APK_CHANNEL_UNREACHABLE: {
+    key: 'share.apkPrepareChannelUnreachable',
+    fallback:
+      'Não foi possível ler o canal interno: ele pode não existir ou o servidor não conseguiu falar com o GitHub. Verifique a publicação e a conexão e tente novamente; nada foi substituído.',
+  },
+  APK_CHANNEL_INCOMPLETE: {
+    key: 'share.apkPrepareChannelIncomplete',
+    fallback:
+      'O canal interno não publica os três arquivos que a preparação precisa (trindade.apk, o .sha256 e o build.json), ou o build.json não é confiável. Corrija a publicação e tente novamente; nada foi substituído.',
+  },
+  APK_BUILD_DISAGREES: {
+    key: 'share.apkPrepareBuildDisagrees',
+    fallback:
+      'O build.json do canal anuncia um número de build e o APK baixado traz outro. Nada foi substituído: publique o APK que o build.json descreve.',
+  },
+  // Los dos de `releases/latest`, que esta API ya no emite. Se quedan para una pantalla que hable con un servidor
+  // viejo: borrarlos sería cambiar más de lo que esta tajada necesita.
   APK_RELEASE_UNREACHABLE: {
     key: 'share.apkPrepareUnreachable',
     fallback: 'Não foi possível consultar a última versão no GitHub. Verifique a conexão do servidor e tente novamente.',
