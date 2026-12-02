@@ -7,6 +7,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmdirSync,
   statSync,
@@ -86,8 +87,26 @@ const LOCAL_APK_PATH = path.resolve(
  */
 const APK_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'apk');
 
-/** The sidecar that records what the last preparation stored. */
+/** The sidecar the previous preparation wrote, still read as the lower-precedence announcement. */
 export const PREPARED_RELEASE_FILENAME = 'prepared-release.json';
+
+/**
+ * El nombre del anuncio de un build: `prepared-<buildNumber>.json`.
+ *
+ * Un archivo por build, y no uno solo que cada preparación pisa: es la forma que tiene el lector de no depender del
+ * último que escribió, porque el anuncio de un build menor no puede ocupar el nombre del mayor.
+ */
+export function preparedMarkerFileName(buildNumber: number): string {
+  return `prepared-${buildNumber}.json`;
+}
+
+/**
+ * Un anuncio por build, y sólo uno.
+ *
+ * La forma del nombre es la que separa un marcador del sidecar heredado, que también empieza con `prepared-`: sin los
+ * dígitos entre el prefijo y la extensión no es el anuncio de ningún build, y se lee por la otra fuente.
+ */
+const PREPARED_MARKER_PATTERN = /^prepared-(\d+)\.json$/;
 
 /**
  * El cerrojo que serializa las preparaciones en el directorio servido.
@@ -121,10 +140,10 @@ export function setLocalApkPathForTest(next: string | null): void {
 /**
  * The rename the commit is made of.
  *
- * It is a seam for one reason: the guarantee is that a failure at the *sidecar* rename leaves the previous release
- * served -- the binary that was published stays on disk, unannounced, and the announcement keeps naming the file it
- * already named --, and that failure cannot be produced with permissions because the two files share a directory. A
- * test replaces this to fail exactly there; production always renames.
+ * It is a seam for one reason: the guarantee is that a failure at the *announcement* rename leaves the previous
+ * release served -- the binary that was published stays on disk, unannounced, and the announcement keeps naming the
+ * file it already named --, and that failure cannot be produced with permissions because the two files share a
+ * directory. A test replaces this to fail exactly there; production always renames.
  */
 let renameFile: (from: string, to: string) => void = renameSync;
 
@@ -200,28 +219,86 @@ interface PreparedApk {
 }
 
 /**
- * The release the last preparation stored, or `null` when there is none.
+ * The release a preparation stored that the server announces, or `null` when there is none.
  *
- * The sidecar is only trusted while the file it describes is the file on disk: an announcement that names a version,
- * a build and a size the download cannot produce is worse than the constants, because it would make every installed
- * phone poll for a build nobody can fetch. A sidecar that does not parse, names a file that is not there, disagrees
- * with its size, or describes bytes whose SHA-256 is not the one it declares is ignored, and the shipped constants
- * answer as they always did.
+ * El anuncio dejó de ser un archivo único. Cada preparación escribe `prepared-<buildNumber>.json`, así que el
+ * directorio puede tener varios y **gana el build más alto**, no el que se escribió último. Eso es lo que cierra la
+ * carrera entre leer el anuncio y escribirlo: un anuncio tardío de un build menor no puede tapar al mayor, porque no
+ * comparten nombre.
  *
- * The digest is checked and not only the size because a size is not an identity: a different file of the same length
- * would be announced with the build of the file it replaced, and every phone would wait for an update the binary
- * it just downloaded does not contain. The hash is computed over the bytes that are read, so the download route can
- * serve the very buffer that was verified instead of reading the file a second time.
+ * La precedencia es por fuente y después por número dentro de la fuente:
+ *
+ * 1. los marcadores `prepared-<build>.json`, del build más alto al más bajo, y gana el primero que valide;
+ * 2. el `prepared-release.json` heredado, que una instalación anterior todavía puede tener y que las preparaciones
+ *    nuevas ya no escriben;
+ * 3. las constantes de esta build.
+ *
+ * Un anuncio sólo se cree mientras el archivo que describe sea el que está en disco: uno que no parsea, nombra un
+ * archivo que no está, discrepa en el tamaño, o describe bytes cuyo SHA-256 no es el que declara, se ignora y se pasa
+ * al siguiente. Anunciar algo que la descarga no puede entregar dejaría a cada teléfono esperando una actualización
+ * que no existe.
+ *
+ * El hash se comprueba y no sólo el tamaño porque el tamaño no es una identidad: otro archivo de la misma longitud se
+ * anunciaría con el build del que reemplazó. Se calcula sobre los bytes que se leen, así que la ruta de descarga
+ * entrega el mismo buffer que se verificó en vez de leer el archivo otra vez.
+ *
+ * El nombre del marcador y el `buildNumber` que lleva adentro tienen que decir lo mismo: el archivo se llama por el
+ * build que anuncia, y uno que se contradice no es un anuncio que este servidor pueda ordenar. Se exige al leer, no
+ * se corrige.
  */
 function preparedApk(): PreparedApk | null {
-  const sidecarPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
+  for (const marker of preparedMarkers()) {
+    const prepared = readPreparedAnnouncement(marker.path, marker.buildNumber);
+    if (prepared) return prepared;
+  }
 
+  return readPreparedAnnouncement(path.join(apkDirectory, PREPARED_RELEASE_FILENAME), null);
+}
+
+/**
+ * Los marcadores del directorio, del build más alto al más bajo.
+ *
+ * Se leen los nombres y no el contenido para ordenar: el nombre ya lleva el build, y leer un archivo para decidir en qué
+ * orden leerlo sería dos veces el mismo trabajo. El contenido sigue decidiendo si el anuncio vale -- lo hace
+ * `readPreparedAnnouncement` --, y un nombre que no se corresponde con su contenido no se acepta.
+ */
+function preparedMarkers(): Array<{ path: string; buildNumber: number }> {
+  let names: string[];
+  try {
+    names = readdirSync(apkDirectory);
+  } catch {
+    // Sin directorio no hay anuncio: el camino de siempre -- el binario empaquetado, el feed o las constantes -- sigue.
+    return [];
+  }
+
+  return names
+    .map((name) => {
+      const match = PREPARED_MARKER_PATTERN.exec(name);
+      if (!match) return null;
+      const buildNumber = Number(match[1]);
+      if (!Number.isSafeInteger(buildNumber) || buildNumber <= 0) return null;
+      return { path: path.join(apkDirectory, name), buildNumber };
+    })
+    .filter((marker): marker is { path: string; buildNumber: number } => marker !== null)
+    .sort((a, b) => b.buildNumber - a.buildNumber);
+}
+
+/**
+ * Un anuncio concreto, o `null` cuando el archivo que describe no es el que está en disco.
+ *
+ * `expectedBuild` es el build que el **nombre** del marcador anuncia: un marcador que dice llamarse 8022 y adentro
+ * declara 8021 no se acepta, porque entonces el orden del directorio y lo que se sirve serían dos verdades distintas.
+ * El sidecar heredado no tiene build en el nombre, así que pasa `null`.
+ */
+function readPreparedAnnouncement(announcementPath: string, expectedBuild: number | null): PreparedApk | null {
   let release: PreparedRelease;
   try {
-    release = PreparedReleaseSchema.parse(JSON.parse(readFileSync(sidecarPath, 'utf8')));
+    release = PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
   } catch {
     return null;
   }
+
+  if (expectedBuild !== null && release.buildNumber !== expectedBuild) return null;
 
   const apkPath = path.join(apkDirectory, release.fileName);
   let bytes: Buffer;
@@ -242,7 +319,7 @@ function preparedApk(): PreparedApk | null {
 /**
  * The release a client is told about.
  *
- * The sidecar is read first, before the cache and before the shipped file: a preparation has to be visible on the
+ * The announcement is read first, before the cache and before the shipped file: a preparation has to be visible on the
  * next request, not fifteen minutes later. Both fallbacks stay exactly as they were, so a deployment that never
  * prepares anything keeps answering what it always answered.
  */
@@ -692,7 +769,7 @@ function writeFailedMessage(
  * archivo por versión, build y hash, y sólo el de un intento que falló en el último paso -- y es preferible a anunciar
  * algo ausente o a borrar un archivo que otra preparación puede estar anunciando en este mismo instante.
  */
-function sidecarFailedMessage(
+function announcementFailedMessage(
   fileName: string,
   cause: string,
   residues: string[],
@@ -966,17 +1043,21 @@ function releasePrepareLock(lock: PrepareLock): string | null {
  * The order is the guarantee. Nothing touches the disk until the release has been read, the three assets are present,
  * `build.json` describes a version this server can store, and the bytes have passed both digests and the build number.
  * Then they land in a staging file whose name belongs to this attempt, the binary is published with a link that does
- * not replace what is there, and the rename of the sidecar is what announces it -- so every failure path leaves the
- * announcement that describes the current release exactly as it was, and a staging file another run left behind is
- * never touched.
+ * not replace what is there, and the rename of the build's own marker is what announces it -- so every failure path
+ * leaves the announcement that describes the current release exactly as it was, and a staging file another run left
+ * behind is never touched.
+ *
+ * El anuncio es un marcador por build -- `prepared-<buildNumber>.json` -- y no un archivo que se pisa: lo que el
+ * lector sirve es el build más alto que valide, así que un anuncio tardío de un build menor no puede tapar al mayor.
+ * El `prepared-release.json` heredado sigue leyéndose, con menor precedencia, y una preparación nueva no lo escribe.
  *
  * Publicar es irreversible y el anuncio es lo que cambia. Un binario publicado no se borra en ningún camino de error:
- * puede ser el que el sidecar de otra preparación está anunciando en este mismo instante, y borrarlo sería retirar de
+ * puede ser el que el marcador de otra preparación está anunciando en este mismo instante, y borrarlo sería retirar de
  * debajo de los teléfonos un archivo que otro proceso ya dio por servido. Si el anuncio no entra, el archivo queda en
- * el directorio y no se anuncia -- lo servido sigue siendo lo anterior, porque las dos rutas resuelven por el sidecar
- * --, y el rechazo lo dice. Reintentar converge: el nombre ya lleva el hash de esos bytes, así que el destino está y
- * sólo falta el anuncio. Lo que se pierde es basura acotada: un huérfano por versión, build y hash, y sólo del intento
- * que falló en el último paso.
+ * el directorio y no se anuncia -- lo servido sigue siendo lo anterior, porque las dos rutas resuelven por el anuncio
+ * de mayor build --, y el rechazo lo dice. Reintentar converge: el nombre ya lleva el hash de esos bytes, así que el
+ * destino está y sólo falta el anuncio. Lo que se pierde es basura acotada: un huérfano por versión, build y hash, y
+ * sólo del intento que falló en el último paso.
  *
  * Two hashes are verified and not one: the `.sha256` asset and the `sha256` inside `build.json` both have to describe
  * the file that arrived. And `versionCode` is read from the downloaded binary, then compared with the `buildNumber`
@@ -1162,15 +1243,18 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
   };
 
   const targetPath = path.join(apkDirectory, fileName);
-  const sidecarPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
-  const sidecarBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
+  // El anuncio de este build es su propio archivo: `prepared-<buildNumber>.json`. Es lo que hace monótono al anuncio
+  // -- escribir el de 8021 no puede pisar el de 8022, porque no comparten nombre -- y por eso una preparación nueva ya
+  // no escribe el `prepared-release.json` heredado, que se sigue leyendo como fuente de menor precedencia.
+  const announcementPath = path.join(apkDirectory, preparedMarkerFileName(prepared.buildNumber));
+  const announcementBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
 
   // El directorio lo creó el cerrojo cuando no estaba: es el único que puede quitarlo en un rechazo, y sólo si quedó
   // vacío. Con el cerrojo tomado no hay otra preparación escribiendo acá.
   const directoryCreated = directoryCreatedByLock;
 
   let partPath: string | null = null;
-  let sidecarPartPath: string | null = null;
+  let announcementPartPath: string | null = null;
   /**
    * El binario ya está en el directorio con los bytes que su nombre anuncia -- lo haya publicado este intento o no.
    *
@@ -1188,14 +1272,14 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       if (sha256Of(readFileSync(targetPath)) !== actual) {
         return prepareFailed('APK_TARGET_BUSY', targetBusyMessage(fileName));
       }
-      // Mismo contenido: el binario ya está publicado y no hay nada que escribir. Falta sólo el sidecar.
+      // Mismo contenido: el binario ya está publicado y no hay nada que escribir. Falta sólo el anuncio.
       binaryInPlace = true;
     } else {
       // Los dos archivos se completan bajo un nombre de staging que nadie más usa antes de que ninguno sea visible.
       partPath = writeStaging(targetPath, bytes);
     }
 
-    sidecarPartPath = writeStaging(sidecarPath, sidecarBytes);
+    announcementPartPath = writeStaging(announcementPath, announcementBytes);
 
     if (partPath) {
       // Publicar sin reemplazo: `link` falla con `EEXIST` si el destino apareció en el medio, así que el archivo que
@@ -1206,7 +1290,7 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== 'EEXIST') throw err;
-        // Si sus bytes son los de su nombre, ya está publicado y el sidecar es lo único que falta; si no, es ajeno.
+        // Si sus bytes son los de su nombre, ya está publicado y el anuncio es lo único que falta; si no, es ajeno.
         if (sha256Of(readFileSync(targetPath)) !== actual) throw new TargetBusy(fileName);
       }
       // Publicado: desde acá el binario no vuelve atrás, ni con este intento ni con su limpieza.
@@ -1214,20 +1298,22 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       unlinkFile(partPath);
     }
 
-    // El rename del sidecar es el punto de commit del anuncio: hasta acá lo servido sigue siendo el release anterior.
-    // Última pregunta antes de anunciar: entre la verificación y este punto, otra preparación pudo anunciar un
-    // build mayor. Anunciar el nuestro retrocedería la versión que los teléfonos ven, así que el binario se queda
-    // y el anuncio no se escribe.
+    // El rename del marcador es el punto de commit del anuncio: hasta acá lo servido sigue siendo el release
+    // anterior. Última pregunta antes de anunciar: entre la verificación y este punto, otra preparación pudo anunciar
+    // un build mayor. Anunciar el nuestro retrocedería la versión que los teléfonos ven, así que el binario se queda
+    // y el anuncio no se escribe. Es una cortesía con el operario, no la garantía: la garantía es que el lector se
+    // queda con el build más alto del directorio, así que un marcador menor que llegue tarde tampoco puede tapar al
+    // mayor.
     const announced = preparedApk();
     const announcedBuild = announced?.release.buildNumber ?? LOCAL_APK_BUILD_NUMBER;
     if (prepared.buildNumber < announcedBuild) {
-      const kept = removeOrKeep(sidecarPartPath);
+      const kept = removeOrKeep(announcementPartPath);
       throw new AnnounceSuperseded(
         `Build ${announcedBuild} was announced while this preparation ran, and build ${prepared.buildNumber} is older, so this release was not announced. The version this server serves did not change.` +
           (kept ? ` The announcement ${kept} stayed behind and has to be removed by hand.` : ''),
       );
     }
-    renameFile(sidecarPartPath, sidecarPath);
+    renameFile(announcementPartPath, announcementPath);
   } catch (err) {
     const residues: string[] = [];
     const cleanUp = (filePath: string | null): void => {
@@ -1237,10 +1323,10 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
     };
 
     // Se borra sólo lo que este intento creó con un nombre suyo: sus dos staging. **Nunca el destino**: publicar es
-    // irreversible y un binario publicado puede ser el que el sidecar de otra preparación esté anunciando en este
+    // irreversible y un binario publicado puede ser el que el marcador de otra preparación esté anunciando en este
     // mismo instante. Borrarlo sería retirar de debajo de los teléfonos el archivo que otro proceso ya dio por servido.
     cleanUp(partPath);
-    cleanUp(sidecarPartPath);
+    cleanUp(announcementPartPath);
 
     // El cerrojo se suelta antes de intentar quitar el directorio -- adentro está el archivo que lo toma --, y si no se
     // puede soltar su nombre viaja con el rechazo: bloquea la próxima preparación hasta que expire.
@@ -1274,12 +1360,12 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       );
     }
 
-    // El binario quedó publicado y el anuncio no entró: eso es lo que hay que decir, sea cual sea el paso del sidecar
+    // El binario quedó publicado y el anuncio no entró: eso es lo que hay que decir, sea cual sea el paso del anuncio
     // que falló -- escribirlo o commitearlo. Y no se toca el binario.
     if (binaryInPlace) {
       return prepareFailed(
         'APK_WRITE_FAILED',
-        sidecarFailedMessage(fileName, describe(err), residues, directoryKept),
+        announcementFailedMessage(fileName, describe(err), residues, directoryKept),
       );
     }
 

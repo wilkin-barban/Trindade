@@ -12,6 +12,7 @@ import {
   PREPARED_RELEASE_FILENAME,
   PREPARE_LOCK_FILENAME,
   TRINDADE_APK_DOWNLOAD_URL,
+  preparedMarkerFileName,
   resetReleaseCache,
   setApkDirectoryForTest,
   setLocalApkPathForTest,
@@ -275,8 +276,24 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     return new Map(entries().map((name) => [name, readFileSync(path.join(apkDir, name))]));
   }
 
+  /**
+   * El anuncio heredado: el único archivo que la preparación anterior pisaba.
+   *
+   * Después de este cambio una preparación ya no lo escribe -- cada build deja el suyo --, así que acá sólo se lee y se
+   * siembra como el estado que una instalación vieja todavía tiene en el directorio.
+   */
   function sidecarPath(): string {
     return path.join(apkDir, PREPARED_RELEASE_FILENAME);
+  }
+
+  /**
+   * El anuncio de un build: `prepared-<buildNumber>.json`.
+   *
+   * Es el punto de commit de una preparación desde que el anuncio dejó de ser un único archivo que se pisa: el de 8021
+   * y el de 8022 son dos archivos distintos, y por eso un anuncio tardío del menor no puede tapar al mayor.
+   */
+  function markerPath(buildNumber: number): string {
+    return path.join(apkDir, preparedMarkerFileName(buildNumber));
   }
 
   function lockPath(): string {
@@ -350,7 +367,14 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     );
 
     assert.deepStrictEqual(readFileSync(path.join(apkDir, body.fileName)), CHANNEL_RELEASE.apk);
-    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
+    // El anuncio es el marcador del build preparado: `prepared-<build>.json`, no el archivo heredado.
+    assert.deepStrictEqual(JSON.parse(readFileSync(markerPath(body.buildNumber), 'utf8')), body);
+    // El heredado que sembró el caso sigue con lo suyo: una preparación nueva no lo reescribe.
+    assert.deepStrictEqual(
+      JSON.parse(readFileSync(sidecarPath(), 'utf8')),
+      served.sidecar,
+      'a new preparation overwrote the legacy announcement',
+    );
     assert.deepStrictEqual(stagingLeftovers(), []);
     // Preparar agrega: el binario anterior sigue en disco, sólo deja de ser el que se anuncia.
     assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
@@ -417,7 +441,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const served = seedServed(PREVIOUS_RELEASE);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -486,7 +510,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     seedServed(PREVIOUS_RELEASE);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
     const response = await prepare(app, adminToken);
@@ -496,18 +520,19 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   /**
    * La preparación llega al anuncio cuando otra ya anunció un build mayor.
    *
-   * Se simula en el rename del anuncio, que es el instante exacto en que el control se repite: el sidecar que
+   * Se simula en el rename del anuncio, que es el instante exacto en que el control se repite: el marcador que
    * aparece es el de la otra preparación, con un build mayor, y el nuestro no puede retrocederlo.
    */
   async function prepareSupersededAtAnnounce() {
     seedServed(PREVIOUS_RELEASE);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     // El intercalado ocurre mientras esta preparación publica: la otra anuncia un build mayor con el binario ya en
-    // su sitio, y cuando ésta llega al anuncio el control repetido la detiene.
+    // su sitio, y cuando ésta llega al anuncio el control repetido la detiene. La otra escribe **su** marcador, no el
+    // heredado: desde este cambio el anuncio de un build es su propio archivo.
     setLinkFileForTest((from, to) => {
       linkSync(from, to);
       writeFileSync(
-        sidecarPath(),
+        markerPath(CHANNEL_RELEASE.buildNumber + 1),
         `${JSON.stringify(
           {
             version: 'v0.9.9',
@@ -570,16 +595,16 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       utimesSync(lockPath(), longAgo, longAgo);
       unlinkSync(lockPath());
       writeFileSync(lockPath(), 'b-token\n');
-      writeFileSync(sidecarPath(), JSON.stringify(announcedByB));
+      writeFileSync(markerPath(CHANNEL_RELEASE.buildNumber), JSON.stringify(announcedByB));
       unlinkSync(lockPath());
       bAnnounced = true;
     });
 
     // B ya publicó su anuncio -- lo escribió como lo escribe una preparación que llega al commit --, así que el único
-    // rename del sidecar que queda es el de A, y es el que falla.
+    // rename del anuncio que queda es el de A, y es el que falla.
     setRenameFileForTest((from, to) => {
       assert.ok(bAnnounced, 'B was supposed to announce before A committed its sidecar');
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -592,8 +617,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     // El destino sigue: es el archivo que B está anunciando, y borrarlo dejaría su anuncio apuntando a la nada.
     assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
 
-    // Y el sidecar de B sigue anunciando y descargando ese mismo binario.
-    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), announcedByB);
+    // Y el marcador de B sigue anunciando y descargando ese mismo binario.
+    assert.deepStrictEqual(JSON.parse(readFileSync(markerPath(CHANNEL_RELEASE.buildNumber), 'utf8')), announcedByB);
 
     const release = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
     const announced = JSON.parse(release.body);
@@ -616,7 +641,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     seedServed(PREVIOUS_RELEASE);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -645,7 +670,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(readFileSync(targetPath), CHANNEL_RELEASE.apk);
 
     // Y ahora sí se anuncia y se descarga el build nuevo, con el directorio sin temporales.
-    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
+    assert.deepStrictEqual(JSON.parse(readFileSync(markerPath(body.buildNumber), 'utf8')), body);
     const announced = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
     assert.strictEqual(announced.version, CHANNEL_RELEASE.version);
     assert.strictEqual(announced.buildNumber, CHANNEL_RELEASE.buildNumber);
@@ -673,7 +698,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const downloadedBefore = (await app.inject({ method: 'GET', url: '/api/app/download-apk' })).rawPayload;
 
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -727,7 +752,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(downloadedBefore, servedApk);
 
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -771,7 +796,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       `the name does not carry the whole hash: ${body.fileName}`,
     );
     assert.strictEqual(body.fileName, `trindade-0.8.13-8021-${digest}.apk`);
-    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, body.fileName].sort());
+    assert.deepStrictEqual(entries(), [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), body.fileName].sort());
   });
 
   it('leaves staging files another run left behind exactly as they were when the preparation fails', async () => {
@@ -791,7 +816,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
 
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
 
@@ -840,7 +865,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     // El temporal propio se renombró; el ajeno sigue ahí, con su nombre y sus bytes.
     assert.deepStrictEqual(
       entries(),
-      [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME, foreignName].sort(),
+      [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), CHANNEL_FILE_NAME, foreignName].sort(),
     );
   });
 
@@ -889,8 +914,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(readFileSync(targetPath), impostor, 'the foreign file was touched');
     assert.deepStrictEqual(entries(), [CHANNEL_FILE_NAME]);
     assert.ok(
-      !existsSync(sidecarPath()),
-      'the sidecar was written over a binary that is not the one it describes',
+      !existsSync(markerPath(CHANNEL_RELEASE.buildNumber)),
+      'an announcement was written over a binary that is not the one it describes',
     );
   });
 
@@ -915,9 +940,9 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(after.mtimeMs, before.mtimeMs, 'the served binary was rewritten');
     assert.deepStrictEqual(readFileSync(targetPath), CHANNEL_RELEASE.apk);
 
-    // El sidecar sí se escribe: es el anuncio que hace que el binario pase a ser el servido.
-    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
-    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    // El marcador sí se escribe: es el anuncio que hace que el binario pase a ser el servido.
+    assert.deepStrictEqual(JSON.parse(readFileSync(markerPath(body.buildNumber), 'utf8')), body);
+    assert.deepStrictEqual(entries(), [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), CHANNEL_FILE_NAME].sort());
     assert.deepStrictEqual(stagingLeftovers(), []);
   });
 
@@ -928,8 +953,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     setApkDirectoryForTest(missingDir);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === path.join(missingDir, PREPARED_RELEASE_FILENAME)) {
-        throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === path.join(missingDir, preparedMarkerFileName(CHANNEL_RELEASE.buildNumber))) {
+        throw new Error('EACCES: permission denied, rename the announcement');
       }
       renameSync(from, to);
     });
@@ -948,7 +973,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       `the sentence does not name the directory that stayed behind: ${body.message}`,
     );
     assert.ok(
-      !existsSync(path.join(missingDir, PREPARED_RELEASE_FILENAME)),
+      !existsSync(path.join(missingDir, preparedMarkerFileName(CHANNEL_RELEASE.buildNumber))),
       'an announcement was written although the binary could not be announced',
     );
   });
@@ -960,8 +985,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     setApkDirectoryForTest(createdDir);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === path.join(createdDir, PREPARED_RELEASE_FILENAME)) {
-        throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === path.join(createdDir, preparedMarkerFileName(CHANNEL_RELEASE.buildNumber))) {
+        throw new Error('EACCES: permission denied, rename the announcement');
       }
       renameSync(from, to);
     });
@@ -993,7 +1018,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(second.statusCode, 200, second.body);
     assert.strictEqual(JSON.parse(second.body).fileName, CHANNEL_FILE_NAME);
 
-    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    assert.deepStrictEqual(entries(), [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), CHANNEL_FILE_NAME].sort());
     assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
 
     const announced = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
@@ -1011,7 +1036,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     // mano antes de volver a preparar.
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
-      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
       renameSync(from, to);
     });
     setUnlinkFileForTest(() => {
@@ -1024,9 +1049,11 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const body = JSON.parse(response.body);
     assert.strictEqual(body.code, 'APK_WRITE_FAILED');
 
-    // Lo que de verdad quedó: el binario que este intento publicó, su temporal y el del sidecar, todos con el nombre
-    // único que este intento les puso. Cada uno tiene que estar en la frase, y el sidecar anterior no.
-    const residues = entries().filter((name) => name !== PREPARED_RELEASE_FILENAME);
+    // Lo que de verdad quedó: el binario que este intento publicó, su temporal y el del anuncio, todos con el nombre
+    // único que este intento les puso. Cada uno tiene que estar en la frase, y el anuncio anterior no.
+    const residues = entries().filter(
+      (name) => name !== preparedMarkerFileName(CHANNEL_RELEASE.buildNumber) && name !== PREPARED_RELEASE_FILENAME,
+    );
     assert.ok(residues.length > 0, 'the test needs the cleanup to leave something behind');
     assert.ok(residues.includes(CHANNEL_FILE_NAME), `the kept binary is missing: ${residues.join(', ')}`);
     const staging = residues.filter((name) => name !== CHANNEL_FILE_NAME && name !== PREPARE_LOCK_FILENAME);
@@ -1045,8 +1072,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       );
     }
     assert.ok(
-      !body.message.includes(`${PREPARED_RELEASE_FILENAME} `),
-      `the sentence names the served sidecar, which was not written: ${body.message}`,
+      !body.message.includes(`${preparedMarkerFileName(CHANNEL_RELEASE.buildNumber)} `),
+      `the sentence names the served announcement, which was not written: ${body.message}`,
     );
   });
 
@@ -1339,7 +1366,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.ok((observed.held ?? '').length > 0, 'this attempt held an empty lock');
 
     // Y se libera al terminar: el directorio queda con el binario y su anuncio, y sin cerrojo.
-    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    assert.deepStrictEqual(entries(), [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), CHANNEL_FILE_NAME].sort());
     assert.ok(!existsSync(lockPath()), 'the lock stayed behind');
   });
 
@@ -1397,7 +1424,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       const { fetcher, seen } = channelWatchingTheLock();
       setReleaseFetcherForTest(fetcher);
       setRenameFileForTest((from, to) => {
-        if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+        if (to === markerPath(CHANNEL_RELEASE.buildNumber)) throw new Error('EACCES: permission denied, rename the announcement');
         renameSync(from, to);
       });
 
@@ -1604,5 +1631,328 @@ describe('App Routes - the prepared release is what gets announced', () => {
     assert.strictEqual(download.statusCode, 200);
     assert.deepStrictEqual(download.rawPayload, shipped);
     assert.notDeepStrictEqual(download.rawPayload, impostor);
+  });
+});
+
+/**
+ * El anuncio es monótono: el directorio guarda un marcador por build y gana el más alto.
+ *
+ * Antes el anuncio era un solo archivo, `prepared-release.json`, que cada preparación pisaba. La carrera entre leer ese
+ * archivo y renombrarlo lo decidía el último que escribía: una preparación que anunciaba un build menor después de otra
+ * que había anunciado uno mayor dejaba servido el menor, y los teléfonos que ya tenían el mayor dejaban de actualizarse.
+ * Con un marcador por build el lector no depende del último que escribió, así que un anuncio tardío de un build viejo ya
+ * no puede tapar al mayor.
+ */
+describe('App Routes - the announcement is monotone and the highest valid build wins', () => {
+  let app: FastifyInstance;
+  let closeDatabases: () => void;
+  let apkDir: string;
+  let adminToken: string;
+
+  const LOW_BUILD = 8021;
+  const HIGH_BUILD = 8022;
+  /** Un build por encima de los dos anteriores, para el marcador que no valida. */
+  const SKIPPED_BUILD = 8023;
+  const LOW_BYTES = Buffer.from('PK\x03\x04marker-binary-8021');
+  const HIGH_BYTES = Buffer.from('PK\x03\x04marker-binary-8022');
+
+  before(async () => {
+    const built = await buildTestApp();
+    closeDatabases = () => built.db.close();
+    app = built.app;
+    adminToken = await loginAs(app, built.fixtures.admin.username, built.fixtures.admin.password);
+  });
+
+  after(async () => {
+    setApkDirectoryForTest(null);
+    setLocalApkPathForTest(null);
+    setReleaseFetcherForTest(null);
+    resetReleaseCache();
+    await app.close();
+    closeDatabases();
+    for (const dir of createdApkDirs) rmSync(dir, { recursive: true, force: true });
+    createdApkDirs.length = 0;
+  });
+
+  beforeEach(() => {
+    resetReleaseCache();
+    // Sin binario empaquetado y con GitHub inalcanzable: lo único que puede contestar es un anuncio del directorio.
+    setLocalApkPathForTest(null);
+    setReleaseFetcherForTest(async () => {
+      throw new Error('the announcement must be answered without asking GitHub');
+    });
+    freshDirectory();
+  });
+
+  /** Un directorio nuevo para un subcaso, que comparte el `beforeEach` con los demás. */
+  function freshDirectory(): void {
+    apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-markers-'));
+    createdApkDirs.push(apkDir);
+    setApkDirectoryForTest(apkDir);
+  }
+
+  function entries(): string[] {
+    return existsSync(apkDir) ? readdirSync(apkDir).sort() : [];
+  }
+
+  function snapshot(): Map<string, Buffer> {
+    return new Map(entries().map((name) => [name, readFileSync(path.join(apkDir, name))]));
+  }
+
+  interface AnnouncementOptions {
+    version?: string;
+    bytes?: Buffer;
+    /** `false` deja el marcador nombrando un archivo que no está. */
+    writeBinary?: boolean;
+    /** Fuerza el hash que el marcador declara, para un archivo que no lleva esos bytes. */
+    sha256?: string;
+    preparedAt?: string;
+  }
+
+  interface Announcement {
+    release: Record<string, unknown>;
+    markerPath: string;
+    binaryPath: string;
+  }
+
+  /**
+   * Un anuncio tal como lo deja una preparación: el binario servido y su marcador `prepared-<build>.json`.
+   *
+   * Es un fixture, no una preparación: el lector sólo comprueba que el archivo exista, tenga el tamaño que el marcador
+   * declara y su sha256 coincida. Escribirlo a mano deja variar exactamente una de esas tres cosas por caso.
+   */
+  function writeAnnouncement(buildNumber: number, options: AnnouncementOptions = {}): Announcement {
+    const version = options.version ?? `v0.8.${buildNumber - 8000}`;
+    const bytes = options.bytes ?? Buffer.from(`PK\x03\x04marker-binary-${buildNumber}`);
+    const cleanVersion = version.replace(/^v/i, '');
+    const release = {
+      version,
+      buildNumber,
+      fileName: `trindade-${cleanVersion}-${buildNumber}-${sha256(bytes)}.apk`,
+      sha256: options.sha256 ?? sha256(bytes),
+      size: bytes.length,
+      preparedAt: options.preparedAt ?? '2026-11-20T09:30:00.000Z',
+    };
+    const binaryPath = path.join(apkDir, release.fileName);
+    if (options.writeBinary !== false) writeFileSync(binaryPath, bytes);
+    const markerFilePath = path.join(apkDir, preparedMarkerFileName(buildNumber));
+    writeFileSync(markerFilePath, `${JSON.stringify(release, null, 2)}\n`);
+    // El anuncio es lo primero que lee `getLatestRelease`, pero la caché del feed también puede contestar.
+    resetReleaseCache();
+    return { release, markerPath: markerFilePath, binaryPath };
+  }
+
+  /** El anuncio heredado: el único archivo que la preparación anterior escribía. */
+  function writeLegacyAnnouncement(buildNumber: number, bytes: Buffer, version = 'v0.8.13'): void {
+    const fileName = `trindade-${version.replace(/^v/i, '')}-${buildNumber}.apk`;
+    writeFileSync(path.join(apkDir, fileName), bytes);
+    writeFileSync(
+      path.join(apkDir, PREPARED_RELEASE_FILENAME),
+      JSON.stringify({
+        version,
+        buildNumber,
+        fileName,
+        sha256: sha256(bytes),
+        size: bytes.length,
+        preparedAt: '2026-11-01T10:00:00.000Z',
+      }),
+    );
+    resetReleaseCache();
+  }
+
+  async function announced(): Promise<Record<string, unknown>> {
+    const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+    assert.strictEqual(response.statusCode, 200);
+    return JSON.parse(response.body);
+  }
+
+  it('announces and serves the highest build when the directory holds two markers', async () => {
+    // El caso base del diseño: dos preparaciones dejaron su anuncio y el que manda es el build más alto, no el último
+    // archivo que alguien escribió.
+    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES, preparedAt: '2026-11-20T09:00:00.000Z' });
+    writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES, preparedAt: '2026-11-21T09:00:00.000Z' });
+
+    const body = await announced();
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, HIGH_BUILD);
+    assert.strictEqual(body.apkSize, HIGH_BYTES.length);
+    assert.strictEqual(body.publishedAt, '2026-11-21T09:00:00.000Z');
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, HIGH_BYTES);
+  });
+
+  it('keeps announcing the highest build when a marker for an older build is written afterwards', async () => {
+    // El caso del verificador: la carrera entre leer el anuncio y renombrarlo. Con un solo archivo, el último que
+    // escribía era el que se servía, así que un anuncio tardío del 8021 tapaba al 8022 y los teléfonos que ya tenían el
+    // 8022 dejaban de actualizarse. Ahora son dos archivos: el del build menor no puede tapar al mayor.
+    writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES });
+
+    const body = await announced();
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, HIGH_BUILD);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, HIGH_BYTES);
+  });
+
+  it('skips a marker whose binary does not validate, and serves the next highest', async (t) => {
+    // Un marcador que nombra un archivo inexistente, o uno cuyos bytes no llevan el hash que declara, no es un anuncio:
+    // se salta y gana el siguiente. Lo que no se puede hacer es contestar el build que el marcador afirma, porque ese
+    // binario no se puede entregar.
+    await t.test('el archivo no está', async () => {
+      freshDirectory();
+      const skipped = writeAnnouncement(SKIPPED_BUILD, {
+        version: 'v0.8.15',
+        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+        writeBinary: false,
+      });
+      writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+
+      const body = await announced();
+      assert.strictEqual(body.buildNumber, HIGH_BUILD);
+      assert.strictEqual(body.version, 'v0.8.14');
+      assert.ok(!existsSync(skipped.binaryPath), 'the test needs the skipped marker to name a missing file');
+
+      const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+      assert.strictEqual(download.statusCode, 200);
+      assert.deepStrictEqual(download.rawPayload, HIGH_BYTES);
+    });
+
+    await t.test('el archivo no lleva el hash que el marcador anuncia', async () => {
+      freshDirectory();
+      writeAnnouncement(SKIPPED_BUILD, {
+        version: 'v0.8.15',
+        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+        sha256: sha256(Buffer.from('PK\x03\x04otros-bytes')),
+      });
+      writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+
+      const body = await announced();
+      assert.strictEqual(body.buildNumber, HIGH_BUILD);
+      assert.strictEqual(body.apkSize, HIGH_BYTES.length);
+
+      const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+      assert.strictEqual(download.statusCode, 200);
+      assert.deepStrictEqual(download.rawPayload, HIGH_BYTES);
+    });
+
+    await t.test('el marcador declara un build distinto del que su nombre anuncia', async () => {
+      // El nombre es lo que ordena el directorio y el contenido lo que se sirve: un marcador que se contradice a sí
+      // mismo no se acepta, porque aceptarlo dejaría el orden y lo anunciado en dos verdades distintas.
+      freshDirectory();
+      const lying = writeAnnouncement(SKIPPED_BUILD, {
+        version: 'v0.8.15',
+        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+      });
+      writeFileSync(
+        lying.markerPath,
+        JSON.stringify({ ...lying.release, buildNumber: HIGH_BUILD }),
+      );
+      writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+
+      const body = await announced();
+      assert.strictEqual(body.buildNumber, HIGH_BUILD);
+      assert.strictEqual(body.apkSize, HIGH_BYTES.length);
+    });
+  });
+
+  it('prepares a greater build over an older marker and keeps the older announcement', async () => {
+    // La preparación no borra el anuncio anterior: publicar es irreversible y el archivo viejo puede ser el que
+    // alguien está bajando. El build nuevo gana por número, no por haber borrado al que estaba.
+    const older = writeAnnouncement(PREVIOUS_RELEASE.buildNumber, {
+      version: PREVIOUS_RELEASE.version,
+      bytes: PREVIOUS_RELEASE.apk,
+    });
+    const olderMarkerBytes = readFileSync(older.markerPath);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    assert.strictEqual(JSON.parse(response.body).buildNumber, CHANNEL_RELEASE.buildNumber);
+
+    // El anuncio viejo sigue con sus bytes: preparar uno nuevo no reescribe ni borra el de antes.
+    assert.deepStrictEqual(readFileSync(older.markerPath), olderMarkerBytes, 'the older marker was rewritten');
+    assert.deepStrictEqual(readFileSync(older.binaryPath), PREVIOUS_RELEASE.apk);
+    assert.ok(
+      existsSync(path.join(apkDir, preparedMarkerFileName(CHANNEL_RELEASE.buildNumber))),
+      'the new build left no announcement',
+    );
+
+    const body = await announced();
+    assert.strictEqual(body.buildNumber, CHANNEL_RELEASE.buildNumber);
+    assert.strictEqual(body.apkSize, CHANNEL_RELEASE.apk.length);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
+  });
+
+  it('still answers the legacy prepared-release.json when no marker exists', async () => {
+    // Compatibilidad: una instalación que ya tenía el anuncio anterior sigue contestando exactamente lo mismo.
+    const legacyBytes = Buffer.from('PK\x03\x04legacy-prepared');
+    writeLegacyAnnouncement(9001, legacyBytes);
+
+    const body = await announced();
+    assert.strictEqual(body.version, 'v0.8.13');
+    assert.strictEqual(body.buildNumber, 9001);
+    assert.strictEqual(body.apkSize, legacyBytes.length);
+    assert.strictEqual(body.publishedAt, '2026-11-01T10:00:00.000Z');
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, legacyBytes);
+  });
+
+  it('gives a marker precedence over the legacy announcement, whatever build each one names', async () => {
+    // El heredado es una fuente de menor precedencia, no un competidor por número: contesta sólo cuando ningún marcador
+    // valida. Un directorio que ya tenía `prepared-release.json` y después preparó algo sirve lo que el marcador anuncia.
+    const legacyBytes = Buffer.from('PK\x03\x04legacy-not-served');
+    writeLegacyAnnouncement(9001, legacyBytes);
+    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES });
+
+    const body = await announced();
+    assert.strictEqual(body.buildNumber, LOW_BUILD);
+    assert.strictEqual(body.apkSize, LOW_BYTES.length);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, LOW_BYTES);
+    assert.notDeepStrictEqual(download.rawPayload, legacyBytes);
+  });
+
+  it('refuses to prepare when a greater build is already announced, and writes nothing', async () => {
+    // Anunciar el 8021 con el 8022 ya servido degradaría el binario que los teléfonos tienen: se rechaza antes de
+    // escribir el marcador, con el código y la frase que ya existen, y el directorio queda como estaba.
+    writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+    const before = snapshot();
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502, response.body);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_RELEASE_NOT_NEWER');
+    assert.ok(body.message.includes(String(HIGH_BUILD)), `the sentence does not name the served build: ${body.message}`);
+    assert.match(body.message, /already served/i, `the sentence does not say it is already served: ${body.message}`);
+
+    // Nada nuevo: los mismos nombres y los mismos bytes, sin el marcador del build que se intentó preparar.
+    assert.deepStrictEqual(entries(), [...before.keys()].sort());
+    for (const [name, bytes] of before) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
+    }
+    assert.ok(
+      !existsSync(path.join(apkDir, preparedMarkerFileName(CHANNEL_RELEASE.buildNumber))),
+      'an announcement was written although the preparation was refused',
+    );
+
+    // Y lo servido sigue siendo el build mayor, no el que el canal traía.
+    const announcedAfter = await announced();
+    assert.strictEqual(announcedAfter.buildNumber, HIGH_BUILD);
+    assert.strictEqual(announcedAfter.apkSize, HIGH_BYTES.length);
   });
 });
