@@ -448,11 +448,15 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     );
     assert.match(body.message, /try again/i, `the sentence does not say a retry is possible: ${body.message}`);
     // Lo que se pierde también se dice: un fallo puede dejar un huérfano acotado en el directorio servido.
+    // Ni «huérfano» ni «borralo»: el archivo puede ser justo el que otra preparación anuncia, y mandarlo a borrar
+    // retiraría el binario que los teléfonos están descargando.
     assert.match(
       body.message,
-      /orphan/i,
-      `the sentence does not name the leftover as a bounded orphan: ${body.message}`,
+      /unannounced by this attempt/i,
+      `the sentence does not say what the file is: ${body.message}`,
     );
+    assert.doesNotMatch(body.message, /orphan/i);
+    assert.doesNotMatch(body.message, /remove it from the folder/i);
 
     // El anuncio es el anterior, byte por byte, y el binario que nombra sigue intacto.
     assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), served.sidecar);

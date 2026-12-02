@@ -698,7 +698,7 @@ function sidecarFailedMessage(
   residues: string[],
   directory: string | null,
 ): string {
-  return `The ${fileName} is on disk, but its announcement could not be written (${cause}), so it was not announced: the version this server serves did not change, and /latest-release and /download-apk still answer the release that was already announced and served. The binary is not removed -- publishing it is irreversible here, because another preparation may already be announcing this same file -- so it stays in the APK directory as an orphan next to the ones served. Try again: the name already carries these bytes, so a retry only has to write the announcement. Do not delete it by hand: another preparation may already be announcing this very file. If it is still unannounced later, remove it from the folder knowing that nothing serves it.${leftoversSentence(residues, directory)}`;
+  return `The ${fileName} is on disk, but its announcement could not be written (${cause}), so it was not announced: the version this server serves did not change, and /latest-release and /download-apk still answer the release that was already announced and served. The binary is not removed -- publishing it is irreversible here, because another preparation may already be announcing this same file -- so it stays in the APK directory, unannounced by this attempt. Try again: the name already carries these bytes, so a retry only has to write the announcement. Do not delete it by hand: another preparation may already be announcing this same file, and removing it would take the binary away from the phones that are downloading it.${leftoversSentence(residues, directory)}`;
 }
 
 /**
