@@ -152,3 +152,22 @@ verlos fallar hoy.
   archivo, así que el rechazo del servidor y su idioma no existen ahí todavía. Se implementa como T6, con las frases
   en `strings.xml`, para que no herede el mensaje en inglés cuando llegue.
 
+## Canal interno (paso 1 de A, hecho)
+
+Contrato que ahora produce el CI en cada build, con tag o a mano:
+
+- Release de tag **`internal`**, marcado *prerelease*, sin notas públicas de versión.
+- Tres assets, siempre con el mismo nombre: `trindade.apk`, `trindade.apk.sha256`, `build.json`.
+- `build.json`: `{"version":"v0.8.13","buildNumber":8022,"sha256":"…","size":11908166}`.
+- El `buildNumber` y el `versionName` **se leen del APK** con el `aapt2` de `$BUILD_TOOLS`, no de una variable: el
+  run de reemplazo declaraba 8022 mientras el fuente decía 8021, y publicar la variable habría anunciado un build
+  que el archivo desmiente.
+
+Evidencia (run 46932478834): `build: success`, `channel: success`; descarga del canal con `sha256sum -c` en OK,
+`build.json` con 8022, y `aapt2 dump badging` sobre el asset publicado informando `versionCode='8022'`.
+
+Tres correcciones que costó: `gh` corre sin `.git` en ese job (necesita `--repo`), no hay que salir del workspace
+para publicar, y `aapt2` no está en el `PATH` aunque `$BUILD_TOOLS` sí existe.
+
+Producción sigue sirviendo el 8021: el canal existe pero la API todavía no lo lee — eso es el paso 2.
+
