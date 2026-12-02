@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -410,9 +410,10 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(stagingLeftovers(), []);
   });
 
-  it('leaves the served binary and its sidecar intact when the sidecar cannot be committed', async () => {
-    // El sidecar se renombra después del binario. Si ese rename falla, el binario que se acaba de escribir tiene que
-    // desaparecer: si quedara, el sidecar -- todavía el anterior -- anunciaría el build viejo con los bytes nuevos.
+  it('leaves the published binary on disk, unannounced, and keeps serving the previous release', async () => {
+    // Publicar es irreversible: el binario entra con `link` y ningún camino de error lo borra. Si el anuncio no entra,
+    // el archivo queda -- y no se anuncia --, así que lo servido sigue siendo el release anterior, entero, porque
+    // `/latest-release` y `/download-apk` resuelven por el sidecar.
     const served = seedServed(PREVIOUS_RELEASE);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
     setRenameFileForTest((from, to) => {
@@ -427,8 +428,35 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(body.code, 'APK_WRITE_FAILED');
     assert.ok(body.message.length > 0, 'the refusal carried no sentence');
 
-    // Nada se reemplazó: el par que estaba servido sigue ahí, y el binario nuevo no quedó en disco.
-    assertServedUntouched(served);
+    // El binario se publicó antes de que el anuncio fallara, y quedó: retirarlo sería borrar un archivo publicado.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
+    assert.ok(
+      body.message.includes(CHANNEL_FILE_NAME),
+      `the sentence does not name the binary that stayed: ${body.message}`,
+    );
+    // Y lo dice con esas palabras: el archivo quedó, no se anunció, la versión servida no cambió, se puede reintentar.
+    assert.match(body.message, /on disk/i, `the sentence does not say the file stayed: ${body.message}`);
+    assert.match(
+      body.message,
+      /not announced/i,
+      `the sentence does not say it was not announced: ${body.message}`,
+    );
+    assert.match(
+      body.message,
+      /did not change/i,
+      `the sentence does not say the served version did not change: ${body.message}`,
+    );
+    assert.match(body.message, /try again/i, `the sentence does not say a retry is possible: ${body.message}`);
+    // Lo que se pierde también se dice: un fallo puede dejar un huérfano acotado en el directorio servido.
+    assert.match(
+      body.message,
+      /orphan/i,
+      `the sentence does not name the leftover as a bounded orphan: ${body.message}`,
+    );
+
+    // El anuncio es el anterior, byte por byte, y el binario que nombra sigue intacto.
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), served.sidecar);
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
 
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
     assert.strictEqual(download.statusCode, 200);
@@ -439,12 +467,132 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(announced.version, PREVIOUS_RELEASE.version);
     assert.strictEqual(announced.buildNumber, PREVIOUS_RELEASE.buildNumber);
     assert.strictEqual(announced.apkSize, PREVIOUS_RELEASE.apk.length);
+
+    // Ni temporales ni cerrojo: quedan el binario que se publicó, el par servido y nada más.
+    assert.deepStrictEqual(stagingLeftovers(), []);
+    assert.ok(!existsSync(lockPath()), 'the lock stayed behind');
+    assert.deepStrictEqual(
+      entries(),
+      [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME, served.fileName].sort(),
+    );
   });
 
-  it('leaves the directory byte for byte as it was when the same build is prepared twice and the sidecar fails', async () => {
-    // El caso que el verificador reprodujo: preparar un release y prepararlo otra vez. El nombre del preparado es el
-    // mismo, así que el primer rename reemplaza el archivo servido; si el del sidecar falla después, la limpieza no
-    // puede llevarse el archivo que encontró ahí, porque esos bytes son los que se están sirviendo.
+  it('keeps the binary another preparation already announced when this attempt fails to write its sidecar', async () => {
+    // El intercalado que el verificador reprodujo: A publica el destino, B -- con el cerrojo de A vencido -- publica
+    // **su** sidecar para ese mismo binario, y A falla al escribir el suyo. La causa no era el cerrojo: era que A
+    // borraba un binario publicado. Publicar es irreversible, así que A no lo toca y el anuncio de B sigue en pie.
+    seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    /** El anuncio que B escribió, con su propia marca: es el que tiene que sobrevivir al fallo de A. */
+    const announcedByB = {
+      version: CHANNEL_RELEASE.version,
+      buildNumber: CHANNEL_RELEASE.buildNumber,
+      fileName: CHANNEL_FILE_NAME,
+      sha256: sha256(CHANNEL_RELEASE.apk),
+      size: CHANNEL_RELEASE.apk.length,
+      preparedAt: '2026-12-01T00:00:00.000Z',
+    };
+    let bAnnounced = false;
+
+    setLinkFileForTest((from, to) => {
+      linkSync(from, to);
+      if (to !== path.join(apkDir, CHANNEL_FILE_NAME)) return;
+      // B encuentra el cerrojo de A con más de dos minutos, lo da por abandonado, toma el suyo y publica su anuncio del
+      // binario que A acaba de dejar en el directorio.
+      const longAgo = new Date(Date.now() - 3 * 60 * 1000);
+      utimesSync(lockPath(), longAgo, longAgo);
+      unlinkSync(lockPath());
+      writeFileSync(lockPath(), 'b-token\n');
+      writeFileSync(sidecarPath(), JSON.stringify(announcedByB));
+      unlinkSync(lockPath());
+      bAnnounced = true;
+    });
+
+    // B ya publicó su anuncio -- lo escribió como lo escribe una preparación que llega al commit --, así que el único
+    // rename del sidecar que queda es el de A, y es el que falla.
+    setRenameFileForTest((from, to) => {
+      assert.ok(bAnnounced, 'B was supposed to announce before A committed its sidecar');
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502, response.body);
+    assert.ok(bAnnounced, `the interleaving never happened: ${response.body}`);
+    assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
+
+    // El destino sigue: es el archivo que B está anunciando, y borrarlo dejaría su anuncio apuntando a la nada.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
+
+    // Y el sidecar de B sigue anunciando y descargando ese mismo binario.
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), announcedByB);
+
+    const release = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+    const announced = JSON.parse(release.body);
+    assert.strictEqual(announced.version, CHANNEL_RELEASE.version);
+    assert.strictEqual(announced.buildNumber, CHANNEL_RELEASE.buildNumber);
+    assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
+    assert.strictEqual(announced.publishedAt, announcedByB.preparedAt);
+
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
+
+    assert.deepStrictEqual(stagingLeftovers(), []);
+    assert.ok(!existsSync(lockPath()), 'a lock stayed behind');
+  });
+
+  it('announces the release on a retry without rewriting or removing the binary it already published', async () => {
+    // Reintentar converge: el nombre ya lleva el hash de estos bytes, así que el segundo intento encuentra el destino
+    // publicado, no lo reescribe -- mismo inodo, misma fecha -- y sólo escribe el anuncio que faltaba.
+    seedServed(PREVIOUS_RELEASE);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setRenameFileForTest((from, to) => {
+      if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+      renameSync(from, to);
+    });
+
+    const failed = await prepare(app, adminToken);
+    assert.strictEqual(failed.statusCode, 502, failed.body);
+
+    const targetPath = path.join(apkDir, CHANNEL_FILE_NAME);
+    const published = statSync(targetPath);
+
+    // El anuncio sigue siendo el anterior: es lo que hace que lo servido no haya cambiado.
+    const before = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.strictEqual(before.buildNumber, PREVIOUS_RELEASE.buildNumber);
+
+    setRenameFileForTest(null);
+    const retried = await prepare(app, adminToken);
+
+    assert.strictEqual(retried.statusCode, 200, retried.body);
+    const body = JSON.parse(retried.body);
+    assert.strictEqual(body.fileName, CHANNEL_FILE_NAME);
+    assert.strictEqual(body.buildNumber, CHANNEL_RELEASE.buildNumber);
+
+    // El mismo archivo, no uno nuevo con los mismos bytes: ni se borró ni se reescribió.
+    const after = statSync(targetPath);
+    assert.strictEqual(after.ino, published.ino, 'the published binary was replaced by the retry');
+    assert.strictEqual(after.mtimeMs, published.mtimeMs, 'the published binary was rewritten by the retry');
+    assert.deepStrictEqual(readFileSync(targetPath), CHANNEL_RELEASE.apk);
+
+    // Y ahora sí se anuncia y se descarga el build nuevo, con el directorio sin temporales.
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), body);
+    const announced = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
+    assert.strictEqual(announced.version, CHANNEL_RELEASE.version);
+    assert.strictEqual(announced.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
+    assert.deepStrictEqual(stagingLeftovers(), []);
+  });
+
+  it('leaves the announced release exactly as it was when the same build is prepared twice and the sidecar fails', async () => {
+    // Preparar el mismo release otra vez: el nombre del preparado es el mismo y ya lleva estos bytes, así que el
+    // segundo intento no escribe el binario. Si el anuncio falla, el par que la primera preparación dejó servido queda
+    // nombre por nombre y byte por byte: el segundo intento no tiene nada que publicar y no toca lo publicado.
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
 
     const first = await prepare(app, adminToken);
@@ -483,11 +631,11 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(downloadedAfter.rawPayload, downloadedBefore);
   });
 
-  it('leaves the served binary, the announcement and the download alone when another binary of the same build is prepared and the sidecar fails', async () => {
+  it('keeps the served announcement and download when another binary of the same build fails to announce', async () => {
     // Dos APK **válidos** que declaran el mismo build. El nombre lleva el hash del contenido, así que el que llega del
-    // canal escribe un archivo distinto y no toca el que los teléfonos están bajando; si el sidecar no entra, el
-    // directorio, el anuncio y la descarga tienen que quedar idénticos al estado inicial. La limpieza sí borra el
-    // binario que este intento creó: dejarlo sería un archivo huérfano en el directorio servido.
+    // canal escribe un archivo distinto y no toca el que los teléfonos están bajando; si el anuncio no entra, el
+    // anuncio y la descarga quedan idénticos al estado inicial. El binario nuevo sí queda: publicar es irreversible, y
+    // borrarlo sería retirar un archivo que otra preparación puede estar anunciando en este mismo instante.
     const servedApk = withArchiveComment(CHANNEL_RELEASE.apk, 'otro binario que declara el build 8021');
     assert.notDeepStrictEqual(servedApk, CHANNEL_RELEASE.apk, 'the two binaries have to differ');
     assert.strictEqual(
@@ -522,12 +670,11 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(response.statusCode, 502);
     assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
 
-    // Directorio: los mismos nombres y los mismos bytes, sin el binario que este intento escribió.
-    assert.deepStrictEqual(entries(), [...before.keys()].sort());
-    for (const [name, bytes] of before) {
-      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
-    }
-    assert.ok(!existsSync(path.join(apkDir, CHANNEL_FILE_NAME)), 'the binary this attempt wrote stayed behind');
+    // Directorio: el binario nuevo quedó publicado y sin anunciar, y el binario servido sigue con sus bytes.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), servedApk);
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), served.sidecar);
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME, served.fileName].sort());
 
     // Anuncio: el mismo de antes, todavía nombrando el binario que se sigue sirviendo.
     const announcedAfter = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
@@ -588,8 +735,10 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const body = JSON.parse(response.body);
     assert.strictEqual(body.code, 'APK_WRITE_FAILED');
 
-    // Cada `.part` que ya estaba sigue con sus bytes, y la frase no lo nombra: este intento no lo escribió.
-    assert.deepStrictEqual(entries(), [...foreignBytes.keys()].sort());
+    // Cada `.part` que ya estaba sigue con sus bytes, y la frase no lo nombra: este intento no lo escribió. Lo único
+    // que el intento agregó es el binario que publicó antes de que el anuncio fallara.
+    assert.deepStrictEqual(entries(), [...foreignBytes.keys(), CHANNEL_FILE_NAME].sort());
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
     for (const [name, bytes] of foreignBytes) {
       assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} was overwritten`);
       assert.ok(
@@ -706,9 +855,9 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(stagingLeftovers(), []);
   });
 
-  it('removes the directory this attempt created when the preparation fails', async () => {
-    // El directorio puede no existir: preparar es lo que lo crea. Si el intento falla no puede dejar una carpeta nueva a
-    // medio usar entre los binarios servidos, y la limpieza sólo puede quitarla si quedó vacía.
+  it('keeps the binary this attempt published when the directory it created cannot be removed', async () => {
+    // El directorio puede no existir: preparar es lo que lo crea. Un fallo ya no lo puede quitar si el binario llegó a
+    // publicarse -- el archivo está adentro y no se borra --, así que el rechazo lo nombra en vez de dejarlo callado.
     const missingDir = path.join(apkDir, 'apk-que-no-existia');
     setApkDirectoryForTest(missingDir);
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
@@ -722,8 +871,20 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const response = await prepare(app, adminToken);
 
     assert.strictEqual(response.statusCode, 502);
-    assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
-    assert.ok(!existsSync(missingDir), 'the directory this attempt created stayed behind');
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+
+    // El binario quedó en el directorio que este intento creó, y ni él ni el directorio se retiran.
+    assert.deepStrictEqual(readFileSync(path.join(missingDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
+    assert.ok(existsSync(missingDir), 'the directory holding the published binary was removed');
+    assert.ok(
+      body.message.includes(path.basename(missingDir)),
+      `the sentence does not name the directory that stayed behind: ${body.message}`,
+    );
+    assert.ok(
+      !existsSync(path.join(missingDir, PREPARED_RELEASE_FILENAME)),
+      'an announcement was written although the binary could not be announced',
+    );
   });
 
   it('names the directory this attempt created when it could not remove it', async () => {
@@ -1023,10 +1184,10 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(entries(), []);
   });
   it('refuses with APK_PREPARE_BUSY and touches nothing while another preparation holds the lock', async () => {
-    // Dos preparaciones del mismo binario sobre el mismo directorio: la primera crea el destino, la segunda ve esos
-    // mismos bytes, no reescribe y publica **su** sidecar; la primera falla al publicar el suyo y, como el destino lo
-    // creó ella, lo borra. El sidecar de la segunda queda apuntando a un APK que ya no está. El cerrojo las ordena, y
-    // la segunda no empieza: ni mira el canal, ni escribe, ni libera el cerrojo ajeno.
+    // Dos preparaciones del mismo binario sobre el mismo directorio hacían trabajo doble: la primera publicaba el
+    // destino y la segunda encontraba esos mismos bytes. El cerrojo las ordena para que la segunda ni mire el canal, y
+    // sigue sirviendo para eso y para contestar BUSY -- la corrección del intercalado ya no depende de él: ningún
+    // proceso borra un binario publicado, así que una segunda preparación no puede retirar el archivo de la primera.
     const served = seedServed(PREVIOUS_RELEASE);
     const requested: string[] = [];
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { requested }));

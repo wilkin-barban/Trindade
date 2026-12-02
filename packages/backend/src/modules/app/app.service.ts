@@ -93,9 +93,14 @@ export const PREPARED_RELEASE_FILENAME = 'prepared-release.json';
  * El cerrojo que serializa las preparaciones en el directorio servido.
  *
  * Nombre fijo y oculto en el mismo directorio donde se escribe, porque lo que hay que ordenar es el directorio: dos
- * preparaciones del mismo binario -- dos pestañas, dos procesos, dos administradores -- entraban juntas, una publicaba
- * su sidecar y la otra fallaba y borraba el destino que la primera estaba anunciando. El cerrojo las ordena antes de
- * escribir, así que la segunda no toca nada.
+ * preparaciones del mismo binario -- dos pestañas, dos procesos, dos administradores -- hacían trabajo doble y se
+ * pisaban el anuncio. El cerrojo las ordena antes de escribir, así que la segunda contesta `APK_PREPARE_BUSY` y no toca
+ * nada.
+ *
+ * No es de lo que depende la corrección. Un cerrojo se puede vencer -- una preparación que tarda más de dos minutos se
+ * toma por abandonada --, y el intercalado que importaba no lo arregla el cerrojo sino la regla de publicación: un
+ * binario publicado no se borra en ningún camino de error, así que ningún proceso puede retirar el archivo que otro
+ * está anunciando. El cerrojo sólo evita el trabajo doble y contesta BUSY.
  */
 export const PREPARE_LOCK_FILENAME = '.trindade-apk.prepare.lock';
 
@@ -117,8 +122,9 @@ export function setLocalApkPathForTest(next: string | null): void {
  * The rename the commit is made of.
  *
  * It is a seam for one reason: the guarantee is that a failure at the *sidecar* rename leaves the previous release
- * served, and that failure cannot be produced with permissions -- the two files share a directory. A test replaces
- * this to fail exactly there; production always renames.
+ * served -- the binary that was published stays on disk, unannounced, and the announcement keeps naming the file it
+ * already named --, and that failure cannot be produced with permissions because the two files share a directory. A
+ * test replaces this to fail exactly there; production always renames.
  */
 let renameFile: (from: string, to: string) => void = renameSync;
 
@@ -133,6 +139,10 @@ export function setRenameFileForTest(next: ((from: string, to: string) => void) 
  * the cleanup cannot remove it, and that failure cannot be produced with permissions -- the directory has to stay
  * writable for the writes that come before it. A test replaces this to fail exactly at the cleanup; production always
  * unlinks.
+ *
+ * The cleanup only ever removes names this attempt created: the two staging files and its own lock. A published binary
+ * is never on that list, because publishing is irreversible here -- another preparation may already be announcing the
+ * very file this attempt would remove.
  */
 let unlinkFile: (filePath: string) => void = unlinkSync;
 
@@ -627,8 +637,13 @@ function leftoversSentence(residues: string[], directory: string | null): string
     );
   }
   if (directory) {
+    // El `cuándo` depende de qué quedó adentro: con residuos nombrados arriba se espera a sacarlos; sin residuos, lo
+    // que la mantiene con vida es el binario que este mismo rechazo nombró, y la frase no puede remitir a una lista
+    // que no está.
+    const when =
+      residues.length > 0 ? 'once the files above are gone' : 'once the binary above is gone';
     sentences.push(
-      `The directory ${directory} was created by this preparation and could not be removed: it stayed behind, and it has to be removed by hand once the files above are gone.`,
+      `The directory ${directory} was created by this preparation and could not be removed: it stayed behind, and it has to be removed by hand ${when}.`,
     );
   }
   return sentences.length > 0 ? ` ${sentences.join(' ')}` : '';
@@ -650,6 +665,27 @@ function writeFailedMessage(
   const base = `The ${fileName} could not be written to the APK directory (${cause}), so nothing was replaced.`;
   const leftovers = leftoversSentence(residues, directory);
   return leftovers ? `${base}${leftovers}` : `${base} Check the permissions of that directory.`;
+}
+
+/**
+ * La frase del fallo del anuncio, con el binario ya publicado.
+ *
+ * Es el reverso de la regla de siempre y hay que leerla como tal: publicar es irreversible, así que el archivo quedó en
+ * el directorio y **no** se anunció. Se dice con esas palabras porque el operario tiene que saber tres cosas: lo que se
+ * sirve no cambió, el binario está, y puede reintentar -- el nombre ya lleva esos bytes, así que el reintento sólo
+ * escribe el anuncio.
+ *
+ * Y se dice también lo que se pierde: un fallo puede dejar un huérfano en la carpeta servida. Es basura acotada -- un
+ * archivo por versión, build y hash, y sólo el de un intento que falló en el último paso -- y es preferible a anunciar
+ * algo ausente o a borrar un archivo que otra preparación puede estar anunciando en este mismo instante.
+ */
+function sidecarFailedMessage(
+  fileName: string,
+  cause: string,
+  residues: string[],
+  directory: string | null,
+): string {
+  return `The ${fileName} is on disk, but its announcement could not be written (${cause}), so it was not announced: the version this server serves did not change, and /latest-release and /download-apk still answer the release that was already announced and served. The binary is not removed -- publishing it is irreversible here, because another preparation may already be announcing this same file -- so it stays in the APK directory as an orphan next to the ones served. Try again: the name already carries these bytes, so a retry only has to write the announcement. If the announcement never gets written, ${fileName} is left behind and has to be removed by hand.${leftoversSentence(residues, directory)}`;
 }
 
 /**
@@ -916,17 +952,28 @@ function releasePrepareLock(lock: PrepareLock): string | null {
  *
  * The order is the guarantee. Nothing touches the disk until the release has been read, the three assets are present,
  * `build.json` describes a version this server can store, and the bytes have passed both digests and the build number.
- * Then they land in a staging file whose name belongs to this attempt and the rename is what makes them the served
- * release, so every failure path leaves the binary and the sidecar that describe the current release exactly as they
- * were -- and a staging file another run left behind is never touched.
+ * Then they land in a staging file whose name belongs to this attempt, the binary is published with a link that does
+ * not replace what is there, and the rename of the sidecar is what announces it -- so every failure path leaves the
+ * announcement that describes the current release exactly as it was, and a staging file another run left behind is
+ * never touched.
+ *
+ * Publicar es irreversible y el anuncio es lo que cambia. Un binario publicado no se borra en ningún camino de error:
+ * puede ser el que el sidecar de otra preparación está anunciando en este mismo instante, y borrarlo sería retirar de
+ * debajo de los teléfonos un archivo que otro proceso ya dio por servido. Si el anuncio no entra, el archivo queda en
+ * el directorio y no se anuncia -- lo servido sigue siendo lo anterior, porque las dos rutas resuelven por el sidecar
+ * --, y el rechazo lo dice. Reintentar converge: el nombre ya lleva el hash de esos bytes, así que el destino está y
+ * sólo falta el anuncio. Lo que se pierde es basura acotada: un huérfano por versión, build y hash, y sólo del intento
+ * que falló en el último paso.
  *
  * Two hashes are verified and not one: the `.sha256` asset and the `sha256` inside `build.json` both have to describe
  * the file that arrived. And `versionCode` is read from the downloaded binary, then compared with the `buildNumber`
  * that `build.json` announces: the file is what a phone installs and compares, so announcing a build the APK does not
  * carry would leave every phone waiting for an update that does not exist.
  *
- * El directorio se serializa con un cerrojo: dos preparaciones del mismo binario a la vez se pisaban el anuncio, y la
- * que fallaba borraba el destino que la otra ya estaba anunciando. Desde acá la segunda no empieza.
+ * El directorio se serializa con un cerrojo: dos preparaciones del mismo binario a la vez hacían trabajo doble. Desde
+ * acá la segunda no empieza y contesta `APK_PREPARE_BUSY`. La corrección del intercalado no depende de él -- un cerrojo
+ * puede vencer, y lo que impide que una preparación borre el archivo de otra es que publicar sea irreversible --, así
+ * que el cerrojo se queda por lo que sí resuelve: el trabajo doble y una respuesta clara.
  */
 export async function prepareApk(): Promise<PrepareApkOutcome> {
   const acquired = acquirePrepareLock();
@@ -1111,7 +1158,13 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
 
   let partPath: string | null = null;
   let sidecarPartPath: string | null = null;
-  let targetCreated = false;
+  /**
+   * El binario ya está en el directorio con los bytes que su nombre anuncia -- lo haya publicado este intento o no.
+   *
+   * Es lo único que separa un fallo «no se reemplazó nada» de un fallo «el archivo quedó y no se anunció», y es lo
+   * que impide que la limpieza toque un binario publicado.
+   */
+  let binaryInPlace = false;
 
   try {
     // Un destino que ya existe puede ser este mismo binario -- el nombre lleva el hash entero, así que compartir nombre
@@ -1123,6 +1176,7 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
         return prepareFailed('APK_TARGET_BUSY', targetBusyMessage(fileName));
       }
       // Mismo contenido: el binario ya está publicado y no hay nada que escribir. Falta sólo el sidecar.
+      binaryInPlace = true;
     } else {
       // Los dos archivos se completan bajo un nombre de staging que nadie más usa antes de que ninguno sea visible.
       partPath = writeStaging(targetPath, bytes);
@@ -1136,13 +1190,14 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       // los mismos bytes.
       try {
         linkFile(partPath, targetPath);
-        targetCreated = true;
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== 'EEXIST') throw err;
         // Si sus bytes son los de su nombre, ya está publicado y el sidecar es lo único que falta; si no, es ajeno.
         if (sha256Of(readFileSync(targetPath)) !== actual) throw new TargetBusy(fileName);
       }
+      // Publicado: desde acá el binario no vuelve atrás, ni con este intento ni con su limpieza.
+      binaryInPlace = true;
       unlinkFile(partPath);
     }
 
@@ -1156,14 +1211,11 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       if (kept) residues.push(kept);
     };
 
+    // Se borra sólo lo que este intento creó con un nombre suyo: sus dos staging. **Nunca el destino**: publicar es
+    // irreversible y un binario publicado puede ser el que el sidecar de otra preparación esté anunciando en este
+    // mismo instante. Borrarlo sería retirar de debajo de los teléfonos el archivo que otro proceso ya dio por servido.
     cleanUp(partPath);
     cleanUp(sidecarPartPath);
-    // Un residuo que el sistema de archivos no deja borrar se informa, no se puede evitar: el directorio no puede quedar
-    // idéntico y la frase nombra lo que quedó -- eso es lo máximo que se puede prometer.
-    // Si el sidecar no entró, el binario nuevo queda huérfano y -- peor -- el sidecar anterior nombraría el build viejo
-    // con bytes nuevos. Se borra **el que este intento creó**: si el destino ya estaba, es el mismo binario que se está
-    // sirviendo y borrarlo dejaría el sidecar anterior nombrando un archivo inexistente.
-    if (targetCreated) cleanUp(targetPath);
 
     // El cerrojo se suelta antes de intentar quitar el directorio -- adentro está el archivo que lo toma --, y si no se
     // puede soltar su nombre viaja con el rechazo: bloquea la próxima preparación hasta que expire.
@@ -1171,7 +1223,7 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
     if (lockKept) residues.push(lockKept);
 
     // El directorio se quita sólo si lo creó este intento y quedó vacío: `rmdir` falla con `ENOTEMPTY` cuando todavía
-    // hay algo adentro, y un directorio que ya estaba no se toca nunca.
+    // hay algo adentro -- el binario publicado, por ejemplo --, y un directorio que ya estaba no se toca nunca.
     let directoryKept: string | null = null;
     if (directoryCreated && existsSync(apkDirectory)) {
       try {
@@ -1185,6 +1237,15 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
       return prepareFailed(
         'APK_TARGET_BUSY',
         `${targetBusyMessage(fileName)}${leftoversSentence(residues, directoryKept)}`,
+      );
+    }
+
+    // El binario quedó publicado y el anuncio no entró: eso es lo que hay que decir, sea cual sea el paso del sidecar
+    // que falló -- escribirlo o commitearlo. Y no se toca el binario.
+    if (binaryInPlace) {
+      return prepareFailed(
+        'APK_WRITE_FAILED',
+        sidecarFailedMessage(fileName, describe(err), residues, directoryKept),
       );
     }
 
