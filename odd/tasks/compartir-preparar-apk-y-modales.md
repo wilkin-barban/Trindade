@@ -102,6 +102,9 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
   únicamente al pulsar «Enviar por WhatsApp». El botón de preparar el APK no toca cuentas. Commit.
 - T5 · R6 · Android: la misma regla, junto con el resto de la paridad (R2-R5). El código se cambia ahora; el
   binario sale en la próxima build, junto con el resto de los cambios de Android.
+- T6 · R1 · Android: el botón del APK prepara en vez de descargar, con los rechazos del servidor traducidos en
+  `strings.xml` y `values-es` — empezando por `APK_RELEASE_NOT_NEWER`, que hoy llegaría en inglés. Primera tajada de
+  T3; el binario sale en la próxima build.
 
 ## Diseño de T2 · preparar el APK
 
@@ -145,4 +148,7 @@ verlos fallar hoy.
   preguntar por el botón suelto: quitarlo, «sólo WhatsApp crea».
 - L2 (usuario): «eso es en ambas aplicaciones». La regla R6 no es sólo de la web: Android también deja de tener un
   botón que cree cuentas por su cuenta, y «Copiar mensagem» desaparece allí también.
+- L3 (usuario): «¿Remediaste esto también en Android?». Android no tiene el botón de preparar: sigue descargando el
+  archivo, así que el rechazo del servidor y su idioma no existen ahí todavía. Se implementa como T6, con las frases
+  en `strings.xml`, para que no herede el mensaje en inglés cuando llegue.
 
