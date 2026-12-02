@@ -99,6 +99,23 @@ definición, **preparar no comparte nada**; el mensaje se comparte con el botón
   modal. Tests y despliegue. Commit.
 - T3 · R1-R5 · Android: la misma paridad, incluido el QR que hoy no existe. Para la build futura.
 
+## Diseño de T2 · preparar el APK
+
+- **Endpoint**: `POST /api/app/prepare-apk`, sólo Administrador. Consulta `releases/latest` de GitHub, exige el asset
+  `trindade-<version>.apk` **y** su sidecar `.sha256` —sin checksum no hay preparación: no se puede verificar lo que se
+  baja—, descarga a un temporal y compara el hash.
+- **número de build**: se lee del propio APK (`versionCode`), no del tag ni de una constante. Si no se puede leer, la
+  preparación se rechaza con una frase accionable: anunciar un build equivocado dejaría teléfonos sin actualizar.
+- **Dónde queda**: el binario se escribe como `trindade-<version>.apk` junto a los demás y un sidecar
+  `prepared-release.json` guarda `{version, buildNumber, fileName, sha256, size, preparedAt}`.
+  `/api/app/latest-release` y `/api/app/download-apk` resuelven **primero** por ese sidecar y caen a las constantes
+  actuales cuando no existe, así el despliegue de siempre sigue funcionando.
+- **Atomicidad**: se descarga a `.part`, se verifica, y sólo entonces se renombra. Un fallo en cualquier paso deja el
+  binario y el sidecar anteriores intactos.
+- **Web**: el botón «Compartilhar arquivo APK» deja de descargar; llama al endpoint y muestra en modal la versión, el
+  tamaño y el hash preparados, o la causa del fallo. El mensaje con credenciales se sigue compartiendo con el botón de
+  WhatsApp, que ya existe.
+
 ## Orden propuesto
 
 1. R2 y R4 (web): dos cambios chicos, sin backend, quitan dos defectos de uso.
