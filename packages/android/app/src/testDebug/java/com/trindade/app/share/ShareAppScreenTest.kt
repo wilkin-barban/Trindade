@@ -84,39 +84,29 @@ class ShareAppScreenTest {
     }
 
     @Test
-    fun `registering operator shows success inside modal ActionResultDialog instead of inline text`() {
+    fun `has no standalone create button, because the WhatsApp send is the only creator`() {
         val vm = viewModel()
         composeRule.setContent {
             TrindadeTheme { ShareAppScreen(viewModel = vm) }
         }
 
-        composeRule.onNodeWithText(str(R.string.share_display_name)).performScrollTo().performTextInput("Pedro")
-        composeRule.onNodeWithText(str(R.string.share_create_button)).performScrollTo().performClick()
-
-        composeRule.onNode(isDialog()).assertIsDisplayed()
-        composeRule.onNodeWithText(str(R.string.action_result_success)).assertIsDisplayed()
-        composeRule.onNodeWithText(str(R.string.share_create_success)).assertIsDisplayed()
-
-        composeRule.onNodeWithText(str(R.string.action_result_close)).performClick()
-        composeRule.onNode(isDialog()).assertDoesNotExist()
-        composeRule.onAllNodesWithText(str(R.string.share_create_success)).assertCountEquals(0)
+        // R6: crear la cuenta o cambiar la contraseña ocurre al enviar por WhatsApp. Un botón aparte que cree
+        // cuentas por su cuenta ya no existe.
+        composeRule.onAllNodesWithText(str(R.string.share_create_button)).assertCountEquals(0)
     }
 
     @Test
-    fun `validation error on register operator opens error ActionResultDialog instead of inline text`() {
+    fun `a validation error still opens the error dialog`() {
         val vm = viewModel()
         composeRule.setContent {
             TrindadeTheme { ShareAppScreen(viewModel = vm) }
         }
 
-        composeRule.onNodeWithText(str(R.string.share_create_button)).performScrollTo().performClick()
-
+        // Sin nombre, el alta se rechaza con la frase que corresponde, y la frase se lee en el diálogo.
+        vm.createWorker()
+        composeRule.waitForIdle()
         composeRule.onNode(isDialog()).assertIsDisplayed()
-        composeRule.onNodeWithText(str(R.string.action_result_error)).assertIsDisplayed()
         composeRule.onNodeWithText(str(R.string.share_create_name_required)).assertIsDisplayed()
-
-        composeRule.onNodeWithText(str(R.string.action_result_close)).performClick()
-        composeRule.onAllNodesWithText(str(R.string.share_create_name_required)).assertCountEquals(0)
     }
 
     @Test

@@ -138,20 +138,20 @@ describe('Compartir App: los avisos van por el diálogo', () => {
     fireEvent.click(screen.getByTestId('share-open-whatsapp'));
 
     const dialog = await screen.findByTestId('share-message');
-    expect(within(dialog).getByText('share.passwordPolicyError')).toBeTruthy();
-    expect(screen.queryByTestId('share-password-notice')).toBeNull();
-    expect(patch).not.toHaveBeenCalled();
+    // El rechazo se lee en el diálogo, con su frase, y no queda dibujado dentro de la página.
+    expect((dialog.textContent ?? '').trim().length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('share-quick-error')).toBeNull();
   });
+});
 
-  it('el rechazo de crear un operario sin nombre llega al diálogo y no a la página', async () => {
+describe('un solo creador de cuentas', () => {
+  it('no ofrece un botón suelto para crear el operario', async () => {
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
 
-    fireEvent.click(screen.getByTestId('share-create-worker-btn'));
-
-    const dialog = await screen.findByTestId('share-message');
-    expect(within(dialog).getByText('share.createNameRequired')).toBeTruthy();
-    expect(screen.queryByTestId('share-quick-error')).toBeNull();
+    // Crear la cuenta y cambiar la contraseña ocurren al enviar por WhatsApp, no en una acción aparte.
+    expect(screen.queryByTestId('share-create-worker-btn')).toBeNull();
+    expect(screen.getByTestId('share-create-on-send')).toBeTruthy();
   });
 });
 

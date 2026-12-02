@@ -254,23 +254,6 @@ fun ShareAppScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Button(
-                            onClick = { viewModel.createWorker() },
-                            enabled = !state.creating,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            if (state.creating) {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.share_create_button),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        }
                     } else {
                         // User selection
                         Text(stringResource(R.string.share_select_user), style = MaterialTheme.typography.bodySmall)

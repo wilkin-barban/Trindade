@@ -31,16 +31,20 @@ describe('share screen quick worker creation', () => {
     assert.ok(page.includes('deriveUsername'));
   });
 
-  it('provides an explicit + Cadastrar Operário button and green success feedback', () => {
-    assert.ok(page.includes('data-testid="share-create-worker-btn"'));
-    assert.ok(page.includes('data-testid="share-create-success"'));
-    assert.ok(page.includes('handleCreateWorker'));
+  it('no longer offers a standalone create button, and says where the account comes from', () => {
+    // R6: crear la cuenta y cambiar la contraseña ocurren al enviar por WhatsApp, no en una acción aparte.
+    assert.equal(page.includes('data-testid="share-create-worker-btn"'), false);
+    assert.ok(page.includes('data-testid="share-create-on-send"'));
+    assert.ok(page.includes('share.createOnSend'));
   });
 
-  it('prevents WhatsApp and Copy from creating accounts implicitly, requiring prior registration', () => {
-    // Sending and copying do not create accounts on their own anymore (S12).
-    assert.equal(page.includes('if (!(await ensureWorkerCreated())) return;'), false);
-    assert.ok(page.includes('share.createRequiredBeforeSend'));
+  it('creates the account from the WhatsApp send, and only from there', () => {
+    // La regla anterior pedía registrar antes de enviar; el usuario la invirtió: el botón de WhatsApp es el
+    // único que da de alta al operario o actualiza su contraseña.
+    assert.ok(page.includes('checkWorkerCreatedBeforeAction'), 'the send must still create the account');
+    const prepare = page.slice(page.indexOf('const handlePrepareApk'), page.indexOf('\n  return ('));
+    assert.equal(prepare.includes('checkWorkerCreatedBeforeAction'), false, 'preparing must not create accounts');
+    assert.equal(prepare.includes('ensurePasswordSaved'), false, 'preparing must not reset passwords');
   });
 
   it('handles login taken, network error and server rejection with distinct messages', () => {

@@ -748,31 +748,13 @@ export function ShareAppPage() {
                           />
                         </div>
                       </div>
+                      <p className="text-[11px] text-gray-500" data-testid="share-create-on-send">
+                        {t('share.createOnSend', 'A conta é criada ao enviar por WhatsApp: é o mesmo botão que cadastra o operário ou atualiza a senha.')}
+                      </p>
                       <p className="text-[11px] text-gray-500">
                         {t('share.quickPasswordHint', 'A senha é gerada com o usuário e enviada junto com as instruções.')}
                       </p>
 
-                      <div className="pt-1">
-                        <Button
-                          type="button"
-                          onClick={() => void handleCreateWorker()}
-                          disabled={creating || (Boolean(createdUsername) && createdUsername === quickLogin.trim().toLowerCase())}
-                          className="w-full sm:w-auto min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-semibold"
-                          data-testid="share-create-worker-btn"
-                        >
-                          {creating ? (
-                            <>
-                              <LoadingSpinner className="h-4 w-4 mr-2" />
-                              {t('share.creatingWorker', 'Criando operário...')}
-                            </>
-                          ) : (
-                            <>
-                              <UserPlus className="h-4 w-4 mr-2" />
-                              {t('share.createWorkerAction', '+ Cadastrar Operário')}
-                            </>
-                          )}
-                        </Button>
-                      </div>
 
                       {createdUsername === quickLogin.trim().toLowerCase() && (
                         <div
