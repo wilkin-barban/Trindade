@@ -1155,7 +1155,7 @@
     "apkPreparedBuild": "Build",
     "apkPreparedSize": "Tamaño",
     "apkPreparedChecksum": "SHA-256",
-    "apkPreparedDesc": "El archivo ya está en el enlace de descarga. Abre WhatsApp y envía el APK al operario.",
+    "apkPreparedDesc": "El archivo ya está en el enlace de descarga: los teléfonos ven esta versión al abrir la aplicación. No hay que enviar nada a mano.",
     "apkPrepareUnreachable": "No se pudo consultar la última versión en GitHub. Verifica la conexión del servidor y vuelve a intentarlo; no se reemplazó nada.",
     "apkPrepareAssetMissing": "La release no publica el APK o su archivo .sha256. Corrige la publicación y vuelve a intentarlo; no se reemplazó nada.",
     "apkPrepareChecksumMissing": "El archivo .sha256 de la release no trae el hash. Sin él no se puede verificar la descarga, y no se reemplazó nada.",
