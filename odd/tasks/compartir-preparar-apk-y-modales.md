@@ -1,0 +1,102 @@
+# Compartir App: preparar el APK, QR sin operario y modales
+
+Informe de sólo lectura sobre `main` en `90265812`. No se cambió código. Web para ahora; Android queda para una
+build futura, con las mismas reglas.
+
+## Lo que se verificó
+
+### H1 — «Compartilhar arquivo APK» hoy descarga, no prepara (confirmado)
+
+`ShareAppPage.tsx:444-497` `handleShareApk`: hace `fetch('/api/app/download-apk')`, arma un `File` y lo comparte con
+`navigator.share({files})`; si no puede, dispara una descarga del navegador y muestra `downloadedNotice`
+(`:863-870`).
+
+En Android igual: `ShareAppViewModel.kt:406-411` llama `apkSharer.share(...)` y `ApkSharer.kt:45-48` descarga el
+archivo a la caché para compartirlo.
+
+El backend **no tiene ningún endpoint que prepare el binario**: `app.routes.ts` sólo expone `GET /latest-release` y
+`GET /download-apk`. El código que consulta la última release de GitHub ya existe
+(`app.service.ts:90-166`, `api.github.com/repos/.../releases/latest`), pero se usa para **anunciar** la versión que
+ya está en disco, no para traerla.
+
+### H2 — El QR exige un operario (confirmado, y con una causa concreta)
+
+`ShareAppPage.tsx:297-312`: el efecto del QR sale sin dibujar nada y limpia `qrDataUrl` cuando
+`passwordPending || passwordUnusable || (isAdmin && includeCredentials && credentialMode === 'create' && createdUsername !== quickLogin.trim().toLowerCase())`.
+
+Ese último término es el que muerde: en modo «crear», mientras el usuario escrito no coincida con el que se va a crear,
+el QR queda vacío. El destino del QR —`waLink || (platform === 'android' ? release.apkUrl : release.webUrl)`
+(`:305`)— **no depende de ninguna credencial**: el código de descarga no tiene por qué esperar a un trabajador.
+
+### H3 — «Copiar mensagem» sigue existiendo (confirmado)
+
+Web: `ShareAppPage.tsx:948` botón con `share.copyMessage`. Android: `ShareAppScreen.kt:353-358`,
+`OutlinedButton` que copia `viewModel.message()` al portapapeles.
+
+### H4 — Web y Android **no** coinciden en el botón de WhatsApp (corrección a lo informado)
+
+- **Android** deshabilita el botón cuando no hay número: `enabled = viewModel.whatsappLink() != null …`
+  (`ShareAppScreen.kt:383`), y si el enlace no se puede abrir muestra un aviso.
+- **Web** sólo lo deshabilita mientras crea el operario (`disabled={creating}`, `:910`). Sin número,
+  `handleOpenWhatsApp` hace `if (!waLink) return;` (`:407`): **el botón se puede pulsar y no pasa nada**, sin mensaje.
+
+Lo que el usuario pide («es correcto que el botón esté deshabilitado si no se proporciona un número») ya es el
+comportamiento de Android y **falta en la web**.
+
+### H5 — Los modales de éxito/error: web no los tiene, Android sí (corrección parcial)
+
+- **Web**: los avisos del módulo son bloques dibujados dentro de la página —`{createError && …}` (`:744`),
+  `{!savingPassword && passwordNotice && …}` (`:827`), `{downloadedNotice && …}` (`:863`)—. El componente
+  `MessageDialog` existe y lo usan Masas, Salida y Estoque, pero **no** este módulo.
+- **Android**: sí hay modal de feedback (`ShareAppScreen.kt:395-420`, `modalFeedback`), armado desde
+  `state.actionFeedback` y de los fallos de la descarga del APK.
+
+O sea: la premisa «no existen ventanas modales» es cierta **sólo en la web**; en Android existen y están conectadas.
+
+## Cómo remediarlo
+
+### R1 · Preparar el APK en vez de descargarlo
+
+- **Backend**: nuevo `POST /api/app/prepare-apk`, sólo Administrador. Consulta `releases/latest` de GitHub (reusa
+  `app.service.ts:90-166`), descarga el asset a la ruta servida y responde `{version, buildNumber, size, sha256, storedAt}`.
+  Rechaza con una frase accionable si GitHub no contesta o el asset no existe. Nunca borra el binario servido antes de
+  tener el nuevo en disco.
+- **Web**: el botón «Compartilhar arquivo APK» pasa a llamar ese endpoint y muestra el resultado en modal (éxito con
+  versión y tamaño; error con causa). La descarga y el QR quedan como el camino del teléfono.
+- **Android** (build futura): el botón llama al mismo endpoint; el compartir el archivo deja de existir como acción.
+
+Pregunta de producto pendiente: hoy el botón también manda el mensaje con credenciales junto al archivo. Con la nueva
+definición, **preparar no comparte nada**; el mensaje se comparte con el botón de WhatsApp.
+
+### R2 · El QR no mira credenciales
+
+- **Web**: el efecto del QR depende sólo de `platform`, `release.apkUrl`/`release.webUrl` y, si hay número, `waLink`.
+  Se elimina `passwordPending`, `passwordUnusable` y `createdUsername` de sus dependencias.
+- **Android** (build futura): **no existe QR** en este módulo —hay que agregarlo para la paridad—; mismo destino que la web.
+
+### R3 · Quitar «Copiar mensagem»
+
+- Web: borrar el botón y su clave `share.copyMessage` de `es.json`/`pt-BR.json`.
+- Android (build futura): borrar el `OutlinedButton` de copia y su string.
+
+### R4 · WhatsApp deshabilitado sin número, en la web
+
+- `disabled={creating || !waLink}`, igual que Android, y con el aviso en modal si igual se llega al handler sin enlace.
+- Se mantiene la regla actual: crear el operario o cambiar la contraseña del existente **antes** de abrir WhatsApp.
+
+### R5 · Un solo camino de avisos: modal
+
+- Web: un estado `feedback: { tone: 'ok' | 'error'; title: string; text: string } | null` que abre `MessageDialog`,
+  igual que en Masas y Salida. Migrar `passwordNotice`, `createError` y `downloadedNotice` sin perder ningún mensaje:
+  hoy hay rechazos que sólo se dibujan inline.
+- Android (build futura): mantener el modal existente y hacer que **todos** los avisos del módulo pasen por él.
+
+## Orden propuesto
+
+1. R2 y R4 (web): dos cambios chicos, sin backend, quitan dos defectos de uso.
+2. R3 y R5 (web): limpieza de botón y avisos en modal.
+3. R1 (backend + web): el endpoint de preparación y el botón nuevo.
+4. Paridad Android (R1-R5) en la build futura.
+
+Cada paso con su test: el del QR sin operario y el del botón deshabilitado se pueden escribir **antes** del cambio y
+verlos fallar hoy.
