@@ -36,6 +36,9 @@ enum class ShareApkPrepareError(@StringRes val message: Int) {
     /** The channel exists but does not publish the three files a preparation needs, or its `build.json` is not trusted. */
     CHANNEL_INCOMPLETE(R.string.share_apk_prepare_channel_incomplete),
 
+    /** Another preparation holds the folder: waiting is the answer, not racing it. */
+    PREPARE_BUSY(R.string.share_apk_prepare_busy),
+
     /** The served folder already holds another file under this binary's name: it is not ours to overwrite. */
     TARGET_BUSY(R.string.share_apk_prepare_target_busy),
 
@@ -75,6 +78,7 @@ enum class ShareApkPrepareError(@StringRes val message: Int) {
             "APK_CHANNEL_INCOMPLETE" -> CHANNEL_INCOMPLETE
             "APK_BUILD_DISAGREES" -> BUILD_DISAGREES
             "APK_TARGET_BUSY" -> TARGET_BUSY
+            "APK_PREPARE_BUSY" -> PREPARE_BUSY
             "APK_RELEASE_UNREACHABLE" -> RELEASE_UNREACHABLE
             "APK_ASSET_MISSING" -> ASSET_MISSING
             "APK_CHECKSUM_MISSING" -> CHECKSUM_MISSING

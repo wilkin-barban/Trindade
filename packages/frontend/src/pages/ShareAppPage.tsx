@@ -130,6 +130,11 @@ const APK_PREPARE_ERRORS: Record<string, { key: string; fallback: string }> = {
     key: 'share.apkPrepareVersionUnreadable',
     fallback: 'Não foi possível ler o build (versionCode) do APK baixado. Nada foi substituído; gere o APK de novo e publique.',
   },
+  APK_PREPARE_BUSY: {
+    key: 'share.apkPrepareBusy',
+    fallback:
+      'Outra preparação está em andamento nesta pasta. Espere alguns minutos e tente novamente; nada foi alterado.',
+  },
   APK_TARGET_BUSY: {
     key: 'share.apkPrepareTargetBusy',
     fallback:

@@ -1,14 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   linkSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmdirSync,
   statSync,
   unlinkSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +88,16 @@ const APK_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 
 /** The sidecar that records what the last preparation stored. */
 export const PREPARED_RELEASE_FILENAME = 'prepared-release.json';
+
+/**
+ * El cerrojo que serializa las preparaciones en el directorio servido.
+ *
+ * Nombre fijo y oculto en el mismo directorio donde se escribe, porque lo que hay que ordenar es el directorio: dos
+ * preparaciones del mismo binario -- dos pestañas, dos procesos, dos administradores -- entraban juntas, una publicaba
+ * su sidecar y la otra fallaba y borraba el destino que la primera estaba anunciando. El cerrojo las ordena antes de
+ * escribir, así que la segunda no toca nada.
+ */
+export const PREPARE_LOCK_FILENAME = '.trindade-apk.prepare.lock';
 
 let apkDirectory: string = APK_DIRECTORY;
 
@@ -417,6 +430,8 @@ export type PrepareApkFailureCode =
   // Un archivo con el nombre del binario que se iba a publicar ya está ahí y no lleva los bytes que su nombre anuncia:
   // lo puso alguien, no una preparación, y se rechaza sin tocarlo.
   | 'APK_TARGET_BUSY'
+  // Otra preparación está en curso sobre el mismo directorio: la segunda no empieza, no toca nada y espera.
+  | 'APK_PREPARE_BUSY'
   | 'APK_WRITE_FAILED'
   // Los del feed anterior: la preparación ya no los emite -- el canal los reemplazó por los tres primeros -- pero se
   // conservan porque un cliente que todavía los conoce tiene que poder traducirlos, y el contrato no cambia de forma.
@@ -490,24 +505,97 @@ class TargetBusy extends Error {
 }
 
 /**
+ * La escritura completa sobre el descriptor que ya está abierto.
+ *
+ * `writeSync` puede escribir menos de lo pedido; un archivo a medio escribir es exactamente lo que la limpieza tiene
+ * que poder nombrar, así que se insiste hasta que no quede nada del buffer en la mano.
+ */
+function writeWholeBuffer(fd: number, bytes: Buffer): void {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const written = writeSync(fd, bytes, offset, bytes.length - offset);
+    if (written <= 0) throw new Error(`the write stopped after ${offset} of ${bytes.length} bytes`);
+    offset += written;
+  }
+}
+
+let writeStagedBytes: (fd: number, bytes: Buffer) => void = writeWholeBuffer;
+
+/**
+ * La escritura de la que está hecha el temporal.
+ *
+ * Es un seam por la misma razón que los anteriores: un fallo a mitad de la escritura -- sin espacio, un `EIO`, un
+ * proceso que muere -- deja el temporal creado con bytes incompletos, y ése es justo el caso que la limpieza tiene que
+ * saber resolver. No se puede producir desde afuera. Un caso reemplaza la escritura para fallar exactamente ahí;
+ * producción siempre escribe el buffer entero.
+ */
+export function setWriteStagedBytesForTest(next: ((fd: number, bytes: Buffer) => void) | null): void {
+  writeStagedBytes = next ?? writeWholeBuffer;
+}
+
+/**
+ * La escritura del temporal falló **después** de crear el archivo.
+ *
+ * `writeFileSync` con `wx` puede crear el temporal y fallar a mitad, y entonces la limpieza no conoce su nombre: el
+ * llamador sólo se entera si la función vuelve. Abrir el descriptor primero deja el nombre conocido desde antes de
+ * escribir, así que el archivo se puede borrar -- y si no se puede, `residue` lo nombra para que viaje con el rechazo.
+ */
+class StagingWriteFailed extends Error {
+  constructor(
+    readonly cause: string,
+    readonly residue: string | null,
+  ) {
+    super(`the staging file could not be written: ${cause}`);
+    this.name = 'StagingWriteFailed';
+  }
+}
+
+/**
  * Escribe los bytes en un temporal que este intento crea, nunca en uno que ya exista.
  *
- * `wx` y no el modo por defecto: si el nombre ya existe, la escritura falla en vez de pisar lo que dejó otra corrida.
+ * `wx` y no el modo por defecto: si el nombre ya existe, la apertura falla en vez de pisar lo que dejó otra corrida.
  * Una colisión cuesta otro nombre -- el archivo ajeno no se abre ni se borra -- y cuando no queda ninguno libre se
  * rechaza nombrando el que ocupó el lugar: un temporal suelto en el directorio servido es algo que el operario tiene
  * que poder encontrar.
+ *
+ * El descriptor se escribe y se cierra en un `finally`: un fallo a mitad de la escritura deja un archivo con bytes
+ * incompletos que este intento conoce por nombre, y se lo lleva consigo antes de rechazar.
  */
 function writeStaging(targetPath: string, bytes: Buffer): string {
   let busyName: string | null = null;
   for (let attempt = 0; attempt < STAGING_ATTEMPTS; attempt += 1) {
     const partPath = stagingPathFor(targetPath);
+
+    let fd: number;
     try {
-      writeFileSync(partPath, bytes, { flag: 'wx' });
-      return partPath;
+      fd = openSync(partPath, 'wx');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+        // No llegó a crearse nada: no hay archivo de este intento que borrar.
+        throw new StagingWriteFailed(describe(err), null);
+      }
       busyName = path.basename(partPath);
+      continue;
     }
+
+    let failure: string | null = null;
+    try {
+      writeStagedBytes(fd, bytes);
+      fsyncSync(fd);
+    } catch (err) {
+      failure = describe(err);
+    } finally {
+      try {
+        closeSync(fd);
+      } catch (err) {
+        failure ??= describe(err);
+      }
+    }
+
+    if (failure === null) return partPath;
+
+    // Un temporal a medio escribir no se queda en el directorio servido; si no se puede borrar, su nombre viaja.
+    throw new StagingWriteFailed(failure, removeOrKeep(partPath));
   }
   throw new StagingNameBusy(busyName ?? path.basename(targetPath));
 }
@@ -639,6 +727,185 @@ async function downloadChannelAsset(
   }
 }
 
+/** Cuánto puede quedar tomado el cerrojo antes de considerarlo de una corrida que murió. */
+const PREPARE_LOCK_STALENESS_MS = 2 * 60 * 1000;
+
+/** Cuántas aperturas del cerrojo se intentan cuando el de adelante era viejo y este intento lo retiró. */
+const PREPARE_LOCK_ATTEMPTS = 3;
+
+interface PrepareLock {
+  path: string;
+  /** Lo que este intento escribió adentro: al liberar sólo se borra el cerrojo propio. */
+  token: string;
+  released: boolean;
+}
+
+type AcquirePrepareLock =
+  | { ok: true; lock: PrepareLock; directoryCreated: boolean }
+  | { ok: false; outcome: PrepareApkOutcome };
+
+/** La frase del rechazo por otra preparación en curso: dice qué pasó y qué hacer. */
+function prepareBusyMessage(): string {
+  return `Another preparation is already running in the APK directory (${PREPARE_LOCK_FILENAME} is taken), so this one did not start and nothing was touched. Wait for it to finish and try again: a lock older than two minutes is taken as abandoned, so a preparation that died stops blocking on its own.`;
+}
+
+/** La edad del cerrojo, o `null` cuando ya no está. */
+function lockAgeMs(lockPath: string): number | null {
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Quita el directorio que este intento creó cuando el rechazo no llegó a usarlo.
+ *
+ * Un rechazo no puede dejar una carpeta nueva a medio usar entre los binarios servidos. `rmdir` falla con `ENOTEMPTY`
+ * cuando hay algo adentro -- el cerrojo ajeno, por ejemplo -- y ahí no hay nada que hacer: el directorio no era de este
+ * intento para vaciarlo.
+ */
+function dropCreatedDirectory(directoryCreated: boolean): void {
+  if (!directoryCreated) return;
+  try {
+    rmdirSync(apkDirectory);
+  } catch {
+    // Quedó algo adentro; no se toca.
+  }
+}
+
+/**
+ * Toma el cerrojo del directorio, o contesta por qué no.
+ *
+ * Se reclama antes de escribir, con bandera exclusiva: si el archivo ya existe, alguien más está preparando y este
+ * intento ni empieza -- el directorio queda intacto y el canal no se consulta. Un cerrojo de más de dos minutos es de
+ * una corrida que murió a mitad, así que se retira y se sigue: bloquear para siempre dejaría la preparación
+ * inutilizable hasta que alguien borre un archivo a mano.
+ *
+ * El token va adentro del archivo porque una preparación puede durar más que la ventana de abandono: al liberar sólo se
+ * borra el cerrojo que este intento escribió, nunca el de la corrida que lo reemplazó.
+ */
+function acquirePrepareLock(): AcquirePrepareLock {
+  const directoryExisted = existsSync(apkDirectory);
+  let directoryCreated = false;
+  if (!directoryExisted) {
+    try {
+      directoryCreated = mkdirSync(apkDirectory, { recursive: true }) !== undefined;
+    } catch (err) {
+      return {
+        ok: false,
+        outcome: prepareFailed(
+          'APK_WRITE_FAILED',
+          `The APK directory could not be created (${describe(err)}), so nothing was prepared. Check that the server can write next to the files it serves.`,
+        ),
+      };
+    }
+  }
+
+  const lockPath = path.join(apkDirectory, PREPARE_LOCK_FILENAME);
+  const token = `${process.pid}-${randomBytes(8).toString('hex')}`;
+  let abandoned = false;
+
+  for (let attempt = 0; attempt < PREPARE_LOCK_ATTEMPTS; attempt += 1) {
+    let fd: number;
+    try {
+      fd = openSync(lockPath, 'wx');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+        dropCreatedDirectory(directoryCreated);
+        return {
+          ok: false,
+          outcome: prepareFailed(
+            'APK_WRITE_FAILED',
+            `The preparation lock could not be written to the APK directory (${describe(err)}), so nothing was prepared. Check that the server can create files next to the APK it serves.`,
+          ),
+        };
+      }
+
+      const age = lockAgeMs(lockPath);
+      // Se fue entre la apertura y el `stat`: el próximo intento decide con el cerrojo que encuentre.
+      if (age === null) continue;
+      if (age <= PREPARE_LOCK_STALENESS_MS) {
+        dropCreatedDirectory(directoryCreated);
+        return { ok: false, outcome: prepareFailed('APK_PREPARE_BUSY', prepareBusyMessage()) };
+      }
+
+      // Cerrojo abandonado: se retira y se vuelve a intentar. Si otra corrida se adelantó, el `wx` de arriba lo dice.
+      try {
+        unlinkFile(lockPath);
+      } catch {
+        // Otro proceso lo retiró antes: el reintento resuelve con el cerrojo que haya ahora.
+      }
+      abandoned = true;
+      continue;
+    }
+
+    let failure: string | null = null;
+    try {
+      writeWholeBuffer(fd, Buffer.from(`${token}\n`));
+      fsyncSync(fd);
+    } catch (err) {
+      failure = describe(err);
+    } finally {
+      try {
+        closeSync(fd);
+      } catch (err) {
+        failure ??= describe(err);
+      }
+    }
+
+    if (failure !== null) {
+      // Un cerrojo vacío o a medio escribir no puede quedar tomado: no lleva el token de nadie. Si no se puede borrar,
+      // su nombre viaja con el rechazo, porque bloquea la próxima preparación hasta que expire.
+      const keptLock = removeOrKeep(lockPath);
+      dropCreatedDirectory(directoryCreated);
+      const leftover = keptLock
+        ? ` The lock ${keptLock} stayed behind and has to be removed by hand: until it is older than two minutes it is taken as a preparation in progress.`
+        : '';
+      return {
+        ok: false,
+        outcome: prepareFailed(
+          'APK_WRITE_FAILED',
+          `The preparation lock could not be written to the APK directory (${failure}), so nothing was prepared.${leftover} Check that the server can create files next to the APK it serves.`,
+        ),
+      };
+    }
+
+    if (abandoned) {
+      console.warn(
+        `[app] A preparation lock older than two minutes in ${apkDirectory} was taken as abandoned and replaced by this preparation.`,
+      );
+    }
+
+    return { ok: true, lock: { path: lockPath, token, released: false }, directoryCreated };
+  }
+
+  // Se retiró un cerrojo viejo y, en cada reintento, otra corrida llegó primero: la segunda no pisa a la primera.
+  dropCreatedDirectory(directoryCreated);
+  return { ok: false, outcome: prepareFailed('APK_PREPARE_BUSY', prepareBusyMessage()) };
+}
+
+/**
+ * Suelta el cerrojo que este intento tomó, y devuelve el nombre que quedó cuando no pudo.
+ *
+ * Un cerrojo que no se puede borrar es un residuo como cualquier otro -- bloquea la próxima preparación hasta que
+ * expire --, así que su nombre tiene que poder viajar con el rechazo. El `finally` de la preparación lo vuelve a
+ * llamar sin efecto: la bandera `released` hace que la segunda vez no haya nada que soltar.
+ */
+function releasePrepareLock(lock: PrepareLock): string | null {
+  if (lock.released) return null;
+  lock.released = true;
+
+  try {
+    if (readFileSync(lock.path, 'utf8').trim() !== lock.token) return null;
+  } catch {
+    // Ya no está: no hay nada que soltar, y lo que haya en su lugar no es de este intento.
+    return null;
+  }
+
+  return removeOrKeep(lock.path);
+}
+
 /**
  * Brings the internal channel's release into the directory this server serves from.
  *
@@ -657,8 +924,28 @@ async function downloadChannelAsset(
  * the file that arrived. And `versionCode` is read from the downloaded binary, then compared with the `buildNumber`
  * that `build.json` announces: the file is what a phone installs and compares, so announcing a build the APK does not
  * carry would leave every phone waiting for an update that does not exist.
+ *
+ * El directorio se serializa con un cerrojo: dos preparaciones del mismo binario a la vez se pisaban el anuncio, y la
+ * que fallaba borraba el destino que la otra ya estaba anunciando. Desde acá la segunda no empieza.
  */
 export async function prepareApk(): Promise<PrepareApkOutcome> {
+  const acquired = acquirePrepareLock();
+  if (!acquired.ok) return acquired.outcome;
+
+  try {
+    return await prepareLockedRelease(acquired.lock, acquired.directoryCreated);
+  } finally {
+    const kept = releasePrepareLock(acquired.lock);
+    if (kept) {
+      console.warn(
+        `[app] The preparation lock ${kept} could not be removed: every preparation will find it taken until it is older than two minutes, when it is taken as abandoned.`,
+      );
+    }
+  }
+}
+
+/** La preparación propiamente dicha, con el cerrojo del directorio ya tomado. */
+async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: boolean): Promise<PrepareApkOutcome> {
   const fetcher = testFetcher ?? fetch;
 
   let payload: RawGitHubRelease;
@@ -818,18 +1105,15 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
   const sidecarPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
   const sidecarBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
 
-  // El directorio puede no existir todavía: preparar es lo que lo crea. Se mira antes, porque sólo se puede quitar uno
-  // que creó este intento -- y sólo si quedó vacío --, y nunca uno que ya estaba.
-  const directoryExisted = existsSync(apkDirectory);
-  let directoryCreated = false;
+  // El directorio lo creó el cerrojo cuando no estaba: es el único que puede quitarlo en un rechazo, y sólo si quedó
+  // vacío. Con el cerrojo tomado no hay otra preparación escribiendo acá.
+  const directoryCreated = directoryCreatedByLock;
 
   let partPath: string | null = null;
   let sidecarPartPath: string | null = null;
   let targetCreated = false;
 
   try {
-    directoryCreated = !directoryExisted && mkdirSync(apkDirectory, { recursive: true }) !== undefined;
-
     // Un destino que ya existe puede ser este mismo binario -- el nombre lleva el hash entero, así que compartir nombre
     // exige compartir bytes -- o algo que alguien puso con ese nombre. Se compara antes de escribir nada: lo ajeno no se
     // toca, ni se reemplaza ni se borra.
@@ -881,6 +1165,11 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
     // sirviendo y borrarlo dejaría el sidecar anterior nombrando un archivo inexistente.
     if (targetCreated) cleanUp(targetPath);
 
+    // El cerrojo se suelta antes de intentar quitar el directorio -- adentro está el archivo que lo toma --, y si no se
+    // puede soltar su nombre viaja con el rechazo: bloquea la próxima preparación hasta que expire.
+    const lockKept = releasePrepareLock(lock);
+    if (lockKept) residues.push(lockKept);
+
     // El directorio se quita sólo si lo creó este intento y quedó vacío: `rmdir` falla con `ENOTEMPTY` cuando todavía
     // hay algo adentro, y un directorio que ya estaba no se toca nunca.
     let directoryKept: string | null = null;
@@ -897,6 +1186,12 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
         'APK_TARGET_BUSY',
         `${targetBusyMessage(fileName)}${leftoversSentence(residues, directoryKept)}`,
       );
+    }
+
+    if (err instanceof StagingWriteFailed) {
+      // El temporal a medio escribir lo borró el propio intento; si no pudo, su nombre encabeza los residuos.
+      const staged = err.residue ? [err.residue, ...residues] : residues;
+      return prepareFailed('APK_WRITE_FAILED', writeFailedMessage(fileName, err.cause, staged, directoryKept));
     }
 
     if (err instanceof StagingNameBusy) {

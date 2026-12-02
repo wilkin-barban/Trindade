@@ -1215,7 +1215,8 @@
     "usersError": "Não foi possível carregar os usuários cadastrados.",
     "createOnSend": "A conta é criada ao enviar por WhatsApp: esse botão é o que cadastra o operário ou atualiza a senha.",
     "apkPrepareNotNewer": "A release publicada não é mais nova que o build já servido, então nada foi substituído. Publique um build maior antes de preparar de novo.",
-    "apkPrepareTargetBusy": "A pasta de download já tem um arquivo com o nome deste binário e outro conteúdo, então nada foi substituído. Alguém alterou o arquivo servido: confira a pasta antes de preparar de novo."
+    "apkPrepareTargetBusy": "A pasta de download já tem um arquivo com o nome deste binário e outro conteúdo, então nada foi substituído. Alguém alterou o arquivo servido: confira a pasta antes de preparar de novo.",
+    "apkPrepareBusy": "Outra preparação está em andamento nesta pasta. Espere alguns minutos e tente novamente; nada foi alterado."
   },
   "aeroDevice": {
     "title": "Conexão com o Aero32 ERP indisponível no {{os}}",

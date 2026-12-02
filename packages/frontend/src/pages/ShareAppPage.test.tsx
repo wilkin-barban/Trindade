@@ -184,6 +184,11 @@ describe('los rechazos del canal interno también se leen en el idioma de la pan
         'The internal channel does not publish trindade.apk, so nothing was replaced. Run the build that uploads the three assets and try again.',
     },
     {
+      code: 'APK_PREPARE_BUSY',
+      key: 'share.apkPrepareBusy',
+      serverMessage: 'Another preparation holds the APK folder, so nothing was replaced.',
+    },
+    {
       code: 'APK_TARGET_BUSY',
       key: 'share.apkPrepareTargetBusy',
       serverMessage:

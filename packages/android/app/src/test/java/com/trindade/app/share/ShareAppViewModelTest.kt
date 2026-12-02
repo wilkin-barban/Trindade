@@ -359,6 +359,7 @@ class ShareAppViewModelTest {
             "APK_CHANNEL_INCOMPLETE" to R.string.share_apk_prepare_channel_incomplete,
             "APK_BUILD_DISAGREES" to R.string.share_apk_prepare_build_disagrees,
             "APK_TARGET_BUSY" to R.string.share_apk_prepare_target_busy,
+            "APK_PREPARE_BUSY" to R.string.share_apk_prepare_busy,
         )
 
         sentences.forEach { (code, sentence) ->

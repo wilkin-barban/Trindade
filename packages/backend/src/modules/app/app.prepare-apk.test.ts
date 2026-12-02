@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { buildTestApp, type TestFixtures } from '../../test-helper.js';
 import { readApkVersionCode } from './app.apk-version.js';
 import {
   PREPARED_RELEASE_FILENAME,
+  PREPARE_LOCK_FILENAME,
   TRINDADE_APK_DOWNLOAD_URL,
   resetReleaseCache,
   setApkDirectoryForTest,
@@ -19,6 +20,7 @@ import {
   setUnlinkFileForTest,
   setLinkFileForTest,
   setStagingSuffixForTest,
+  setWriteStagedBytesForTest,
 } from './app.service.js';
 
 const REPOSITORY_APK_DIR = path.resolve(
@@ -187,6 +189,14 @@ function prepare(app: FastifyInstance, token?: string) {
   });
 }
 
+/**
+ * Every directory this file creates, so the run leaves nothing behind.
+ *
+ * `after()` used to remove only the latest one, and each case creates its own: a full run leaked dozens of
+ * directories with their APKs into the system temp, enough to exhaust a quota and fail unrelated suites.
+ */
+const createdApkDirs: string[] = [];
+
 describe('App Routes - POST /api/app/prepare-apk', () => {
   let app: FastifyInstance;
   let closeDatabases: () => void;
@@ -211,6 +221,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     setUnlinkFileForTest(null);
     setLinkFileForTest(null);
     setStagingSuffixForTest(null);
+    setWriteStagedBytesForTest(null);
     resetReleaseCache();
     await app.close();
     closeDatabases();
@@ -224,16 +235,19 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     setUnlinkFileForTest(null);
     setLinkFileForTest(null);
     setStagingSuffixForTest(null);
+    setWriteStagedBytesForTest(null);
     // La preparación escribe al lado del binario servido, así que cada caso tiene su propio directorio: un fallo que
     // haya escrito algo tiene que verse aquí y en ningún lado cerca del repositorio.
     apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-'));
+    createdApkDirs.push(apkDir);
     setApkDirectoryForTest(apkDir);
     // Sin binario empaquetado en juego: estos casos contestan desde el canal o desde el sidecar.
     setLocalApkPathForTest(null);
   });
 
   after(() => {
-    if (apkDir) rmSync(apkDir, { recursive: true, force: true });
+    for (const dir of createdApkDirs) rmSync(dir, { recursive: true, force: true });
+    createdApkDirs.length = 0;
   });
 
   /** Los archivos que un caso dejó, para afirmar «nada se reemplazó» en vez de suponerlo. */
@@ -263,6 +277,10 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
 
   function sidecarPath(): string {
     return path.join(apkDir, PREPARED_RELEASE_FILENAME);
+  }
+
+  function lockPath(): string {
+    return path.join(apkDir, PREPARE_LOCK_FILENAME);
   }
 
   /**
@@ -784,10 +802,12 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const residues = entries().filter((name) => name !== PREPARED_RELEASE_FILENAME);
     assert.ok(residues.length > 0, 'the test needs the cleanup to leave something behind');
     assert.ok(residues.includes(CHANNEL_FILE_NAME), `the kept binary is missing: ${residues.join(', ')}`);
-    const staging = residues.filter((name) => name !== CHANNEL_FILE_NAME);
+    const staging = residues.filter((name) => name !== CHANNEL_FILE_NAME && name !== PREPARE_LOCK_FILENAME);
     assert.ok(staging.length > 0, `no staging file stayed behind: ${residues.join(', ')}`);
     // Un temporal de esta corrida: el nombre lo hace único, y por eso el residuo se puede nombrar sin confundirlo con
-    // el de ninguna otra.
+    // el de ninguna otra. El cerrojo queda afuera de esta comprobación a propósito: no es un temporal con nombre único
+    // sino un nombre fijo, y cuando no se puede liberar es un residuo más -- el bucle de abajo exige que la frase lo
+    // nombre.
     for (const name of staging) {
       assert.match(name, /\.part-\d+-[0-9a-f]+$/, `the staging name is not unique to this run: ${name}`);
     }
@@ -1002,6 +1022,232 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(body.code, 'APK_VERSION_CODE_UNREADABLE');
     assert.deepStrictEqual(entries(), []);
   });
+  it('refuses with APK_PREPARE_BUSY and touches nothing while another preparation holds the lock', async () => {
+    // Dos preparaciones del mismo binario sobre el mismo directorio: la primera crea el destino, la segunda ve esos
+    // mismos bytes, no reescribe y publica **su** sidecar; la primera falla al publicar el suyo y, como el destino lo
+    // creó ella, lo borra. El sidecar de la segunda queda apuntando a un APK que ya no está. El cerrojo las ordena, y
+    // la segunda no empieza: ni mira el canal, ni escribe, ni libera el cerrojo ajeno.
+    const served = seedServed(PREVIOUS_RELEASE);
+    const requested: string[] = [];
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { requested }));
+    const foreignLock = 'un cerrojo que otra preparación acaba de tomar';
+    writeFileSync(lockPath(), foreignLock);
+
+    const before = snapshot();
+    assert.ok(before.has(PREPARE_LOCK_FILENAME), 'the test needs the foreign lock in the directory');
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_PREPARE_BUSY');
+    assert.match(
+      body.message,
+      /wait.*try again/i,
+      `the refusal does not say what to do next: ${body.message}`,
+    );
+
+    // El directorio quedó intacto: los mismos nombres y los mismos bytes, el cerrojo ajeno incluido.
+    assert.deepStrictEqual(entries(), [...before.keys()].sort());
+    for (const [name, bytes] of before) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
+    }
+    assert.strictEqual(readFileSync(lockPath(), 'utf8'), foreignLock, 'the foreign lock was touched');
+
+    // Y lo servido sigue siendo lo que estaba: el binario y su anuncio, byte por byte.
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, served.fileName)), PREVIOUS_RELEASE.apk);
+    assert.deepStrictEqual(JSON.parse(readFileSync(sidecarPath(), 'utf8')), served.sidecar);
+
+    // La preparación ni empezó: el canal no se consultó, así que no hubo descarga que hacer.
+    assert.deepStrictEqual(requested, []);
+  });
+
+  it('still refuses while the lock is younger than two minutes', async () => {
+    // El límite del abandono: un cerrojo de minuto y medio es de una preparación que puede estar bajando 11 MB. Si se
+    // lo tomara por abandonado, dos preparaciones volverían a intercalarse justo cuando una está tardando.
+    writeFileSync(lockPath(), 'un cerrojo de una preparación que sigue en curso');
+    const ninetySecondsAgo = new Date(Date.now() - 90 * 1000);
+    utimesSync(lockPath(), ninetySecondsAgo, ninetySecondsAgo);
+    const requested: string[] = [];
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE, { requested }));
+    const before = snapshot();
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    assert.strictEqual(JSON.parse(response.body).code, 'APK_PREPARE_BUSY');
+    assert.deepStrictEqual(requested, []);
+    assert.deepStrictEqual(entries(), [...before.keys()].sort());
+    for (const [name, bytes] of before) {
+      assert.deepStrictEqual(readFileSync(path.join(apkDir, name)), bytes, `${name} changed`);
+    }
+  });
+
+  it('takes an abandoned lock as free, replaces it and prepares the release', async () => {
+    // Un cerrojo de hace más de dos minutos es de una corrida que murió a mitad de la escritura. Bloquear para siempre
+    // -- o hasta que alguien lo borre a mano -- dejaría la preparación inutilizable, así que se lo reemplaza.
+    writeFileSync(lockPath(), 'un cerrojo que dejó una corrida que ya no existe');
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    utimesSync(lockPath(), tenMinutesAgo, tenMinutesAgo);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+    // Lo que el directorio tiene en el instante en que el binario se publica: el cerrojo de este intento, no el viejo.
+    const observed: { held?: string } = {};
+    setLinkFileForTest((from, to) => {
+      if (to.endsWith('.apk')) observed.held = readFileSync(lockPath(), 'utf8');
+      linkSync(from, to);
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    assert.strictEqual(JSON.parse(response.body).fileName, CHANNEL_FILE_NAME);
+
+    assert.ok(observed.held !== undefined, 'the binary was never committed, so the lock was never observed');
+    assert.notStrictEqual(
+      observed.held,
+      'un cerrojo que dejó una corrida que ya no existe',
+      'the abandoned lock was not replaced',
+    );
+    assert.ok((observed.held ?? '').length > 0, 'this attempt held an empty lock');
+
+    // Y se libera al terminar: el directorio queda con el binario y su anuncio, y sin cerrojo.
+    assert.deepStrictEqual(entries(), [PREPARED_RELEASE_FILENAME, CHANNEL_FILE_NAME].sort());
+    assert.ok(!existsSync(lockPath()), 'the lock stayed behind');
+  });
+
+  it('releases the lock on success and on every rejection', async (t) => {
+    // El cerrojo se libera en un `finally`: un rechazo que lo deje tomado bloquea la próxima preparación hasta que
+    // expire, y el operario no tiene forma de saber por qué. Y no alcanza con «no quedó»: hay que ver que estaba
+    // tomado **durante** la preparación, o el caso pasa sin probar nada.
+    function assertReleased(after: string): void {
+      assert.ok(!existsSync(lockPath()), `the lock stayed behind after ${after}`);
+    }
+
+    /** Un doble del canal que apunta si el cerrojo estaba tomado en el instante en que se lo consultó. */
+    function channelWatchingTheLock(): { fetcher: typeof fetch; seen: { taken?: boolean } } {
+      const seen: { taken?: boolean } = {};
+      const inner = channelDouble(CHANNEL_RELEASE);
+      const fetcher = (async (input: string | URL | Request) => {
+        if (seen.taken === undefined) seen.taken = existsSync(lockPath());
+        return inner(input as RequestInfo);
+      }) as unknown as typeof fetch;
+      return { fetcher, seen };
+    }
+
+    await t.test('después de preparar el release', async () => {
+      const { fetcher, seen } = channelWatchingTheLock();
+      setReleaseFetcherForTest(fetcher);
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 200, response.body);
+      assert.strictEqual(seen.taken, true, 'the preparation asked the channel without taking the lock');
+      assertReleased('a successful preparation');
+
+      // El directorio se puede volver a preparar: la segunda no contesta BUSY.
+      const second = await prepare(app, adminToken);
+      assert.strictEqual(second.statusCode, 200, second.body);
+      assertReleased('the second preparation');
+    });
+
+    await t.test('después de un canal inalcanzable', async () => {
+      const seen: { taken?: boolean } = {};
+      setReleaseFetcherForTest(async () => {
+        if (seen.taken === undefined) seen.taken = existsSync(lockPath());
+        throw new Error('Network offline');
+      });
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(JSON.parse(response.body).code, 'APK_CHANNEL_UNREACHABLE');
+      assert.strictEqual(seen.taken, true, 'the preparation asked the channel without taking the lock');
+      assertReleased('an unreachable channel');
+    });
+
+    await t.test('después de un fallo de escritura', async () => {
+      // El rechazo más profundo: el binario se escribió y el sidecar no se pudo publicar.
+      const { fetcher, seen } = channelWatchingTheLock();
+      setReleaseFetcherForTest(fetcher);
+      setRenameFileForTest((from, to) => {
+        if (to === sidecarPath()) throw new Error('EACCES: permission denied, rename the sidecar');
+        renameSync(from, to);
+      });
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(JSON.parse(response.body).code, 'APK_WRITE_FAILED');
+      assert.strictEqual(seen.taken, true, 'the preparation asked the channel without taking the lock');
+      assertReleased('a write failure');
+    });
+
+    await t.test('después de un destino ocupado', async () => {
+      setRenameFileForTest(null);
+      writeFileSync(path.join(apkDir, CHANNEL_FILE_NAME), Buffer.from('esto no es el APK que el nombre declara'));
+      const { fetcher, seen } = channelWatchingTheLock();
+      setReleaseFetcherForTest(fetcher);
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(JSON.parse(response.body).code, 'APK_TARGET_BUSY');
+      assert.strictEqual(seen.taken, true, 'the preparation asked the channel without taking the lock');
+      assertReleased('a busy destination');
+    });
+  });
+
+  it('removes the staging file it created when the write fails halfway', async () => {
+    // `writeFileSync` con `wx` puede crear el archivo y fallar a mitad: la limpieza conocería el nombre del temporal
+    // sólo si la escritura volvió. Abrir con descriptor, escribir y cerrar deja el nombre conocido desde antes, así que
+    // un archivo a medio escribir no se queda en el directorio servido.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setWriteStagedBytesForTest((fd, bytes) => {
+      writeSync(fd, bytes, 0, Math.min(16, bytes.length));
+      throw new Error('ENOSPC: no space left on device, write');
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+    assert.ok(
+      body.message.includes('ENOSPC'),
+      `the refusal does not carry the cause of the write failure: ${body.message}`,
+    );
+
+    // Ni el temporal a medio escribir ni nada más: el directorio queda como estaba, y sin cerrojo.
+    assert.deepStrictEqual(stagingLeftovers(), []);
+    assert.deepStrictEqual(entries(), []);
+  });
+
+  it('names the staging file it could not remove after a half write', async () => {
+    // Si el temporal a medio escribir no se puede borrar, su nombre tiene que viajar con el rechazo: queda en el
+    // directorio servido y el operario es el único que puede sacarlo.
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+    setWriteStagedBytesForTest(() => {
+      throw new Error('EIO: i/o error, write');
+    });
+    setUnlinkFileForTest(() => {
+      throw new Error('EACCES: permission denied, unlink');
+    });
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    const body = JSON.parse(response.body);
+    assert.strictEqual(body.code, 'APK_WRITE_FAILED');
+
+    const staging = stagingLeftovers();
+    assert.strictEqual(
+      staging.length,
+      1,
+      `the test needs exactly one half-written staging file: ${staging.join(', ')}`,
+    );
+    assert.ok(
+      body.message.includes(staging[0]),
+      `the sentence does not name the file that stayed behind, ${staging[0]}: ${body.message}`,
+    );
+  });
 });
 
 describe('App Routes - the prepared release is what gets announced', () => {
@@ -1033,12 +1279,14 @@ describe('App Routes - the prepared release is what gets announced', () => {
     setLocalApkPathForTest(null);
     setApkDirectoryForTest(null);
     apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-'));
+    createdApkDirs.push(apkDir);
     setApkDirectoryForTest(apkDir);
     preparedBytes = Buffer.from('PK\x03\x04prepared-binary');
   });
 
   after(() => {
-    if (apkDir) rmSync(apkDir, { recursive: true, force: true });
+    for (const dir of createdApkDirs) rmSync(dir, { recursive: true, force: true });
+    createdApkDirs.length = 0;
   });
 
   function writePrepared(overrides: Record<string, unknown> = {}, diskBytes: Buffer = preparedBytes): void {
