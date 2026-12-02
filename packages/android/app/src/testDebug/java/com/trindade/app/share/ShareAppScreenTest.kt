@@ -40,6 +40,7 @@ import com.trindade.app.contract.models.CreateAdminVehicleRequest
 import com.trindade.app.contract.models.LoginRequest
 import com.trindade.app.contract.models.LoginResponse
 import com.trindade.app.contract.models.LogoutRequest
+import com.trindade.app.contract.models.PreparedRelease
 import com.trindade.app.contract.models.ProfileResponse
 import com.trindade.app.contract.models.ProfileResponseUser
 import com.trindade.app.contract.models.RefreshRequest
@@ -55,6 +56,8 @@ import com.trindade.app.network.AuthApi
 import com.trindade.app.ui.theme.TrindadeTheme
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,11 +79,11 @@ class ShareAppScreenTest {
     private fun str(id: Int): String = context.getString(id)
 
     private fun viewModel(
-        apkSharer: ApkSharer = FakeScreenApkSharer(true),
+        prepareApi: PrepareApkApi = FakeScreenPrepareApkApi(Response.success(screenPreparedRelease())),
     ): ShareAppViewModel {
         val adminApi = ScreenFakeAdminApi()
         val authRepo = AuthRepository(ScreenFakeAuthApi(), ScreenFakeTokenStore("Administrador"), Json)
-        return ShareAppViewModel(authRepo, UsersRepository(adminApi), apkSharer)
+        return ShareAppViewModel(authRepo, UsersRepository(adminApi), prepareApkApi = prepareApi)
     }
 
     @Test
@@ -110,8 +113,56 @@ class ShareAppScreenTest {
     }
 
     @Test
-    fun `failed APK share opens error ActionResultDialog instead of inline text`() {
-        val vm = viewModel(apkSharer = FakeScreenApkSharer(false))
+    fun `preparing the APK shows the prepared release in the result dialog`() {
+        val vm = viewModel(prepareApi = FakeScreenPrepareApkApi(Response.success(screenPreparedRelease())))
+        composeRule.setContent {
+            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+        }
+
+        composeRule.onNodeWithText(str(R.string.share_send_apk)).performScrollTo().performClick()
+
+        // El resultado dice las cuatro cosas que el servidor dejó en disco: versión, build, tamaño y hash.
+        val expected = str(R.string.share_apk_prepared_title) + "\n\n" + context.getString(
+            R.string.share_apk_prepared_body,
+            "v0.9.1",
+            42,
+            "11.0 MB",
+            SCREEN_APK_SHA256,
+        )
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText(expected).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a refused preparation shows our sentence and never the server's message`() {
+        val serverMessage = "The published release is not newer than the build already served"
+        val vm = viewModel(
+            prepareApi = FakeScreenPrepareApkApi(
+                Response.error(
+                    502,
+                    (
+                        "{\"error\":\"APK preparation failed\",\"code\":\"APK_RELEASE_NOT_NEWER\"," +
+                            "\"message\":\"$serverMessage\"}"
+                        ).toResponseBody("application/json".toMediaTypeOrNull()),
+                ),
+            ),
+        )
+        composeRule.setContent {
+            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+        }
+
+        composeRule.onNodeWithText(str(R.string.share_send_apk)).performScrollTo().performClick()
+
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText(str(R.string.share_apk_prepare_not_newer)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(serverMessage, substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a preparation that fails opens the error dialog and dismisses clean`() {
+        val vm = viewModel(
+            prepareApi = FakeScreenPrepareApkApi(Response.error(500, "".toResponseBody())),
+        )
         composeRule.setContent {
             TrindadeTheme { ShareAppScreen(viewModel = vm) }
         }
@@ -165,9 +216,24 @@ class ShareAppScreenTest {
     }
 }
 
-private class FakeScreenApkSharer(private val result: Boolean) : ApkSharer {
-    override suspend fun share(onProgress: (Int?) -> Unit): Boolean = result
+private class FakeScreenPrepareApkApi(
+    private val answer: Response<PreparedRelease>,
+) : PrepareApkApi {
+    override suspend fun prepareApk(): Response<PreparedRelease> = answer
 }
+
+/** El hash que el servidor publica del binario preparado, en el largo que valida el contrato. */
+private const val SCREEN_APK_SHA256 =
+    "9f2c1c7d0a4b3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7"
+
+private fun screenPreparedRelease() = PreparedRelease(
+    version = "v0.9.1",
+    buildNumber = 42,
+    fileName = "trindade-v0.9.1.apk",
+    sha256 = SCREEN_APK_SHA256,
+    propertySize = 11 * 1024 * 1024,
+    preparedAt = "2026-01-01T00:00:00.000Z",
+)
 
 private class ScreenFakeAdminApi : AdminApi {
     private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, "now"))

@@ -854,8 +854,18 @@
     <string name="share_access_title">Compartilhar Acesso</string>
     <string name="share_send_apk">Compartilhar Arquivo APK</string>
     <string name="share_preparing_apk">Preparando arquivo APK...</string>
-    <string name="share_preparing_apk_percent">Preparando arquivo APK... %1$d%%</string>
     <string name="share_apk_failed">Não foi possível preparar o APK. Tente novamente.</string>
+    <string name="share_apk_prepared_title">APK preparado</string>
+    <string name="share_apk_prepared_body">Versão %1$s, build %2$d, %3$s.\nSHA-256: %4$s\nO arquivo já está no link de download: abra o WhatsApp e envie o APK ao operário.</string>
+    <string name="share_apk_prepare_release_unreachable">Não foi possível consultar a última versão no GitHub. Verifique a conexão do servidor e tente novamente; nada foi substituído.</string>
+    <string name="share_apk_prepare_asset_missing">A release não publica o APK ou o arquivo .sha256. Corrija a publicação e tente novamente; nada foi substituído.</string>
+    <string name="share_apk_prepare_checksum_missing">O arquivo .sha256 da release não traz o hash. Sem ele não é possível verificar o download, e nada foi substituído.</string>
+    <string name="share_apk_prepare_checksum_mismatch">O APK baixado não confere com o hash publicado. Nada foi substituído: a versão anterior continua no ar.</string>
+    <string name="share_apk_prepare_version_unreadable">Não foi possível ler o build (versionCode) do APK baixado. Nada foi substituído; gere o APK de novo e publique.</string>
+    <string name="share_apk_prepare_not_newer">A release publicada não é mais nova que o build já servido, então nada foi substituído. Publique um build maior antes de preparar de novo.</string>
+    <string name="share_apk_prepare_write_failed">O APK foi baixado e verificado, mas não pôde ser gravado na pasta de download. Verifique as permissões do servidor.</string>
+    <string name="share_apk_prepare_forbidden">Somente o Administrador pode preparar o APK. Entre com uma conta de administrador e tente novamente.</string>
+    <string name="share_apk_prepare_unreachable">Servidor inalcançável. Verifique sua conexão e tente novamente; nada foi alterado.</string>
 
     <string name="share_subtitle">Compartilhe o link oficial e acessos do Trindade Massas via WhatsApp.</string>
     <string name="share_platform_label">Plataforma</string>

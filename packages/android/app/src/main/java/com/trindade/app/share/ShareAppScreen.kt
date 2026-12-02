@@ -94,12 +94,13 @@ fun ShareAppScreen(
             ModuleHelpButton(onClick = { showHelpDialog = true })
         }
 
-        // The web's own action, in the place the web gives it: hand over the package a phone installs, so
-        // the operator does not need the store, a cable or the admin panel to put the app on a second phone.
+        // The web's own action, in the place the web gives it: prepare the package this deployment serves,
+        // so the operator does not need the store, a cable or a download to put the app on a second phone.
+        // It prepares on the server and shows what was prepared; it no longer downloads or shares the file.
         if (state.platform != SharePlatform.IOS) {
             Button(
-                onClick = { viewModel.shareApk() },
-                enabled = !state.sharingApk,
+                onClick = { viewModel.prepareApk() },
+                enabled = !state.preparingApk,
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
             ) {
                 Icon(
@@ -109,11 +110,10 @@ fun ShareAppScreen(
                 )
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(
-                    text = when {
-                        !state.sharingApk -> stringResource(R.string.share_send_apk)
-                        state.apkPercent != null ->
-                            stringResource(R.string.share_preparing_apk_percent, state.apkPercent ?: 0)
-                        else -> stringResource(R.string.share_preparing_apk)
+                    text = if (state.preparingApk) {
+                        stringResource(R.string.share_preparing_apk)
+                    } else {
+                        stringResource(R.string.share_send_apk)
                     },
                     style = MaterialTheme.typography.labelLarge,
                 )
@@ -387,8 +387,10 @@ fun ShareAppScreen(
                 ShareCreateError.CREATION_REQUIRED -> stringResource(R.string.share_create_required)
                 null -> ""
             } to false
-            state.apkFailed ->
-                stringResource(R.string.share_apk_failed) to false
+            // The prepared release, with the four facts the server left on disk.
+            state.preparedApk != null -> preparedApkFeedback(state.preparedApk!!) to true
+            // A refusal is drawn from its code, never from the server's English message.
+            state.apkPrepareError != null -> stringResource(state.apkPrepareError!!.message) to false
             state.note.isNotEmpty() ->
                 state.note to true
             else -> null
@@ -420,3 +422,20 @@ fun ShareAppScreen(
         }
     }
 }
+
+/**
+ * What the dialog says when the server prepared a release.
+ *
+ * The dialog's own title is the generic "Resultado"; the first line here names what was prepared, and the
+ * body carries the version, the build, the size and the digest — the four things that let an operator tell
+ * one binary from another without downloading it.
+ */
+@Composable
+private fun preparedApkFeedback(prepared: PreparedApk): String =
+    stringResource(R.string.share_apk_prepared_title) + "\n\n" + stringResource(
+        R.string.share_apk_prepared_body,
+        prepared.version,
+        prepared.buildNumber,
+        formatApkSize(prepared.size),
+        prepared.sha256,
+    )

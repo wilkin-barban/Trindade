@@ -1,5 +1,6 @@
 package com.trindade.app.share
 
+import com.trindade.app.R
 import com.trindade.app.admin.UsersRepository
 import com.trindade.app.auth.AuthRepository
 import com.trindade.app.auth.PasswordPolicy
@@ -27,6 +28,7 @@ import com.trindade.app.contract.models.LatestReleaseResponse
 import com.trindade.app.contract.models.LoginRequest
 import com.trindade.app.contract.models.LoginResponse
 import com.trindade.app.contract.models.LogoutRequest
+import com.trindade.app.contract.models.PreparedRelease
 import com.trindade.app.contract.models.ProfileResponse
 import com.trindade.app.contract.models.ProfileResponseUser
 import com.trindade.app.contract.models.RefreshRequest
@@ -60,6 +62,7 @@ import org.junit.Before
 import org.junit.Test
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody.Companion.create
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -288,55 +291,144 @@ class ShareAppViewModelTest {
     }
 
     @Test
-    fun `sharing the app reports the download as it advances and stops saying so once the chooser opens`() {
-        val sharer = RecordingApkSharer(result = true, progress = listOf(null, 12, 74))
-        val vm = ShareAppViewModel(
-            AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json),
-            UsersRepository(FakeAdminApi(fixtureUsers)),
-            sharer,
-        )
+    fun `preparing the APK asks the server instead of downloading the file`() {
+        val api = FakePrepareApkApi(prepared = preparedRelease())
+        val vm = adminViewModel(prepareApi = api)
 
-        vm.shareApk()
+        vm.prepareApk()
 
-        assertEquals(1, sharer.calls)
-        assertEquals(listOf(null, 12, 74), sharer.reported)
-        assertFalse("The button must stop saying it prepares once the file was handed over", vm.state.value.sharingApk)
-        assertNull("The progress belongs to the attempt, not to the screen", vm.state.value.apkPercent)
-        assertFalse(vm.state.value.apkFailed)
+        assertEquals("The button asks the server to prepare the APK, it no longer fetches the file", 1, api.calls)
+        assertFalse("The button stops saying it prepares once the server answered", vm.state.value.preparingApk)
     }
 
     @Test
-    fun `a download that produced no file leaves the failure on screen`() {
-        val vm = ShareAppViewModel(
-            AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json),
-            UsersRepository(FakeAdminApi(fixtureUsers)),
-            RecordingApkSharer(result = false),
+    fun `the prepared release reaches the screen as version, build, size and hash`() {
+        val vm = adminViewModel(prepareApi = FakePrepareApkApi(prepared = preparedRelease()))
+
+        vm.prepareApk()
+
+        assertEquals(
+            PreparedApk(
+                version = "v0.9.1",
+                buildNumber = 42,
+                size = 11 * 1024 * 1024,
+                sha256 = APK_SHA256,
+            ),
+            vm.state.value.preparedApk,
         )
-
-        vm.shareApk()
-
-        assertTrue("A share that did not happen is not a silent one", vm.state.value.apkFailed)
-        assertFalse(vm.state.value.sharingApk)
+        assertNull("A prepared release is not also a failure", vm.state.value.apkPrepareError)
     }
 
     @Test
-    fun `a second tap while the file is being prepared does not fetch a second one`() = runTest {
+    fun `a refusal is shown as the sentence of its code and never as the server's message`() {
+        val vm = adminViewModel(
+            prepareApi = FakePrepareApkApi(
+                status = 502,
+                body = "{\"error\":\"APK preparation failed\",\"code\":\"APK_RELEASE_NOT_NEWER\"," +
+                    "\"message\":\"The published release is not newer than the build already served\"}",
+            ),
+        )
+
+        vm.prepareApk()
+
+        assertEquals(
+            "The code is what travels; the server's English sentence is not ours to draw",
+            R.string.share_apk_prepare_not_newer,
+            vm.state.value.apkPrepareError?.message,
+        )
+        assertNull("A refusal prepared nothing, so no result may be shown", vm.state.value.preparedApk)
+    }
+
+    @Test
+    fun `the answer of a preparation replaces the answer of an earlier action`() {
+        val vm = adminViewModel(prepareApi = FakePrepareApkApi(prepared = preparedRelease()))
+        // A refusal left behind by an earlier action, which the dialog would otherwise show first.
+        vm.createWorker()
+        assertEquals(ShareCreateError.NAME_REQUIRED, vm.state.value.createError)
+
+        vm.prepareApk()
+
+        assertNull("A stale refusal must not hide what the server just prepared", vm.state.value.createError)
+        assertNotNull("The preparation's own answer is the one on screen", vm.state.value.preparedApk)
+    }
+
+    @Test
+    fun `every refusal code the server can answer has a sentence of ours`() {
+        val sentences = mapOf(
+            "APK_RELEASE_UNREACHABLE" to R.string.share_apk_prepare_release_unreachable,
+            "APK_ASSET_MISSING" to R.string.share_apk_prepare_asset_missing,
+            "APK_CHECKSUM_MISSING" to R.string.share_apk_prepare_checksum_missing,
+            "APK_CHECKSUM_MISMATCH" to R.string.share_apk_prepare_checksum_mismatch,
+            "APK_VERSION_CODE_UNREADABLE" to R.string.share_apk_prepare_version_unreadable,
+            "APK_RELEASE_NOT_NEWER" to R.string.share_apk_prepare_not_newer,
+            "APK_WRITE_FAILED" to R.string.share_apk_prepare_write_failed,
+        )
+
+        sentences.forEach { (code, sentence) ->
+            assertEquals("$code must be translated, not inherited from the server", sentence, ShareApkPrepareError.of(code, 502).message)
+        }
+        assertEquals(
+            "The administrator-only route answers 403 when a worker tries it",
+            R.string.share_apk_prepare_forbidden,
+            ShareApkPrepareError.of(null, 403).message,
+        )
+        assertEquals(
+            "A code this build does not know still gets a sentence of ours",
+            R.string.share_apk_failed,
+            ShareApkPrepareError.of("APK_SOMETHING_NEW", 502).message,
+        )
+    }
+
+    @Test
+    fun `a preparation that never reached the server says so`() {
+        val vm = adminViewModel(prepareApi = FakePrepareApkApi(failure = java.io.IOException("offline")))
+
+        vm.prepareApk()
+
+        assertEquals(
+            "No answer from the server is a sentence about the connection, not about the release",
+            R.string.share_apk_prepare_unreachable,
+            vm.state.value.apkPrepareError?.message,
+        )
+        assertFalse(vm.state.value.preparingApk)
+    }
+
+    @Test
+    fun `preparing the APK creates no account and rewrites no password`() {
+        val adminApi = FakeAdminApi(fixtureUsers)
+        val vm = adminViewModel(adminApi = adminApi, prepareApi = FakePrepareApkApi(prepared = preparedRelease()))
+        vm.onQuickNameChange("Novo Operário")
+
+        vm.prepareApk()
+
+        assertTrue("Only the WhatsApp send creates the worker; preparing the APK must not", adminApi.created.isEmpty())
+        assertTrue("Preparing the APK must not rewrite anyone's password", adminApi.updated.isEmpty())
+        assertNull(vm.state.value.createdUsername)
+    }
+
+    @Test
+    fun `a second tap while the server prepares does not ask twice`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val sharer = RecordingApkSharer(result = true, gate = gate)
-        val vm = ShareAppViewModel(
-            AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json),
-            UsersRepository(FakeAdminApi(fixtureUsers)),
-            sharer,
-        )
+        val api = FakePrepareApkApi(prepared = preparedRelease(), gate = gate)
+        val vm = adminViewModel(prepareApi = api)
 
-        vm.shareApk()
-        assertTrue("The button reports the attempt while it runs", vm.state.value.sharingApk)
-        vm.shareApk()
-        assertEquals("A second tap during the download must not fetch a second file", 1, sharer.calls)
+        vm.prepareApk()
+        assertTrue("The button reports the attempt while it runs", vm.state.value.preparingApk)
+        vm.prepareApk()
+        assertEquals("A second tap during the preparation must not start a second request", 1, api.calls)
 
         gate.complete(Unit)
-        assertFalse(vm.state.value.sharingApk)
+        assertFalse(vm.state.value.preparingApk)
     }
+
+    private fun adminViewModel(
+        adminApi: FakeAdminApi = FakeAdminApi(fixtureUsers),
+        prepareApi: PrepareApkApi? = null,
+    ) = ShareAppViewModel(
+        AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json),
+        UsersRepository(adminApi),
+        prepareApkApi = prepareApi,
+    )
 
     @Test
     fun `existing user password is validated and synced via PATCH before sharing`() = runTest {
@@ -511,27 +603,47 @@ private class FakeTokenStore(private val roleName: String) : TokenStore {
     override fun clear() {}
 }
 
-/**
- * Records how the screen asked for the app as a file, without touching the network or a chooser.
- *
- * The [gate] holds the attempt open so the test can look at the button while the file is still being
- * prepared, which is the state a second tap would otherwise start over.
- */
-private class RecordingApkSharer(
-    private val result: Boolean,
-    private val progress: List<Int?> = emptyList(),
-    private val gate: CompletableDeferred<Unit>? = null,
-) : ApkSharer {
-    var calls = 0
-    val reported = mutableListOf<Int?>()
+/** The digest the contract publishes for a prepared binary, in the shape the server validates. */
+private const val APK_SHA256 =
+    "9f2c1c7d0a4b3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7"
 
-    override suspend fun share(onProgress: (Int?) -> Unit): Boolean {
+private fun preparedRelease(
+    version: String = "v0.9.1",
+    buildNumber: Int = 42,
+    size: Int = 11 * 1024 * 1024,
+    sha256: String = APK_SHA256,
+) = PreparedRelease(
+    version = version,
+    buildNumber = buildNumber,
+    fileName = "trindade-$version.apk",
+    sha256 = sha256,
+    propertySize = size,
+    preparedAt = "2026-01-01T00:00:00.000Z",
+)
+
+/**
+ * Answers `POST /api/app/prepare-apk` without a server, in the three shapes that matter: the release it
+ * prepared, the refusal it answered with, and the connection it could not make.
+ *
+ * The [gate] holds the attempt open so the test can look at the button while the server is still working,
+ * which is the state a second tap would otherwise start over.
+ */
+private class FakePrepareApkApi(
+    private val prepared: PreparedRelease? = null,
+    private val status: Int? = null,
+    private val body: String? = null,
+    private val failure: Throwable? = null,
+    private val gate: CompletableDeferred<Unit>? = null,
+) : PrepareApkApi {
+    var calls = 0
+
+    override suspend fun prepareApk(): Response<PreparedRelease> {
         calls += 1
-        if (progress.isEmpty()) onProgress(null) else progress.forEach {
-            reported += it
-            onProgress(it)
-        }
         gate?.await()
-        return result
+        failure?.let { throw it }
+        if (status != null) {
+            return Response.error(status, (body ?: "").toResponseBody("application/json".toMediaTypeOrNull()))
+        }
+        return Response.success(prepared)
     }
 }

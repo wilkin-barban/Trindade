@@ -11,6 +11,7 @@ import com.trindade.app.auth.RolePolicy
 import com.trindade.app.admin.UserWriteResult
 import com.trindade.app.contract.models.AdminUserResponseUser
 import com.trindade.app.contract.models.CreateAdminUserRequest
+import com.trindade.app.contract.models.PreparedRelease
 import com.trindade.app.contract.models.UpdateAdminUserRequest
 import com.trindade.app.network.SystemApi
 import com.trindade.app.network.runCatchingCancellable
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.Response
 import java.util.Locale
 import javax.inject.Inject
 
@@ -37,7 +39,7 @@ class ShareAppViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val usersRepository: UsersRepository,
     /** Wired by Hilt in the app and left inert by default, so a screen drawn without a backend says so. */
-    private val apkSharer: ApkSharer = NoOpApkSharer,
+    private val prepareApkApi: PrepareApkApi? = null,
     private val systemApi: SystemApi? = null,
 ) : ViewModel() {
 
@@ -68,12 +70,12 @@ class ShareAppViewModel @Inject constructor(
         val isAdmin: Boolean = false,
         val note: String = "",
         val actionFeedback: ShareFeedback? = null,
-        /** The APK is being fetched: the button says so instead of accepting a second tap. */
-        val sharingApk: Boolean = false,
-        /** How far the download got, or null when it is too early to say. */
-        val apkPercent: Int? = null,
-        /** Whether the last attempt to hand over the APK failed, so the screen can show a modal error. */
-        val apkFailed: Boolean = false,
+        /** The server is preparing the APK: the button says so instead of accepting a second tap. */
+        val preparingApk: Boolean = false,
+        /** The release the server prepared, with the four facts the dialog shows. */
+        val preparedApk: PreparedApk? = null,
+        /** Why the preparation was refused, as the sentence this app draws for that code. */
+        val apkPrepareError: ShareApkPrepareError? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -349,7 +351,8 @@ class ShareAppViewModel @Inject constructor(
             it.copy(
                 createSuccess = false,
                 createError = null,
-                apkFailed = false,
+                preparedApk = null,
+                apkPrepareError = null,
                 note = "",
                 actionFeedback = null,
             )
@@ -396,20 +399,70 @@ class ShareAppViewModel @Inject constructor(
     }
 
     /**
-     * Fetches this deployment's APK and hands it to the platform's own share sheet.
+     * Asks the server to prepare this deployment's APK: it downloads the latest release, verifies it, and
+     * only then serves it. Nothing is shared and nothing is downloaded here -- the phone learns which build
+     * is now served, and the file itself travels by WhatsApp afterwards.
      *
-     * The file comes from the address the API publishes -- the same one the web's button fetches and the
-     * updater installs -- rather than from the package this app was installed as: that one lives under
-     * `/data/app`, which the provider deliberately does not expose, and what the operator wants to send is
-     * something the other phone can install.
+     * It touches no account: creating the worker and rewriting a password belong to the WhatsApp send alone.
+     * A button that says "prepare" and resets a real worker's password behind it is a silent effect on a
+     * person's data.
      */
-    fun shareApk() {
-        if (_state.value.sharingApk) return
+    fun prepareApk() {
+        if (_state.value.preparingApk) return
         viewModelScope.launch {
-            _state.update { it.copy(sharingApk = true, apkPercent = null, apkFailed = false) }
-            val shared = apkSharer.share { percent -> _state.update { it.copy(apkPercent = percent) } }
-            _state.update { it.copy(sharingApk = false, apkPercent = null, apkFailed = !shared) }
+            // The answer belongs to the action that opened it: a refusal left by an earlier one would be
+            // drawn first and would hide the release this attempt prepared.
+            _state.update {
+                it.copy(
+                    preparingApk = true,
+                    preparedApk = null,
+                    apkPrepareError = null,
+                    createError = null,
+                    createSuccess = false,
+                )
+            }
+            val api = prepareApkApi
+            // No API is the same fact as no answer: a screen drawn without a backend must say so instead of
+            // claiming it prepared something.
+            val answer = if (api == null) null else runCatchingCancellable { api.prepareApk() }
+            _state.update { state ->
+                if (answer == null || answer.isFailure) {
+                    state.copy(preparingApk = false, apkPrepareError = ShareApkPrepareError.UNREACHABLE)
+                } else {
+                    answer.getOrThrow().asPreparedState(state)
+                }
+            }
         }
+    }
+
+    /**
+     * What the server answered, as the state this screen reads.
+     *
+     * A successful `200` is the release it now serves. A refusal is the code in its envelope and never the
+     * `message` beside it: that sentence is English, written for whoever reads the API log.
+     */
+    private fun Response<PreparedRelease>.asPreparedState(state: UiState): UiState {
+        val release = body()
+        if (isSuccessful && release != null) {
+            return state.copy(
+                preparingApk = false,
+                preparedApk = PreparedApk(
+                    version = release.version,
+                    buildNumber = release.buildNumber,
+                    size = release.propertySize,
+                    sha256 = release.sha256,
+                ),
+            )
+        }
+        if (isSuccessful) {
+            // A 200 with no body names no release, so there is nothing to show and nothing to celebrate.
+            return state.copy(preparingApk = false, apkPrepareError = ShareApkPrepareError.REFUSED)
+        }
+        val errorBody = runCatching { errorBody()?.string() }.getOrNull()
+        return state.copy(
+            preparingApk = false,
+            apkPrepareError = ShareApkPrepareError.of(code = refusalCode(errorBody), status = code()),
+        )
     }
 
     fun whatsappLink(): String? {
