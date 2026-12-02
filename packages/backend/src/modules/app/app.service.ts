@@ -251,25 +251,40 @@ function preparedApk(): PreparedApk | null {
   // heredado. Antes el heredado perdía por su origen y no por su número, así que un heredado con un build mayor
   // quedaba tapado por un marcador menor.
   //
-  // El heredado no lleva el build en el nombre, así que hay que leerlo para saber qué número propone: ordenar por
-  // el nombre lo pondría último siempre, que es justo el error que esta regla viene a corregir.
+  // Sólo se validan los bytes del candidato que gana: hashear once megabytes en cada consulta -- y este endpoint lo
+  // consulta cada teléfono al abrir -- no puede ser el precio de ordenar una lista. El heredado no lleva el build en
+  // el nombre, así que se lee su metadata para conocer el número que propone, y sus bytes se validan recién si gana.
   const legacyPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
-  const legacy = readPreparedAnnouncement(legacyPath, null);
+  const legacyBuild = readAnnouncedBuild(legacyPath);
   const candidates: Array<{ path: string; buildNumber: number | null }> = preparedMarkers().map((marker) => ({
     path: marker.path,
     buildNumber: marker.buildNumber,
   }));
-  if (legacy) candidates.push({ path: legacyPath, buildNumber: legacy.release.buildNumber });
+  if (legacyBuild !== null) candidates.push({ path: legacyPath, buildNumber: legacyBuild });
 
   candidates.sort((left, right) => (right.buildNumber ?? -1) - (left.buildNumber ?? -1));
 
   for (const candidate of candidates) {
-    if (legacy && candidate.path === legacyPath) return legacy;
     const prepared = readPreparedAnnouncement(candidate.path, candidate.buildNumber);
     if (prepared) return prepared;
   }
 
   return null;
+}
+
+/**
+ * El build que anuncia un archivo de anuncio, sin validar sus bytes.
+ *
+ * Es la lectura barata que permite ordenar candidatos sin hashear el APK de cada uno. Un anuncio ilegible no
+ * propone número y queda fuera de la lista.
+ */
+function readAnnouncedBuild(announcementPath: string): number | null {
+  try {
+    const parsed = PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
+    return parsed.buildNumber;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1066,7 +1081,8 @@ function releasePrepareLock(lock: PrepareLock): string | null {
  *
  * El anuncio es un marcador por build -- `prepared-<buildNumber>.json` -- y no un archivo que se pisa: lo que el
  * lector sirve es el build más alto que valide, así que un anuncio tardío de un build menor no puede tapar al mayor.
- * El `prepared-release.json` heredado sigue leyéndose, con menor precedencia, y una preparación nueva no lo escribe.
+ * El `prepared-release.json` heredado sigue leyéndose -- entra en la misma comparación por número, no por origen --
+ * y una preparación nueva no lo escribe.
  *
  * Publicar es irreversible y el anuncio es lo que cambia. Un binario publicado no se borra en ningún camino de error:
  * puede ser el que el marcador de otra preparación está anunciando en este mismo instante, y borrarlo sería retirar de
@@ -1262,7 +1278,7 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
   const targetPath = path.join(apkDirectory, fileName);
   // El anuncio de este build es su propio archivo: `prepared-<buildNumber>.json`. Es lo que hace monótono al anuncio
   // -- escribir el de 8021 no puede pisar el de 8022, porque no comparten nombre -- y por eso una preparación nueva ya
-  // no escribe el `prepared-release.json` heredado, que se sigue leyendo como fuente de menor precedencia.
+  // no escribe el `prepared-release.json` heredado, que se sigue leyendo y compite por número como cualquier otro.
   const announcementPath = path.join(apkDirectory, preparedMarkerFileName(prepared.buildNumber));
   const announcementBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
 

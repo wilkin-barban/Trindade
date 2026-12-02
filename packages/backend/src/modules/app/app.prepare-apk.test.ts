@@ -1937,6 +1937,48 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     assert.deepStrictEqual(download.rawPayload, legacyBytes);
   });
 
+  it('announces the marker when its build is higher than the legacy one', async () => {
+    // El otro sentido de la misma regla: 9001 en el marcador y 8021 en el heredado anuncia 9001. Sin este caso, el
+    // test sólo probaba que el heredado podía ganar, no que la comparación fuera simétrica.
+    writeFileSync(
+      path.join(apkDir, 'prepared-9001.json'),
+      `${JSON.stringify(
+        {
+          version: 'v0.9.9',
+          buildNumber: 9001,
+          fileName: 'trindade-0.9.9-9001.apk',
+          sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
+          size: CHANNEL_RELEASE.apk.length,
+          preparedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(path.join(apkDir, 'trindade-0.9.9-9001.apk'), CHANNEL_RELEASE.apk);
+    writeFileSync(
+      path.join(apkDir, 'prepared-release.json'),
+      `${JSON.stringify(
+        {
+          version: 'v0.8.13',
+          buildNumber: 8021,
+          fileName: CHANNEL_FILE_NAME,
+          sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
+          size: CHANNEL_RELEASE.apk.length,
+          preparedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(path.join(apkDir, CHANNEL_FILE_NAME), CHANNEL_RELEASE.apk);
+    resetReleaseCache();
+
+    const response = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+
+    assert.strictEqual(JSON.parse(response.body).buildNumber, 9001);
+  });
+
   it('gives the highest build the announcement, whatever source it comes from', async () => {
     // La precedencia es por número, no por origen: un marcador de 8021 y un heredado de 9001 anuncian 9001, y al
     // revés también. Cualquier otra regla obliga a explicar por qué un build mayor pierde.

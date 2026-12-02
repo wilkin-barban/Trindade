@@ -175,7 +175,7 @@ Producción sigue sirviendo el 8021: el canal existe pero la API todavía no lo 
 
 El anuncio dejó de ser un archivo único que se pisa. Cada preparación escribe `prepared-<buildNumber>.json` y el
 lector enumera los marcadores, los ordena por build descendente y sirve el primero que valide (archivo presente,
-tamaño y sha256). Sólo si ninguno valida cae al `prepared-release.json` heredado y después a las constantes.
+tamaño y sha256). Gana el build más alto que valide, venga de un marcador o del heredado: si ninguno valida se cae a las constantes.
 
 Cierra la carrera entre leer el anuncio y renombrarlo: un anuncio tardío de un build menor no puede tapar al mayor,
 porque no comparten nombre y el lector ordena. Los marcadores se acumulan a razón de ~300 B por build; es deliberado y
