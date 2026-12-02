@@ -424,6 +424,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Stage the channel metadata
+        # El release de tag `internal` es la fuente que lee `POST /api/app/prepare-apk`: guarda un solo binario
+        # bajo nombres fijos, para que el servidor no tenga que adivinar cuál de los assets es el vigente. El
+        # `build.json` es lo que evita que la API anuncie un build que el archivo no tiene: publica el
+        # `versionCode` que este mismo run compiló, y el servidor lo contrasta leyendo el APK.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(release-assets/*.apk)
+          if (( ${#apks[@]} != 1 )); then
+            printf 'Expected exactly one verified APK for the channel, found %d.\n' "${#apks[@]}" >&2
+            exit 1
+          fi
+          mkdir -p channel-assets
+          cp "${apks[0]}" channel-assets/trindade.apk
+          cd channel-assets
+          sha256sum trindade.apk > trindade.apk.sha256
+          digest="$(awk '{print $1}' trindade.apk.sha256)"
+          bytes="$(stat -c%s trindade.apk)"
+          printf '{"version":"v%s","buildNumber":%s,"sha256":"%s","size":%s}\n' \
+            "$VERSION_NAME" "$PRODUCTION_BUILD_NUMBER" "$digest" "$bytes" > build.json
+          cat build.json
+
+      - name: Upload the channel metadata
+        uses: actions/upload-artifact@v6
+        with:
+          name: channel-assets
+          path: channel-assets/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Remove the decoded keystore
         # Scoped to the one file this job decoded, under the runner's temporary directory: a long-lived or
         # self-hosted runner would otherwise keep a copy of the release key on disk after the job.
@@ -436,6 +467,39 @@ jobs:
   # Publishing runs on the runner rather than inside the container for one reason: gh is preinstalled there
   # and is not in the SDK image. The alternatives -- a third-party release action, or installing gh inside
   # the build container -- would add either a third party to trust or network work for no gain.
+  # El canal interno se publica en cada build, con tag o a mano: es el binario que la app puede instalar sin
+  # esperar un despliegue. Corre fuera del contenedor por la misma razón que la publicación: `gh` vive en el
+  # runner. Un release `internal` reemplazado en cada run, con nombres fijos, es lo que hace que
+  # `/api/app/prepare-apk` tenga algo estable que leer.
+  channel:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the channel assets
+        uses: actions/download-artifact@v7
+        with:
+          name: channel-assets
+          path: channel-assets
+
+      - name: Publish the internal channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd channel-assets
+          ls -l
+          if gh release view internal >/dev/null 2>&1; then
+            gh release upload internal --clobber trindade.apk trindade.apk.sha256 build.json
+          else
+            gh release create internal \
+              --prerelease \
+              --title 'Canal interno' \
+              --notes 'Binario vigente que sirve la API. Lo reemplaza cada build; no es una versión publicada.' \
+              trindade.apk trindade.apk.sha256 build.json
+          fi
+
   publish:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
