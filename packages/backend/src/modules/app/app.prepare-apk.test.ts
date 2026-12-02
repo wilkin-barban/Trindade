@@ -195,6 +195,28 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(download.rawPayload, SHIPPED_APK);
   });
 
+  it('refuses to prepare a release older than the one already served', async () => {
+    // El asset del release v0.8.13 es el 8018 original. Si lo servido ya es un build mayor, prepararlo lo
+    // degradaría: una instalación nueva bajaría un binario viejo y un teléfono actualizado dejaría de ver el nuevo.
+    const servedBytes = Buffer.from('PK\x03\x04served-binary');
+    const served = {
+      version: 'v0.9.9',
+      buildNumber: 9001,
+      fileName: 'trindade-0.9.9.apk',
+      sha256: createHash('sha256').update(servedBytes).digest('hex'),
+      size: servedBytes.length,
+      preparedAt: '2026-11-20T09:30:00.000Z',
+    };
+    writeFileSync(path.join(apkDir, served.fileName), servedBytes);
+    writeFileSync(path.join(apkDir, PREPARED_RELEASE_FILENAME), JSON.stringify(served));
+    resetReleaseCache();
+
+    const response = await prepare(app, adminToken);
+
+    assert.strictEqual(response.statusCode, 502);
+    assert.strictEqual(JSON.parse(response.body).code, 'APK_RELEASE_NOT_NEWER');
+  });
+
   it('leaves the previous binary and sidecar untouched when the hash does not match', async () => {
     const previousBytes = Buffer.from('PK\x03\x04the-binary-that-was-already-served');
     const previousSidecar = {
@@ -369,6 +391,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
     assert.strictEqual(body.publishedAt, '2026-11-20T09:30:00.000Z');
     assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
   });
+
 
   it('serves the prepared binary on the download route', async () => {
     writePrepared();

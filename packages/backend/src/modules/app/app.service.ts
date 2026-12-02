@@ -330,6 +330,7 @@ export type PrepareApkFailureCode =
   | 'APK_CHECKSUM_MISSING'
   | 'APK_CHECKSUM_MISMATCH'
   | 'APK_VERSION_CODE_UNREADABLE'
+  | 'APK_RELEASE_NOT_NEWER'
   | 'APK_WRITE_FAILED';
 
 export type PrepareApkOutcome =
@@ -493,6 +494,19 @@ export async function prepareApk(): Promise<PrepareApkOutcome> {
     return prepareFailed(
       'APK_VERSION_CODE_UNREADABLE',
       `The downloaded ${apkAsset.name} does not carry a readable versionCode, so nothing was replaced. Rebuild the APK and publish it again.`,
+    );
+  }
+
+  // Preparar reemplaza lo servido, así que un build **menor** lo degradaría: los teléfonos que ya tienen el nuevo
+  // dejarían de actualizarse y una instalación nueva bajaría un binario viejo. Pasó de verdad con el release v0.8.13,
+  // cuyo asset de GitHub es el 8018 original mientras producción servía el 8021. Un build igual se permite: es el
+  // mismo binario y prepararlo otra vez no cambia nada.
+  const served = preparedApk();
+  const servedBuild = served?.release.buildNumber ?? LOCAL_APK_BUILD_NUMBER;
+  if (buildNumber < servedBuild) {
+    return prepareFailed(
+      'APK_RELEASE_NOT_NEWER',
+      `The latest release carries build ${buildNumber}, and build ${servedBuild} is already served, so nothing was replaced. Publish a newer build before preparing again.`,
     );
   }
 
