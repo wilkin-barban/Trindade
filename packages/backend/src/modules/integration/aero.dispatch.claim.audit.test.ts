@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import jwt from 'jsonwebtoken';
 import { buildTestApp, type TestFixtures } from '../../test-helper.js';
+import { writeFileSync } from 'node:fs';
 import { AERO_LOG_FILE } from './aero.log.service.js';
 
 /**
@@ -213,5 +214,23 @@ describe('auditoría del reclamo de despacho', () => {
     assert.equal(res.statusCode, 201, res.body);
     assert.deepEqual(JSON.parse(res.body), { claimed: [mine] });
     assert.equal(auditLines().length, before, 'el camino feliz no ensucia la auditoría');
+  });
+
+  it('answers the same when the audit log cannot be written', async () => {
+    // La instrumentación no puede cambiar la respuesta: si el almacén del log no se puede crear, un rechazo sigue
+    // siendo 409 y no se convierte en 500. Se apunta el log debajo de un archivo, que nunca puede ser directorio.
+    const blocker = join(tempLogDir, 'not-a-directory');
+    writeFileSync(blocker, 'x');
+    process.env.AERO_LOG_DIR = join(blocker, 'inner');
+
+    const launchId = launch();
+    const first = await claim([launchId], 'attempt-a');
+    assert.strictEqual(first.statusCode, 201);
+    const second = await claim([launchId], 'attempt-b');
+
+    // Lo que importa es que la respuesta siga siendo el rechazo del reclamo y no un 500 por el log:
+    // el segundo intento encuentra el reclamo del primero en vuelo.
+    assert.strictEqual(second.statusCode, 409);
+    assert.strictEqual(JSON.parse(second.body).code, 'AERO_BRIDGE_IN_FLIGHT');
   });
 });

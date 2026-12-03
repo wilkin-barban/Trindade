@@ -80,29 +80,36 @@ function auditDispatchClaimWithoutGrant(
       ? 'no-body'
       : diagnosis.refused.map((refusal) => refusal.reason).join(',') || 'none';
 
-  appendAeroLog({
-    ts: new Date().toISOString(),
-    event: 'launch_sync',
-    phase: 'result',
-    user: request.user!.username,
-    role: request.user!.role,
-    client: parsedClient?.success ? parsedClient.data : null,
-    destinationUrl: DISPATCH_CLAIMS_DESTINATION,
-    httpStatus: diagnosis.httpStatus,
-    payload: {
-      launchIds: diagnosis.launchIds,
-      claimed: diagnosis.claimed,
-      refused: diagnosis.refused,
-    },
-    response: null,
-    error: diagnosis.error,
-    // Un solo lanzamiento se puede filtrar por `launchId`; con varios la lista queda en el payload y la fila no
-    // se atribuye a uno de ellos.
-    launchId: diagnosis.launchIds.length === 1 ? diagnosis.launchIds[0] : null,
-    note: `dispatch_claim_no_grant · cause=${diagnosis.cause} · claimed=${claimedCount} · refused=${refusedReasons}`,
-    attemptId: parsedAttempt?.success ? parsedAttempt.data : null,
-    durationMs: null,
-  });
+  // El diagnóstico no puede cambiar la respuesta: si el archivo de auditoría no se puede escribir, el reclamo tiene
+  // que contestar lo mismo que contestaría sin instrumentación -- un 409 sigue siendo 409, una concesión parcial sigue
+  // siendo 201 --. Se avisa por el log del proceso y se sigue.
+  try {
+    appendAeroLog({
+      ts: new Date().toISOString(),
+      event: 'launch_sync',
+      phase: 'result',
+      user: request.user!.username,
+      role: request.user!.role,
+      client: parsedClient?.success ? parsedClient.data : null,
+      destinationUrl: DISPATCH_CLAIMS_DESTINATION,
+      httpStatus: diagnosis.httpStatus,
+      payload: {
+        launchIds: diagnosis.launchIds,
+        claimed: diagnosis.claimed,
+        refused: diagnosis.refused,
+      },
+      response: null,
+      error: diagnosis.error,
+      // Un solo lanzamiento se puede filtrar por `launchId`; con varios la lista queda en el payload y la fila no
+      // se atribuye a uno de ellos.
+      launchId: diagnosis.launchIds.length === 1 ? diagnosis.launchIds[0] : null,
+      note: `dispatch_claim_no_grant · cause=${diagnosis.cause} · claimed=${claimedCount} · refused=${refusedReasons}`,
+      attemptId: parsedAttempt?.success ? parsedAttempt.data : null,
+      durationMs: null,
+    });
+  } catch (err) {
+    request.log.warn(`The dispatch-claim diagnosis could not be written to the audit log: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
