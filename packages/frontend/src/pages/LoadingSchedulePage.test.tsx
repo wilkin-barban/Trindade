@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 
 /**
@@ -38,18 +38,47 @@ function driver(id: number, name: string) {
 }
 
 let dayRequests = 0;
+/** Cuántas lecturas del día llegaron a contestar: la puerta que se abre es la que se puede esperar. */
+let dayReadsSettled = 0;
+/** Si este test abre la puerta de la relectura del día, en vez de que conteste sola. */
+let holdRereads = false;
+
+/**
+ * La relectura que dispara un lote se deja abierta hasta que el test la suelta.
+ *
+ * Antes era un `setTimeout` de 300 ms: la lectura contestaba sola, hubiera o no un test mirándola. Si el test
+ * terminaba primero, su continuación corría sobre un árbol ya desmontado -- y era esa continuación la que aparecía
+ * como error asíncrono después del teardown. Una puerta que el test cierra es la misma pausa con un final conocido.
+ */
+let heldReads: Array<() => void> = [];
+
+function holdTheDayRead(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    heldReads.push(resolve);
+  });
+}
+
+/** Suelta lo que esté abierto: después de esto, ninguna lectura queda con una continuación por correr. */
+function releaseHeldReads(): void {
+  const pending = heldReads;
+  heldReads = [];
+  for (const release of pending) release();
+}
 
 beforeEach(() => {
   fetchExport.mockClear();
   dayRequests = 0;
+  dayReadsSettled = 0;
+  holdRereads = false;
   get.mockReset();
   post.mockReset();
   get.mockImplementation(async (url: string) => {
     if (url.startsWith('/loading/schedules')) {
       dayRequests += 1;
-      // The first read answers at once; the reload of a landed batch takes a moment, which is the moment a
-      // spinner over the page would have taken the modal away.
-      if (dayRequests > 1) await new Promise((resolve) => setTimeout(resolve, 300));
+      // La primera lectura contesta en el acto; la relectura de un lote puede quedarse en el aire, que es el rato
+      // en que un spinner sobre la página se habría llevado el modal.
+      if (holdRereads && dayRequests > 1) await holdTheDayRead();
+      dayReadsSettled += 1;
       return { schedules: [] };
     }
     if (url.startsWith('/loading/time-slots')) return { timeSlots: ['04:00'] };
@@ -57,6 +86,20 @@ beforeEach(() => {
     if (url.startsWith('/loading/drivers')) return { drivers: [driver(1, 'Carlos'), driver(4, 'Silvana')] };
     return {};
   });
+});
+
+/**
+ * Nada de lo que este archivo arranca puede sobrevivir al test que lo arrancó.
+ *
+ * Lo que sobraba era una relectura con su `setTimeout` vivo: su continuación corría sobre el árbol desmontado y, al
+ * final del archivo, después del teardown, y eso es lo que ensuciaba la salida. Se suelta acá, con el DOM todavía en
+ * pie, y un test que la deje abierta lo dice: la limpieza no esconde lo que el test debía haber cerrado.
+ */
+afterEach(async () => {
+  const pending = heldReads;
+  releaseHeldReads();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pending, 'a mocked reread outlived its test').toHaveLength(0);
 });
 
 beforeAll(async () => {
@@ -181,6 +224,7 @@ describe('LoadingSchedulePage', () => {
   });
 
   it('keeps the open modal, and the rows it still owes, through the reload of a half-sent batch', async () => {
+    holdRereads = true;
     post.mockImplementation(async (_url: string, body: { driver_id: number }) => {
       if (body.driver_id === 4) throw Object.assign(new Error('Veículo já agendado nesta data.'), { status: 409 });
       return { schedule: { id: 90 } };
@@ -193,6 +237,10 @@ describe('LoadingSchedulePage', () => {
 
     await waitFor(() => expect(screen.getByTestId('schedule-grid')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('add-fletero-04-00'));
+    // La relectura que la puerta dispara está en el aire: la abre el test, no un reloj. Es la misma pausa que
+    // antes medía el `setTimeout`, con un final que el test conoce.
+    await waitFor(() => expect(heldReads).toHaveLength(1));
+    releaseHeldReads();
     await waitFor(() => expect(screen.getByTestId('driver-option-1')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('driver-option-1'));
@@ -209,6 +257,12 @@ describe('LoadingSchedulePage', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByTestId('schedule-grid')).toBeInTheDocument();
     expect(screen.getByTestId('driver-select-failure-4')).toHaveTextContent('Silvana');
+
+    // Y la relectura termina dentro del test: se suelta y se espera, para que su continuación corra con el modal
+    // todavía abierto en vez de después del desmontaje.
+    releaseHeldReads();
+    await waitFor(() => expect(dayReadsSettled).toBe(dayRequests));
+    expect(screen.getByTestId('driver-select-failures')).toBeInTheDocument();
   });
 
   /**

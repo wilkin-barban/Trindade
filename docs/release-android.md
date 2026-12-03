@@ -478,6 +478,8 @@ Después de eso la API sirve el binario de la imagen. Volver a preparar lo recre
   por defecto) y cualquier binario que un marcador conservado nombre; borra el resto con más de
   `PREPARED_MAX_AGE_DAYS` días (30 por defecto) y los binarios sin marcador de la misma edad. La edad se mide por la
   fecha del archivo en disco, no por lo que el anuncio declare.
+- La misma pasada retira los temporales que dejó un código anterior (`.part` con nombre fijo). Los temporales del
+  nombre nuevo —`.algo.apk.part-<pid>-<aleatorio>`— no los toca: los suyos los borra la preparación que los creó.
 - Un volumen que nunca prepara nada no se poda nunca: la retención corre como cola de una preparación exitosa. Si
   hiciera falta adelgazarlo sin preparar, se vacía el volumen (es también el procedimiento de rollback).
 

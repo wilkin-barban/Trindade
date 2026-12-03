@@ -487,6 +487,17 @@ const DEFAULT_PREPARED_MAX_AGE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * El sufijo con el que la versión anterior del código nombraba sus temporales: `<destino>.part`.
+ *
+ * Era un nombre fijo -- el del archivo que el temporal iba a reemplazar -- y hoy cada intento escribe el suyo,
+ * `.<destino>.part-<pid>-<aleatorio>`, para no pisar el de otra corrida. Los del nombre viejo no los usa nadie: el
+ * código que los escribía ya no corre en la imagen. Pero tampoco se borran por el hecho de existir: un despliegue no
+ * es atómico y una corrida anterior puede estar escribiendo todavía, así que se miden con la misma edad que el resto
+ * de la poda. Un día de sobra para que eso deje de ser posible.
+ */
+const LEGACY_STAGING_SUFFIX = '.part';
+
+/**
  * El informe de una poda: los nombres que se fueron y los que se quedaron.
  *
  * Nombres y no rutas: la poda sólo actúa dentro de la carpeta de lo preparado, y el informe se lee sin repetir el
@@ -495,6 +506,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface PreparedPruneReport {
   borrados: string[];
   conservados: string[];
+  /**
+   * Los temporales de la fórmula anterior que se fueron, un subconjunto de `borrados`.
+   *
+   * El log dice por qué se fue cada nombre, y un build que sobra y un temporal olvidado no sobran por lo mismo: el
+   * primero quedó fuera de la ventana de rollback, el segundo lo dejó un código que ya no escribe con ese nombre.
+   */
+  temporales: string[];
 }
 
 /**
@@ -577,6 +595,10 @@ function preparedMarkerFiles(directory: string, names: string[]): PreparedMarker
  * Los binarios huérfanos -- sin marcador que los nombre, restos de preparaciones que fallaron en el anuncio -- se borran
  * por su propia edad: no hay marcador que diga cuándo llegaron.
  *
+ * Los temporales de la fórmula anterior -- los `.part` de nombre fijo que nadie va a terminar de escribir -- también se
+ * van por edad, y son lo único que la poda borra sin que un build lo explique: existen porque una preparación murió a
+ * mitad de camino, y el código nuevo ni los lee ni los reutiliza.
+ *
  * La poda no se defiende archivo por archivo: un `unlink` que falla se propaga y lo registra quien llama, que es también
  * quien garantiza que ese fallo no cambie la respuesta de la preparación. Nada se borra en silencio: cada nombre que se
  * va queda en el log.
@@ -592,7 +614,7 @@ export function prunePreparedApks(): PreparedPruneReport {
     names = readdirSync(directory);
   } catch {
     // Sin carpeta no hay nada que podar: una instalación que nunca preparó nada no tiene volumen.
-    return { borrados: [], conservados: [] };
+    return { borrados: [], conservados: [], temporales: [] };
   }
 
   const markers = preparedMarkerFiles(directory, names);
@@ -671,7 +693,25 @@ export function prunePreparedApks(): PreparedPruneReport {
     borrados.push(name);
   }
 
-  return { borrados, conservados };
+  // Los temporales del nombre viejo: `<destino>.part`, fijo, con los bytes de una preparación que no llegó a
+  // publicar. El código nuevo no los va a usar ni los va a borrar por su cuenta, así que se quedaban en el volumen
+  // hasta que alguien los buscara a mano. Se miden por su propia edad, como los huérfanos: no hay marcador que diga
+  // cuándo llegaron. Un `.part` de hoy sí podría ser de una corrida viva -- un despliegue no es atómico --, y por eso
+  // el filtro es la edad y no el nombre.
+  const temporales: string[] = [];
+  for (const name of names) {
+    if (!name.endsWith(LEGACY_STAGING_SUFFIX)) continue;
+    const partPath = path.join(directory, name);
+    if (!isOlderThan(partPath, cutoff)) {
+      conservados.push(name);
+      continue;
+    }
+    unlinkFile(partPath);
+    borrados.push(name);
+    temporales.push(name);
+  }
+
+  return { borrados, conservados, temporales };
 }
 
 /**
@@ -692,9 +732,14 @@ function prunePreparedAfterPreparation(prepared: PreparedRelease): void {
 
     const keep = countFromEnv(PREPARED_KEEP_ENV, DEFAULT_PREPARED_KEEP);
     const maxAgeDays = countFromEnv(PREPARED_MAX_AGE_DAYS_ENV, DEFAULT_PREPARED_MAX_AGE_DAYS);
+    const scratch = new Set(report.temporales);
     for (const name of report.borrados) {
+      // Un temporal no sobra por la ventana de rollback: sobra porque la preparación que lo escribió murió antes de
+      // publicarlo, y el nombre que usa hoy el código es otro. La línea tiene que decir cuál de las dos cosas pasó.
       console.info(
-        `[app] The prepared APK retention removed ${name}: it is neither the announced build nor one of the ${keep} newest prepared builds, and it is older than ${maxAgeDays} days.`,
+        scratch.has(name)
+          ? `[app] The prepared APK retention removed ${name}: it is a scratch file of the previous naming, older than ${maxAgeDays} days, and no preparation is writing it any more.`
+          : `[app] The prepared APK retention removed ${name}: it is neither the announced build nor one of the ${keep} newest prepared builds, and it is older than ${maxAgeDays} days.`,
       );
     }
   } catch (err) {

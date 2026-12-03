@@ -2447,6 +2447,52 @@ describe('App Routes - la retención de los APK preparados', () => {
     assert.ok(left.includes(path.basename(youngOrphan)), 'the young orphan was pruned');
   });
 
+  it('removes the fixed-name scratch files the previous naming left, and keeps a fresh one', async () => {
+    // El temporal se llamaba `<destino>.part`, y `prepared-release.json.part` para el anuncio. Hoy cada intento
+    // escribe con el suyo -- `.<destino>.part-<pid>-<aleatorio>` --, así que ni el código nuevo lo va a usar ni
+    // lo va a borrar jamás: esos archivos se quedaban en el volumen hasta que alguien los buscara a mano. Un
+    // `.part` de más de un día no lo está escribiendo nadie, y por eso la retención lo mide con la misma edad.
+    const oldBinaryPart = path.join(apkDir, `${CHANNEL_FILE_NAME}.part`);
+    const oldSidecarPart = path.join(apkDir, `${PREPARED_RELEASE_FILENAME}.part`);
+    const youngPart = path.join(apkDir, `.${CHANNEL_FILE_NAME}.part-4242-abc123`);
+    writeFileSync(oldBinaryPart, Buffer.from('el binario a medio escribir de la fórmula vieja'));
+    writeFileSync(oldSidecarPart, Buffer.from('el anuncio a medio escribir de la fórmula vieja'));
+    writeFileSync(youngPart, Buffer.from('el temporal de una corrida que todavía podría estar viva'));
+    age(40, [oldBinaryPart, oldSidecarPart]);
+    // Un build joven que la poda no tiene por qué tocar: es la prueba de que lo de siempre sigue igual.
+    const kept = writePreparedBuild(8020);
+
+    const logs = captureLogs();
+    let release: Record<string, unknown>;
+    try {
+      release = await prepareOk();
+    } finally {
+      logs.restore();
+    }
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    assert.ok(!left.includes(path.basename(oldBinaryPart)), 'the old fixed-name scratch binary stayed');
+    assert.ok(!left.includes(path.basename(oldSidecarPart)), 'the old fixed-name scratch announcement stayed');
+    assert.ok(left.includes(path.basename(youngPart)), 'a scratch file younger than a day was pruned');
+    assert.ok(left.includes(kept.markerName), `young marker ${kept.markerName} was pruned`);
+    assert.ok(left.includes(kept.binaryName), `young binary ${kept.binaryName} was pruned`);
+    assert.ok(left.includes(preparedMarkerFileName(CHANNEL_RELEASE.buildNumber)), 'the announcement is not there');
+    assert.ok(left.includes(CHANNEL_FILE_NAME), 'the prepared binary is not there');
+    // Una línea por archivo borrado, con su nombre y con el motivo que le corresponde: un temporal no sobra por
+    // la ventana de builds, sobra porque nadie lo va a terminar de escribir.
+    for (const name of [path.basename(oldBinaryPart), path.basename(oldSidecarPart)]) {
+      assert.ok(
+        logs.lines.some((line) => line.includes(name)),
+        `no log line named ${name}: ${JSON.stringify(logs.lines)}`,
+      );
+    }
+    assert.ok(
+      logs.lines.some((line) => line.includes('scratch file')),
+      `the scratch file was not named as such: ${JSON.stringify(logs.lines)}`,
+    );
+  });
+
   it('does not change the answer of a preparation when the retention fails', async () => {
     // Lo que falla es mantenimiento de disco, y ocurre después de que el binario está publicado y anunciado: la
     // respuesta no puede decir que la preparación falló. Se registra y se sigue.
