@@ -197,6 +197,8 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
    *
    * The trip to the ERP is its own state, separate from whether the ERP seat has been mirrored yet.
    * Persists erp_status, erp_message, and erp_sent_at. Idempotent: relaunching overwrites with the newer verdict.
+   * Only a movement of the plant's today accepts the verdict: the same `hoy` that freezes a movement's photos,
+   * so a trip that comes back days later cannot rewrite a day that has already been read.
    */
   fastify.post('/:id/erp-result', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
     const movementId = parseId((request.params as { id: string }).id);
@@ -229,6 +231,21 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
             'Dados inválidos: informe status válido (sent, partial, failed)',
             SALIDA_ERROR_CODES.INVALID_ERP_RESULT,
             parsed.error.flatten(),
+          ),
+        );
+    }
+
+    // El resultado pertenece al día de planta del movimiento, con la misma noción de «hoy» que congela sus fotos:
+    // un reintento que vuelve días después escribía el desenlace en un histórico que ya se leyó y se firmó. La
+    // propiedad se preguntó antes, porque un movimiento ajeno es de otro operario antes que de otro día.
+    const movementDate = service.salidaMovementDate(fastify.db, movementId);
+    if (movementDate !== null && movementDate !== getSaoPauloDateString()) {
+      return reply
+        .status(409)
+        .send(
+          apiError(
+            'Movimento de outro dia: o resultado do ERP só pode ser registrado hoje.',
+            SALIDA_ERROR_CODES.OUTSIDE_TODAY,
           ),
         );
     }

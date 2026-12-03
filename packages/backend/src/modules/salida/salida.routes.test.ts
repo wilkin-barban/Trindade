@@ -968,6 +968,201 @@ describe('salida routes', () => {
   });
 
   /**
+   * El desenlace del ERP pertenece al día de planta del movimiento.
+   *
+   * Un viaje que vuelve tres días después, o un cliente que reintenta tarde, llegaba acá y escribía el veredicto
+   * en un movimiento de otro día: el histórico ya se leyó y se firmó, y ese veredicto lo reescribía. La regla es
+   * la misma que congela las fotos y, a propósito, el mismo reloj: las dos rutas no pueden discrepar sobre qué día
+   * es hoy.
+   */
+  describe('ERP result outside the plant day', () => {
+    interface StoredMovementRow {
+      id: number;
+      movement_date: string;
+      user_id: number;
+      created_at: string;
+      erp_status: string | null;
+      erp_message: string | null;
+      erp_sent_at: string | null;
+    }
+
+    interface StoredItemRow {
+      id: number;
+      movement_id: number;
+      product_code: string;
+      quantity: number;
+      position: number;
+    }
+
+    let logDir: string;
+
+    beforeEach(() => {
+      logDir = mkdtempSync(join(tmpdir(), 'salida-erp-day-'));
+      process.env.AERO_LOG_DIR = logDir;
+    });
+
+    afterEach(() => {
+      delete process.env.AERO_LOG_DIR;
+      rmSync(logDir, { recursive: true, force: true });
+    });
+
+    const logFile = () => join(logDir, 'aero-integration.log');
+
+    /** Las líneas del rastro local, que es lo que un 409 no debe agregar. */
+    const auditLines = (): unknown[] =>
+      existsSync(logFile())
+        ? readFileSync(logFile(), 'utf8')
+            .split('\n')
+            .filter((line) => line.trim().length > 0)
+            .map((line) => JSON.parse(line))
+        : [];
+
+    const postErpResult = (
+      movementId: number,
+      token = wilkinToken,
+      body: Record<string, unknown> = { status: 'sent' },
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: auth(token),
+        payload: body,
+      });
+
+    /** La fila entera y sus items, para comparar «exactamente como estaba» contra todo y no contra una columna. */
+    const storedMovement = (movementId: number) => ({
+      row: db.prepare('SELECT * FROM salida_movements WHERE id = ?').get(movementId) as StoredMovementRow,
+      items: db
+        .prepare('SELECT * FROM salida_movement_items WHERE movement_id = ? ORDER BY position ASC')
+        .all(movementId) as StoredItemRow[],
+    });
+
+    /** El mismo registro, fechado donde la prueba lo necesita: así se ve un movimiento de otro día. */
+    const dateMovement = (movementId: number, date: string) =>
+      db.prepare('UPDATE salida_movements SET movement_date = ? WHERE id = ?').run(date, movementId);
+
+    it('records the verdict of a movement of today, with its own audit', async () => {
+      const movementId = await launchOne('1357', 5);
+
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+
+      assert.equal(response.statusCode, 200, response.body);
+      const { movement } = JSON.parse(response.body) as { movement: { erp: { status: string; sentAt: string } } };
+      assert.equal(movement.erp.status, 'sent');
+
+      // El veredicto se guarda con su instante, que es lo que después se lee como la auditoría del viaje: lo que
+      // el cliente afirma y lo que la planta conservó son el mismo dato.
+      const stored = db
+        .prepare('SELECT erp_status AS status, erp_sent_at AS sentAt FROM salida_movements WHERE id = ?')
+        .get(movementId) as { status: string; sentAt: string };
+      assert.equal(stored.status, 'sent');
+      assert.equal(stored.sentAt, movement.erp.sentAt);
+      assert.ok(stored.sentAt.length > 0);
+    });
+
+    it('refuses a movement of yesterday and leaves it exactly as it was', async () => {
+      const movementId = await launchOne('1357', 5);
+      dateMovement(movementId, '2020-01-01');
+
+      const before = storedMovement(movementId);
+      const linesBefore = auditLines().length;
+
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+
+      assert.equal(response.statusCode, 409, response.body);
+      const body = JSON.parse(response.body) as { error: string; code: string };
+      assert.equal(body.code, 'SALIDA_OUTSIDE_TODAY');
+      // La frase dice qué pasó y qué sigue siendo posible, no sólo que no.
+      assert.match(body.error, /resultado do ERP só pode ser registrado hoje/);
+
+      // Ni estado, ni instante, ni items, ni una línea de auditoría nueva.
+      assert.equal((before.row as StoredMovementRow).erp_status, null);
+      assert.deepEqual(storedMovement(movementId), before);
+      assert.equal(auditLines().length, linesBefore);
+    });
+
+    it('refuses a movement dated in the future', async () => {
+      const movementId = await launchOne('1357', 5);
+      // Mañana mirado por el mismo reloj de la planta que decide el día, no por el del servidor.
+      const tomorrow = getSaoPauloDateString(new Date(Date.now() + 24 * 60 * 60 * 1000));
+      assert.notEqual(tomorrow, getSaoPauloDateString(), 'the fixture has to sit on another plant day');
+      dateMovement(movementId, tomorrow);
+
+      const before = storedMovement(movementId);
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+
+      assert.equal(response.statusCode, 409, response.body);
+      assert.equal(JSON.parse(response.body).code, 'SALIDA_OUTSIDE_TODAY');
+      assert.deepEqual(storedMovement(movementId), before);
+    });
+
+    it('does not let an Administrador skip the day', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
+      assert.equal(created.statusCode, 201, created.body);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      dateMovement(movementId, '2020-01-01');
+
+      const before = storedMovement(movementId);
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+
+      assert.equal(response.statusCode, 409, response.body);
+      assert.equal(JSON.parse(response.body).code, 'SALIDA_OUTSIDE_TODAY');
+      assert.deepEqual(storedMovement(movementId), before);
+    });
+
+    it('refuses the retry of a past movement without touching the verdict it already had', async () => {
+      const movementId = await launchOne('1357', 5);
+      // Un movimiento que la empresa ya registró guarda su veredicto y su instante.
+      const recorded = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      assert.equal(recorded.statusCode, 200, recorded.body);
+      dateMovement(movementId, '2020-01-01');
+
+      const before = storedMovement(movementId);
+      assert.equal((before.row as StoredMovementRow).erp_status, 'sent');
+
+      // El reintento idempotente de un día pasado no reescribe el instante con el de ahora.
+      const sameVerdict = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      assert.equal(sameVerdict.statusCode, 409, sameVerdict.body);
+      assert.equal(JSON.parse(sameVerdict.body).code, 'SALIDA_OUTSIDE_TODAY');
+
+      // Y el retroceso tampoco llega a escribirse: el día se pregunta antes que el veredicto anterior.
+      const regression = await postErpResult(movementId, wilkinToken, { status: 'failed', message: 'late retry' });
+      assert.equal(regression.statusCode, 409, regression.body);
+      assert.equal(JSON.parse(regression.body).code, 'SALIDA_OUTSIDE_TODAY');
+
+      assert.deepEqual(storedMovement(movementId), before);
+
+      // El cuerpo, en cambio, se valida antes que el estado: una petición malformada es un 400 en cualquier día.
+      const malformed = await postErpResult(movementId, wilkinToken, { status: 'bogus' });
+      assert.equal(malformed.statusCode, 400, malformed.body);
+      assert.equal(JSON.parse(malformed.body).code, 'SALIDA_INVALID_ERP_RESULT');
+    });
+
+    it('keeps 403 for another operator movement, today or any other day', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }]);
+      assert.equal(created.statusCode, 201, created.body);
+      const movementId = JSON.parse(created.body).movement.id as number;
+
+      // Hoy: la propiedad se pregunta primero y el 403 no se convierte en el 409 del día.
+      const today = await postErpResult(movementId, workerToken, { status: 'sent' });
+      assert.equal(today.statusCode, 403, today.body);
+      assert.equal(JSON.parse(today.body).code, 'SALIDA_NOT_OWNER');
+
+      // Ayer: sigue siendo 403, porque la ruta pregunta la propiedad antes que la fecha.
+      dateMovement(movementId, '2020-01-01');
+      const yesterday = await postErpResult(movementId, workerToken, { status: 'sent' });
+      assert.equal(yesterday.statusCode, 403, yesterday.body);
+      assert.equal(JSON.parse(yesterday.body).code, 'SALIDA_NOT_OWNER');
+
+      // Y el veredicto sigue sin existir: el 403 tampoco escribió nada.
+      const stored = db
+        .prepare('SELECT erp_status AS status FROM salida_movements WHERE id = ?')
+        .get(movementId) as { status: string | null };
+      assert.equal(stored.status, null);
+    });
+  });
+
+  /**
    * The local audit trail of the baixa.
    *
    * `aero-integration.log` was, until now, only a record of what left the plant towards the ERP. These lines are

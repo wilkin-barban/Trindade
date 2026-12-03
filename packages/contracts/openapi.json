@@ -11391,7 +11391,7 @@
     "/api/salida/{id}/erp-result": {
       "post": {
         "summary": "Record the ERP transmission verdict of one movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Records the result of sending the movement to the ERP as its own state, independent of whether the ERP seat has been mirrored into Trindade yet. Calling this again overwrites the previous verdict, which is what a relaunch is.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Records the result of sending the movement to the ERP as its own state, independent of whether the ERP seat has been mirrored into Trindade yet. Calling this again overwrites the previous verdict, which is what a relaunch is. Only a movement of the plant's today accepts the verdict: any other day is refused and left exactly as it was.",
         "tags": [
           "salida"
         ],
@@ -11457,6 +11457,16 @@
           },
           "404": {
             "description": "No such movement (`SALIDA_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The movement belongs to another plant day and only today's accept the verdict (`SALIDA_OUTSIDE_TODAY`), or the ERP already confirmed it and the verdict cannot go backwards (`SALIDA_ERP_CONFIRMED`)",
             "content": {
               "application/json": {
                 "schema": {

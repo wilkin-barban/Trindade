@@ -1785,7 +1785,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       `${SALIDA_AUTH_ONLY} Records the result of sending the movement to the ERP as its own state, ` +
       'independent of whether the ERP seat has been mirrored into Trindade yet. Calling this again overwrites ' +
-      'the previous verdict, which is what a relaunch is.',
+      'the previous verdict, which is what a relaunch is. Only a movement of the plant\'s today accepts the ' +
+      'verdict: any other day is refused and left exactly as it was.',
     tags: ['salida'],
     request: {
       params: SALIDA_ID_PARAMS,
@@ -1799,6 +1800,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,
       404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
+      409: errorResponse(
+        'The movement belongs to another plant day and only today\'s accept the verdict (`SALIDA_OUTSIDE_TODAY`), ' +
+          'or the ERP already confirmed it and the verdict cannot go backwards (`SALIDA_ERP_CONFIRMED`)',
+      ),
     },
   });
 

@@ -11,8 +11,99 @@ import {
 import { movementLenses } from '../reports/receipts.service.js';
 import { aeroVaultRoutes } from './aero.vault.routes.js';
 import { AERO_BRIDGE_ERROR_CODES } from './aero.vault.schema.js';
-import { claimLaunchesForDispatch, purgeExpiredDispatchClaims, releaseDispatchClaim } from '../massas/massas-dispatch.service.js';
+import {
+  claimLaunchesForDispatch,
+  purgeExpiredDispatchClaims,
+  releaseDispatchClaim,
+  type DispatchOutcome,
+} from '../massas/massas-dispatch.service.js';
 import { massaLaunchOwnerId } from '../massas/massas.service.js';
+
+/** El endpoint cuyo reclamo se audita cuando no concede: el mismo camino que registra este plugin. */
+const DISPATCH_CLAIMS_DESTINATION = '/api/integration/aero/dispatch-claims';
+
+/**
+ * Los dos códigos con los que la auditoría nombra un reclamo que no concedió sin un rechazo reconocible.
+ *
+ * Los rechazos con causa se auditan con el código que ya contesta la ruta (`AERO_BRIDGE_ALREADY_SENT`,
+ * `AERO_BRIDGE_IN_FLIGHT`), para que un grep por el código encuentre la respuesta y su línea. Estos dos existen
+ * porque no había ninguno: una respuesta sin `claimed` para el lanzamiento y un fallo del propio reclamo.
+ */
+const DISPATCH_CLAIM_AUDIT_CODES = {
+  NOT_CLAIMED: 'AERO_DISPATCH_NOT_CLAIMED',
+  GATE_FAILED: 'AERO_DISPATCH_CLAIM_FAILED',
+} as const;
+
+/**
+ * Lo que hay que saber de un reclamo que no concedió, tal como lo va a leer el operador.
+ *
+ * `claimed` y `refused` son `null` cuando no hubo cuerpo: decir «lista vacía» de una respuesta que nunca llegó
+ * sería inventar el dato que se está buscando.
+ */
+interface DispatchClaimDiagnosis {
+  /** Los lanzamientos que la petición nombraba. */
+  launchIds: readonly number[];
+  /** Lo que el cuerpo llevaba en `claimed`. */
+  claimed: readonly number[] | null;
+  /** Lo que el cuerpo llevaba en `refused`. */
+  refused: readonly { launchId: number; reason: string }[] | null;
+  /** El motivo concreto, en las palabras con las que se va a leer el log. */
+  cause: 'not-claimed' | 'already-sent' | 'in-flight' | 'internal-error';
+  /** El código por el que se filtra: el de la respuesta cuando lo tiene, el propio cuando no. */
+  error: string;
+  /** El código HTTP de la respuesta que el teléfono va a intentar interpretar. */
+  httpStatus: number;
+}
+
+/**
+ * Deja la línea que explica un reclamo de despacho que no concedió el lanzamiento.
+ *
+ * Por qué existe: hubo un toque que terminó en «Sem resposta do ERP» sin crear reclamo y no se pudo reproducir.
+ * El teléfono resume como `NO_ANSWER` toda respuesta del reclamo que no reconoce -- un 5xx, un 2xx que no nombra
+ * el lanzamiento en `claimed`, un 409 con un código que no es ninguno de los dos esperados -- así que la única
+ * evidencia de ese envío era la frase en la pantalla. Desde acá cada una de esas salidas deja el motivo, el
+ * código HTTP, lo que el cuerpo traía, el cliente y el intento (`X-Trindade-Attempt`), en el mismo archivo que
+ * el resto de la auditoría. El camino que concede no escribe nada: la auditoría de un envío normal no cambia.
+ */
+function auditDispatchClaimWithoutGrant(
+  request: FastifyRequest,
+  diagnosis: DispatchClaimDiagnosis,
+): void {
+  const rawClient = request.headers['x-trindade-client'];
+  const parsedClient = typeof rawClient === 'string' ? AeroLogClientSchema.safeParse(rawClient) : null;
+  const rawAttempt = request.headers['x-trindade-attempt'];
+  const parsedAttempt = typeof rawAttempt === 'string' ? AeroLogAttemptSchema.safeParse(rawAttempt) : null;
+  const claimedCount =
+    diagnosis.claimed === null ? 'no-body' : `${diagnosis.claimed.length}/${diagnosis.launchIds.length}`;
+  const refusedReasons =
+    diagnosis.refused === null
+      ? 'no-body'
+      : diagnosis.refused.map((refusal) => refusal.reason).join(',') || 'none';
+
+  appendAeroLog({
+    ts: new Date().toISOString(),
+    event: 'launch_sync',
+    phase: 'result',
+    user: request.user!.username,
+    role: request.user!.role,
+    client: parsedClient?.success ? parsedClient.data : null,
+    destinationUrl: DISPATCH_CLAIMS_DESTINATION,
+    httpStatus: diagnosis.httpStatus,
+    payload: {
+      launchIds: diagnosis.launchIds,
+      claimed: diagnosis.claimed,
+      refused: diagnosis.refused,
+    },
+    response: null,
+    error: diagnosis.error,
+    // Un solo lanzamiento se puede filtrar por `launchId`; con varios la lista queda en el payload y la fila no
+    // se atribuye a uno de ellos.
+    launchId: diagnosis.launchIds.length === 1 ? diagnosis.launchIds[0] : null,
+    note: `dispatch_claim_no_grant · cause=${diagnosis.cause} · claimed=${claimedCount} · refused=${refusedReasons}`,
+    attemptId: parsedAttempt?.success ? parsedAttempt.data : null,
+    durationMs: null,
+  });
+}
 
 /**
  * Integration module — Fastify plugin, registered at /api/integration/aero.
@@ -143,6 +234,10 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
    * el teléfono seguiría pudiendo duplicar el asiento que un Administrador manda desde la web -- que es el caso
    * del 2026-11-30. El reclamo es el mismo: uno por lanzamiento, con vencimiento, y la respuesta dice cuál quedó
    * fuera y por qué.
+   *
+   * Desde A2, toda respuesta que no concede el lanzamiento deja además una línea de auditoría con la causa, el
+   * código HTTP, lo que el cuerpo traía y el intento del cliente: el teléfono resume esas respuestas como
+   * «Sem resposta do ERP» y hasta ahora el servidor no dejaba rastro de por qué no había reclamado nada.
    */
   fastify.post(
     '/dispatch-claims',
@@ -168,19 +263,42 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
           .send(apiError('Este lançamento pertence a outro operário', AERO_BRIDGE_ERROR_CODES.FORBIDDEN));
       }
 
-      // Se purga lo vencido antes de reclamar: la tabla sólo crecía y nadie la barría.
-      purgeExpiredDispatchClaims(fastify.db);
+      // Se purga lo vencido antes de reclamar: la tabla sólo crecía y nadie la barría. La purga va dentro del
+      // mismo `try`: si la tabla no está, el teléfono ve un 5xx y merece la misma línea que un reclamo caído.
+      let outcome: DispatchOutcome;
+      try {
+        purgeExpiredDispatchClaims(fastify.db);
+        outcome = claimLaunchesForDispatch(fastify.db, launchIds, userId);
+      } catch (error) {
+        auditDispatchClaimWithoutGrant(request, {
+          launchIds,
+          claimed: null,
+          refused: null,
+          cause: 'internal-error',
+          error: DISPATCH_CLAIM_AUDIT_CODES.GATE_FAILED,
+          httpStatus: 500,
+        });
+        throw error;
+      }
 
-      const outcome = claimLaunchesForDispatch(fastify.db, launchIds, userId);
       const refusal = outcome.refused[0];
       if (refusal) {
         const alreadySent = refusal.reason === 'already-sent';
+        const code = alreadySent ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT;
+        auditDispatchClaimWithoutGrant(request, {
+          launchIds,
+          claimed: outcome.claimed,
+          refused: outcome.refused,
+          cause: refusal.reason,
+          error: code,
+          httpStatus: 409,
+        });
         return reply
           .status(409)
           .send(
             apiError(
               alreadySent ? 'Este lançamento já está no ERP.' : 'Este lançamento já está sendo enviado por outro dispositivo.',
-              alreadySent ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT,
+              code,
             ),
           );
       }
@@ -188,9 +306,32 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
       // Un 201 con la lista vacía decía «adelante» a un cliente que no reclamó nada: los ids inexistentes pasan
       // la guarda de propiedad y el servicio los saltea. Se contesta el hecho, no un éxito vacío.
       if (outcome.claimed.length === 0) {
+        auditDispatchClaimWithoutGrant(request, {
+          launchIds,
+          claimed: outcome.claimed,
+          refused: outcome.refused,
+          cause: 'not-claimed',
+          error: DISPATCH_CLAIM_AUDIT_CODES.NOT_CLAIMED,
+          httpStatus: 409,
+        });
         return reply
           .status(409)
           .send(apiError('Nenhum lançamento desta remessa existe no Trindade.', AERO_BRIDGE_ERROR_CODES.ALREADY_SENT));
+      }
+
+      // Un 2xx que no nombra todos los lanzamientos pedidos es la concesión a medias: el teléfono lee el éxito y
+      // viaja al ERP con una fila que nunca se reclamó. La respuesta se queda como está -- cambiarla es otra
+      // decisión -- pero la línea deja de esconder que el reclamo no cubrió la remesa entera.
+      const ungranted = launchIds.filter((launchId) => !outcome.claimed.includes(launchId));
+      if (ungranted.length > 0) {
+        auditDispatchClaimWithoutGrant(request, {
+          launchIds,
+          claimed: outcome.claimed,
+          refused: outcome.refused,
+          cause: 'not-claimed',
+          error: DISPATCH_CLAIM_AUDIT_CODES.NOT_CLAIMED,
+          httpStatus: 201,
+        });
       }
 
       return reply.status(201).send({ claimed: outcome.claimed });
