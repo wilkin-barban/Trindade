@@ -5,6 +5,20 @@ hash. Es la referencia para responder "¿qué build tiene este teléfono?" y par
 
 La guía de firma y publicación está en [release-android.md](release-android.md).
 
+## Builds de canal (sin tag de release)
+
+Los builds que publica el CI en el release `internal` no son releases con tag: se sirven por
+`/api/app/download-apk` cuando alguien los prepara desde la web. Su registro vive acá, no en la lista de releases.
+
+| Build | Versión | SHA-256 | Tamaño | Origen | Estado |
+|---|---|---|---|---|---|
+| 8022 | 0.8.13 | `a5c03f7370ec06d57e2d3e655117827463870dcb8c6afea88673fcebf7261c2a` | 11 908 166 B | run 46932478834 (canal `internal`) | preparado desde la web; se sirve desde el 2026-12-03 |
+
+Contiene la tanda de Compartir completa en Android: sección única de producción, QR en el módulo, botón de preparar en
+lugar de descargar, sin botón suelto de crear y sin «Copiar mensagem». **No** incluye las traducciones de los rechazos
+del canal (`APK_CHANNEL_*`, `APK_TARGET_BUSY`, `APK_PREPARE_BUSY`), que llegaron después: en el teléfono esos rechazos
+muestran la frase genérica hasta el próximo build.
+
 ## Build 8021 — reemplazo interno de 0.8.13
 
 | | |
