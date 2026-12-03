@@ -476,3 +476,39 @@ Después de eso la API sirve el binario de la imagen. Volver a preparar lo recre
 - Los binarios preparados se acumulan en el volumen (uno por build, ~11 MB). No hay retención automática: se limpia
   vaciando el volumen, que es también el procedimiento de rollback.
 
+### Poda del disco: lo que se acumula y qué se puede borrar
+
+`scripts/deploy.sh` levanta los servicios, **etiqueta** cada build con su fecha UTC y después llama a
+`scripts/prune-disk.sh --apply`, que conserva la ventana de rollback:
+
+```
+trindade-api:latest                        ← lo que corre, nunca se toca
+trindade-api:20261203T005058Z              ← build actual, etiquetado
+trindade-api:<dos anteriores>              ← ventana de rollback (3 en total por servicio)
+```
+
+Sin ese etiquetado, la imagen anterior queda sin tag y Docker la cuenta como recuperable: no hay forma de conservarla
+como rollback. La poda borra las etiquetas viejas por servicio, las imágenes sin tag y la caché de build de más de
+siete días.
+
+Medido en este servidor (193 G de disco):
+
+| Qué | Tamaño | ¿Se poda? |
+|---|---|---|
+| `trindade-api` + `trindade-web` | ~1 GB | sólo builds viejos, ventana de 3 |
+| Caché de build | 15 GB | lo de más de 7 días (se reconstruye sola) |
+| Imágenes de **otros** proyectos del host | ~22 GB | **no**: son de otros stacks y no son de este repositorio |
+
+Una primera poda liberó **2 GB**; el resto de lo «recuperable» que informa Docker pertenece a otros proyectos del
+servidor, no a Trindade. La poda nunca toca repositorios ajenos: su lista de servicios está acotada en el script.
+
+Para el rollback de una imagen:
+
+```bash
+docker tag trindade-api:<fecha> trindade-api:latest
+docker compose up -d api
+```
+
+Y si además hay que volver a un binario anterior, hay que vaciar el volumen `trindade_prepared_apk`, porque el
+preparado gana por número (ver la sección del canal).
+
