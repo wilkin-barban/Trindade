@@ -12,6 +12,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Retenciones: el disco del servidor y la caché del teléfono
+
+- **El deploy etiqueta y poda.** `scripts/deploy.sh` levanta, etiqueta cada build con su fecha UTC y conserva tres
+  imágenes por servicio; sin ese tag la imagen anterior es un `<none>` y no sirve como rollback. Después poda imágenes
+  sin tag y caché de build de más de siete días. `scripts/prune-disk.sh` informa sin borrar salvo `--apply`.
+- **Rollback explícito.** `scripts/rollback.sh` hace los tres pasos que a mano se olvidan: retirar el anuncio
+  preparado, mover el tag de la imagen y verificar qué build anuncia la API. El preparado gana por número, así que
+  volver la imagen sola no alcanza.
+- **Retención de los APK preparados.** Al terminar cada preparación, la API conserva el build anunciado, los cinco más
+  nuevos y cualquier archivo que un marcador conservado nombre; borra el resto con más de 30 días y los `.part` que
+  dejó un código anterior. Cada borrado queda en el log.
+- **El teléfono también poda.** Las capturas de Salida llevan el día de planta en el nombre y se borran a los siete
+  días, salvo las de un movimiento de hoy. La regla es una función pura, probada sin Android.
+
 ### Canal interno del APK: publicar desde el CI y preparar desde la web
 
 - El CI publica en **cada** build un release de tag `internal` (prerelease) con tres assets de nombre fijo:

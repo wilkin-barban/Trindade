@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -166,6 +167,12 @@ fun SalidaLaunchScreen(
     onOpenHistory: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
+
+    // La caché de capturas crecía con cada foto y nadie la vaciaba: se poda al abrir la baja, antes de listar
+    // nada -- así nunca se borra la foto que una tarjeta está mostrando. El día de planta es el mismo que usa el
+    // resto del módulo.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { viewModel.pruneCaptureCache(context.cacheDir) }
 
     var showHelpDialog by remember { mutableStateOf(false) }
 

@@ -5,15 +5,19 @@ import androidx.lifecycle.viewModelScope
 import com.trindade.app.contract.models.SalidaCreateResponseMovement
 import com.trindade.app.contract.models.SalidaHistoryResponseDaysInner
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** El estado de la pantalla de baja. */
 data class SalidaUiState(
@@ -97,8 +101,31 @@ class SalidaViewModel @Inject constructor(
     private val _state = MutableStateFlow(SalidaUiState(date = saoPauloDate()))
     val state: StateFlow<SalidaUiState> = _state.asStateFlow()
 
+    /** El día de planta de la última poda: la app puede quedar abierta cuando el día cambia. */
+    private var captureCachePrunedDay: LocalDate? = null
+
     init {
         refresh()
+    }
+
+    /**
+     * Poda la caché de capturas, una vez por día de planta, al abrir la baja.
+     *
+     * La carpeta la entrega la pantalla -- este ViewModel no tiene `Context` -- y la decisión no vive acá: acá sólo
+     * se ejecuta la lista que la función pura ya resolvió. Corre antes de que la pantalla liste los movimientos,
+     * así que nunca borra una foto que una tarjeta esté mostrando.
+     */
+    fun pruneCaptureCache(
+        cacheDir: File,
+        today: LocalDate = com.trindade.app.ui.saoPauloLocalDate(),
+    ) {
+        if (captureCachePrunedDay == today) return
+        captureCachePrunedDay = today
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { salidaPruneCaptures(salidaCapturesDirectory(cacheDir), today) }
+            }
+        }
     }
 
     fun refresh() {

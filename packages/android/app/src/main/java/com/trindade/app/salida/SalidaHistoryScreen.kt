@@ -486,7 +486,12 @@ fun SalidaHistoryScreen(
             galleryButtonTag = "salida-photo-gallery",
             onTakePhoto = {
                 addPhotoMovement = null
-                val file = com.trindade.app.reports.newCaptureFile(context)
+                // El día de planta del movimiento viaja en el nombre del archivo: es lo único que la poda puede
+                // leer después de un cierre de la app, y lo que impide borrar la foto de un movimiento de hoy
+                // por culpa del reloj del teléfono.
+                val movementDay = runCatching { java.time.LocalDate.parse(selected) }
+                    .getOrDefault(com.trindade.app.ui.saoPauloLocalDate())
+                val file = salidaCaptureFile(context.cacheDir, movementDay)
                 pendingCapture = file
                 pendingPhotoMovement = movementId
                 capturePhoto.launch(
