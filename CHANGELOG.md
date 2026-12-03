@@ -12,6 +12,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Canal interno del APK: publicar desde el CI y preparar desde la web
+
+- El CI publica en **cada** build un release de tag `internal` (prerelease) con tres assets de nombre fijo:
+  `trindade.apk`, `trindade.apk.sha256` y `build.json` —este último con la versión, el `versionCode` leído del propio
+  APK, el hash y el tamaño.
+- `POST /api/app/prepare-apk` (sólo Administrador) lee ese canal, exige los tres assets, verifica **los dos** hashes
+  contra los bytes y exige que el `versionCode` del APK coincida con el `build.json`. Sólo entonces publica.
+- Publicar es **irreversible**: ningún camino de error borra un binario publicado. Un fallo del anuncio deja el
+  archivo y mantiene la versión servida anterior, diciéndolo con esas palabras.
+- El anuncio es **monótono**: gana el build más alto que valide, venga de un marcador `prepared-<build>.json`, del
+  sidecar heredado o del binario empaquetado en la imagen. Un anuncio tardío de un build menor no puede taparlo.
+- Lo preparado vive en el volumen `trindade_prepared_apk` y **sobrevive a los despliegues** y a los reinicios.
+- La web y Android traducen cada rechazo por su código; nunca muestran el mensaje en inglés del servidor.
+
 ### Reemplazo interno del APK, build 8021
 
 Mismo `versionName` `0.8.13`, `versionCode` 8021. El binario se sirve por `/api/app/download-apk` y los teléfonos

@@ -421,3 +421,58 @@ placeholder es un tag.
 | `versionCode` menor que el instalado | Tag o fórmula incorrectos, o el build interno quedó por debajo de lo publicado | Revisar la fórmula y `LOCAL_APK_BUILD_NUMBER`; subir el build interno o usar un tag superior; no mover el tag |
 | El APK no aparece en la release | Job `publish` falló o no se ejecutó | Revisar logs del job y reejecutarlo |
 | El `.sha256` no coincide | Asset reemplazado por una build distinta | Regenerar el sidecar desde el job de publicación |
+
+## Canal interno: entregar un build sin publicar una versión
+
+Además de las releases con tag semántico, cada corrida de `android-release.yml` publica el release de tag `internal`
+(prerelease) con tres assets de nombre fijo:
+
+```
+trindade.apk          el binario firmado que se puede servir
+trindade.apk.sha256   su hash
+build.json            {"version":"v0.8.13","buildNumber":8022,"sha256":"…","size":11908166}
+```
+
+Ese es el único release que lee `POST /api/app/prepare-apk`. El `buildNumber` y el `versionName` los toma **del APK**
+con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` por input y el fuente puede decir otro.
+
+### Cómo se entrega un build
+
+1. Correr el workflow con `version_name` y un `version_code` mayor al que se sirve.
+2. Entrar a la web como Administrador → **Compartir App** → **Preparar APK**.
+3. El modal informa versión, build, tamaño y SHA-256; los teléfonos ven la actualización al abrir la app.
+
+La API contrasta los tres datos del canal antes de reemplazar nada: los dos hashes contra los bytes y el `versionCode`
+del APK contra el `build.json`. Cualquier discrepancia se rechaza sin tocar lo que se sirve.
+
+### Qué se sirve y qué sobrevive
+
+- Los anuncios y los APK preparados viven en el volumen `trindade_prepared_apk`
+  (`/app/packages/backend/apk/prepared`), así que **sobreviven a `docker compose up` y a un reinicio del host**.
+- Gana siempre el **build más alto que valide**: entre lo preparado y el binario empaquetado en la imagen. Si se
+  despliega una imagen con un build mayor, ese pasa a servirse aunque haya un preparado anterior.
+- Un fallo del anuncio (disco lleno, permisos) no borra el binario publicado: la versión servida no cambia y el
+  archivo queda en el volumen, sin anunciar.
+
+### Rollback: hay que vaciar el volumen
+
+Como el preparado gana sobre la imagen, **volver a una imagen anterior no alcanza** si su build es menor:
+
+```bash
+docker compose stop api
+docker volume rm trindade_prepared_apk
+docker compose up -d api
+```
+
+Después de eso la API sirve el binario de la imagen. Volver a preparar lo recrea.
+
+### Límites conocidos
+
+- La preparación toma un cerrojo de directorio; una segunda preparación simultánea responde `APK_PREPARE_BUSY` en vez
+  de competir. Si un proceso muere con el cerrojo tomado, bloquea hasta que pasan dos minutos.
+- El cerrojo vence por antigüedad: un proceso que se demore más de dos minutos puede perderlo. La publicación
+  irreversible y los anuncios monótonos hacen que eso no pueda dejar un anuncio apuntando a un archivo ausente, pero
+  dos preparaciones a la vez pueden dejar un binario sin anunciar.
+- Los binarios preparados se acumulan en el volumen (uno por build, ~11 MB). No hay retención automática: se limpia
+  vaciando el volumen, que es también el procedimiento de rollback.
+
