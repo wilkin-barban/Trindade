@@ -12,6 +12,18 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Tanda del build 8023 (canal interno)
+
+- **El veredicto del ERP no entra fuera del día de planta.** `POST /api/salida/:id/erp-result` responde
+  `409 SALIDA_OUTSIDE_TODAY` y no escribe nada; reusa el mismo «hoy» que congela las fotos. La web y Android lo
+  muestran con frase accionable y ya no anuncian un éxito que no ocurrió.
+- **El reclamo que no concede deja rastro.** La auditoría registra causa, código HTTP, `claimed`/`refused` e intento;
+  el teléfono manda `X-Trindade-Attempt` para poder correlacionarlo. La instrumentación no puede cambiar la respuesta:
+  si el log no se puede escribir, el `409` sigue siendo `409`.
+- **El teléfono poda sus capturas.** Las fotos de Salida llevan el día de planta en el nombre y se borran a los siete
+  días, salvo las de un movimiento de hoy. La regla es una función pura, probada sin Android.
+- **La retención del volumen retira también los temporales** de un código anterior (`.part` con nombre fijo).
+
 ### Retenciones: el disco del servidor y la caché del teléfono
 
 - **El deploy etiqueta y poda.** `scripts/deploy.sh` levanta, etiqueta cada build con su fecha UTC y conserva tres

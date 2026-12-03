@@ -1,6 +1,6 @@
 # Plan de remediaciones pendientes
 
-Estado al `14c17422`. Lo que sigue se divide en tres: lo que se puede atacar con este entorno, lo que necesita un
+Estado al `e15b5df0`, con api+web desplegadas y el build 8023 publicado en el canal. Lo que sigue se divide en tres: lo que se puede atacar con este entorno, lo que necesita un
 dispositivo o la planta, y lo que necesita una decisión tuya.
 
 ## A · Lo que remediamos ahora
@@ -94,3 +94,18 @@ entrega, no un arreglo: no la ejecuto sin que lo pidas.
 3. **A5** y **A3** — documentación y restos, sin riesgo.
 4. **A4** — caché del teléfono, entra en la próxima build.
 5. **A6** — la build, cuando lo digas.
+
+## Estado al cerrar la pasada
+
+| | Qué | Estado |
+|---|---|---|
+| A1 | `erp-result` fuera del día | ✅ desplegado y verificado por un tercero |
+| A1b | la web muestra el 409 | ✅ desplegado |
+| A2 | auditoría del reclamo sin concesión | ✅ desplegado |
+| A3 | `.part` viejos y leak del test | ✅ desplegado |
+| A4 | poda de capturas en Android | ✅ en el build 8023 |
+| Paridad | 409 visible y `X-Trindade-Attempt` en Android | ✅ en el build 8023 |
+| A6 | build 8023 | ✅ publicado en el canal, pendiente de preparar |
+
+Queda abierto lo de la sección B (entorno) y la deuda del intento por contexto de corrutina.
+

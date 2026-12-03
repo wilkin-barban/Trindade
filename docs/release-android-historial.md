@@ -13,6 +13,7 @@ Los builds que publica el CI en el release `internal` no son releases con tag: s
 | Build | Versión | SHA-256 | Tamaño | Origen | Estado |
 |---|---|---|---|---|---|
 | 8022 | 0.8.13 | `a5c03f7370ec06d57e2d3e655117827463870dcb8c6afea88673fcebf7261c2a` | 11 908 166 B | run 46932478834 (canal `internal`) | preparado desde la web; se sirve desde el 2026-12-03 |
+| 8023 | 0.8.13 | `2e4c645a5df00fcc2fb92d6e7e5e0549abbbef9524048e43b70e6c12d10fab56` | 11 929 122 B | run 47097308867 (canal `internal`) | publicado en el canal el 2026-12-03; se sirve cuando se prepara desde la web |
 
 Contiene la tanda de Compartir completa en Android: sección única de producción, QR en el módulo, botón de preparar en
 lugar de descargar, sin botón suelto de crear y sin «Copiar mensagem». **No** incluye las traducciones de los rechazos
