@@ -79,11 +79,12 @@ const LOCAL_APK_PATH = path.resolve(
 );
 
 /**
- * The directory the served binaries live in, and where a preparation writes the new one.
+ * La carpeta que la imagen empaqueta: el binario que viaja con ella vive acá, y de acá sale el valor por defecto de
+ * la carpeta de lo preparado.
  *
- * It is resolved from this module for the same reason the shipped binary is: `tsx` serves from `src/modules/app` and
- * the image from `dist/modules/app`, both three levels below `packages/backend`, so `process.cwd()` would disagree
- * with itself between the two.
+ * Se resuelve desde este módulo por la misma razón que el binario empaquetado: `tsx` sirve desde `src/modules/app` y
+ * la imagen desde `dist/modules/app`, los dos tres niveles debajo de `packages/backend`, así que `process.cwd()` no la
+ * puede desmentir.
  */
 const APK_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'apk');
 
@@ -123,14 +124,39 @@ const PREPARED_MARKER_PATTERN = /^prepared-(\d+)\.json$/;
  */
 export const PREPARE_LOCK_FILENAME = '.trindade-apk.prepare.lock';
 
-let apkDirectory: string = APK_DIRECTORY;
+let preparedDirectoryOverride: string | null = null;
 
-/** A test points the preparation at a directory of its own; `null` restores the shipped one. */
-export function setApkDirectoryForTest(next: string | null): void {
-  apkDirectory = next ?? APK_DIRECTORY;
+/**
+ * La variable que decide dónde viven los anuncios y los APK preparados.
+ *
+ * Van a una carpeta propia y no al lado del binario empaquetado porque el de la imagen se rehace en cada despliegue:
+ * lo preparado se perdería con él. En producción la carpeta es un volumen -- compose la monta y apunta esta variable
+ * ahí --, y sin la variable el valor por defecto sirve para una instalación local.
+ */
+const PREPARED_APK_DIR_ENV = 'PREPARED_APK_DIR';
+
+function configuredPreparedDirectory(): string {
+  const configured = process.env[PREPARED_APK_DIR_ENV]?.trim();
+  return configured ? path.resolve(configured) : path.join(APK_DIRECTORY, 'prepared');
 }
 
 let localApkPath: string | null = LOCAL_APK_PATH;
+
+/** A test points the preparation at a directory of its own; `null` restores `PREPARED_APK_DIR` and its default. */
+export function setApkDirectoryForTest(next: string | null): void {
+  preparedDirectoryOverride = next;
+}
+
+/**
+ * La carpeta de lo preparado: `PREPARED_APK_DIR`, o `<carpeta del empaquetado>/prepared` cuando no está definida.
+ *
+ * No es la carpeta del binario empaquetado a propósito. La de la imagen se rehace en cada despliegue, y lo preparado
+ * tiene que sobrevivirle: con un volumen, un anuncio de 8022 sigue ahí cuando la imagen sube un 8023, y por eso
+ * `servedApk` compara los números en vez de preferir la fuente.
+ */
+function preparedDirectory(): string {
+  return preparedDirectoryOverride ?? configuredPreparedDirectory();
+}
 
 /** A test decides whether a local APK is in play; the default is the file the project ships. */
 export function setLocalApkPathForTest(next: string | null): void {
@@ -200,22 +226,33 @@ export function setStagingSuffixForTest(next: (() => string) | null): void {
 }
 
 /** The APK on disk, with the size the page reports, or nothing when it is not there yet. */
-function localApk(): { path: string; size: number; modifiedAt: string } | null {
+function localApk(): { path: string; size: number; modifiedAt: string; modifiedMs: number } | null {
   if (!localApkPath) return null;
   try {
     const stat = statSync(localApkPath);
     if (!stat.isFile() || stat.size === 0) return null;
-    return { path: localApkPath, size: stat.size, modifiedAt: stat.mtime.toISOString() };
+    return {
+      path: localApkPath,
+      size: stat.size,
+      modifiedAt: stat.mtime.toISOString(),
+      modifiedMs: stat.mtimeMs,
+    };
   } catch {
     return null;
   }
 }
 
-interface PreparedApk {
+interface ServedApk {
   path: string;
   release: PreparedRelease;
-  /** The bytes the digest was computed over: the download serves exactly the file that was verified. */
-  bytes: Buffer;
+  /**
+   * Los bytes que ya se verificaron contra su hash, o `null` cuando es el binario empaquetado.
+   *
+   * Un anuncio se cree contra sus bytes -- tamaño y SHA-256 --, así que la descarga entrega ese mismo buffer y no
+   * vuelve a leer el archivo. El empaquetado no necesita esa verificación: su hash se calcula para describirlo y sus
+   * bytes se leen al descargar.
+   */
+  bytes: Buffer | null;
 }
 
 /**
@@ -230,8 +267,10 @@ interface PreparedApk {
  *
  * 1. los marcadores `prepared-<build>.json`, del build más alto al más bajo, y gana el primero que valide;
  * 2. el `prepared-release.json` heredado, que una instalación anterior todavía puede tener y que las preparaciones
- *    nuevas ya no escriben;
- * 3. las constantes de esta build.
+ *    nuevas ya no escriben.
+ *
+ * El binario empaquetado no es una tercera fuente de este lector: entra como un candidato más en `servedApk`, que
+ * compara su número con el del anuncio ganador.
  *
  * Un anuncio sólo se cree mientras el archivo que describe sea el que está en disco: uno que no parsea, nombra un
  * archivo que no está, discrepa en el tamaño, o describe bytes cuyo SHA-256 no es el que declara, se ignora y se pasa
@@ -246,7 +285,8 @@ interface PreparedApk {
  * build que anuncia, y uno que se contradice no es un anuncio que este servidor pueda ordenar. Se exige al leer, no
  * se corrige.
  */
-function preparedApk(): PreparedApk | null {
+function preparedApk(): ServedApk | null {
+  const directory = preparedDirectory();
   // Una sola regla para todas las fuentes: gana el build **más alto** que valide, venga de un marcador o del
   // heredado. Antes el heredado perdía por su origen y no por su número, así que un heredado con un build mayor
   // quedaba tapado por un marcador menor.
@@ -254,9 +294,9 @@ function preparedApk(): PreparedApk | null {
   // Sólo se validan los bytes del candidato que gana: hashear once megabytes en cada consulta -- y este endpoint lo
   // consulta cada teléfono al abrir -- no puede ser el precio de ordenar una lista. El heredado no lleva el build en
   // el nombre, así que se lee su metadata para conocer el número que propone, y sus bytes se validan recién si gana.
-  const legacyPath = path.join(apkDirectory, PREPARED_RELEASE_FILENAME);
+  const legacyPath = path.join(directory, PREPARED_RELEASE_FILENAME);
   const legacyBuild = readAnnouncedBuild(legacyPath);
-  const candidates: Array<{ path: string; buildNumber: number | null }> = preparedMarkers().map((marker) => ({
+  const candidates: Array<{ path: string; buildNumber: number | null }> = preparedMarkers(directory).map((marker) => ({
     path: marker.path,
     buildNumber: marker.buildNumber,
   }));
@@ -265,11 +305,81 @@ function preparedApk(): PreparedApk | null {
   candidates.sort((left, right) => (right.buildNumber ?? -1) - (left.buildNumber ?? -1));
 
   for (const candidate of candidates) {
-    const prepared = readPreparedAnnouncement(candidate.path, candidate.buildNumber);
+    const prepared = readPreparedAnnouncement(candidate.path, candidate.buildNumber, directory);
     if (prepared) return prepared;
   }
 
   return null;
+}
+
+/**
+ * El hash del binario empaquetado, cacheado por archivo.
+ *
+ * Se calcula una vez por archivo y no en cada consulta: `latest-release` lo pregunta cada teléfono al abrir, y hashear
+ * once megabytes para responder una versión sería pagar el precio de la verificación en el camino más caliente. La
+ * caché se invalida con la ruta, el tamaño y la fecha: un archivo que cambió deja de ser el mismo binario y se vuelve
+ * a hashear. El que trae la imagen no cambia, así que en la práctica se hashea una vez por proceso.
+ */
+let packagedDigest: { path: string; size: number; modifiedMs: number; sha256: string } | null = null;
+
+/**
+ * El binario empaquetado en la imagen, descrito con la forma que la descarga y el anuncio ya conocen.
+ *
+ * Compite como un candidato más: su build es `LOCAL_APK_BUILD_NUMBER` y su hash se calcula del archivo. Así una
+ * imagen que sube un 8023 no queda tapada por un anuncio de 8022 que sobrevivió en el volumen persistente.
+ */
+function packagedApk(): ServedApk | null {
+  const local = localApk();
+  if (!local) return null;
+
+  const cached = packagedDigest;
+  let sha256: string;
+  if (cached && cached.path === local.path && cached.size === local.size && cached.modifiedMs === local.modifiedMs) {
+    sha256 = cached.sha256;
+  } else {
+    try {
+      sha256 = createHash('sha256').update(readFileSync(local.path)).digest('hex');
+    } catch {
+      // El archivo estaba hace un instante y ya no se puede leer: como si no estuviera.
+      return null;
+    }
+    packagedDigest = { path: local.path, size: local.size, modifiedMs: local.modifiedMs, sha256 };
+  }
+
+  return {
+    // Los bytes se leen al descargar: son los mismos que el hash acaba de describir, y no se guardan en memoria.
+    path: local.path,
+    bytes: null,
+    release: {
+      version: FALLBACK_RELEASE.version,
+      buildNumber: LOCAL_APK_BUILD_NUMBER,
+      fileName: LOCAL_APK_FILENAME,
+      sha256,
+      size: local.size,
+      preparedAt: local.modifiedAt,
+    },
+  };
+}
+
+/**
+ * El binario que el servidor sirve: el build más alto entre lo preparado y lo empaquetado.
+ *
+ * Es la regla que el volumen persistente hizo necesaria. Sin ella, un anuncio de 8022 que sobrevive al despliegue que
+ * sube un 8023 en la imagen seguiría siendo el que se sirve, y cada teléfono seguiría bajando el viejo para siempre.
+ * Con ella, el que manda es el número -- y lo preparado y lo empaquetado son dos fuentes del mismo número, no dos
+ * precedencias.
+ *
+ * En un empate gana lo preparado: es la preparación explícita del operario, y su anuncio es el que lleva la versión
+ * que él eligió. Además, el empate es el caso normal de volver a preparar el mismo build que trae la imagen.
+ */
+function servedApk(): ServedApk | null {
+  const prepared = preparedApk();
+  const packaged = packagedApk();
+
+  if (!prepared) return packaged;
+  if (!packaged) return prepared;
+
+  return packaged.release.buildNumber > prepared.release.buildNumber ? packaged : prepared;
 }
 
 /**
@@ -294,10 +404,10 @@ function readAnnouncedBuild(announcementPath: string): number | null {
  * orden leerlo sería dos veces el mismo trabajo. El contenido sigue decidiendo si el anuncio vale -- lo hace
  * `readPreparedAnnouncement` --, y un nombre que no se corresponde con su contenido no se acepta.
  */
-function preparedMarkers(): Array<{ path: string; buildNumber: number }> {
+function preparedMarkers(directory: string): Array<{ path: string; buildNumber: number }> {
   let names: string[];
   try {
-    names = readdirSync(apkDirectory);
+    names = readdirSync(directory);
   } catch {
     // Sin directorio no hay anuncio: el camino de siempre -- el binario empaquetado, el feed o las constantes -- sigue.
     return [];
@@ -309,7 +419,7 @@ function preparedMarkers(): Array<{ path: string; buildNumber: number }> {
       if (!match) return null;
       const buildNumber = Number(match[1]);
       if (!Number.isSafeInteger(buildNumber) || buildNumber <= 0) return null;
-      return { path: path.join(apkDirectory, name), buildNumber };
+      return { path: path.join(directory, name), buildNumber };
     })
     .filter((marker): marker is { path: string; buildNumber: number } => marker !== null)
     .sort((a, b) => b.buildNumber - a.buildNumber);
@@ -322,7 +432,11 @@ function preparedMarkers(): Array<{ path: string; buildNumber: number }> {
  * declara 8021 no se acepta, porque entonces el orden del directorio y lo que se sirve serían dos verdades distintas.
  * El sidecar heredado no tiene build en el nombre, así que pasa `null`.
  */
-function readPreparedAnnouncement(announcementPath: string, expectedBuild: number | null): PreparedApk | null {
+function readPreparedAnnouncement(
+  announcementPath: string,
+  expectedBuild: number | null,
+  directory: string,
+): ServedApk | null {
   let release: PreparedRelease;
   try {
     release = PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
@@ -332,7 +446,7 @@ function readPreparedAnnouncement(announcementPath: string, expectedBuild: numbe
 
   if (expectedBuild !== null && release.buildNumber !== expectedBuild) return null;
 
-  const apkPath = path.join(apkDirectory, release.fileName);
+  const apkPath = path.join(directory, release.fileName);
   let bytes: Buffer;
   try {
     const stat = statSync(apkPath);
@@ -349,23 +463,24 @@ function readPreparedAnnouncement(announcementPath: string, expectedBuild: numbe
 }
 
 /**
- * The release a client is told about.
+ * La release que se le anuncia a un cliente.
  *
- * The announcement is read first, before the cache and before the shipped file: a preparation has to be visible on the
- * next request, not fifteen minutes later. Both fallbacks stay exactly as they were, so a deployment that never
- * prepares anything keeps answering what it always answered.
+ * Se resuelve primero -- antes de la caché del feed -- porque lo servido es lo que el servidor tiene: una preparación
+ * tiene que verse en la consulta siguiente, no quince minutos después, y un anuncio de un build menor no puede tapar
+ * al binario que la imagen trae. Los dos fallbacks de siempre quedan igual, así que un despliegue que nunca prepara
+ * nada sigue contestando lo que siempre contestó.
  */
-function preparedReleaseResponse(): LatestReleaseResponse | null {
-  const prepared = preparedApk();
-  if (!prepared) return null;
+function servedReleaseResponse(): LatestReleaseResponse | null {
+  const served = servedApk();
+  if (!served) return null;
 
   return {
-    version: prepared.release.version,
+    version: served.release.version,
     apkUrl: TRINDADE_APK_DOWNLOAD_URL,
     apkName: 'trindade.apk',
-    apkSize: prepared.release.size,
-    buildNumber: prepared.release.buildNumber,
-    publishedAt: prepared.release.preparedAt,
+    apkSize: served.release.size,
+    buildNumber: served.release.buildNumber,
+    publishedAt: served.release.preparedAt,
     webUrl: FALLBACK_RELEASE.webUrl,
   };
 }
@@ -416,23 +531,15 @@ interface RawGitHubRelease {
 }
 
 export async function getLatestRelease(options: { forceRefresh?: boolean } = {}): Promise<LatestReleaseResponse> {
-  const prepared = preparedReleaseResponse();
-  if (prepared) return prepared;
+  // Lo servido -- lo preparado de mayor build o el binario de la imagen, el que gane -- se resuelve antes de la caché
+  // del feed: el archivo que el servidor tiene gana sobre lo que GitHub todavía anuncie, que es lo que evita que un
+  // teléfono baje un binario viejo porque el release publicado no se movió.
+  const served = servedReleaseResponse();
+  if (served) return served;
 
   const now = Date.now();
   if (cachedRelease && !options.forceRefresh && now < cachedRelease.expiresAt) {
     return cachedRelease.data;
-  }
-
-  // The file the project ships wins over the release feed: there is no published release to ask about, and a
-  // phone that downloads an older binary because GitHub still answers v0.5.1 is the failure this avoids.
-  const local = localApk();
-  if (local) {
-    return {
-      ...FALLBACK_RELEASE,
-      apkSize: local.size,
-      publishedAt: local.modifiedAt,
-    };
   }
 
   const fetcher = testFetcher ?? fetch;
@@ -489,21 +596,19 @@ export async function getLatestRelease(options: { forceRefresh?: boolean } = {})
 }
 
 export async function downloadApkBinary(): Promise<{ buffer: Buffer; filename: string } | null> {
-  // The prepared release wins, exactly as it does for the announcement: the two routes have to agree on which file
-  // the version describes, or a phone compares one build and installs another.
-  const prepared = preparedApk();
-  if (prepared) {
-    // The buffer that was verified is the buffer that is served: re-reading the file here would open a window for it
-    // to change between the digest and the download.
-    return { buffer: prepared.bytes, filename: prepared.release.fileName };
-  }
-
-  const local = localApk();
-  if (local) {
+  // La descarga resuelve por la misma regla que el anuncio -- el build más alto entre lo preparado y lo empaquetado
+  // --: las dos rutas tienen que coincidir en qué archivo describe la versión, o un teléfono compara un build e
+  // instala otro.
+  const served = servedApk();
+  if (served) {
+    // El buffer que se verificó es el que se sirve: volver a leer el archivo abriría una ventana para que cambie
+    // entre el hash y la descarga. El empaquetado no se verificó contra un anuncio -- su hash se calculó para
+    // describirlo --, así que se lee acá.
+    if (served.bytes) return { buffer: served.bytes, filename: served.release.fileName };
     try {
-      return { buffer: readFileSync(local.path), filename: LOCAL_APK_FILENAME };
+      return { buffer: readFileSync(served.path), filename: LOCAL_APK_FILENAME };
     } catch {
-      // The file was there a moment ago: fall through to the release feed instead of failing the download.
+      // El archivo estaba hace un instante: se sigue con el feed en vez de fallar la descarga.
     }
   }
 
@@ -923,10 +1028,10 @@ function lockAgeMs(lockPath: string): number | null {
  * cuando hay algo adentro -- el cerrojo ajeno, por ejemplo -- y ahí no hay nada que hacer: el directorio no era de este
  * intento para vaciarlo.
  */
-function dropCreatedDirectory(directoryCreated: boolean): void {
+function dropCreatedDirectory(directory: string, directoryCreated: boolean): void {
   if (!directoryCreated) return;
   try {
-    rmdirSync(apkDirectory);
+    rmdirSync(directory);
   } catch {
     // Quedó algo adentro; no se toca.
   }
@@ -944,11 +1049,12 @@ function dropCreatedDirectory(directoryCreated: boolean): void {
  * borra el cerrojo que este intento escribió, nunca el de la corrida que lo reemplazó.
  */
 function acquirePrepareLock(): AcquirePrepareLock {
-  const directoryExisted = existsSync(apkDirectory);
+  const directory = preparedDirectory();
+  const directoryExisted = existsSync(directory);
   let directoryCreated = false;
   if (!directoryExisted) {
     try {
-      directoryCreated = mkdirSync(apkDirectory, { recursive: true }) !== undefined;
+      directoryCreated = mkdirSync(directory, { recursive: true }) !== undefined;
     } catch (err) {
       return {
         ok: false,
@@ -960,7 +1066,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
     }
   }
 
-  const lockPath = path.join(apkDirectory, PREPARE_LOCK_FILENAME);
+  const lockPath = path.join(directory, PREPARE_LOCK_FILENAME);
   const token = `${process.pid}-${randomBytes(8).toString('hex')}`;
   let abandoned = false;
 
@@ -970,7 +1076,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
       fd = openSync(lockPath, 'wx');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-        dropCreatedDirectory(directoryCreated);
+        dropCreatedDirectory(directory, directoryCreated);
         return {
           ok: false,
           outcome: prepareFailed(
@@ -984,7 +1090,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
       // Se fue entre la apertura y el `stat`: el próximo intento decide con el cerrojo que encuentre.
       if (age === null) continue;
       if (age <= PREPARE_LOCK_STALENESS_MS) {
-        dropCreatedDirectory(directoryCreated);
+        dropCreatedDirectory(directory, directoryCreated);
         return { ok: false, outcome: prepareFailed('APK_PREPARE_BUSY', prepareBusyMessage()) };
       }
 
@@ -1016,7 +1122,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
       // Un cerrojo vacío o a medio escribir no puede quedar tomado: no lleva el token de nadie. Si no se puede borrar,
       // su nombre viaja con el rechazo, porque bloquea la próxima preparación hasta que expire.
       const keptLock = removeOrKeep(lockPath);
-      dropCreatedDirectory(directoryCreated);
+      dropCreatedDirectory(directory, directoryCreated);
       const leftover = keptLock
         ? ` The lock ${keptLock} stayed behind and has to be removed by hand: until it is older than two minutes it is taken as a preparation in progress.`
         : '';
@@ -1031,7 +1137,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
 
     if (abandoned) {
       console.warn(
-        `[app] A preparation lock older than two minutes in ${apkDirectory} was taken as abandoned and replaced by this preparation.`,
+        `[app] A preparation lock older than two minutes in ${directory} was taken as abandoned and replaced by this preparation.`,
       );
     }
 
@@ -1039,7 +1145,7 @@ function acquirePrepareLock(): AcquirePrepareLock {
   }
 
   // Se retiró un cerrojo viejo y, en cada reintento, otra corrida llegó primero: la segunda no pisa a la primera.
-  dropCreatedDirectory(directoryCreated);
+  dropCreatedDirectory(directory, directoryCreated);
   return { ok: false, outcome: prepareFailed('APK_PREPARE_BUSY', prepareBusyMessage()) };
 }
 
@@ -1257,7 +1363,11 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
   // dejarían de actualizarse y una instalación nueva bajaría un binario viejo. Pasó de verdad con v0.8.13, cuyo asset
   // publicado resultó ser el 8018 original mientras producción servía el 8021. Un build igual se permite: es el mismo
   // binario y prepararlo otra vez no cambia nada.
-  const served = preparedApk();
+  //
+  // El servido se compara contra el build más alto entre el anuncio y el binario de la imagen: preparar el 8022 sobre
+  // una imagen que trae el 8023 no degrada nada, pero se rechaza igual porque lo que se va a servir sigue siendo el
+  // 8023. La frase nombra ese build, que es el que el operario tiene que superar.
+  const served = servedApk();
   const servedBuild = served?.release.buildNumber ?? LOCAL_APK_BUILD_NUMBER;
   if (apkBuildNumber < servedBuild) {
     return prepareFailed(
@@ -1275,11 +1385,12 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
     preparedAt: new Date().toISOString(),
   };
 
-  const targetPath = path.join(apkDirectory, fileName);
+  const directory = preparedDirectory();
+  const targetPath = path.join(directory, fileName);
   // El anuncio de este build es su propio archivo: `prepared-<buildNumber>.json`. Es lo que hace monótono al anuncio
   // -- escribir el de 8021 no puede pisar el de 8022, porque no comparten nombre -- y por eso una preparación nueva ya
   // no escribe el `prepared-release.json` heredado, que se sigue leyendo y compite por número como cualquier otro.
-  const announcementPath = path.join(apkDirectory, preparedMarkerFileName(prepared.buildNumber));
+  const announcementPath = path.join(directory, preparedMarkerFileName(prepared.buildNumber));
   const announcementBytes = Buffer.from(`${JSON.stringify(prepared, null, 2)}\n`);
 
   // El directorio lo creó el cerrojo cuando no estaba: es el único que puede quitarlo en un rechazo, y sólo si quedó
@@ -1333,11 +1444,11 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
 
     // El rename del marcador es el punto de commit del anuncio: hasta acá lo servido sigue siendo el release
     // anterior. Última pregunta antes de anunciar: entre la verificación y este punto, otra preparación pudo anunciar
-    // un build mayor. Anunciar el nuestro retrocedería la versión que los teléfonos ven, así que el binario se queda
-    // y el anuncio no se escribe. Es una cortesía con el operario, no la garantía: la garantía es que el lector se
-    // queda con el build más alto del directorio, así que un marcador menor que llegue tarde tampoco puede tapar al
-    // mayor.
-    const announced = preparedApk();
+    // un build mayor -- o el empaquetado puede serlo --. Anunciar el nuestro retrocedería la versión que los teléfonos
+    // ven, así que el binario se queda y el anuncio no se escribe. Es una cortesía con el operario, no la garantía: la
+    // garantía es que el lector se queda con el build más alto, así que un marcador menor que llegue tarde tampoco
+    // puede tapar al mayor.
+    const announced = servedApk();
     const announcedBuild = announced?.release.buildNumber ?? LOCAL_APK_BUILD_NUMBER;
     if (prepared.buildNumber < announcedBuild) {
       const kept = removeOrKeep(announcementPartPath);
@@ -1369,11 +1480,11 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
     // El directorio se quita sólo si lo creó este intento y quedó vacío: `rmdir` falla con `ENOTEMPTY` cuando todavía
     // hay algo adentro -- el binario publicado, por ejemplo --, y un directorio que ya estaba no se toca nunca.
     let directoryKept: string | null = null;
-    if (directoryCreated && existsSync(apkDirectory)) {
+    if (directoryCreated && existsSync(directory)) {
       try {
-        rmdirSync(apkDirectory);
+        rmdirSync(directory);
       } catch {
-        directoryKept = path.basename(apkDirectory);
+        directoryKept = path.basename(directory);
       }
     }
 

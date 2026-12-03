@@ -1,4 +1,4 @@
-import { describe, it, before, after, beforeEach } from 'node:test';
+import { describe, it, before, after, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
@@ -1736,6 +1736,8 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     /** Fuerza el hash que el marcador declara, para un archivo que no lleva esos bytes. */
     sha256?: string;
     preparedAt?: string;
+    /** El directorio del anuncio, para un caso que lo escribe en `PREPARED_APK_DIR` y no en el del fixture. */
+    directory?: string;
   }
 
   interface Announcement {
@@ -1753,6 +1755,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   function writeAnnouncement(buildNumber: number, options: AnnouncementOptions = {}): Announcement {
     const version = options.version ?? `v0.8.${buildNumber - 8000}`;
     const bytes = options.bytes ?? Buffer.from(`PK\x03\x04marker-binary-${buildNumber}`);
+    const directory = options.directory ?? apkDir;
     const cleanVersion = version.replace(/^v/i, '');
     const release = {
       version,
@@ -1762,9 +1765,9 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       size: bytes.length,
       preparedAt: options.preparedAt ?? '2026-11-20T09:30:00.000Z',
     };
-    const binaryPath = path.join(apkDir, release.fileName);
+    const binaryPath = path.join(directory, release.fileName);
     if (options.writeBinary !== false) writeFileSync(binaryPath, bytes);
-    const markerFilePath = path.join(apkDir, preparedMarkerFileName(buildNumber));
+    const markerFilePath = path.join(directory, preparedMarkerFileName(buildNumber));
     writeFileSync(markerFilePath, `${JSON.stringify(release, null, 2)}\n`);
     // El anuncio es lo primero que lee `getLatestRelease`, pero la caché del feed también puede contestar.
     resetReleaseCache();
@@ -2044,5 +2047,136 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     const announcedAfter = await announced();
     assert.strictEqual(announcedAfter.buildNumber, HIGH_BUILD);
     assert.strictEqual(announcedAfter.apkSize, HIGH_BYTES.length);
+  });
+
+  /**
+   * El binario empaquetado en la imagen compite por número, y lo preparado vive en su propia carpeta.
+   *
+   * Con un volumen persistente, un anuncio de 8022 sobrevive al despliegue que sube un 8023 en la imagen. Si lo
+   * preparado ganara siempre, los teléfonos seguirían bajando el 8022 viejo para siempre. Y al revés: un preparado
+   * que quedó de un despliegue anterior no puede ganarle a un empaquetado mayor. Por eso lo que decide es el build
+   * más alto que valide, venga de la carpeta que venga.
+   *
+   * La carpeta es lo otro que se juega: lo preparado deja de escribirse al lado del binario empaquetado -- que vive
+   * en la imagen y se pierde en cada despliegue -- y pasa a `PREPARED_APK_DIR`.
+   */
+  describe('el empaquetado compite por número y lo preparado tiene su carpeta', () => {
+    const PACKAGED_FILE_NAME = 'trindade-0.8.13.apk';
+    let imageDir: string;
+    let packagedApkPath: string;
+    let packagedBytes: Buffer;
+
+    beforeEach(() => {
+      // El binario empaquetado en la imagen: el 8021 de siempre, en su propio directorio de «imagen».
+      imageDir = mkdtempSync(path.join(tmpdir(), 'trindade-image-'));
+      createdApkDirs.push(imageDir);
+      packagedBytes = CHANNEL_RELEASE.apk;
+      packagedApkPath = path.join(imageDir, PACKAGED_FILE_NAME);
+      writeFileSync(packagedApkPath, packagedBytes);
+      setLocalApkPathForTest(packagedApkPath);
+    });
+
+    afterEach(() => {
+      setLocalApkPathForTest(null);
+      delete process.env.PREPARED_APK_DIR;
+      resetReleaseCache();
+    });
+
+    /** Los archivos de un directorio cualquiera, para afirmar dónde escribió y dónde no. */
+    function entriesIn(directory: string): string[] {
+      return existsSync(directory) ? readdirSync(directory).sort() : [];
+    }
+
+    async function downloaded(): Promise<Buffer> {
+      const response = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+      assert.strictEqual(response.statusCode, 200);
+      return response.rawPayload;
+    }
+
+    it('serves the packaged binary when nothing is prepared', async () => {
+      // Lo de siempre: sin anuncio, el archivo de la imagen es lo que se sirve, con su tamaño.
+      const body = await announced();
+
+      assert.strictEqual(body.version, 'v0.8.13');
+      assert.strictEqual(body.buildNumber, 8021);
+      assert.strictEqual(body.apkSize, packagedBytes.length);
+      assert.deepStrictEqual(await downloaded(), packagedBytes);
+      assert.deepStrictEqual(entries(), [], 'a preparation wrote into the prepared directory');
+    });
+
+    it('serves the prepared build when it is higher than the packaged one', async () => {
+      // 8022 preparado sobre un empaquetado 8021: gana el preparado y se sirven sus bytes, no los de la imagen.
+      writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
+
+      const body = await announced();
+
+      assert.strictEqual(body.buildNumber, HIGH_BUILD);
+      assert.strictEqual(body.version, 'v0.8.14');
+      assert.strictEqual(body.apkSize, HIGH_BYTES.length);
+      assert.deepStrictEqual(await downloaded(), HIGH_BYTES);
+    });
+
+    it('keeps serving the packaged build when the prepared announcement is older', async () => {
+      // El marcador de 8011 sobrevive al despliegue que subió el 8021 en la imagen. Si lo preparado ganara por estar
+      // preparado, el teléfono seguiría bajando el 8011; gana el build más alto.
+      writeAnnouncement(PREVIOUS_RELEASE.buildNumber, {
+        version: PREVIOUS_RELEASE.version,
+        bytes: PREVIOUS_RELEASE.apk,
+      });
+
+      const body = await announced();
+
+      assert.strictEqual(body.version, 'v0.8.13');
+      assert.strictEqual(body.buildNumber, 8021);
+      assert.strictEqual(body.apkSize, packagedBytes.length);
+      const download = await downloaded();
+      assert.deepStrictEqual(download, packagedBytes);
+      assert.notDeepStrictEqual(download, PREVIOUS_RELEASE.apk);
+    });
+
+    it('reads and writes the preparation in PREPARED_APK_DIR, never next to the packaged binary', async () => {
+      // La carpeta de lo preparado la decide `PREPARED_APK_DIR`, no el directorio del binario empaquetado: el de la
+      // imagen se rehace en cada despliegue, y lo preparado tiene que sobrevivirle.
+      const announcedDir = mkdtempSync(path.join(tmpdir(), 'trindade-announced-'));
+      createdApkDirs.push(announcedDir);
+      // Sin el override del fixture: el directorio lo dice la variable.
+      setApkDirectoryForTest(null);
+      process.env.PREPARED_APK_DIR = announcedDir;
+      writeAnnouncement(HIGH_BUILD, {
+        version: 'v0.8.14',
+        bytes: HIGH_BYTES,
+        directory: announcedDir,
+      });
+
+      const announcedBody = await announced();
+
+      // Se leyó de la variable: el anuncio que vive ahí es el que se sirve.
+      assert.strictEqual(announcedBody.buildNumber, HIGH_BUILD);
+      assert.strictEqual(announcedBody.apkSize, HIGH_BYTES.length);
+      assert.deepStrictEqual(await downloaded(), HIGH_BYTES);
+      // Y el binario empaquetado sigue solo, con sus bytes, en su carpeta.
+      assert.deepStrictEqual(entriesIn(imageDir), [PACKAGED_FILE_NAME]);
+      assert.deepStrictEqual(readFileSync(packagedApkPath), packagedBytes);
+
+      // Una preparación escribe en la variable y nada al lado del binario de la imagen.
+      const preparedDir = mkdtempSync(path.join(tmpdir(), 'trindade-prepared-env-'));
+      createdApkDirs.push(preparedDir);
+      process.env.PREPARED_APK_DIR = preparedDir;
+      setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+
+      const response = await prepare(app, adminToken);
+
+      assert.strictEqual(response.statusCode, 200, response.body);
+      const release = JSON.parse(response.body);
+      assert.deepStrictEqual(readFileSync(path.join(preparedDir, release.fileName)), CHANNEL_RELEASE.apk);
+      assert.deepStrictEqual(
+        JSON.parse(readFileSync(path.join(preparedDir, preparedMarkerFileName(release.buildNumber)), 'utf8')),
+        release,
+      );
+      assert.deepStrictEqual(entriesIn(imageDir), [PACKAGED_FILE_NAME], 'a preparation wrote next to the packaged binary');
+      assert.deepStrictEqual(readFileSync(packagedApkPath), packagedBytes);
+      // El anuncio que estaba en la otra carpeta no se tocó: lo preparado vive en la suya.
+      assert.strictEqual(entriesIn(announcedDir).length, 2);
+    });
   });
 });

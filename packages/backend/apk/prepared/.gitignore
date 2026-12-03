@@ -1,0 +1,7 @@
+# Estado de ejecución de la preparación del APK: lo escribe el endpoint, no el repositorio.
+#
+# Es el valor por defecto de `PREPARED_APK_DIR`, la carpeta propia de los anuncios y los APK preparados. En producción
+# compose monta un volumen acá; en una instalación local la carpeta existe para que la preparación no tenga que crear
+# el directorio del binario empaquetado, que en la imagen es de sólo lectura y se rehace en cada despliegue.
+*
+!.gitignore

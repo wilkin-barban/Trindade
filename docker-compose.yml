@@ -11,6 +11,12 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
     volumes:
+      # Lo que se prepara desde la web sobrevive a los despliegues y a los reinicios: sin esto, cada
+      # `docker compose up` borraba el APK preparado y la API volvía a anunciar el binario de la imagen.
+      - type: volume
+        source: prepared_apk
+        target: /app/packages/backend/apk/prepared
+        volume: {}
       - sqlite_data:/app/packages/backend/data    # SQLite DB + photos (data/photos/)
       # The company-integration audit trail. Mounted so an operator can `tail` it over SSH
       # instead of entering the container, and so it survives an image rebuild.
@@ -80,6 +86,8 @@ services:
       start_period: 10s
 
 volumes:
+  prepared_apk:
+    name: trindade_prepared_apk
   sqlite_data:
     name: trindade_sqlite_data
     external: true
