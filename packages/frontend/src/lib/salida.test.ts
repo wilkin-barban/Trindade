@@ -42,7 +42,10 @@ import {
   isSalidaReadOnly,
   salidaClassifyError,
   salidaActionableErrorMessage,
+  recordSalidaErpResult,
+  salidaErpResultRefusal,
   SALIDA_FALLBACK_PRODUCTS,
+  SALIDA_OUTSIDE_TODAY,
   SALIDA_MAX_PHOTOS,
   type SalidaMovement,
   type SalidaProduct,
@@ -905,6 +908,146 @@ describe('the audit pair of one trip (S13)', () => {
     // The launch page must not borrow the identifier of an entry that is still in flight, nor the reverse.
     assert.equal(loadAeroPendingAttempt('entrada', storage), null);
     assert.equal(loadAeroPendingAttempt('movimentos', storage), null);
+  });
+});
+
+/**
+ * El veredicto que el servidor se niega a guardar (A1).
+ *
+ * `POST /salida/:id/erp-result` contesta `409 SALIDA_OUTSIDE_TODAY` cuando el movimiento no es del día de planta.
+ * La pantalla tiene que poder decir la frase, así que el módulo devuelve el rechazo en vez de tragárselo -- y la
+ * auditoría conserva el código: mostrar el rechazo no puede costar el rastro que sobrevive a la pantalla.
+ */
+describe('the ERP verdict the server refuses to store (A1)', () => {
+  const ATTEMPT = { attemptId: 'attempt-outside', startedAt: 1_700_000_000_000 };
+
+  interface StubCall {
+    url: string;
+    body: Record<string, unknown> | null;
+  }
+
+  /** Un `fetch` que contesta por URL, para que el veredicto y su línea de auditoría tengan cada uno su respuesta. */
+  function stubFetch(answer: (url: string) => Response | Error): { calls: StubCall[]; restore: () => void } {
+    const calls: StubCall[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      let body: Record<string, unknown> | null = null;
+      if (typeof init?.body === 'string') {
+        try {
+          body = JSON.parse(init.body) as Record<string, unknown>;
+        } catch {
+          body = null;
+        }
+      }
+      calls.push({ url, body });
+      const next = answer(url);
+      if (next instanceof Error) throw next;
+      return next;
+    }) as typeof fetch;
+    return { calls, restore: () => void (globalThis.fetch = original) };
+  }
+
+  /** El cliente lee el idioma de `localStorage` en cada request; en node hay que poner uno. */
+  function stubLocalStorage(): () => void {
+    const original = (globalThis as { localStorage?: Storage }).localStorage;
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+      clear: () => store.clear(),
+      key: (index: number) => [...store.keys()][index] ?? null,
+      get length() {
+        return store.size;
+      },
+    };
+    return () => void ((globalThis as { localStorage?: unknown }).localStorage = original);
+  }
+
+  function jsonResponse(status: number, body: unknown): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  /** La línea que el módulo escribió para `erp-result`, una vez que la promesa de la auditoría llegó a `fetch`. */
+  async function auditLineOf(stub: { calls: StubCall[] }): Promise<StubCall> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const line = stub.calls.find((call) => call.url === '/api/integration/aero/log');
+    assert.ok(line, 'the refusal must leave an audit line');
+    return line;
+  }
+
+  it('recognises the plant-day refusal and nothing else', () => {
+    assert.equal(salidaErpResultRefusal({ status: 409, code: SALIDA_OUTSIDE_TODAY }), 'outside_today');
+    // Otro `409`, un `5xx` y una caída de red no son la negativa por fecha.
+    assert.equal(salidaErpResultRefusal({ status: 409, code: 'SALIDA_ERP_CONFIRMED' }), null);
+    assert.equal(salidaErpResultRefusal({ status: 500, code: SALIDA_OUTSIDE_TODAY }), null);
+    assert.equal(salidaErpResultRefusal(new TypeError('Failed to fetch')), null);
+    assert.equal(salidaErpResultRefusal(null), null);
+  });
+
+  it('answers the plant-day refusal to the screen and keeps its code in the audit trail', async () => {
+    const restoreStorage = stubLocalStorage();
+    const stub = stubFetch((url) =>
+      url === '/api/salida/12/erp-result'
+        ? jsonResponse(409, {
+            error: 'Movimento de outro dia: o resultado do ERP só pode ser registrado hoje.',
+            code: SALIDA_OUTSIDE_TODAY,
+          })
+        : jsonResponse(200, { ok: true }),
+    );
+    try {
+      const recorded = await recordSalidaErpResult(12, { status: 'sent', message: 'Saida enviada' }, ATTEMPT);
+
+      assert.equal(recorded.movement, null);
+      assert.equal(recorded.refusal, 'outside_today');
+
+      const line = await auditLineOf(stub);
+      assert.equal(line.body?.event, 'salida_sync');
+      assert.equal(line.body?.phase, 'result');
+      assert.equal(line.body?.attemptId, ATTEMPT.attemptId);
+      assert.match(String(line.body?.error), /SALIDA_OUTSIDE_TODAY/);
+    } finally {
+      stub.restore();
+      restoreStorage();
+    }
+  });
+
+  it('does not confuse a network failure with the plant-day refusal', async () => {
+    const restoreStorage = stubLocalStorage();
+    const stub = stubFetch((url) =>
+      url === '/api/salida/12/erp-result' ? new TypeError('Failed to fetch') : jsonResponse(200, { ok: true }),
+    );
+    try {
+      const recorded = await recordSalidaErpResult(12, { status: 'failed' });
+
+      assert.equal(recorded.movement, null);
+      assert.equal(recorded.refusal, null);
+
+      const line = await auditLineOf(stub);
+      assert.match(String(line.body?.error), /AERO_ERP_RESULT_RECORD_FAILED/);
+    } finally {
+      stub.restore();
+      restoreStorage();
+    }
+  });
+
+  it('still answers the stored movement when the server accepts the verdict', async () => {
+    const restoreStorage = stubLocalStorage();
+    const stored = movement({ id: 12 });
+    const stub = stubFetch(() => jsonResponse(200, { movement: stored }));
+    try {
+      const recorded = await recordSalidaErpResult(12, { status: 'sent' });
+
+      assert.deepEqual(recorded, { movement: stored, refusal: null });
+      assert.equal(stub.calls.length, 1, 'an accepted verdict is one request and no audit line of its own');
+    } finally {
+      stub.restore();
+      restoreStorage();
+    }
   });
 });
 

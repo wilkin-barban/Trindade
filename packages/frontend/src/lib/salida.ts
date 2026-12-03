@@ -415,29 +415,74 @@ export interface SalidaErpResultBody {
   message?: string | null;
 }
 
+/** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
+export const SALIDA_OUTSIDE_TODAY = 'SALIDA_OUTSIDE_TODAY';
+
+/**
+ * El código de auditoría de ese rechazo.
+ *
+ * El servidor lo llama `SALIDA_OUTSIDE_TODAY`; la columna `error` del log guarda códigos con prefijo `AERO_` para
+ * que se puedan filtrar, así que se conserva el nombre del servidor debajo del prefijo y la nota lleva el original.
+ */
+export const SALIDA_ERP_RESULT_OUTSIDE_TODAY = 'AERO_SALIDA_OUTSIDE_TODAY';
+
+/**
+ * Por qué el servidor no guardó el veredicto.
+ *
+ * La regla del día de planta es la única denegación con frase propia: reintentar no la va a resolver. El resto
+ * -- un `5xx`, una caída de red -- sigue siendo un fallo de registro que no cambia lo que el operario ve.
+ */
+export type SalidaErpResultRefusal = 'outside_today' | null;
+
+/** Lo que la pantalla necesita saber del intento de guardar el veredicto. */
+export interface SalidaErpResultRecord {
+  /** El movimiento tal como quedó, o `null` cuando el servidor no lo guardó. */
+  movement: SalidaMovement | null;
+  /** `outside_today` cuando el servidor contestó `409 SALIDA_OUTSIDE_TODAY`. */
+  refusal: SalidaErpResultRefusal;
+}
+
+/**
+ * Lee el rechazo por fecha de un error del cliente de la API.
+ *
+ * Se mira la forma -- `status` y `code` -- y no la clase: el código semántico es lo que sobrevive a un mensaje
+ * traducido o reformulado, y es el único campo que distingue esta negativa de cualquier otro `409` del módulo.
+ */
+export function salidaErpResultRefusal(error: unknown): SalidaErpResultRefusal {
+  if (typeof error !== 'object' || error === null) return null;
+  const { status, code } = error as { status?: unknown; code?: unknown };
+  return status === 409 && code === SALIDA_OUTSIDE_TODAY ? 'outside_today' : null;
+}
+
 /**
  * Posts the ERP verdict to `POST /api/salida/:id/erp-result` (best effort).
  *
- * A failure to record it must not change what the operator sees, but logs an audit event.
+ * Devuelve el rechazo en vez de tragárselo: la negativa por fecha es un hecho que el operario tiene que leer,
+ * porque el veredicto no quedó guardado y reenviarlo no lo va a guardar. La auditoría se escribe igual, y es la
+ * que conserva el rastro cuando la pantalla ya no está.
  */
 export async function recordSalidaErpResult(
   movementId: number,
   body: SalidaErpResultBody,
   attempt?: SalidaAttemptRef | null,
-): Promise<SalidaMovement | null> {
+): Promise<SalidaErpResultRecord> {
   try {
     const res = await api.post<{ movement: SalidaMovement }>(`/salida/${movementId}/erp-result`, body);
-    return res?.movement ?? null;
+    return { movement: res?.movement ?? null, refusal: null };
   } catch (error) {
+    const refusal = salidaErpResultRefusal(error);
     void postAeroAuditEvent({
       event: 'salida_sync',
       phase: 'result',
       destinationUrl: `/api/salida/${movementId}/erp-result`,
-      error: 'AERO_ERP_RESULT_RECORD_FAILED',
-      note: `record erp-result failed: ${error instanceof Error ? error.message : String(error)}`,
+      // El rastro conserva el código del servidor: mostrarlo en pantalla no puede costar la línea que sobrevive.
+      error: refusal === 'outside_today' ? SALIDA_ERP_RESULT_OUTSIDE_TODAY : 'AERO_ERP_RESULT_RECORD_FAILED',
+      note: refusal === 'outside_today'
+        ? `record erp-result refused: ${SALIDA_OUTSIDE_TODAY} · ${error instanceof Error ? error.message : String(error)}`
+        : `record erp-result failed: ${error instanceof Error ? error.message : String(error)}`,
       ...(attempt ? { attemptId: attempt.attemptId, startedAt: attempt.startedAt } : {}),
     });
-    return null;
+    return { movement: null, refusal };
   }
 }
 

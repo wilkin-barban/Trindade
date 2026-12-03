@@ -1015,6 +1015,7 @@
     "errorExpiredTicket": "El ticket de autorización venció. Iniciá el envío nuevamente para generar uno nuevo.",
     "errorUnreadable": "No pudimos interpretar la respuesta devuelta por el ERP. Comprobá el histórico antes de reintentar.",
     "errorGeneric": "No se pudo completar la comunicación con el ERP. Reintentá en un momento.",
+    "erpResultOutsideToday": "Este movimiento es de otro día: el resultado del ERP no se registró. Revisá la fecha del movimiento; no lo reenvíes.",
     "whatsAppTitle": "Compartir por WhatsApp",
     "whatsAppSubtitle": "El mensaje lleva el resumen del día y las fotos correspondientes",
     "phoneLabel": "WhatsApp de destino (opcional)",

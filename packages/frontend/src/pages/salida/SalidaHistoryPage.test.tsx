@@ -681,6 +681,79 @@ describe('SalidaHistoryPage', () => {
     expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toBeNull();
   });
 
+  it('shows the plant-day refusal on screen when the server will not store the verdict of another day (A1)', async () => {
+    // El viaje vuelve por un movimiento de ayer: la empresa contestó, pero Trindade no puede guardar ese veredicto.
+    writeSalidaLastMovement({ ...PENDING_BOBINA, movement_date: '2026-11-12' });
+    saveAeroPendingAttempt({
+      action: 'saida',
+      attemptId: 'attempt-outside-today',
+      startedAt: 1_700_000_000_000,
+      date: '2026-11-12',
+    });
+    const data = encodeURIComponent(JSON.stringify({ success: true, message: 'Saida enviada' }));
+    post.mockImplementation(async (path: string, body?: unknown) => {
+      if (path === '/integration/aero/log') {
+        audit.push(body as Record<string, unknown>);
+        return { ok: true };
+      }
+      if (path === '/salida/2/erp-result') {
+        throw Object.assign(
+          new Error('Movimento de outro dia: o resultado do ERP só pode ser registrado hoje.'),
+          { status: 409, code: 'SALIDA_OUTSIDE_TODAY' },
+        );
+      }
+      return { movements: 2 };
+    });
+
+    await renderReady(`/salida-history?date=2026-11-13&saida_attempt=attempt-outside-today&aero_action=saida&aero_data=${data}`);
+
+    const notice = await screen.findByTestId('salida-history-notice');
+    expect(notice).toHaveTextContent(i18n.t('salida.erpResultOutsideToday'));
+    // La ventana de éxito diría que el veredicto se registró; el operario lee el rechazo, no las dos cosas.
+    expect(screen.queryByTestId('salida-success-dialog')).toBeNull();
+
+    // Mostrar el rechazo no puede costar el rastro: la auditoría conserva el código del servidor.
+    const trail = await waitFor(() => {
+      const line = audit.find((entry) => String(entry.destinationUrl).includes('/salida/2/erp-result'));
+      expect(line, 'the refusal must still leave its audit line').toBeDefined();
+      return line!;
+    });
+    expect(String(trail.error)).toContain('SALIDA_OUTSIDE_TODAY');
+  });
+
+  it('does not show the plant-day sentence for a network failure (A1)', async () => {
+    writeSalidaLastMovement(PENDING_BOBINA);
+    saveAeroPendingAttempt({
+      action: 'saida',
+      attemptId: 'attempt-record-offline',
+      startedAt: 1_700_000_000_000,
+      date: '2026-11-13',
+    });
+    const data = encodeURIComponent(JSON.stringify({ success: true, message: 'Saida enviada' }));
+    post.mockImplementation(async (path: string, body?: unknown) => {
+      if (path === '/integration/aero/log') {
+        audit.push(body as Record<string, unknown>);
+        return { ok: true };
+      }
+      if (path === '/salida/2/erp-result') throw new TypeError('Failed to fetch');
+      return { movements: 2 };
+    });
+
+    await renderReady(`/salida-history?date=2026-11-13&saida_attempt=attempt-record-offline&aero_action=saida&aero_data=${data}`);
+
+    // El veredicto del ERP se lee como siempre; un fallo de red no se disfraza de movimiento de otro día.
+    await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
+    expect(screen.queryByTestId('salida-history-notice')).toBeNull();
+    expect(screen.queryByText(i18n.t('salida.erpResultOutsideToday'))).toBeNull();
+
+    const trail = await waitFor(() => {
+      const line = audit.find((entry) => String(entry.destinationUrl).includes('/salida/2/erp-result'));
+      expect(line, 'a failed record still leaves its audit line').toBeDefined();
+      return line!;
+    });
+    expect(String(trail.error)).toContain('AERO_ERP_RESULT_RECORD_FAILED');
+  });
+
   it('correctly reads a multi-product batch response on return in SalidaHistoryPage (S2)', async () => {
     writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 2 });
     const batchAnswer = [

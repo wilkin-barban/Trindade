@@ -472,8 +472,14 @@ export function SalidaHistoryPage() {
               : baseStatus;
 
         const movementId = lastMovement?.id ?? queued?.movementId;
+        let verdictRefusedOutsideToday = false;
         if (movementId) {
-          void recordSalidaErpResult(movementId, { status: erpStatus, message: batchResult.message }, attempt);
+          const recorded = await recordSalidaErpResult(
+            movementId,
+            { status: erpStatus, message: batchResult.message },
+            attempt,
+          );
+          verdictRefusedOutsideToday = recorded.refusal === 'outside_today';
         }
 
         if (isComplete) {
@@ -498,7 +504,13 @@ export function SalidaHistoryPage() {
           );
         }
 
-        setSuccess({ movement: lastMovement, erp: erpOutcome, message: batchResult.message });
+        if (verdictRefusedOutsideToday) {
+          // El veredicto no quedó en Trindade porque el movimiento es de otro día: la ventana de éxito diría que sí.
+          // El operario lee el rechazo con lo que tiene que hacer -- mirar la fecha de la baja, no reenviarla.
+          setNotice({ type: 'error', message: t('salida.erpResultOutsideToday') });
+        } else {
+          setSuccess({ movement: lastMovement, erp: erpOutcome, message: batchResult.message });
+        }
         if (isComplete) {
           if (hasRemainingTrips && queued) {
             const remainingTrips = queued.trips.slice(1);
@@ -534,8 +546,9 @@ export function SalidaHistoryPage() {
               nextSalidaOutboxOnFailure(queued, priorTripConfirmed ? 'ready' : undefined),
             );
           }
+          let verdictRefusedOutsideToday = false;
           if (movementId) {
-            void recordSalidaErpResult(
+            const recorded = await recordSalidaErpResult(
               movementId,
               {
                 status: priorTripConfirmed ? 'partial' : 'failed',
@@ -543,6 +556,7 @@ export function SalidaHistoryPage() {
               },
               syncAttempt,
             );
+            verdictRefusedOutsideToday = recorded.refusal === 'outside_today';
           }
           void postAeroAuditEvent(
             salidaSyncResultEvent({
@@ -552,7 +566,12 @@ export function SalidaHistoryPage() {
               message: callback.message,
             }),
           );
-          setNotice({ type: 'error', message: salidaActionableErrorMessage(callback.code, callback.message, t) });
+          setNotice({
+            type: 'error',
+            message: verdictRefusedOutsideToday
+              ? t('salida.erpResultOutsideToday')
+              : salidaActionableErrorMessage(callback.code, callback.message, t),
+          });
           setOutbox(readSalidaOutbox());
         } else if (params.has('movimentos_attempt')) {
           if (!navigator.locks) {
