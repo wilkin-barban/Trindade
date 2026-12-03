@@ -473,8 +473,13 @@ Después de eso la API sirve el binario de la imagen. Volver a preparar lo recre
 - El cerrojo vence por antigüedad: un proceso que se demore más de dos minutos puede perderlo. La publicación
   irreversible y los anuncios monótonos hacen que eso no pueda dejar un anuncio apuntando a un archivo ausente, pero
   dos preparaciones a la vez pueden dejar un binario sin anunciar.
-- Los binarios preparados se acumulan en el volumen (uno por build, ~11 MB). No hay retención automática: se limpia
-  vaciando el volumen, que es también el procedimiento de rollback.
+- Los binarios preparados **sí tienen retención**: al terminar cada preparación exitosa la API poda el volumen y
+  registra en el log una línea por archivo borrado. Conserva el build anunciado, los `PREPARED_KEEP` más nuevos (5
+  por defecto) y cualquier binario que un marcador conservado nombre; borra el resto con más de
+  `PREPARED_MAX_AGE_DAYS` días (30 por defecto) y los binarios sin marcador de la misma edad. La edad se mide por la
+  fecha del archivo en disco, no por lo que el anuncio declare.
+- Un volumen que nunca prepara nada no se poda nunca: la retención corre como cola de una preparación exitosa. Si
+  hiciera falta adelgazarlo sin preparar, se vacía el volumen (es también el procedimiento de rollback).
 
 ### Poda del disco: lo que se acumula y qué se puede borrar
 

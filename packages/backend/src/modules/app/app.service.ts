@@ -185,6 +185,9 @@ export function setRenameFileForTest(next: ((from: string, to: string) => void) 
  * writable for the writes that come before it. A test replaces this to fail exactly at the cleanup; production always
  * unlinks.
  *
+ * La retención de lo preparado borra por acá también. Un `unlink` que falla es justamente lo que prueba que un fallo de
+ * la poda no cambia la respuesta de la preparación: el binario y su anuncio ya están publicados cuando la poda empieza.
+ *
  * The cleanup only ever removes names this attempt created: the two staging files and its own lock. A published binary
  * is never on that list, because publishing is irreversible here -- another preparation may already be announcing the
  * very file this attempt would remove.
@@ -389,9 +392,13 @@ function servedApk(): ServedApk | null {
  * propone número y queda fuera de la lista.
  */
 function readAnnouncedBuild(announcementPath: string): number | null {
+  return readAnnouncement(announcementPath)?.buildNumber ?? null;
+}
+
+/** El anuncio que un archivo de anuncio lleva adentro, o `null` cuando no es un anuncio que este servidor pueda leer. */
+function readAnnouncement(announcementPath: string): PreparedRelease | null {
   try {
-    const parsed = PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
-    return parsed.buildNumber;
+    return PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
   } catch {
     return null;
   }
@@ -437,12 +444,8 @@ function readPreparedAnnouncement(
   expectedBuild: number | null,
   directory: string,
 ): ServedApk | null {
-  let release: PreparedRelease;
-  try {
-    release = PreparedReleaseSchema.parse(JSON.parse(readFileSync(announcementPath, 'utf8')));
-  } catch {
-    return null;
-  }
+  const release = readAnnouncement(announcementPath);
+  if (!release) return null;
 
   if (expectedBuild !== null && release.buildNumber !== expectedBuild) return null;
 
@@ -460,6 +463,245 @@ function readPreparedAnnouncement(
   if (digest !== release.sha256.toLowerCase()) return null;
 
   return { path: apkPath, release, bytes };
+}
+
+/**
+ * Cuántos builds preparados se conservan, además del anunciado.
+ *
+ * Cinco es la ventana con la que el operario puede volver atrás sin tocar el volumen. Se puede mover con
+ * `PREPARED_KEEP`; la poda sólo mira este número y la edad.
+ */
+const PREPARED_KEEP_ENV = 'PREPARED_KEEP';
+const DEFAULT_PREPARED_KEEP = 5;
+
+/**
+ * Los días que sobrevive un build preparado que ya no está entre los conservados.
+ *
+ * La edad se mide por el `mtime` del marcador y no por el `preparedAt` que lleva adentro: lo que importa es cuándo
+ * llegó al disco que se está podando. Un volumen restaurado conserva fechas de escritura, no la fecha que un archivo
+ * dice de sí mismo.
+ */
+const PREPARED_MAX_AGE_DAYS_ENV = 'PREPARED_MAX_AGE_DAYS';
+const DEFAULT_PREPARED_MAX_AGE_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * El informe de una poda: los nombres que se fueron y los que se quedaron.
+ *
+ * Nombres y no rutas: la poda sólo actúa dentro de la carpeta de lo preparado, y el informe se lee sin repetir el
+ * volumen en cada línea. Lo que se borra se escribe además en el log, una línea por nombre: nada se borra en silencio.
+ */
+export interface PreparedPruneReport {
+  borrados: string[];
+  conservados: string[];
+}
+
+/**
+ * Un entero no negativo de una variable de entorno, o el valor por defecto.
+ *
+ * Un valor que no es un entero -- vacío, `"cinco"`, negativo -- no puede decidir cuántos builds se conservan: apagaría
+ * la retención o la dejaría sin ventana según el caso. Se usa el valor por defecto y se sigue, porque la poda es
+ * mantenimiento y no un camino de la preparación.
+ */
+function countFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+/** Si un archivo tiene más días que la ventana de la poda, medido por su `mtime`. */
+function isOlderThan(filePath: string, cutoffMs: number): boolean {
+  try {
+    return statSync(filePath).mtimeMs < cutoffMs;
+  } catch {
+    // Desapareció entre el listado y la pregunta: no hay nada que borrar ni que conservar.
+    return false;
+  }
+}
+
+interface PreparedMarkerFile {
+  /** El nombre del marcador en el directorio, `prepared-<buildNumber>.json`. */
+  name: string;
+  path: string;
+  buildNumber: number;
+  /**
+   * El binario que el marcador nombra, o `null` cuando no parsea.
+   *
+   * Un marcador ilegible sigue siendo un archivo del directorio -- y uno viejo se va --, pero no nombra nada: no puede
+   * proteger ni condenar un binario.
+   */
+  fileName: string | null;
+}
+
+/**
+ * Los marcadores del directorio, con el binario que cada uno nombra.
+ *
+ * Se camina el directorio una vez y se lee cada marcador: la poda necesita saber qué archivo nombra cada uno para no
+ * borrar el de otro, y esa respuesta no está en el nombre del marcador.
+ */
+function preparedMarkerFiles(directory: string, names: string[]): PreparedMarkerFile[] {
+  const markers: PreparedMarkerFile[] = [];
+  for (const name of names) {
+    const match = PREPARED_MARKER_PATTERN.exec(name);
+    if (!match) continue;
+    const buildNumber = Number(match[1]);
+    if (!Number.isSafeInteger(buildNumber) || buildNumber <= 0) continue;
+    const markerPath = path.join(directory, name);
+    markers.push({
+      name,
+      path: markerPath,
+      buildNumber,
+      fileName: readAnnouncement(markerPath)?.fileName ?? null,
+    });
+  }
+  return markers;
+}
+
+/**
+ * La retención de la carpeta de lo preparado: qué se queda y qué se borra.
+ *
+ * Lo que se conserva son tres cosas y ninguna es opcional:
+ *
+ * 1. **el build anunciado**, que es el que el servidor está entregando: borrarlo dejaría a los teléfonos pidiendo un
+ *    archivo que ya no está, o haría retroceder lo servido al binario empaquetado;
+ * 2. **los `PREPARED_KEEP` builds preparados más nuevos** (5 por defecto), que son la ventana de rollback del operario;
+ * 3. **cualquier binario que un marcador conservado nombre**, aunque su propio marcador se vaya: el nombre lleva el
+ *    hash del contenido y dos builds distintos pueden compartir archivo.
+ *
+ * Del resto sólo se borra lo que tiene más de `PREPARED_MAX_AGE_DAYS` días (30 por defecto). La edad y el número son
+ * dos filtros distintos: un marcador joven que quedó fuera de la ventana no se borra, y uno viejo que sobra sí, junto
+ * con su binario -- medido por la fecha del marcador, que es la de la preparación.
+ *
+ * Los binarios huérfanos -- sin marcador que los nombre, restos de preparaciones que fallaron en el anuncio -- se borran
+ * por su propia edad: no hay marcador que diga cuándo llegaron.
+ *
+ * La poda no se defiende archivo por archivo: un `unlink` que falla se propaga y lo registra quien llama, que es también
+ * quien garantiza que ese fallo no cambie la respuesta de la preparación. Nada se borra en silencio: cada nombre que se
+ * va queda en el log.
+ */
+export function prunePreparedApks(): PreparedPruneReport {
+  const directory = preparedDirectory();
+  const keep = countFromEnv(PREPARED_KEEP_ENV, DEFAULT_PREPARED_KEEP);
+  const maxAgeDays = countFromEnv(PREPARED_MAX_AGE_DAYS_ENV, DEFAULT_PREPARED_MAX_AGE_DAYS);
+  const cutoff = Date.now() - maxAgeDays * DAY_MS;
+
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    // Sin carpeta no hay nada que podar: una instalación que nunca preparó nada no tiene volumen.
+    return { borrados: [], conservados: [] };
+  }
+
+  const markers = preparedMarkerFiles(directory, names);
+  // Lo servido se vuelve a resolver acá y no se recibe del llamador: el que decide qué se sirve es el lector, no lo
+  // que una preparación creía haber anunciado. Entre anunciar y podar pudo cambiar -- un cerrojo vencido deja a otra
+  // corrida trabajar en paralelo --, y lo que no se puede tocar es el archivo que la próxima consulta va a entregar.
+  const served = servedApk();
+  const servedFileName =
+    served && path.resolve(path.dirname(served.path)) === path.resolve(directory) ? path.basename(served.path) : null;
+
+  // La ventana es por número de build: los `keep` más nuevos. El anunciado entra aparte porque puede ser el más viejo
+  // del directorio -- los builds más altos pueden tener marcador y no validar --, y borrarlo sería retirar lo que se
+  // está sirviendo.
+  const kept = new Set<string>();
+  for (const marker of [...markers].sort((left, right) => right.buildNumber - left.buildNumber).slice(0, keep)) {
+    kept.add(marker.name);
+  }
+  for (const marker of markers) {
+    if (served !== null && marker.buildNumber === served.release.buildNumber) kept.add(marker.name);
+  }
+
+  const surviving: PreparedMarkerFile[] = [];
+  const expired: PreparedMarkerFile[] = [];
+  for (const marker of markers) {
+    if (kept.has(marker.name) || !isOlderThan(marker.path, cutoff)) surviving.push(marker);
+    else expired.push(marker);
+  }
+
+  const borrados: string[] = [];
+  const conservados: string[] = [];
+  for (const marker of surviving) conservados.push(marker.name);
+
+  for (const marker of expired) {
+    unlinkFile(marker.path);
+    borrados.push(marker.name);
+  }
+
+  const protectedNames = new Set<string>();
+  if (servedFileName !== null) protectedNames.add(servedFileName);
+  for (const marker of surviving) {
+    if (marker.fileName !== null) protectedNames.add(marker.fileName);
+  }
+
+  // El binario de un marcador que se fue se va con él, salvo que un marcador conservado lo nombre.
+  const expiredBinaries = new Set<string>();
+  for (const marker of expired) {
+    if (marker.fileName === null || protectedNames.has(marker.fileName)) continue;
+    expiredBinaries.add(marker.fileName);
+  }
+  for (const fileName of expiredBinaries) {
+    const binaryPath = path.join(directory, fileName);
+    if (!existsSync(binaryPath)) continue;
+    unlinkFile(binaryPath);
+    borrados.push(fileName);
+  }
+
+  // Los huérfanos se miden por su propia edad: no hay marcador que diga cuándo llegaron.
+  const namedByMarker = new Set<string>();
+  for (const marker of markers) {
+    if (marker.fileName !== null) namedByMarker.add(marker.fileName);
+  }
+  for (const name of names) {
+    if (!name.toLowerCase().endsWith('.apk')) continue;
+    if (protectedNames.has(name)) {
+      conservados.push(name);
+      continue;
+    }
+    // Ya lo decidió la edad de su marcador, que es la de la preparación que lo trajo.
+    if (namedByMarker.has(name)) continue;
+    const binaryPath = path.join(directory, name);
+    if (!isOlderThan(binaryPath, cutoff)) {
+      conservados.push(name);
+      continue;
+    }
+    unlinkFile(binaryPath);
+    borrados.push(name);
+  }
+
+  return { borrados, conservados };
+}
+
+/**
+ * La retención de lo preparado, al terminar una preparación exitosa.
+ *
+ * Corre con el cerrojo del directorio tomado -- ninguna otra preparación está escribiendo acá mientras borra -- y
+ * corre **después** de que la preparación publicó y anunció. Eso es lo que hace que un fallo de la poda no pueda
+ * cambiar la respuesta: el binario ya está publicado y anunciado, y un volumen que crece es un problema de disco, no
+ * un fallo de entrega. Se registra y se sigue; la próxima preparación vuelve a intentarlo.
+ *
+ * Una línea por archivo borrado, con su nombre: la poda no borra en silencio. Si no hay nada que borrar no se escribe
+ * nada, para que el log de una preparación normal siga siendo el de siempre.
+ */
+function prunePreparedAfterPreparation(prepared: PreparedRelease): void {
+  try {
+    const report = prunePreparedApks();
+    if (report.borrados.length === 0) return;
+
+    const keep = countFromEnv(PREPARED_KEEP_ENV, DEFAULT_PREPARED_KEEP);
+    const maxAgeDays = countFromEnv(PREPARED_MAX_AGE_DAYS_ENV, DEFAULT_PREPARED_MAX_AGE_DAYS);
+    for (const name of report.borrados) {
+      console.info(
+        `[app] The prepared APK retention removed ${name}: it is neither the announced build nor one of the ${keep} newest prepared builds, and it is older than ${maxAgeDays} days.`,
+      );
+    }
+  } catch (err) {
+    console.warn(
+      `[app] The prepared APK retention failed after ${prepared.fileName} was published and announced (${describe(err)}). The preparation succeeded and the release is served; what the retention did not finish stays in the directory and the next preparation retries.`,
+    );
+  }
 }
 
 /**
@@ -1534,6 +1776,10 @@ async function prepareLockedRelease(lock: PrepareLock, directoryCreatedByLock: b
 
   // Whatever the feed had announced is no longer what is served.
   cachedRelease = null;
+
+  // La retención va antes de soltar el cerrojo y después de anunciar: lo que se sirve ya está decidido, así que un
+  // fallo de la poda se registra y no cambia esta respuesta (`prunePreparedAfterPreparation`).
+  prunePreparedAfterPreparation(prepared);
 
   return { ok: true, release: prepared };
 }

@@ -2180,3 +2180,313 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     });
   });
 });
+
+/**
+ * La retención de lo preparado.
+ *
+ * El volumen guarda un APK por build y nada los borraba: once megabytes por preparación, acumulados para siempre. Lo
+ * que se prueba acá es la regla que decide qué sobrevive -- el build anunciado, los más nuevos, y lo que un marcador
+ * conservado todavía nombre -- y la que decide qué se va: lo que sobra y tiene más de treinta días, medidos por el
+ * `mtime` del marcador, no por lo que diga el JSON.
+ */
+describe('App Routes - la retención de los APK preparados', () => {
+  let app: FastifyInstance;
+  let closeDatabases: () => void;
+  let adminToken: string;
+  let apkDir: string;
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  before(async () => {
+    const built = await buildTestApp();
+    closeDatabases = () => built.db.close();
+    app = built.app;
+    adminToken = await loginAs(app, built.fixtures.admin.username, built.fixtures.admin.password);
+  });
+
+  after(async () => {
+    setApkDirectoryForTest(null);
+    setLocalApkPathForTest(null);
+    setReleaseFetcherForTest(null);
+    setUnlinkFileForTest(null);
+    delete process.env.PREPARED_KEEP;
+    delete process.env.PREPARED_MAX_AGE_DAYS;
+    resetReleaseCache();
+    await app.close();
+    closeDatabases();
+    for (const dir of createdApkDirs) rmSync(dir, { recursive: true, force: true });
+    createdApkDirs.length = 0;
+  });
+
+  beforeEach(() => {
+    resetReleaseCache();
+    setUnlinkFileForTest(null);
+    // La retención se mide por el `mtime`, así que cada caso fija su propia antigüedad y sus propios límites.
+    delete process.env.PREPARED_KEEP;
+    delete process.env.PREPARED_MAX_AGE_DAYS;
+    // Sin binario empaquetado: en esta carpeta lo único que compite es lo preparado.
+    setLocalApkPathForTest(null);
+    apkDir = mkdtempSync(path.join(tmpdir(), 'trindade-retention-'));
+    createdApkDirs.push(apkDir);
+    setApkDirectoryForTest(apkDir);
+    setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
+  });
+
+  function entries(): string[] {
+    return existsSync(apkDir) ? readdirSync(apkDir).sort() : [];
+  }
+
+  interface PreparedBuild {
+    markerName: string;
+    markerPath: string;
+    binaryName: string;
+  }
+
+  /**
+   * Un build que una preparación anterior dejó en el volumen: su marcador y, salvo que el caso diga otra cosa, su
+   * binario.
+   *
+   * `fileName` deja que un marcador nombre un archivo ajeno -- el nombre lleva el hash del contenido y dos builds
+   * distintos pueden compartir archivo --, y `writeBinary: false` deja un marcador que no valida.
+   */
+  function writePreparedBuild(
+    buildNumber: number,
+    options: { bytes?: Buffer; fileName?: string; writeBinary?: boolean } = {},
+  ): PreparedBuild {
+    const bytes = options.bytes ?? Buffer.from(`PK\x03\x04retention-binary-${buildNumber}`);
+    const version = `v0.8.${buildNumber - 8000}`;
+    const binaryName =
+      options.fileName ?? `trindade-${version.replace(/^v/i, '')}-${buildNumber}-${sha256(bytes)}.apk`;
+    const markerName = preparedMarkerFileName(buildNumber);
+    const binaryPath = path.join(apkDir, binaryName);
+    if (options.writeBinary !== false) writeFileSync(binaryPath, bytes);
+    const markerPath = path.join(apkDir, markerName);
+    writeFileSync(
+      markerPath,
+      `${JSON.stringify(
+        {
+          version,
+          buildNumber,
+          fileName: binaryName,
+          sha256: sha256(bytes),
+          size: bytes.length,
+          preparedAt: '2026-11-01T10:00:00.000Z',
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    resetReleaseCache();
+    return { markerName, markerPath, binaryName };
+  }
+
+  /** Envejece archivos del volumen: la edad de la poda es la del sistema de archivos. */
+  function age(days: number, filePaths: string[]): void {
+    const when = new Date(Date.now() - days * DAY_MS);
+    for (const filePath of filePaths) utimesSync(filePath, when, when);
+  }
+
+  async function prepareOk(): Promise<Record<string, unknown>> {
+    const response = await prepare(app, adminToken);
+    assert.strictEqual(response.statusCode, 200, response.body);
+    return JSON.parse(response.body) as Record<string, unknown>;
+  }
+
+  /**
+   * Las líneas que la preparación escribe en el log.
+   *
+   * La poda no borra en silencio: cada archivo que se va tiene su línea. Y un fallo de la poda, que no puede cambiar la
+   * respuesta, tiene que poder verse en algún lado.
+   */
+  function captureLogs(): { lines: string[]; restore: () => void } {
+    const lines: string[] = [];
+    const originalInfo = console.info;
+    const originalWarn = console.warn;
+    const record = (...args: unknown[]): void => {
+      lines.push(args.map((arg) => String(arg)).join(' '));
+    };
+    console.info = record;
+    console.warn = record;
+    return {
+      lines,
+      restore: () => {
+        console.info = originalInfo;
+        console.warn = originalWarn;
+      },
+    };
+  }
+
+  it('keeps the five newest markers and the announced one, even when it is the oldest', async () => {
+    // El anunciado es el 8021 que esta preparación escribe: los builds más altos tienen marcador pero no un binario
+    // que valide, así que lo servido es el 8021 aunque sea el más viejo del directorio. La ventana de cinco se queda
+    // con los 8029..8025; el anunciado no puede caer con ellos.
+    process.env.PREPARED_KEEP = '5';
+    const unvalidated = [8022, 8023, 8024, 8025, 8026, 8027, 8028, 8029].map((buildNumber) =>
+      writePreparedBuild(buildNumber, { writeBinary: false }),
+    );
+    age(40, unvalidated.map((marker) => marker.markerPath));
+
+    const release = await prepareOk();
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    for (const buildNumber of [8025, 8026, 8027, 8028, 8029]) {
+      assert.ok(left.includes(preparedMarkerFileName(buildNumber)), `marker ${buildNumber} was pruned`);
+    }
+    assert.ok(
+      left.includes(preparedMarkerFileName(CHANNEL_RELEASE.buildNumber)),
+      'the announced marker, the oldest of the directory, was pruned',
+    );
+    for (const buildNumber of [8022, 8023, 8024]) {
+      assert.ok(!left.includes(preparedMarkerFileName(buildNumber)), `marker ${buildNumber} was kept`);
+    }
+    // Lo anunciado sigue siendo el 8021: la poda no se llevó lo que se está sirviendo.
+    const announced = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+    assert.strictEqual(JSON.parse(announced.body).buildNumber, CHANNEL_RELEASE.buildNumber);
+  });
+
+  it('removes an old marker that is not announced, together with its binary', async () => {
+    const stale = writePreparedBuild(8010);
+    const young = [8011, 8012, 8013, 8014].map((buildNumber) => writePreparedBuild(buildNumber));
+    // Sólo el 8010 es viejo: queda fuera de la ventana de cinco y además pasó los treinta días.
+    age(40, [stale.markerPath]);
+
+    const logs = captureLogs();
+    let release: Record<string, unknown>;
+    try {
+      release = await prepareOk();
+    } finally {
+      logs.restore();
+    }
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    assert.ok(!left.includes(stale.markerName), 'the old marker stayed');
+    assert.ok(!left.includes(stale.binaryName), 'the binary of the old marker stayed');
+    for (const marker of young) {
+      assert.ok(left.includes(marker.markerName), `young marker ${marker.markerName} was pruned`);
+      assert.ok(left.includes(marker.binaryName), `binary of young marker ${marker.binaryName} was pruned`);
+    }
+    // Una línea por archivo borrado, con su nombre: la poda no borra en silencio.
+    assert.ok(
+      logs.lines.some((line) => line.includes(stale.markerName)),
+      `no log line named ${stale.markerName}: ${JSON.stringify(logs.lines)}`,
+    );
+    assert.ok(
+      logs.lines.some((line) => line.includes(stale.binaryName)),
+      `no log line named ${stale.binaryName}: ${JSON.stringify(logs.lines)}`,
+    );
+  });
+
+  it('never removes a binary a kept marker names, even when its own marker goes', async () => {
+    // Dos builds pueden nombrar el mismo archivo. El marcador del 8010 es viejo y sobra; el del 8011 también. Pero el
+    // archivo del 8010 es el que la preparación anuncia -- comparte nombre con el binario del 8021 --, así que se
+    // queda aunque su marcador se vaya. El binario del 8011, que nadie más nombra, se va con el suyo.
+    const shared = writePreparedBuild(8010, {
+      bytes: CHANNEL_RELEASE.apk,
+      fileName: CHANNEL_FILE_NAME,
+      writeBinary: false,
+    });
+    const other = writePreparedBuild(8011);
+    const young = [8012, 8013, 8014, 8015].map((buildNumber) => writePreparedBuild(buildNumber));
+    age(40, [shared.markerPath, other.markerPath]);
+
+    const release = await prepareOk();
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    assert.ok(!left.includes(shared.markerName), 'the old marker stayed');
+    assert.ok(!left.includes(other.markerName), 'the other old marker stayed');
+    assert.ok(left.includes(shared.binaryName), 'a binary a kept marker names was pruned');
+    assert.deepStrictEqual(readFileSync(path.join(apkDir, shared.binaryName)), CHANNEL_RELEASE.apk);
+    assert.ok(!left.includes(other.binaryName), 'the binary of the other old marker stayed');
+    for (const marker of young) {
+      assert.ok(left.includes(marker.markerName), `young marker ${marker.markerName} was pruned`);
+    }
+    // Y lo que se sirve sigue siendo el binario compartido, entero.
+    const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
+    assert.strictEqual(download.statusCode, 200);
+    assert.deepStrictEqual(download.rawPayload, CHANNEL_RELEASE.apk);
+  });
+
+  it('keeps a young marker that is not announced, because age is the other filter', async () => {
+    // Dos marcadores caen fuera de la ventana de cinco -- el 8010 y el 8011 -- y la edad los separa: el viejo se va,
+    // el joven se queda. La edad es el otro filtro, no el único.
+    const expired = writePreparedBuild(8010);
+    const young = [8011, 8012, 8013, 8014, 8015].map((buildNumber) => writePreparedBuild(buildNumber));
+    age(40, [expired.markerPath]);
+
+    const release = await prepareOk();
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    // El que sobraba y era viejo se fue, con su binario.
+    assert.ok(!left.includes(expired.markerName), 'the old marker stayed');
+    assert.ok(!left.includes(expired.binaryName), 'the old binary stayed');
+    // El que sobraba y es joven se queda, con el suyo.
+    for (const marker of young) {
+      assert.ok(left.includes(marker.markerName), `young marker ${marker.markerName} was pruned`);
+      assert.ok(left.includes(marker.binaryName), `young binary ${marker.binaryName} was pruned`);
+    }
+  });
+
+  it('removes an old orphan binary and keeps a young one', async () => {
+    // Un binario sin marcador es el resto de una preparación que falló en el anuncio. Se mide por su propia edad:
+    // nadie puede decir cuándo se preparó si no hay un marcador que lo nombre.
+    const oldOrphan = path.join(apkDir, 'trindade-0.8.14-8030-orphan.apk');
+    const youngOrphan = path.join(apkDir, 'trindade-0.8.15-8031-orphan.apk');
+    writeFileSync(oldOrphan, Buffer.from('PK\x03\x04orphan-old'));
+    writeFileSync(youngOrphan, Buffer.from('PK\x03\x04orphan-young'));
+    age(40, [oldOrphan]);
+
+    const release = await prepareOk();
+
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    const left = entries();
+    assert.ok(!left.includes(path.basename(oldOrphan)), 'the old orphan stayed');
+    assert.ok(left.includes(path.basename(youngOrphan)), 'the young orphan was pruned');
+  });
+
+  it('does not change the answer of a preparation when the retention fails', async () => {
+    // Lo que falla es mantenimiento de disco, y ocurre después de que el binario está publicado y anunciado: la
+    // respuesta no puede decir que la preparación falló. Se registra y se sigue.
+    const stale = writePreparedBuild(8010);
+    const young = [8011, 8012, 8013, 8014].map((buildNumber) => writePreparedBuild(buildNumber));
+    age(40, [stale.markerPath]);
+    setUnlinkFileForTest((filePath) => {
+      // El temporal del staging y el cerrojo no son la poda: sólo falla el borrado de lo preparado.
+      if (filePath.endsWith('.json') || filePath.endsWith('.apk')) {
+        throw new Error('the volume refused to remove the prepared file');
+      }
+      unlinkSync(filePath);
+    });
+
+    const logs = captureLogs();
+    let response;
+    try {
+      response = await prepare(app, adminToken);
+    } finally {
+      logs.restore();
+    }
+
+    assert.strictEqual(response.statusCode, 200, response.body);
+    const release = JSON.parse(response.body) as Record<string, unknown>;
+    assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
+    assert.strictEqual(release.fileName, CHANNEL_FILE_NAME);
+    // Lo publicado y anunciado está donde tiene que estar.
+    const left = entries();
+    assert.ok(left.includes(CHANNEL_FILE_NAME), 'the prepared binary is not there');
+    assert.ok(left.includes(preparedMarkerFileName(CHANNEL_RELEASE.buildNumber)), 'the announcement is not there');
+    // La poda falló y quedó registrado; el archivo que no se pudo borrar sigue en disco.
+    assert.ok(left.includes(stale.markerName), 'a failed retention removed a file anyway');
+    assert.ok(
+      logs.lines.some((line) => line.includes('the volume refused to remove the prepared file')),
+      `the retention failure was not logged: ${JSON.stringify(logs.lines)}`,
+    );
+    const announced = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
+    assert.strictEqual(JSON.parse(announced.body).buildNumber, CHANNEL_RELEASE.buildNumber);
+    for (const marker of young) {
+      assert.ok(left.includes(marker.markerName), `young marker ${marker.markerName} was pruned`);
+    }
+  });
+});
