@@ -51,13 +51,65 @@ sealed interface SalidaDeleteOutcome {
     data class Failed(val message: String) : SalidaDeleteOutcome
 }
 
+/** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
+const val SALIDA_OUTSIDE_TODAY = "SALIDA_OUTSIDE_TODAY"
+
+/**
+ * El código semántico del cuerpo de un error, cuando el servidor lo mandó.
+ *
+ * Se lee con una expresión y no con `org.json`: el `409` es un objeto plano con una clave `code`, y el parser de
+ * Android no existe en las pruebas de la JVM -- ahí `JSONObject` es un stub que lanza --, así que depender de él
+ * dejaría la negativa sin detectar en el único lugar donde se puede probar.
+ */
+internal fun salidaErrorCode(body: String?): String? {
+    val code = body?.let { CODE_IN_BODY.find(it)?.groupValues?.get(1) }
+    return code?.takeIf { it.isNotBlank() }
+}
+
+private val CODE_IN_BODY = Regex("\"code\"\\s*:\\s*\"([^\"]+)\"")
+
+/**
+ * Por qué Trindade no guardó el veredicto del viaje, cuando el servidor lo dijo con un código.
+ *
+ * `SALIDA_OUTSIDE_TODAY` es la única negativa con frase propia: el movimiento no es del día de planta, así que
+ * reintentar el envío no la resuelve. Un `5xx` o una caída de red no son esto -- el veredicto no se pudo escribir,
+ * pero nadie dijo que la fecha sea el problema -- y no se disfrazan de ella.
+ */
+enum class SalidaErpVerdictRefusal { OUTSIDE_TODAY }
+
 /** El resultado de mandar una baza al ERP, tal como la pantalla lo cuenta. */
 sealed interface SalidaErpOutcome {
-    data class Complete(val documents: Int) : SalidaErpOutcome
-    data class Partial(val sent: Int, val failed: Int, val message: String?) : SalidaErpOutcome
-    data class Failed(val message: String?) : SalidaErpOutcome
+    /** La negativa con la que Trindade se quedó el veredicto, o null cuando el servidor no dijo nada. */
+    val verdictRefusal: SalidaErpVerdictRefusal? get() = null
+
+    data class Complete(
+        val documents: Int,
+        override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+    ) : SalidaErpOutcome
+
+    data class Partial(
+        val sent: Int,
+        val failed: Int,
+        val message: String?,
+        override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+    ) : SalidaErpOutcome
+
+    data class Failed(
+        val message: String?,
+        override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+    ) : SalidaErpOutcome
+
     data object NotConfigured : SalidaErpOutcome
     data object Skipped : SalidaErpOutcome
+}
+
+/** El mismo resultado, con la negativa que el servidor contestó al guardar el veredicto. */
+internal fun SalidaErpOutcome.withVerdictRefusal(refusal: SalidaErpVerdictRefusal?): SalidaErpOutcome = when {
+    refusal == null -> this
+    this is SalidaErpOutcome.Complete -> copy(verdictRefusal = refusal)
+    this is SalidaErpOutcome.Partial -> copy(verdictRefusal = refusal)
+    this is SalidaErpOutcome.Failed -> copy(verdictRefusal = refusal)
+    else -> this
 }
 
 /**
@@ -236,8 +288,7 @@ open class SalidaRepository @Inject constructor(
             sent > 0 || priorPartial -> SalidaErpResultRequest.Status.partial
             else -> SalidaErpResultRequest.Status.failed
         }
-        recordStatus(movementId, status)
-        return outcome
+        return outcome.withVerdictRefusal(recordStatus(movementId, status))
     }
 
     private fun persistRemainingOutbox(
@@ -391,13 +442,27 @@ open class SalidaRepository @Inject constructor(
             is SalidaErpOutcome.Failed -> SalidaErpResultRequest.Status.failed
             else -> return outcome
         }
-        recordStatus(movementId, status)
-        return outcome
+        return outcome.withVerdictRefusal(recordStatus(movementId, status))
     }
 
-    private suspend fun recordStatus(movementId: Int, status: SalidaErpResultRequest.Status) {
-        // El servidor guarda el veredicto y la auditoría del viaje: es lo que el histórico muestra como estado.
-        runCatching { api.recordErpResult(movementId, SalidaErpResultRequest(status = status)) }
+    /**
+     * Escribe el veredicto y contesta si Trindade lo rechazó por ser de otro día.
+     *
+     * El servidor guarda el veredicto y la auditoría del viaje: es lo que el histórico muestra como estado. La
+     * negativa por fecha no es un fallo de registro que se pueda reintentar -- el movimiento no es del día de planta
+     * -- y por eso vuelve al llamador en vez de quedarse en un `runCatching`: el operario lee que no se registró.
+     * Un `5xx`, una caída de red u otro `409` del módulo no son esa negativa y siguen sin cambiar la pantalla.
+     */
+    private suspend fun recordStatus(
+        movementId: Int,
+        status: SalidaErpResultRequest.Status,
+    ): SalidaErpVerdictRefusal? {
+        val response = runCatching { api.recordErpResult(movementId, SalidaErpResultRequest(status = status)) }
+            .getOrNull() ?: return null
+        if (response.code() != 409) return null
+        val code = salidaErrorCode(runCatching { response.errorBody()?.string() }.getOrNull())
+        // Se mira el código y no la frase: el código sobrevive a un mensaje traducido o reformulado.
+        return if (code == SALIDA_OUTSIDE_TODAY) SalidaErpVerdictRefusal.OUTSIDE_TODAY else null
     }
 
     private suspend fun credentials(): AeroSettings? {

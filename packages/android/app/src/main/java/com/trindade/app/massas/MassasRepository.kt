@@ -12,6 +12,7 @@ import com.trindade.app.contract.models.MassasReportDayView
 import com.trindade.app.network.MassasLaunchDayView
 import com.trindade.app.network.UpdateMassasLaunchRequest
 import com.trindade.app.network.runCatchingCancellable
+import com.trindade.app.aero.aeroAttemptInCourse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -89,9 +90,19 @@ open class MassasRepository @Inject constructor(
      *
      * `AlreadySent` y `InFlight` no son fallos de red: son la respuesta del servidor a un envío que ya existe, y el
      * operario tiene que verlas como tales en vez de reintentar.
+     *
+     * [attemptId] es el intento del viaje que reclama, y viaja como `X-Trindade-Attempt`: la auditoría del servidor
+     * lo guarda en la línea de un reclamo que no concede nada. Cuando no se pasa -- una llamada que no nace de un
+     * viaje -- se lee el intento que la corrutina tenga abierto, y si no hay ninguno el header se omite.
      */
-    open suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim = withContext(Dispatchers.IO) {
-        val response = runCatchingCancellable { api.claimDispatch(AeroDispatchClaimRequest(launchIds)) }.getOrNull()
+    open suspend fun claimDispatch(
+        launchIds: List<Int>,
+        attemptId: String? = null,
+    ): DispatchClaim = withContext(Dispatchers.IO) {
+        val attempt = attemptId ?: aeroAttemptInCourse()
+        val response = runCatchingCancellable {
+            api.claimDispatch(AeroDispatchClaimRequest(launchIds), attempt)
+        }.getOrNull()
             ?: return@withContext DispatchClaim.Unknown
         when {
             response.isSuccessful -> DispatchClaim.Claimed

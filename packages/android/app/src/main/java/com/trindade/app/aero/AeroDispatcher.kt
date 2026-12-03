@@ -2,6 +2,7 @@ package com.trindade.app.aero
 
 import com.trindade.app.massas.DispatchClaim
 import com.trindade.app.network.AeroMovementsSaved
+import kotlinx.coroutines.withContext
 
 /**
  * The two trips to the plant, in the order they have to happen.
@@ -148,8 +149,13 @@ class AeroDispatcher(
         val requestedDetail = "launch #${request.launchId}"
         mirror.log(attempt.requested(requestedDetail))
 
-        // El reclamo va antes de la primera escritura, en el único lugar por el que pasan todos los caminos.
-        when (val claim = claims.claim(listOf(request.launchId))) {
+        // El reclamo va antes de la primera escritura, en el único lugar por el que pasan todos los caminos. El
+        // intento viaja en el contexto: el servidor anota `X-Trindade-Attempt` en la línea de un reclamo que no
+        // concede nada, y ese id es el mismo de este par `requested`/`result`.
+        val claim = withContext(AeroAttemptInCourse(attempt.attemptId)) {
+            claims.claim(listOf(request.launchId))
+        }
+        when (claim) {
             is DispatchClaim.Claimed -> Unit
             is DispatchClaim.AlreadySent, is DispatchClaim.InFlight, is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> {
                 val failure = when (claim) {

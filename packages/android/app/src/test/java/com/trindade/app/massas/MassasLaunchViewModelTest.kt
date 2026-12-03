@@ -1212,7 +1212,7 @@ class MassasLaunchViewModelTest {
     ) : MassasRepository(api) {
         /** El reclamo no viaja en estos casos: la prueba mide el envío, no el contrato del endpoint. */
         var claimCalls = 0
-        override suspend fun claimDispatch(launchIds: List<Int>): DispatchClaim {
+        override suspend fun claimDispatch(launchIds: List<Int>, attemptId: String?): DispatchClaim {
             claimCalls++
             return DispatchClaim.Claimed
         }

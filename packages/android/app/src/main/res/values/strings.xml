@@ -1067,6 +1067,7 @@
     <string name="massas_error_delete">Não foi possível excluir este lançamento.</string>
     <string name="massas_aero_erp_timeout">O ERP não respondeu a tempo. O lançamento ficou registrado e pendente na tabela.</string>
     <string name="salida_erp_timeout">O ERP não respondeu a tempo. A saída ficou registrada na Trindade e pendente para reenvio.</string>
+    <string name="salida_erp_result_outside_today">Este movimento é de outro dia: o resultado do ERP não foi registrado. Confira a data do movimento; não reenvie.</string>
     <string name="massas_error_offline">Sem conexão com o servidor. Tente de novo.</string>
     <string name="massas_notice_updated">Lançamento alterado com sucesso!</string>
     <string name="massas_notice_deleted">Lançamento excluído com sucesso!</string>

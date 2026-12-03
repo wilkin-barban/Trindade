@@ -205,7 +205,7 @@ class SalidaViewModel @Inject constructor(
                         val outcome = trip.value
                         _state.value = _state.value.copy(
                             quantities = emptyMap(),
-                            notice = SalidaNotice(outcome.message(), isError = !salidaErpOutcomeSucceeded(outcome)),
+                            notice = salidaErpNotice(outcome),
                         )
                     }
                     com.trindade.app.aero.ErpTrip.TimedOut ->
@@ -241,17 +241,9 @@ class SalidaViewModel @Inject constructor(
             val outcome = repository.retryPending(null, username)
             _state.value = _state.value.copy(
                 history = runCatching { repository.history() }.getOrDefault(_state.value.history),
-                notice = SalidaNotice(outcome.message(), isError = !salidaErpOutcomeSucceeded(outcome)),
+                notice = salidaErpNotice(outcome),
             )
         }
-    }
-
-    private fun SalidaErpOutcome.message(): String = when (this) {
-        is SalidaErpOutcome.Complete -> "Baja registrada y enviada al ERP ($documents productos)."
-        is SalidaErpOutcome.Partial -> "Baja registrada. El ERP recibió $sent y rechazó $failed."
-        is SalidaErpOutcome.Failed -> "Baja registrada en Trindade. El ERP no la recibió: queda pendiente."
-        SalidaErpOutcome.NotConfigured -> "Baja registrada en Trindade. Falta el acceso al ERP para enviarla."
-        SalidaErpOutcome.Skipped -> "Baja registrada en Trindade."
     }
 
     companion object {
@@ -422,18 +414,28 @@ class SalidaViewModel @Inject constructor(
                         salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement))
                     }
                     if (pending.isNotEmpty()) {
-                        // `sumOf` no admite un lambda suspend: el reenvío espera la respuesta del ERP.
+                        // Se guarda el veredicto de cada reenvío, y si alguno fue de otro día eso es lo que se lee:
+                        // un «Sincronizado» encima de un veredicto que no se guardó diría lo contrario.
                         var sent = 0
-                        for (movement in pending) sent += resendNow(movement)
+                        var refusedOutsideToday = false
+                        for (movement in pending) {
+                            val outcome = resendNow(movement)
+                            if (outcome.countsAsSent()) sent += 1
+                            if (outcome?.verdictRefusal != null) refusedOutsideToday = true
+                        }
                         _state.value = _state.value.copy(
-                            notice = SalidaNotice(
-                                if (sent == pending.size) {
-                                    "Sincronizado: ${pending.size} baja(s) enviada(s) al ERP."
-                                } else {
-                                    "Sincronizado: $sent de ${pending.size} baja(s) enviada(s); el resto sigue pendiente."
-                                },
-                                isError = sent != pending.size,
-                            ),
+                            notice = if (refusedOutsideToday) {
+                                salidaOutsideTodayNotice()
+                            } else {
+                                SalidaNotice(
+                                    if (sent == pending.size) {
+                                        "Sincronizado: ${pending.size} baja(s) enviada(s) al ERP."
+                                    } else {
+                                        "Sincronizado: $sent de ${pending.size} baja(s) enviada(s); el resto sigue pendiente."
+                                    },
+                                    isError = sent != pending.size,
+                                )
+                            },
                         )
                     }
                 }
@@ -444,26 +446,17 @@ class SalidaViewModel @Inject constructor(
     }
 
     /**
-     * Reenvía una baja pendiente y contesta si salió.
+     * Reenvía una baja pendiente y devuelve qué contestó el viaje.
      *
-     * Es la versión esperable del reenvío: quien sincroniza el día necesita saber cuántas salieron antes de decir
-     * «listo». `Skipped` cuenta como no enviada, porque el repositorio lo devuelve cuando el documento ya estaba
-     * confirmado y no hay nada que mandar.
+     * El resultado entero, y no un número: quien sincroniza el día necesita saber cuántas salieron y si Trindade
+     * se quedó con el veredicto, porque el resumen de la sincronización no puede decir «listo» sobre eso.
      */
-    private suspend fun resendNow(movement: SalidaCreateResponseMovement): Int {
+    private suspend fun resendNow(movement: SalidaCreateResponseMovement): SalidaErpOutcome? {
         val items = repository.pendingItemCount(movement)
         val trip = com.trindade.app.aero.withErpTimeout(com.trindade.app.aero.erpBatchTimeoutMs(items)) {
             repository.retryPending(movement, movement.username)
         }
-        val outcome = when (trip) {
-            is com.trindade.app.aero.ErpTrip.Done -> trip.value
-            else -> null
-        }
-        return if (outcome is SalidaErpOutcome.Complete || outcome is SalidaErpOutcome.Partial) {
-            if (outcome is SalidaErpOutcome.Partial && outcome.sent == 0) 0 else 1
-        } else {
-            0
-        }
+        return (trip as? com.trindade.app.aero.ErpTrip.Done)?.value
     }
 
     fun onHistoryPhoneChange(phone: String) {
@@ -575,10 +568,16 @@ class SalidaViewModel @Inject constructor(
                 is com.trindade.app.aero.ErpTrip.Done -> {
                     val outcome = trip.value
                     _state.value = _state.value.copy(
-                        notice = SalidaNotice(
-                            if (outcome is SalidaErpOutcome.Failed) "Reenvío con fallas: ${outcome.message}" else "Reenvío completado.",
-                            isError = outcome is SalidaErpOutcome.Failed,
-                        ),
+                        notice = if (outcome.verdictRefusal != null) {
+                            // El veredicto no quedó escrito porque el movimiento es de otro día: eso es lo que hay que
+                            // leer, no el resumen del reenvío.
+                            salidaOutsideTodayNotice()
+                        } else {
+                            SalidaNotice(
+                                if (outcome is SalidaErpOutcome.Failed) "Reenvío con fallas: ${outcome.message}" else "Reenvío completado.",
+                                isError = outcome is SalidaErpOutcome.Failed,
+                            )
+                        },
                     )
                 }
                 com.trindade.app.aero.ErpTrip.TimedOut,
@@ -714,14 +713,57 @@ internal fun SalidaUiState.withoutMovement(movementId: Int): SalidaUiState = cop
     history = history.map { day -> day.copy(movements = day.movements.filterNot { it.id == movementId }) },
 )
 
+/** La frase del viaje, que es lo que la ventana de resultado dice cuando no hay negativa que leer. */
+internal fun SalidaErpOutcome.message(): String = when (this) {
+    is SalidaErpOutcome.Complete -> "Baja registrada y enviada al ERP ($documents productos)."
+    is SalidaErpOutcome.Partial -> "Baja registrada. El ERP recibió $sent y rechazó $failed."
+    is SalidaErpOutcome.Failed -> "Baja registrada en Trindade. El ERP no la recibió: queda pendiente."
+    SalidaErpOutcome.NotConfigured -> "Baja registrada en Trindade. Falta el acceso al ERP para enviarla."
+    SalidaErpOutcome.Skipped -> "Baja registrada en Trindade."
+}
+
+/**
+ * La negativa por fecha, en su propia frase.
+ *
+ * Es accionable y no un código: dice que el veredicto no se guardó, que hay que mirar la fecha del movimiento y que
+ * reenviarlo no lo va a arreglar. La ventana la dibuja como error, así que el éxito no se anuncia encima.
+ */
+internal fun salidaOutsideTodayNotice(): SalidaNotice = SalidaNotice(
+    message = "",
+    isError = true,
+    localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_erp_result_outside_today),
+)
+
+/**
+ * El aviso de un viaje al ERP.
+ *
+ * La negativa por fecha va primero: si el servidor no guardó el veredicto, contarlo como un envío registrado sería
+ * decir lo contrario de lo que pasó. El resto de los desenlaces se cuenta como siempre.
+ */
+internal fun salidaErpNotice(outcome: SalidaErpOutcome): SalidaNotice =
+    if (outcome.verdictRefusal != null) {
+        salidaOutsideTodayNotice()
+    } else {
+        SalidaNotice(outcome.message(), isError = !salidaErpOutcomeSucceeded(outcome))
+    }
+
+/** Si el viaje cuenta como una baja enviada, que es lo que la sincronización del día suma. */
+internal fun SalidaErpOutcome?.countsAsSent(): Boolean = when (this) {
+    is SalidaErpOutcome.Complete -> true
+    is SalidaErpOutcome.Partial -> sent > 0
+    else -> false
+}
+
 /**
  * Si el viaje al ERP terminó bien.
  *
- * Sólo `Complete` lo es. Que la baja se haya guardado en Trindade no convierte en éxito un envío que no ocurrió:
- * `NotConfigured` y `Skipped` son un pendiente -- el ERP nunca lo recibió -- y `Partial` dejó productos afuera. El
- * tono de la ventana cuenta lo que pasó con la planta, no lo que pasó con el teléfono.
+ * Sólo `Complete` lo es, y sólo si Trindade guardó su veredicto. Que la baja se haya guardado en Trindade no
+ * convierte en éxito un envío que no ocurrió: `NotConfigured` y `Skipped` son un pendiente -- el ERP nunca lo
+ * recibió --, `Partial` dejó productos afuera y la negativa por fecha dejó el veredicto sin registrar. El tono de la
+ * ventana cuenta lo que pasó con la planta y con el archivo, no lo que pasó con el teléfono.
  */
-internal fun salidaErpOutcomeSucceeded(outcome: SalidaErpOutcome): Boolean = outcome is SalidaErpOutcome.Complete
+internal fun salidaErpOutcomeSucceeded(outcome: SalidaErpOutcome): Boolean =
+    outcome is SalidaErpOutcome.Complete && outcome.verdictRefusal == null
 
 /** Las fotos del día elegido en pares ordenados (`publicUrl` y respaldo `url`). */
 internal fun salidaSharePhotoCandidates(

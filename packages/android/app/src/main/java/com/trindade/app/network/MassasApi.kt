@@ -224,9 +224,15 @@ interface MassasApi {
      * El teléfono escribe directo en Aero32, así que el puente no lo cubre: sin este paso, un Administrador que
      * envía la misma fila desde la web crea un segundo asiento, que es lo que pasó el 2026-11-30. Un `409` trae
      * el motivo en `code`: `AERO_BRIDGE_ALREADY_SENT` o `AERO_BRIDGE_IN_FLIGHT`.
+     *
+     * [attemptId] viaja como `X-Trindade-Attempt`: es el intento en curso del viaje, el que el servidor anota cuando
+     * el reclamo no concede nada. Null lo omite, y el servidor guarda el campo nulo como antes.
      */
     @POST("api/integration/aero/dispatch-claims")
-    suspend fun claimDispatch(@Body request: AeroDispatchClaimRequest): Response<AeroDispatchClaimResponse>
+    suspend fun claimDispatch(
+        @Body request: AeroDispatchClaimRequest,
+        @Header("X-Trindade-Attempt") attemptId: String? = null,
+    ): Response<AeroDispatchClaimResponse>
 
     /** Suelta el reclamo de un envío que no llegó, para que la fila se pueda reintentar ya. */
     @POST("api/integration/aero/dispatch-claims/release")

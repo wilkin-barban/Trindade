@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.trindade.app.R
+import com.trindade.app.ui.UiText
 import com.trindade.app.ui.theme.TrindadeTheme
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -50,6 +51,34 @@ class SalidaLaunchActionResultsTest {
         composeRule.onNodeWithText(copy(R.string.action_result_close)).performClick()
         composeRule.waitForIdle()
         assertEquals(1, dismissed)
+    }
+
+    /**
+     * La negativa por fecha se dibuja como error, no como éxito (A1b).
+     *
+     * El aviso de una baja es una sola ventana y su tono dice si el veredicto quedó escrito. Si el movimiento es de
+     * otro día, Trindade no guardó nada: la ventana tiene que leerse como rechazo y su frase decir qué hacer.
+     */
+    @Test
+    fun `the plant-day refusal is drawn as an error and never as a success`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaLaunchActionResults(
+                    notice = SalidaNotice(
+                        message = "",
+                        isError = true,
+                        localizedMessage = UiText.of(R.string.salida_erp_result_outside_today),
+                    ),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(copy(R.string.salida_erp_result_outside_today)).assertExists()
+        composeRule.onNodeWithText(copy(R.string.action_result_error)).assertExists()
+        // La ventana de éxito diría que el veredicto se registró: es justo lo que no pasó.
+        composeRule.onNodeWithText(copy(R.string.action_result_success)).assertDoesNotExist()
+        composeRule.onNodeWithText("✅").assertDoesNotExist()
     }
 
     @Test
