@@ -128,14 +128,15 @@ echo        tshark disponible.
 
 rem -------------------------- 3. Capturar ------------------------------------
 echo.
-echo  [3/4] Grabando durante %CAPTURE_SECONDS% segundos ...
+echo  [3/4] Grabando. Para terminar cuando quieras: oprimi la tecla W.
 echo.
 echo        AHORA, mientras graba:
 echo          1. Abri el cliente y entra a la pantalla de stock.
 echo          2. Espera a que aparezcan los productos.
 echo          3. Si hay boton de actualizar, presionalo una vez.
-echo          4. Volve a esta ventana y espera a que termine.
+echo          4. Volve a esta ventana y oprimi W.
 echo.
+echo        Si no tocas nada, se detiene solo a los %CAPTURE_SECONDS% segundos.
 echo        Filtro: host %ERP_HOST% and tcp port %ERP_PORT%
 echo.
 
@@ -143,11 +144,22 @@ start "" /b "%TSHARK%" -i 1 -f "host %ERP_HOST% and tcp port %ERP_PORT%" -w "%PC
 
 rem Se le da tiempo a tshark a abrir la interfaz antes de seguir.
 timeout /t 5 /nobreak >nul
-for /l %%I in (1,1,%CAPTURE_SECONDS%) do (
-  set /a RESTANTE=%CAPTURE_SECONDS%-%%I+1
-  <nul set /p "=   Grabando... !RESTANTE!s   "
-  timeout /t 1 /nobreak >nul
-)
+
+rem La tecla W termina la captura y el script sigue con la desinstalacion. `choice` espera un segundo por vuelta, asi
+rem que no hace falta ninguna otra espera: el contador baja solo. Cualquier otra tecla se informa y se sigue grabando.
+set /a TRANSCURRIDO=0
+:capture_wait
+set /a RESTANTE=%CAPTURE_SECONDS%-TRANSCURRIDO
+if %RESTANTE% LEQ 0 goto :capture_stop
+rem `choice` devuelve 2 si se oprimio W y 1 si vencio el segundo sin tecla (el default es W, que aca es el
+rem temporizador, no una eleccion del operario): solo el 2 detiene la captura.
+choice /c wW /n /t 1 /d W >nul 2>&1
+if errorlevel 2 goto :capture_stop
+set /a TRANSCURRIDO+=1
+<nul set /p "=   Grabando... %RESTANTE%s  (W para terminar)    "
+goto :capture_wait
+
+:capture_stop
 echo.
 echo.
 echo  Deteniendo la captura ...
@@ -191,14 +203,25 @@ certutil -hashfile "%PCAP%" SHA256
 
 echo.
 echo  ============================================================
-echo   Listo.
-echo  ============================================================
-echo   Archivo:  %PCAP%
-echo.
-echo   Contiene credenciales del ERP. No lo subas a un repositorio.
-echo   Mandalo a la maquina de Ubuntu y borralo despues.
+echo   LISTO. Wireshark fue desinstalado.
 echo  ============================================================
 echo.
+echo   El archivo que hay que enviar es este:
+echo.
+echo     %PCAP%
+echo.
+echo   Esta en la misma carpeta que este script, dentro de
+echo   "captura-erp". Podes abrirla con:
+echo.
+echo     explorer "%WORK%"
+echo.
+echo   Contiene credenciales del ERP: no lo subas a un repositorio
+echo   ni lo pegues en un chat. Mandalo a la maquina de Ubuntu y
+echo   borralo despues de extraer el contrato.
+echo.
+echo  ============================================================
+echo.
+explorer "%WORK%"
 pause
 endlocal
 
