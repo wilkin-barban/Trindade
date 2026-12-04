@@ -68,6 +68,42 @@ releases con tag.
 **Cómo.** Correr el workflow con `version_code=8023`, preparar desde la web y verificar el hash descargado. Es una
 entrega, no un arreglo: no la ejecuto sin que lo pidas.
 
+### A7 · Un envío que falla antes de escribir deja la fila bloqueada diez minutos (riesgo alto)
+
+**Qué pasó.** El 2026-12-04, lanzamiento 335 (producto `005000`, 1 caja, wilkin):
+
+| UTC | São Paulo | Qué |
+|---|---|---|
+| 12:29:56 | 09:29:56 | se emite el ticket **y se toma el reclamo** |
+| 12:30:11 | 09:30:11 | el envío falla con `AERO_WIFI_REQUIRED`: el aparato no estaba en la red de la planta |
+| 12:39:56 | 09:39:56 | vence el reclamo; recién ahí se puede reenviar |
+
+`ent_lan` siguió nulo todo el tiempo: nunca llegó al ERP. Y aun así, durante diez minutos, reintentar devolvía `409`
+con «está viajando por otro dispositivo» — un mensaje que culpa a un tercero cuando el que falló fue el mismo operario.
+
+**La causa, en el código.** El reclamo se toma al emitir el ticket (`aero.vault.routes.ts:288`) y se suelta en un solo
+caso: cuando el lote entero se rechaza (`:293`). Si el ticket se emite y después la escritura del cliente falla, nadie
+lo suelta. La purga de vencidos corre sólo cuando alguien intenta reclamar (`aero.routes.ts:277`), así que los
+reclamos vencidos se acumulan hasta el próximo intento.
+
+**El diseño que hay detrás es correcto**: sin reclamo, el 2026-11-30 dos cuentas acuñaron dos tickets para el
+lanzamiento 274 y el ERP registró dos asientos. Lo que falta es distinguir dos situaciones distintas.
+
+**Remediación propuesta**
+
+1. El resultado del viaje lleva una clase: `preflight` (sin red, sin puente, sin configuración) contra `ambiguous`
+   (se envió y no llegó la respuesta). Sólo `preflight` libera el reclamo.
+2. Dos vencimientos: 90 segundos para un reclamo sin escritura, 10 minutos para uno en vuelo.
+3. El mensaje deja de mentir: «tu envío anterior no llegó al ERP, podés reintentar en 1 minuto» en vez de «otro
+   dispositivo».
+4. El botón se habilita cuando el reclamo es propio y el último desenlace fue de preflight.
+5. Purga al leer, no sólo al reclamar.
+
+**Riesgo.** Item 1: liberar de más es exactamente el camino al asiento duplicado. La clasificación `preflight` tiene
+que ser conservadora —ante la duda, `ambiguous`— y el cambio va con verificador independiente.
+
+**Hoy no urge**: el reclamo vence solo. Pero el mensaje va a volver a confundir a quien lo vea.
+
 ## B · Lo que este entorno no permite
 
 | Qué | Por qué no | Qué haría falta |
@@ -105,7 +141,8 @@ entrega, no un arreglo: no la ejecuto sin que lo pidas.
 | A3 | `.part` viejos y leak del test | ✅ desplegado |
 | A4 | poda de capturas en Android | ✅ en el build 8023 |
 | Paridad | 409 visible y `X-Trindade-Attempt` en Android | ✅ en el build 8023 |
-| A6 | build 8023 | ✅ publicado en el canal, pendiente de preparar |
+| A6 | build 8023 | ✅ publicado y sirviendo |
+| A7 | reclamo retenido tras un fallo de preflight | 🔍 detectado en producción, documentado, sin cambios |
 
 Queda abierto lo de la sección B (entorno) y la deuda del intento por contexto de corrutina.
 
