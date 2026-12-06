@@ -81,13 +81,28 @@ for repo in "${REPOS[@]}"; do
 done
 
 printf '\n== Imágenes sin tag (restos de builds anteriores) ==\n'
-dangling="$(docker images --filter 'dangling=true' -q | wc -l)"
-printf '  %s imágenes sin tag\n' "$dangling"
-if (( dangling > 0 )); then
-  run docker image prune --force
-fi
+# Una imagen sin tag no se puede atribuir a un proyecto **por su nombre**: no tiene. La atribución existe, pero es
+# la etiqueta que Docker pone al construir con compose (`com.docker.compose.project`). Sin ese filtro, esta línea
+# borraba los restos de todos los proyectos del servidor: pasó la primera vez que se corrió, y el log sólo guardó
+# IDs, así que no se puede saber de quién eran.
+#
+# Las huérfanas sin esa etiqueta (un `docker build` a mano, por ejemplo) no se tocan: no se borra lo que no se puede
+# atribuir.
+PROJECT_LABEL="com.docker.compose.project"
+for repo in "${REPOS[@]}"; do
+  project="${repo#trindade-}"
+  owned="$(docker images --filter 'dangling=true' --filter "label=$PROJECT_LABEL=$project" -q | wc -l)"
+  printf '  %s: %s imágenes sin tag atribuibles al proyecto\n' "$repo" "$owned"
+  if (( owned > 0 )); then
+    run docker image prune --force --filter "label=$PROJECT_LABEL=$project"
+  fi
+done
+
+unattributed="$(comm -23 <(docker images --filter 'dangling=true' -q | sort -u) <(for repo in "${REPOS[@]}"; do docker images --filter 'dangling=true' --filter "label=$PROJECT_LABEL=${repo#trindade-}" -q; done | sort -u) | wc -l)"
+printf '  %s imágenes sin tag sin proyecto atribuible: se dejan intactas\n' "$unattributed"
 
 printf '\n== Caché de build de más de %s ==\n' "$CACHE_AGE"
+printf '  (el caché es compartido por todos los proyectos del host: Docker no lo atribuye)\n'
 if ! run docker builder prune --force --filter "until=$CACHE_AGE"; then
   printf '  la caché no se pudo podar; se sigue sin abortar\n' >&2
 fi

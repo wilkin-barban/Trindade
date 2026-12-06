@@ -495,8 +495,22 @@ trindade-api:<dos anteriores>              ← ventana de rollback (3 en total p
 ```
 
 Sin ese etiquetado, la imagen anterior queda sin tag y Docker la cuenta como recuperable: no hay forma de conservarla
-como rollback. La poda borra las etiquetas viejas por servicio, las imágenes sin tag y la caché de build de más de
-siete días.
+como rollback.
+
+La poda borra las etiquetas viejas por servicio, las imágenes sin tag **atribuibles a este proyecto** y la caché de
+build de más de siete días. La atribución no puede ser por nombre —una imagen sin tag no tiene— sino por la etiqueta
+que Docker pone al construir con compose:
+
+```bash
+docker image prune --force --filter "label=com.docker.compose.project=trindade"
+```
+
+La primera vez que se corrió esta poda **no** llevaba ese filtro y borró los restos de todos los proyectos del
+servidor; el registro guardó los identificadores, no los dueños, así que no se pudo reconstruir qué se perdió. Una
+imagen sin tag y sin etiqueta de proyecto queda intacta: no se borra lo que no se puede atribuir.
+
+El **caché de build** es la excepción honesta: Docker no lo atribuye a ningún proyecto, así que se poda por antigüedad
+y no por dueño. Siete días es el compromiso entre liberar espacio y obligar a reconstruir lo que se usa seguido.
 
 Medido en este servidor (193 G de disco):
 
