@@ -5,6 +5,17 @@ hash. Es la referencia para responder "¿qué build tiene este teléfono?" y par
 
 La guía de firma y publicación está en [release-android.md](release-android.md).
 
+## Trindade 0.8.14
+
+- Artefacto: `trindade-0.8.14.apk`, 11949813 bytes.
+- SHA-256: `1ff2bc0aae4e0aa3a0c85a560e32fc3f7798cf8a2196cc6ff59caa3578cbf3f0`.
+- Verificados: certificado oficial, alineación ZIP a 16 KiB y actualización en
+  emulador sin desinstalar. Prueba aislada del backend: preparación, anuncio,
+  descarga exacta y vuelta a la versión anterior.
+- [Cambios incluidos](../CHANGELOG.md#0814). La publicación de GitHub y la
+  activación en el backend son pasos separados. El emulador no valida avisos de
+  Play Protect del parque corporativo.
+
 ## Builds de canal (sin tag de release)
 
 Los builds que publica el CI en el release `internal` no son releases con tag: se sirven por

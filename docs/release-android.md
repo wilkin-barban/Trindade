@@ -548,3 +548,35 @@ docker compose up -d api
 Y si además hay que volver a un binario anterior, hay que vaciar el volumen `trindade_prepared_apk`, porque el
 preparado gana por número (ver la sección del canal).
 
+
+### Publicación por etapas de un APK piloto
+
+Un APK piloto firmado puede quedar junto a su `.sha256` y su número de build en
+`packages/backend/apk/trindade-<versión>.build`, sin cambiar las constantes que
+seleccionan el binario servido por la imagen. El tag solo toma ese número si es
+válido, corresponde a la versión del tag y no rebaja el mínimo exigido.
+El workflow comprueba el hash, versión, build y firma del APK versionado y
+publica esos mismos bytes, tanto en la release pública como en el canal `internal`.
+
+1. Validar el commit en `main`; compilar y firmar el APK para HTTPS de producción.
+2. Verificar APK y piloto. Incorporar el binario, su hash y el pin a `main`.
+3. Esperar CI verde en ese commit y etiquetarlo. Comparar los bytes de las dos
+   descargas de GitHub; descargar el APK usando el endpoint de pruebas aislado.
+4. Desplegar web/API y verificar salud sin activar el anuncio. En el flujo
+   habitual de preparación, **Preparar APK** es la activación: lee el canal
+   `internal` y publica un marcador que sobrevive al reinicio.
+5. Comprobar desde HTTPS público `/api/app/latest-release` y
+   `/api/app/download-apk`: versión, build, hash, firma y tamaño.
+6. Conservar el anuncio previo y el binario anterior. Para frenar el despliegue,
+   retirar solo el marcador del build nuevo y comprobar que vuelve el anterior.
+   No borrar el volumen: puede contener el anterior. Esto no degrada los
+   teléfonos que ya se actualizaron; esos requieren un build correctivo superior.
+
+En un dispositivo certificado de la empresa, verificar que la app previa detecta
+y descarga la actualización, que la sesión y las preferencias se conservan y qué
+confirmación muestra Android. No desactivar Play Protect. Un emulador no certifica
+el comportamiento de los avisos en dispositivos físicos.
+
+La publicación en GitHub no activa el envío del APK a VirusTotal. El gate de
+release consulta el hash si hay credenciales; un envío automático del binario
+requiere habilitar explícitamente la variable `VIRUSTOTAL_UPLOAD_PUBLIC_APK`.

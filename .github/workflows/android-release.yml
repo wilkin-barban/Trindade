@@ -196,6 +196,22 @@ jobs:
                 printf 'Production build %s is at or below the tag code %s, so the tag decides.\n' "$production_build" "$version_code"
               fi
             fi
+            # A pilot can be committed before it is announced by the API. The pin is specific to the tag
+            # and only usable with the exact tested binary and sidecar; the later signature check still applies.
+            pilot_pin="packages/backend/apk/trindade-$version_name.build"
+            if [[ -f "$pilot_pin" ]]; then
+              staged_apk="packages/backend/apk/trindade-$version_name.apk"
+              if [[ ! -f "$staged_apk" || ! -f "$staged_apk.sha256" ]]; then
+                printf 'A pinned release needs its committed APK and checksum.\n' >&2
+                exit 1
+              fi
+              pilot_code="$(<"$pilot_pin")"
+              if [[ ! "$pilot_code" =~ ^[1-9][0-9]{0,8}$ ]] || (( pilot_code < version_code )); then
+                printf 'The pinned release build must be a valid code at or above the required floor.\n' >&2
+                exit 1
+              fi
+              version_code="$pilot_code"
+            fi
             printf 'Tag %s -> versionName %s, versionCode %s\n' "$tag_name" "$version_name" "$version_code"
           else
             printf 'Ref "%s" is neither the allowed repair branch (refs/heads/feature/android-v0.3.0-ux-repair) nor a tag under refs/tags/. The ref fails closed.\n' "$ref" >&2
@@ -548,10 +564,8 @@ jobs:
           cat "$(basename "${apks[0]}").sha256"
 
       - name: Check the release binary against VirusTotal
-        # First a lookup by SHA-256, and an upload only when the hash is unknown. The binary already ships as
-        # a public GitHub release asset, so handing it to VirusTotal exposes nothing that a download of the
-        # tag does not; what it buys is a verdict nobody has to remember to ask for. A build that was never
-        # uploaded still gets its answer from the lookup alone, and nothing here can stop the release.
+        # Consult the hash first. Uploading the binary to a separate provider is an explicit opt-in;
+        # authorization to publish on GitHub is independent. Neither path blocks the release.
         #
         # It does not gate the release. VirusTotal's own documentation says a missing report or zero
         # detections is not a guarantee of safety, and a false positive stopping the pipeline would leave
@@ -559,6 +573,7 @@ jobs:
         # verdict, the date and the coverage in the run's summary, which is where a reviewer looks.
         env:
           VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          VT_UPLOAD_ALLOWED: ${{ vars.VIRUSTOTAL_UPLOAD_PUBLIC_APK }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -608,6 +623,11 @@ jobs:
               fi
               ;;
             404)
+              if [[ "${VT_UPLOAD_ALLOWED:-}" != "true" ]]; then
+                summary '- Estado: **sin reporte previo**. No se envió el archivo a VirusTotal.'
+                rm -f "$body"
+                exit 0
+              fi
               upload="$(mktemp)"
               upload_status="$(curl -sS --connect-timeout 10 --max-time 300 -o "$upload" -w '%{http_code}' \
                 -H "x-apikey: $VT_KEY" \

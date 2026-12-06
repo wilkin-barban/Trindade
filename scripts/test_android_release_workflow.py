@@ -574,6 +574,39 @@ class TestVersionDerivationExecution(unittest.TestCase):
         self.assertEqual(code, 0, f"Script failed with stderr: {stderr}")
         self.assertEqual(env_out.get("VERSION_CODE"), "7001")
 
+    def test_pinned_pilot_requires_exact_tag_assets_and_does_not_downgrade(self) -> None:
+        env = {
+            "GITHUB_REF": "refs/tags/v0.8.14",
+            "GITHUB_REF_NAME": "v0.8.14",
+            "GITHUB_REF_TYPE": "tag",
+            "PRODUCTION_BUILD_NUMBER": "8023",
+        }
+        script = extract_version_derivation_script(load_workflow_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            apk_dir = cwd / "packages/backend/apk"
+            apk_dir.mkdir(parents=True)
+            (apk_dir / "trindade-0.8.13.build").write_text("9999\n")
+            rc, _, _ = run_step_script(script, cwd, env)
+            self.assertEqual(rc, 0)
+            self.assertIn("VERSION_CODE=8023", (cwd / "github-env").read_text())
+            pin = apk_dir / "trindade-0.8.14.build"
+            pin.write_text("8025\n")
+            rc, _, stderr = run_step_script(script, cwd, env)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("needs its committed APK", stderr)
+            (apk_dir / "trindade-0.8.14.apk").touch()
+            (apk_dir / "trindade-0.8.14.apk.sha256").touch()
+            for bad in ("8022", "08025", "9999999999", "8025\n8026"):
+                pin.write_text(bad + "\n")
+                rc, _, stderr = run_step_script(script, cwd, env)
+                self.assertNotEqual(rc, 0, bad)
+                self.assertIn("at or above the required floor", stderr)
+            pin.write_text("8025\n")
+            rc, _, stderr = run_step_script(script, cwd, env)
+            self.assertEqual(rc, 0, stderr)
+            self.assertIn("VERSION_CODE=8025", (cwd / "github-env").read_text())
+
     def test_rejected_tags(self) -> None:
         rejected_tags = [
             "v1.2",  # missing patch
