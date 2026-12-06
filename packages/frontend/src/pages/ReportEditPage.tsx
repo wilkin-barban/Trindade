@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, type FormEvent } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LucideArrowLeft, LucideTrash2, LucideUpload, LucideImage } from 'lucide-react';
 import { api, apiUrl, ApiClientError } from '../api/client';
@@ -85,6 +85,7 @@ export function ReportEditPage() {
   const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { hash } = useLocation();
 
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [categories, setCategories] = useState<CategoryType[]>([]);
@@ -203,6 +204,12 @@ export function ReportEditPage() {
 
 
 
+  useEffect(() => {
+    if (!loading && report && hash === '#report-photos') {
+      document.getElementById('report-photos')?.scrollIntoView?.({ block: 'start' });
+    }
+  }, [loading, report, hash]);
+
   // ---- Form handlers (only active when not read-only) ----
   const handleItemChange = useCallback(
     (taskId: number, checked: boolean) => {
@@ -258,8 +265,8 @@ export function ReportEditPage() {
 
 
   // ---- Photo handlers ----
-  function handlePhotoSelection(files: FileList | null) {
-    if (readOnly || !files) return;
+  async function handlePhotoSelection(files: FileList | null) {
+    if (!id || !canManagePhotos || uploading || !files) return;
     setPhotoError('');
     const selected = Array.from(files);
     if (photos.length + pendingPhotos.length + selected.length > MAX_PHOTOS) {
@@ -267,7 +274,7 @@ export function ReportEditPage() {
       return;
     }
 
-    const validPhotos: PendingPhoto[] = [];
+    const validFiles: File[] = [];
     for (const file of selected) {
       if (file.size > MAX_PHOTO_SIZE) {
         setPhotoError(t('reports.photoSizeError'));
@@ -277,15 +284,37 @@ export function ReportEditPage() {
         setPhotoError(t('reports.photoTypeError'));
         continue;
       }
-      validPhotos.push({
-        id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`,
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
+      validFiles.push(file);
     }
-    if (validPhotos.length > 0) {
-      setPendingPhotos((prev) => [...prev, ...validPhotos]);
+    if (validFiles.length === 0) return;
+
+    // El formulario de otro autor no tiene Guardar. La foto de hoy va por su propia ruta,
+    // sin intentar editar el reporte ni dejar la evidencia en una cola que nunca se enviará.
+    if (readOnly) {
+      setUploading(true);
+      try {
+        for (const file of validFiles) await uploadPhoto(file);
+      } catch (err) {
+        setPhotoError(err instanceof ApiClientError ? err.message : t('reports.photoUploadError'));
+      } finally {
+        setUploading(false);
+      }
+      return;
     }
+
+    const pending = validFiles.map((file) => ({
+      id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setPendingPhotos((prev) => [...prev, ...pending]);
+  }
+
+  async function uploadPhoto(file: File) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData);
+    setPhotos((prev) => [result.photo, ...prev]);
   }
 
   function removePendingPhoto(photoId: string) {
@@ -301,10 +330,7 @@ export function ReportEditPage() {
     setUploading(true);
     try {
       for (const pendingPhoto of pendingPhotos) {
-        const formData = new FormData();
-        formData.append('file', pendingPhoto.file);
-        const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData);
-        setPhotos((prev) => [result.photo, ...prev]);
+        await uploadPhoto(pendingPhoto.file);
       }
       pendingPhotos.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
       setPendingPhotos([]);
@@ -314,7 +340,7 @@ export function ReportEditPage() {
   }
 
   async function handlePhotoDelete(photoId: number) {
-    if (readOnly) return;
+    if (!canManagePhotos || readOnly) return;
     setPhotoError('');
 
     try {
@@ -427,7 +453,7 @@ export function ReportEditPage() {
 
       {readOnly && (
         <div className="mb-4 p-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md">
-          {t('reports.editWindowExpired')}
+          {t(canManagePhotos ? 'reports.readOnly' : 'reports.editWindowExpired')}
         </div>
       )}
 
@@ -540,7 +566,7 @@ export function ReportEditPage() {
         </Card>
 
         {/* Photo gallery + upload */}
-        <Card className="mb-6">
+        <Card id="report-photos" className="mb-6 scroll-mt-4">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2">
               <LucideImage className="h-4 w-4" />
@@ -558,7 +584,7 @@ export function ReportEditPage() {
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
-                    {!readOnly && (
+                    {canManagePhotos && !readOnly && (
                       <button
                         type="button"
                         onClick={() => handlePhotoDelete(photo.id)}
@@ -620,7 +646,7 @@ export function ReportEditPage() {
                       className="hidden"
                       disabled={uploading || photos.length + pendingPhotos.length >= MAX_PHOTOS}
                       onChange={(e) => {
-                        handlePhotoSelection(e.target.files);
+                        void handlePhotoSelection(e.target.files);
                         e.target.value = '';
                       }}
                       data-testid="report-photo-input"

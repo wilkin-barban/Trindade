@@ -10,22 +10,37 @@ import { AERO_OWNER, ensureAeroOwner } from './aero-owner';
  */
 const API = 'http://localhost:3099/api';
 
-/** A movements answer shaped like the ERP's: eleven readable seats plus one the bridge could not read. */
-function movementsAnswer(success: boolean) {
+/** Eleven readable movements dated for the day the plant is querying. */
+function movementsAnswer(success: boolean, day: string) {
   const seats = Array.from({ length: 11 }, (_, index) => ({
     ENT_LAN: 20000 + index,
     PRO_COD: '001192',
     PRO_DES: 'MASSA QUADRADA',
     PRO_QTD: 15,
-    ENT_DTA: '2026-10-29',
+    ENT_DTA: day,
     ENT_USU: 'WILKIN',
     ENTSAI: 'E',
   }));
   return JSON.stringify(success ? { success: true, data: seats } : { success: false, message: 'Firebird indisponível' });
 }
 
-function movementsCallbackUrl(success: boolean) {
-  return `/massas-history?aero_action=movimentos&aero_data=${encodeURIComponent(movementsAnswer(success))}`;
+function movementsCallbackUrl(success: boolean, day: string) {
+  const params = new URLSearchParams({
+    date: day,
+    aero_action: 'movimentos',
+    aero_data: movementsAnswer(success, day),
+  });
+  return `/massas-history?${params}`;
+}
+
+async function serverDay(page: import('@playwright/test').Page, token: string): Promise<string> {
+  const response = await page.request.get(`${API}/reports/receipts`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { date } = await response.json();
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  return date;
 }
 
 test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
@@ -33,9 +48,10 @@ test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 test.describe('result dialogs on a phone screen', () => {
   test('the movements sync says how many seats came back, and closes with a thumb', async ({ page }) => {
     const identities = await getE2EIdentities(page);
-    await loginViaApi(page, identities.worker);
+    const { token } = await loginViaApi(page, identities.worker);
+    const day = await serverDay(page, token);
 
-    await page.goto(movementsCallbackUrl(true));
+    await page.goto(movementsCallbackUrl(true, day));
 
     const dialog = page.locator('[data-testid="aero-sync-result-modal"]');
     await expect(dialog).toBeVisible();
@@ -60,9 +76,9 @@ test.describe('result dialogs on a phone screen', () => {
 
   test('the movements sync reports the failure the ERP gave, not an empty day', async ({ page }) => {
     const identities = await getE2EIdentities(page);
-    await loginViaApi(page, identities.worker);
+    const { token } = await loginViaApi(page, identities.worker);
 
-    await page.goto(movementsCallbackUrl(false));
+    await page.goto(movementsCallbackUrl(false, await serverDay(page, token)));
 
     const dialog = page.locator('[data-testid="aero-sync-result-modal"]');
     await expect(dialog).toBeVisible();

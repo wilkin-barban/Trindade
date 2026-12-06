@@ -200,7 +200,7 @@ test.describe('Photo Gallery UI (Phase 3)', () => {
     await expect(page.locator('[data-testid="report-detail"] img[alt^="Photo"]').first()).toBeVisible();
   });
 
-  test('3.6 non-creator sees read-only photo controls on edit page', async ({ page }) => {
+  test('3.6 non-creator can add a photo today without editing the report', async ({ page }) => {
     const identities = await getE2EIdentities(page);
     const creatorLogin = await page.request.post('http://localhost:3099/api/auth/login', {
       data: identities.admin,
@@ -227,14 +227,31 @@ test.describe('Photo Gallery UI (Phase 3)', () => {
     expect(upload.status()).toBe(201);
 
     await loginViaApi(page, identities.worker);
-    await page.goto(`/reports/${reportId}/edit`);
-    await page.waitForSelector('[data-testid="report-edit-form"]', { timeout: 10000 });
+    await page.goto(`/reports/${reportId}`);
+    await page.getByTestId('report-add-photo-link').click();
+    await expect(page.getByTestId('report-edit-form')).toBeVisible();
+    await expect(page.getByText('Somente leitura', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('notes-textarea')).toBeDisabled();
+    await expect(page.getByTestId('delete-existing-photo-btn')).toHaveCount(0);
+    await expect(page.getByTestId('update-report-btn')).toHaveCount(0);
+    const thumbnails = page.locator('[data-testid="report-edit-form"] img[alt^="Photo"]');
+    await expect(thumbnails).toHaveCount(1);
 
-    await expect(page.locator('text=Período de edição expirado')).toBeVisible();
-    await expect(page.locator('[data-testid="report-photo-input"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="delete-existing-photo-btn"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="update-report-btn"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="report-edit-form"] img[alt^="Photo"]').first()).toBeVisible();
+    const uploaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/reports/${reportId}/photos` &&
+      response.request().method() === 'POST',
+    );
+    await expect(page.getByTestId('report-photo-input')).toBeEnabled();
+    await page.getByTestId('report-photo-input').setInputFiles({
+      ...generateTestPng(),
+      name: 'worker-photo.png',
+    });
+    expect((await uploaded).status()).toBe(201);
+    await expect(thumbnails).toHaveCount(2);
+    await page.reload();
+    await expect(thumbnails).toHaveCount(2);
+    await expect(page.getByTestId('notes-textarea')).toHaveValue('Creator-owned photo report');
+    await expect(page.getByTestId('update-report-btn')).toHaveCount(0);
   });
 
 });

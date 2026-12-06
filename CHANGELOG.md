@@ -24,6 +24,12 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   días, salvo las de un movimiento de hoy. La regla es una función pura, probada sin Android.
 - **La retención del volumen retira también los temporales** de un código anterior (`.part` con nombre fijo).
 
+### Correcciones web
+
+- La prueba de sincronización del ERP usa el día de São Paulo que devuelve la API, no una fecha fija.
+- Un trabajador puede adjuntar fotos al informe de hoy aunque no pueda editar el formulario. El adjunto se guarda
+  por separado; no habilita guardar el informe ni borrar fotos de otro autor desde esa pantalla.
+
 ### Retenciones: el disco del servidor y la caché del teléfono
 
 - **El deploy etiqueta y poda.** `scripts/deploy.sh` levanta, etiqueta cada build con su fecha UTC y conserva tres

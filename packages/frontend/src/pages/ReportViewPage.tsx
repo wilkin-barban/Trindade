@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next';
 import { LucideArrowLeft, LucideSend, LucidePencil, LucideImage, LucideFileDown } from 'lucide-react';
 import { api, apiUrl } from '../api/client';
-import { Button } from '../components/ui/button';
+import { Button, buttonVariants } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { ExportPreview } from '../components/reports/ExportPreview';
@@ -493,6 +493,15 @@ export function ReportViewPage() {
                 );
               })}
             </div>
+          )}
+          {report.report_date === saoPauloToday() && (report.readOnly ?? !report.canEdit) && (
+            <Link
+              to={`/reports/${report.id}/edit#report-photos`}
+              className={buttonVariants({ variant: 'outline', size: 'sm', className: 'mt-3' })}
+              data-testid="report-add-photo-link"
+            >
+              {t('reports.photoUploadLabel')}
+            </Link>
           )}
         </CardContent>
       </Card>
