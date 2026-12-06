@@ -289,9 +289,9 @@ class ProfileScreenTest {
             }
         }
 
-        val button = composeRule.onNodeWithText("Atualizar Agora")
+        val button = composeRule.onNodeWithText(copy(R.string.profile_update_install_action))
         button.assertIsDisplayed()
-        composeRule.onNodeWithText("Aviso de instalação:").assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.profile_update_install_title)).assertIsDisplayed()
         button.performClick()
         assertEquals(1, installed)
     }

@@ -257,13 +257,21 @@
          not come from the store makes the phone ask once whether to allow it, and that prompt arrives
          seconds after this button is tapped: a screen that says nothing about it turns a normal first
          install into something that reads as gone wrong. One sentence, because it is one fact. -->
-    <string name="profile_download_update_hint">La primera vez el teléfono pregunta si puede instalar una aplicación externa a la tienda, y pregunta una sola vez.</string>
+    <string name="profile_download_update_hint">Android puede pedir autorización para instalar actualizaciones desde la fuente interna. Usa solo la fuente aprobada por la empresa.</string>
     <!-- The tap above that found nothing on this phone able to open a link, which is reachable because an
          APK also arrives by adb, by MDM or from a file manager and none of those proves a browser exists.
          It says what to do about it, since a button that silently does nothing is what support would
          otherwise have to guess at, and it does not repeat the address: the address is a build declaration
          and the log line carries it. -->
     <string name="profile_download_update_failed">Ninguna aplicación de este teléfono abre enlaces, por lo que la página de descarga no abrió. Instale un navegador y toque de nuevo, o descargue el APK en la computadora y páselo al teléfono.</string>
+    <string name="profile_update_install_title">Actualización interna</string>
+    <string name="profile_update_install_safety">Trindade verifica el paquete y la firma antes de abrir la confirmación de Android. Si Play Protect bloquea la instalación o indica un riesgo, no ignores el aviso: consulta al equipo de TI.</string>
+    <string name="profile_update_install_action">Actualizar ahora</string>
+    <string name="profile_update_invalid_apk">No se pudo validar el APK. Descarga de nuevo la actualización desde la fuente oficial de la empresa.</string>
+    <string name="profile_update_wrong_package">Este APK no corresponde al Trindade instalado. Consulta al equipo de TI.</string>
+    <string name="profile_update_wrong_signature">La firma del APK no coincide con la versión instalada. No lo instales y consulta al equipo de TI.</string>
+    <string name="profile_update_not_newer">Este APK no es más reciente que la versión instalada.</string>
+    <string name="profile_update_install_permission">Android solicita autorización para instalar actualizaciones desde la fuente interna. Si el dispositivo está gestionado, consulta al equipo de TI.</string>
     <string name="mandatory_update_title">Actualización Obligatoria</string>
     <string name="mandatory_update_message">Una nueva versión de la aplicación Trindade está disponible. Es obligatorio actualizar para continuar utilizando la aplicación.</string>
     <string name="mandatory_update_action">Ir a Actualización</string>

@@ -247,24 +247,22 @@
          line above it does. -->
     <string name="profile_update_available">Há uma versão nova: %1$s</string>
     <string name="profile_update_unavailable">Não foi possível verificar se há uma versão nova.</string>
-    <!-- The way to the download, drawn next to the version it is about: the operator reads the version,
-         sees it is old, and this is the tap that takes them to the page it is published on. It says
-         "baixar" rather than "atualizar" on purpose: the app downloads nothing and installs nothing;
-         the browser does that, which is why this app needs no install permission. The address is not here:
-         it is a build declaration, because where the APK is hosted is not a sentence anyone writes
-         (see RELEASES_URL in build.gradle.kts). -->
     <string name="profile_download_update">Baixar nova versão</string>
-    <!-- The one thing about this action that looks like a fault the first time and is not. An APK that did
-         not come from the store makes the phone ask once whether to allow it, and that prompt arrives
-         seconds after this button is tapped: a screen that says nothing about it turns a normal first
-         install into something that reads as gone wrong. One sentence, because it is one fact. -->
-    <string name="profile_download_update_hint">Na primeira vez o telefone pergunta se pode instalar um aplicativo de fora da loja, e pergunta uma vez só.</string>
+    <string name="profile_download_update_hint">O Android pode pedir autorização para instalar atualizações da fonte interna. Use somente a fonte aprovada pela empresa.</string>
     <!-- The tap above that found nothing on this phone able to open a link, which is reachable because an
          APK also arrives by adb, by MDM or from a file manager and none of those proves a browser exists.
          It says what to do about it, since a button that silently does nothing is what support would
          otherwise have to guess at, and it does not repeat the address: the address is a build declaration
          and the log line carries it. -->
     <string name="profile_download_update_failed">Nenhum aplicativo deste telefone abre links, então a página de download não abriu. Instale um navegador e toque de novo, ou baixe o APK no computador e passe para o telefone.</string>
+    <string name="profile_update_install_title">Atualização interna</string>
+    <string name="profile_update_install_safety">O Trindade verifica o pacote e a assinatura antes de abrir a confirmação do Android. Se o Play Protect bloquear a instalação ou indicar risco, não ignore o aviso: fale com a equipe de TI.</string>
+    <string name="profile_update_install_action">Atualizar Agora</string>
+    <string name="profile_update_invalid_apk">Não foi possível validar o APK. Baixe a atualização novamente da fonte oficial da empresa.</string>
+    <string name="profile_update_wrong_package">Este APK não corresponde ao Trindade instalado. Entre em contato com a equipe de TI.</string>
+    <string name="profile_update_wrong_signature">A assinatura do APK não corresponde à versão instalada. Não instale e fale com a equipe de TI.</string>
+    <string name="profile_update_not_newer">Este APK não é mais recente que a versão instalada.</string>
+    <string name="profile_update_install_permission">O Android solicita autorização para instalar atualizações da fonte interna. Se o dispositivo for gerenciado, contate a equipe de TI.</string>
     <string name="mandatory_update_title">Atualização Obrigatória</string>
     <string name="mandatory_update_message">Uma nova versão do aplicativo Trindade está disponível. É obrigatório atualizar para continuar utilizando o aplicativo.</string>
     <string name="mandatory_update_action">Ir para Atualização</string>

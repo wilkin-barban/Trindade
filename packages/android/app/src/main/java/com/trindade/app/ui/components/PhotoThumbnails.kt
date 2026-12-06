@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.trindade.app.R
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,7 +64,11 @@ fun PhotoThumbnails(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(photos) { index, url ->
-            RemoteThumbnail(url = url, tag = "$testTagPrefix-photo-$index")
+            RemoteThumbnail(
+                url = url,
+                tag = "$testTagPrefix-photo-$index",
+                description = stringResource(R.string.report_photo_number, index + 1),
+            )
         }
     }
 }
@@ -90,7 +96,7 @@ private fun decodeSampled(decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
 }
 
 @Composable
-private fun RemoteThumbnail(url: String, tag: String) {
+private fun RemoteThumbnail(url: String, tag: String, description: String) {
     val byteLoader = LocalPhotoByteLoader.current
     var bitmap by remember(url, byteLoader) { mutableStateOf<ImageBitmap?>(null) }
 
@@ -125,7 +131,7 @@ private fun RemoteThumbnail(url: String, tag: String) {
         bitmap?.let { image ->
             Image(
                 bitmap = image,
-                contentDescription = null,
+                contentDescription = description,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(PhotoThumbnailSize),
             )

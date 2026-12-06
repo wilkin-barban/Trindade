@@ -436,6 +436,21 @@ build.json            {"version":"v0.8.13","buildNumber":8022,"sha256":"…","si
 Ese es el único release que lee `POST /api/app/prepare-apk`. El `buildNumber` y el `versionName` los toma **del APK**
 con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` por input y el fuente puede decir otro.
 
+### Actualizador interno en móviles corporativos
+
+- No se cambia el identificador de paquete ni el certificado de firma. El número de build debe subir en cada actualización.
+- El actualizador valida localmente que el APK sea legible, corresponda al mismo paquete, tenga los mismos firmantes que la
+  app instalada y sea más reciente, antes de abrir el instalador del sistema. No sustituye las comprobaciones de Android.
+- Se conserva la confirmación de Android. La autorización para instalar desde una fuente interna y una advertencia de
+  Play Protect son cosas distintas. Si Play Protect indica riesgo o bloquea el APK, detener la instalación, comprobar el
+  origen y escalar a TI. No desactivar protecciones ni habilitar orígenes desconocidos de forma general.
+- En móviles gestionados, evaluar Android Enterprise con TI para que la empresa distribuya y actualice la app según sus
+  políticas de dispositivo. Esto es distinto de publicar Trindade para el público.
+- Antes de enviar un APK interno, probar una actualización sobre la versión que usa la planta, con el mismo certificado,
+  sin perder sesión ni preferencias. Incluir Android 8/9 si siguen en uso, Android 14 y Android 15/16, más un dispositivo
+  certificado representativo para observar Play Protect. Validar alineación de 16 KB en el APK firmado; el emulador de
+  desarrollo por sí solo no cubre los avisos de Play Protect.
+
 ### Cómo se entrega un build
 
 1. Correr el workflow con `version_name` y un `version_code` mayor al que se sirve.

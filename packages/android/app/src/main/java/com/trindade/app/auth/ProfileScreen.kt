@@ -381,14 +381,14 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "Aviso de instalação:",
+                                text = stringResource(R.string.profile_update_install_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Como este é um app corporativo interno da fábrica, o Android/Play Protect pode exibir um aviso de desenvolvedor desconhecido. Para continuar, toque em \"Mais detalhes\" e depois em \"Instalar assim mesmo\".",
+                                text = stringResource(R.string.profile_update_install_safety),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -396,7 +396,7 @@ fun ProfileScreen(
                     }
                     AdminPrimaryButton(
                         onClick = { onInstallApk(dl.file) },
-                        text = "Atualizar Agora",
+                        text = stringResource(R.string.profile_update_install_action),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

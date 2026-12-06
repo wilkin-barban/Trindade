@@ -29,6 +29,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   días, salvo las de un movimiento de hoy. La regla es una función pura, probada sin Android.
 - **La retención del volumen retira también los temporales** de un código anterior (`.part` con nombre fijo).
 
+### Mejoras del APK interno
+
+- Se conserva el actualizador y se verifica paquete, firma y versión antes de pedir a Android que instale.
+- Se aclara el aviso de seguridad en portugués y español, se mejora el contraste de WhatsApp y se identifican las fotos.
+
 ### Correcciones web
 
 - La prueba de sincronización del ERP usa el día de São Paulo que devuelve la API, no una fecha fija.

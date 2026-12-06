@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.BuildConfig
+import com.trindade.app.R
 import com.trindade.app.contract.models.LatestReleaseResponse
 import com.trindade.app.contract.models.ProfileResponseUser
 import com.trindade.app.network.SystemApi
@@ -20,6 +21,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -461,16 +463,19 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    private var installJob: Job? = null
+
     fun installApk(file: File) {
-        val result = installer?.installApk(file)
-        if (result is ApkInstaller.InstallResult.PermissionRequired) {
-            _state.update {
-                it.copy(
-                    message = "Permissão necessária para instalar atualizações. Ative a opção nas configurações.",
-                )
+        val activeInstaller = installer ?: return
+        if (installJob?.isActive == true) return
+        installJob = viewModelScope.launch {
+            when (val result = activeInstaller.installApk(file)) {
+                is ApkInstaller.InstallResult.PermissionRequired -> _state.update {
+                    it.copy(message = context?.getString(R.string.profile_update_install_permission))
+                }
+                is ApkInstaller.InstallResult.Error -> _state.update { it.copy(message = result.message) }
+                is ApkInstaller.InstallResult.Launched -> _state.update { it.copy(message = null) }
             }
-        } else if (result is ApkInstaller.InstallResult.Error) {
-            _state.update { it.copy(message = result.message) }
         }
     }
 
