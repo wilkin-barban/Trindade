@@ -271,7 +271,7 @@ class FakeReportsApi(
     }
 
     /** El pie que acompaña a las fotos: en el fake es el mismo texto salvo que la prueba declare otro. */
-    override suspend fun exportAsCaption(id: Int): Response<TextResponse> {
+    override suspend fun exportAsCaption(id: Int, captions: Int): Response<TextResponse> {
         captionCalls++
         val text = captionToReturn ?: exportToReturn
         return if (reportToReturn == null) Response.error(404, EMPTY_BODY) else Response.success(TextResponse(text = text))

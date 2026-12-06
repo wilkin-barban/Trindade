@@ -9325,6 +9325,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Send 1 to omit photo links when the text will be used as the caption of an attached photo.",
+              "example": "1"
+            },
+            "required": false,
+            "description": "Send 1 to omit photo links when the text will be used as the caption of an attached photo.",
+            "name": "captions",
+            "in": "query"
           }
         ],
         "responses": {

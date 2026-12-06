@@ -12,6 +12,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Contrato Android de exportación
+
+- La exportación del pie de foto declara `captions` como parámetro de consulta en Retrofit y OpenAPI.
+  Conserva `captions=1` al compartir con foto y la exportación normal sigue sin ese parámetro.
+
 ### Tanda del build 8023 (canal interno)
 
 - **El veredicto del ERP no entra fuera del día de planta.** `POST /api/salida/:id/erp-result` responde
