@@ -153,6 +153,7 @@ uno: una rebuild interna sube el código, no el tag.
 - [Arquitectura](docs/arquitectura.md)
 - [Despliegue y rollback](docs/despliegue.md)
 - [Release Android](docs/release-android.md)
+- [Skills de auditoría móvil](docs/agents/mobile-app-checks.md)
 - [Historial de builds](docs/release-android-historial.md)
 - [Integración ERP](docs/integracion-aero-masas-web.md)
 - [Contratos ERP](docs/registro-integracion-aero-webservice.md)

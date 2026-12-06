@@ -10,12 +10,30 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ---
 
-## [Unreleased]
+## [0.8.14]
 
 ### Contrato Android de exportación
 
 - La exportación del pie de foto declara `captions` como parámetro de consulta en Retrofit y OpenAPI.
   Conserva `captions=1` al compartir con foto y la exportación normal sigue sin ese parámetro.
+
+### Mejoras del APK interno
+
+- Se conserva el actualizador y se verifica paquete, firma y versión antes de pedir a Android que instale.
+- Se aclara el aviso de seguridad en portugués y español, se mejora el contraste de WhatsApp y se identifican las fotos.
+
+### Correcciones web
+
+- La prueba de sincronización del ERP usa el día de São Paulo que devuelve la API, no una fecha fija.
+- Un trabajador puede adjuntar fotos al informe de hoy aunque no pueda editar el formulario. El adjunto se guarda
+  por separado; no habilita guardar el informe ni borrar fotos de otro autor desde esa pantalla.
+
+### Validación y dependencias
+
+- Las tres skills de auditoría móvil están incluidas y fijadas a una revisión concreta.
+- Se actualizaron DOMPurify, i18next y React Router para resolver los avisos de la auditoría de dependencias.
+
+## [Unreleased]
 
 ### Tanda del build 8023 (canal interno)
 
@@ -28,17 +46,6 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 - **El teléfono poda sus capturas.** Las fotos de Salida llevan el día de planta en el nombre y se borran a los siete
   días, salvo las de un movimiento de hoy. La regla es una función pura, probada sin Android.
 - **La retención del volumen retira también los temporales** de un código anterior (`.part` con nombre fijo).
-
-### Mejoras del APK interno
-
-- Se conserva el actualizador y se verifica paquete, firma y versión antes de pedir a Android que instale.
-- Se aclara el aviso de seguridad en portugués y español, se mejora el contraste de WhatsApp y se identifican las fotos.
-
-### Correcciones web
-
-- La prueba de sincronización del ERP usa el día de São Paulo que devuelve la API, no una fecha fija.
-- Un trabajador puede adjuntar fotos al informe de hoy aunque no pueda editar el formulario. El adjunto se guarda
-  por separado; no habilita guardar el informe ni borrar fotos de otro autor desde esa pantalla.
 
 ### Retenciones: el disco del servidor y la caché del teléfono
 
