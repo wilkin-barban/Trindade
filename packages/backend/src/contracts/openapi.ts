@@ -1140,7 +1140,15 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       'URLs when the server was configured with a public base URL. Formatted on the server in Brazilian ' +
       'Portuguese; a client must fetch this text rather than reimplement the format.',
     tags: ['reports'],
-    request: { params: REPORT_ID_PARAMS },
+    request: {
+      params: REPORT_ID_PARAMS,
+      query: z.object({
+        captions: z.string().optional().openapi({
+          description: 'Send 1 to omit photo links when the text will be used as the caption of an attached photo.',
+          example: '1',
+        }),
+      }),
+    },
     responses: {
       200: jsonResponse('The ready-to-send text', TextResponseSchema),
       400: errorResponse('The report does not carry every temperature reading its catalog requires'),

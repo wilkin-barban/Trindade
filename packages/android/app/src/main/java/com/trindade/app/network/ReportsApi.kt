@@ -173,9 +173,10 @@ interface ReportsApi {
      * Con la lista adentro, WhatsApp arma una vista previa del dominio y la foto deja de ser el mensaje: el
      * relatório llegaba partido en una burbuja de imagen y otra de texto.
      */
-    @GET("api/reports/{id}/export?captions=1")
+    @GET("api/reports/{id}/export")
     suspend fun exportAsCaption(
         @Path("id") id: Int,
+        @Query("captions") captions: Int = 1,
     ): Response<TextResponse>
 
     @GET("api/reports/{id}/photos")
