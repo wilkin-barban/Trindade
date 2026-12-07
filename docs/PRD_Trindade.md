@@ -6,7 +6,7 @@
 **Última actualización:** 2026-11-07
 **Implementación de referencia:** 0.7.5, build interno 7019 (Android), publicada el 2026-11-07
 
-Esta especificación describe el producto que existe hoy: web responsive, aplicación Android nativa, integración con el ERP Aero32 y administración centralizada. Las decisiones técnicas de implementación están en [docs/arquitectura.md](../docs/arquitectura.md); los procedimientos operativos, en [docs/despliegue.md](../docs/despliegue.md) y [docs/release-android.md](../docs/release-android.md).
+Esta especificación describe el producto que existe hoy: web responsive, aplicación Android nativa, integración con el ERP Aero32 y administración centralizada. Las decisiones técnicas de implementación están en [docs/arquitectura.md](arquitectura.md); los procedimientos operativos, en [docs/despliegue.md](despliegue.md) y [docs/release-android.md](release-android.md).
 
 ---
 
@@ -152,7 +152,7 @@ Muestra los indicadores del día, el cronograma activo, el acceso al lanzamiento
 - **Sesión:** cerrar sesión o dejar que expire elimina las credenciales del ERP y la marca de lectura pendiente; la siguiente persona no hereda una lectura que no pidió.
 - La importación de un asiento conserva la identidad del operario que el ERP registró, no la de quien importa.
 - Un asiento sin operario vinculado se rechaza con `MASSAS_OPERATOR_NOT_LINKED`; uno con la cuenta desactivada, con `MASSAS_OPERATOR_INACTIVE`.
-- El detalle operativo está en [docs/integracion-aero-masas-web.md](../docs/integracion-aero-masas-web.md) y los contratos en [docs/registro-integracion-aero-webservice.md](../docs/registro-integracion-aero-webservice.md).
+- El detalle operativo está en [docs/integracion-aero-masas-web.md](integracion-aero-masas-web.md) y los contratos en [docs/registro-integracion-aero-webservice.md](registro-integracion-aero-webservice.md).
 
 ---
 
@@ -181,7 +181,7 @@ Base SQLite con versionado atómico por `PRAGMA user_version`. La revisión vige
 
 `aero_movements` conserva el snapshot crudo del ERP: fecha, asiento, producto, cantidad, operario, tipo de movimiento y hora de sincronización. No tiene una columna de conciliación; esa relación se deriva al leer.
 
-El servidor nunca migra automáticamente al arrancar. Las migraciones son un paso explícito del operador y se ejecutan con la API detenida. El detalle está en [docs/despliegue.md](../docs/despliegue.md).
+El servidor nunca migra automáticamente al arrancar. Las migraciones son un paso explícito del operador y se ejecutan con la API detenida. El detalle está en [docs/despliegue.md](despliegue.md).
 
 ---
 
@@ -231,10 +231,10 @@ El servidor nunca migra automáticamente al arrancar. Las migraciones son un pas
 
 ## 11. Referencias
 
-- [docs/arquitectura.md](../docs/arquitectura.md) — mapa técnico del sistema.
-- [docs/despliegue.md](../docs/despliegue.md) — despliegue, migraciones y rollback.
-- [docs/release-android.md](../docs/release-android.md) — firma y publicación del APK.
-- [docs/integracion-aero-masas-web.md](../docs/integracion-aero-masas-web.md) — integración operativa con Aero32.
-- [docs/calculadoras.md](../docs/calculadoras.md) — reglas de Assaí y stock.
-- [docs/verificacion-erp-tablet.md](../docs/verificacion-erp-tablet.md) — runbook de verificación real con la tablet y el ERP.
+- [docs/arquitectura.md](arquitectura.md) — mapa técnico del sistema.
+- [docs/despliegue.md](despliegue.md) — despliegue, migraciones y rollback.
+- [docs/release-android.md](release-android.md) — firma y publicación del APK.
+- [docs/integracion-aero-masas-web.md](integracion-aero-masas-web.md) — integración operativa con Aero32.
+- [docs/calculadoras.md](calculadoras.md) — reglas de Assaí y stock.
+- [docs/verificacion-erp-tablet.md](verificacion-erp-tablet.md) — runbook de verificación real con la tablet y el ERP.
 - [CHANGELOG.md](../CHANGELOG.md) — historial de versiones.

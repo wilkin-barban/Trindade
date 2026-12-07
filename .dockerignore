@@ -32,4 +32,5 @@ test-results/
 
 # Documentation and process artifacts that no image needs.
 openspec/
-doc/
+docs/
+.agents/

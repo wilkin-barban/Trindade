@@ -1,6 +1,6 @@
 # Auditoría móvil en Trindade
 
-El proyecto incluye las tres skills MIT de [Mobile App Checks](https://github.com/pinak3748/mobile-app-checks/tree/e5092c201cd497cb51fbae11d30b7b08e5f61880), revisión fija `e5092c201cd497cb51fbae11d30b7b08e5f61880`. La copia canónica está en `.claude/skills`; `.agents/skills` apunta a la misma copia para Codex. Si el cliente aún no las detecta, recarga el proyecto o abre sus archivos `SKILL.md` directamente. No se instala nada en las máquinas de los usuarios.
+El proyecto incluye las tres skills MIT de [Mobile App Checks](https://github.com/pinak3748/mobile-app-checks/tree/e5092c201cd497cb51fbae11d30b7b08e5f61880), revisión fija `e5092c201cd497cb51fbae11d30b7b08e5f61880`. La copia canónica está en `.agents/skills/`, con archivos reales y sin enlaces simbólicos. En Codex, recarga el proyecto si es necesario. Si otro cliente no descubre esa ruta, abre sus archivos `SKILL.md` directamente. No se instala nada en las máquinas de los usuarios.
 
 | Skill | Qué revisar antes de distribuir |
 | --- | --- |
