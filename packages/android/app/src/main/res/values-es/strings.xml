@@ -1217,4 +1217,12 @@
     <string name="massas_history_all_dates">Todas las fechas</string>
     <string name="massas_history_empty">No se encontró historial de masas.</string>
     <string name="massas_history_open">Abrir ›</string>
+    <string name="massas_erp_sending">Enviando al ERP… %1$d s</string>
+    <string name="massas_erp_slow">El ERP está demorando. Podés esperar o cancelar: el lanzamiento ya está guardado.</string>
+    <string name="massas_erp_cancel_wait">Cancelar espera</string>
+    <string name="massas_saved_sending_to_erp">Lanzamiento guardado. Enviando al ERP…</string>
+    <string name="massas_erp_wait_cancelled">Espera cancelada. El lanzamiento está guardado y pendiente para reenvío.</string>
+    <string name="salida_erp_sending">Enviando al ERP… %1$d s</string>
+    <string name="salida_erp_slow">El ERP está demorando. La baja ya está guardada: podés esperar o cancelar.</string>
+    <string name="salida_erp_cancel_wait">Cancelar espera</string>
 </resources>

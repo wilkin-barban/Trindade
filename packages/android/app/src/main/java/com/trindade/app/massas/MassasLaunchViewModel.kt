@@ -5,6 +5,7 @@ import com.trindade.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.aero.erpBatchTimeoutMs
+import com.trindade.app.aero.erpProgressSeconds
 import com.trindade.app.aero.withErpTimeout
 import com.trindade.app.aero.AERO_CLOSED_DAY_CODE
 import com.trindade.app.aero.AERO_QUEUE_EXPIRED_CODE
@@ -45,6 +46,7 @@ import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -96,6 +98,8 @@ class MassasLaunchViewModel @Inject constructor(
         val quantities: Map<String, String> = emptyMap(),
         val isLoading: Boolean = false,
         val isSubmitting: Boolean = false,
+        /** Segundos de espera al ERP desde que empezó el viaje; null cuando no hay viaje en curso. */
+        val erpWaitSeconds: Int? = null,
         val isPollingActive: Boolean = false,
         val editingLaunchId: Int? = null,
         val editingBoxes: String = "",
@@ -458,6 +462,19 @@ class MassasLaunchViewModel @Inject constructor(
         )
     }
 
+    /**
+     * El viaje al ERP en curso, para que el operario pueda abandonarlo.
+     *
+     * Cancelarlo no pierde nada: el lanzamiento ya está guardado en Trindade y su pendiente en la cola. Lo que se
+     * abandona es la espera, no el registro.
+     */
+    private var erpTripJob: Job? = null
+
+    /** Abandona la espera del ERP sin tocar el lanzamiento ni la cola. */
+    fun cancelErpWait() {
+        erpTripJob?.cancel()
+    }
+
     fun confirmLaunch() {
         if (state.value.isReadOnly) return
         val items = _state.value.confirmItems
@@ -472,12 +489,15 @@ class MassasLaunchViewModel @Inject constructor(
                 errorMessage = null,
                 noticeMessage = null,
             )
+            try {
             when (val result = repository.createLaunch(state.value.date, apiItems)) {
                 is MassasWriteResult.Saved -> {
                     _state.value = _state.value.copy(
                         dayView = result.view,
                         quantities = emptyMap(),
-                        resultDialogMessage = UiText.of(R.string.massas_success),
+                        // Capa 3: lo que ya es verdad -- quedó guardado -- se dice antes de esperar al ERP, para que
+                        // el operario no confunda «todavía no llegó al ERP» con «no se guardó».
+                        resultDialogMessage = UiText.of(R.string.massas_saved_sending_to_erp),
                         resultDialogIsSuccess = true,
                     )
                     // El estado dura hasta que el lote termina de viajar: liberarlo con la escritura local
@@ -485,6 +505,17 @@ class MassasLaunchViewModel @Inject constructor(
                     // El viaje tiene tiempo máximo: un host colgado sin cerrar la conexión dejaba el botón
                     // deshabilitado para siempre y el lanzamiento sin veredicto. El `finally` de afuera libera la
                     // pantalla pase lo que pase, y el pendiente ya quedó en la cola antes de salir.
+                    // Capa 1 y 2: el reloj vive lo que vive este viaje. La pantalla lo lee desde el estado y a los
+                    // quince segundos ofrece abandonar; el reloj se apaga solo al salir del bloque.
+                    _state.value = _state.value.copy(erpWaitSeconds = 0)
+                    val clock = launch {
+                        erpProgressSeconds().collect { seconds ->
+                            if (state.value.isSubmitting) {
+                                _state.value = _state.value.copy(erpWaitSeconds = seconds)
+                            }
+                        }
+                    }
+                    erpTripJob = clock
                     try {
                         erpDispatchMutex.withLock {
                             when (withErpTimeout(erpBatchTimeoutMs(result.created.size)) { dispatchToErp(result.created, items) }) {
@@ -505,8 +536,20 @@ class MassasLaunchViewModel @Inject constructor(
                                 }
                             }
                         }
+                    } catch (cancelled: CancellationException) {
+                        // Abandonar la espera no es un fallo: el lanzamiento está guardado y en la cola.
+                        _state.value = _state.value.copy(
+                            resultDialogMessage = UiText.of(R.string.massas_erp_wait_cancelled),
+                            resultDialogIsSuccess = false,
+                        )
+                        throw cancelled
                     } finally {
-                        _state.value = _state.value.copy(isSubmitting = false)
+                        // El reloj emite mientras se lo colecte, y no tiene final propio: sin cancelarlo acá seguiría
+                        // contando después del viaje. Además de la fuga, dejaba esperando a cualquier test del
+                        // ViewModel, porque una corrutina infinita en `viewModelScope` no termina nunca.
+                        clock.cancel()
+                        erpTripJob = null
+                        _state.value = _state.value.copy(isSubmitting = false, erpWaitSeconds = null)
                     }
                 }
                 is MassasWriteResult.Refused -> {
@@ -523,6 +566,16 @@ class MassasLaunchViewModel @Inject constructor(
                         resultDialogIsSuccess = false,
                     )
                 }
+            }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_error_offline),
+                    resultDialogIsSuccess = false,
+                )
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
             }
         }
     }

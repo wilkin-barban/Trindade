@@ -526,6 +526,7 @@ class MassasLaunchViewModelTest {
         var createLaunchResult: MassasWriteResult = MassasWriteResult.Saved(
             MassasLaunchDayView(date = "2026-10-21", totalUnits = 30, totalBoxes = 3)
         )
+        var throwOnCreate = false
         var lastCreatedItems: List<com.trindade.app.network.CreateMassasLaunchItem>? = null
         var lastCreatedEntLan: Int? = null
         var lastCreatedOperatorName: String? = null
@@ -536,11 +537,24 @@ class MassasLaunchViewModelTest {
             entLan: Int?,
             operatorName: String?,
         ): MassasWriteResult {
+            if (throwOnCreate) throw IllegalStateException("unexpected create failure")
             lastCreatedItems = items
             lastCreatedEntLan = entLan
             lastCreatedOperatorName = operatorName
             return createLaunchResult
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun confirmLaunch_unexpectedCreateFailure_releasesButton() = runTest {
+        val repo = FakeMassasRepository(massasApi).apply { throwOnCreate = true }
+        val vm = newViewModel(repo)
+        vm.onQuantityChange("1045", "3")
+        vm.requestLaunchConfirmation()
+        vm.confirmLaunch()
+        testScheduler.runCurrent()
+        assertFalse(vm.state.value.isSubmitting)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -634,7 +648,9 @@ class MassasLaunchViewModelTest {
         assertFalse(testVm.state.value.showConfirmLaunchDialog)
         assertTrue(testVm.state.value.quantities.isEmpty())
         assertTrue(testVm.state.value.resultDialogIsSuccess)
-        assertEquals(R.string.massas_success, testVm.state.value.resultDialogMessage?.resId)
+        // Capa 3: lo primero que el operario lee es que quedó guardado y se está enviando. El veredicto del ERP
+        // lo reemplaza después; esperar el «éxito» acá era pedir el final antes de que el viaje terminara.
+        assertEquals(R.string.massas_saved_sending_to_erp, testVm.state.value.resultDialogMessage?.resId)
 
         testVm.dismissResultDialog()
         assertNull(testVm.state.value.resultDialogMessage)

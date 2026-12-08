@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -27,6 +28,8 @@ data class SalidaUiState(
     val activeBlocks: Set<String> = SalidaCatalog.blocks.toSet(),
     val confirmOpen: Boolean = false,
     val submitting: Boolean = false,
+    /** Segundos de espera al ERP; null cuando no hay viaje en curso. */
+    val erpWaitSeconds: Int? = null,
     val notice: SalidaNotice? = null,
     val day: List<SalidaCreateResponseMovement> = emptyList(),
     /** Los días del histórico, del más nuevo al más viejo, como los manda el servidor. */
@@ -178,6 +181,13 @@ class SalidaViewModel @Inject constructor(
         _state.value = _state.value.copy(confirmOpen = false)
     }
 
+    /** El viaje al ERP en curso, para poder abandonarlo sin perder la baja. */
+    private var erpTripJob: Job? = null
+
+    fun cancelErpWait() {
+        erpTripJob?.cancel()
+    }
+
     /** Confirmar: primero Trindade, después el ERP. */
     fun confirmLaunch(username: String?) {
         val selection = _state.value.selection
@@ -192,6 +202,21 @@ class SalidaViewModel @Inject constructor(
                 )
                 return@launch
             }
+
+            // Capa 3: la baja ya está en Trindade. Decirlo antes de esperar al ERP evita que el operario confunda
+            // «todavía no llegó» con «no se registró».
+            _state.value = _state.value.copy(
+                notice = SalidaNotice("Baja registrada. Enviando al ERP…", isError = false),
+                erpWaitSeconds = 0,
+            )
+
+            // Capa 1: el reloj vive lo que vive este viaje y se apaga solo al salir del bloque.
+            val clock = launch {
+                com.trindade.app.aero.erpProgressSeconds().collect { seconds ->
+                    if (_state.value.submitting) _state.value = _state.value.copy(erpWaitSeconds = seconds)
+                }
+            }
+            erpTripJob = clock
 
             // El viaje al ERP tiene tiempo máximo y la pantalla se libera siempre: el movimiento ya está en
             // Trindade, así que lo que se pierde es el viaje, no la baja.
@@ -225,9 +250,19 @@ class SalidaViewModel @Inject constructor(
                             ),
                         )
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _state.value = _state.value.copy(
+                    notice = SalidaNotice("Espera cancelada. La baja quedó registrada y pendiente para reenvío.", isError = false),
+                )
+                throw cancelled
             } finally {
+                // Sin esto el reloj seguiría contando después del viaje: emite mientras se lo colecte y no tiene
+                // final propio. En un test, una corrutina infinita deja el ViewModel esperando para siempre.
+                clock.cancel()
+                erpTripJob = null
                 _state.value = _state.value.copy(
                     submitting = false,
+                    erpWaitSeconds = null,
                     day = runCatching { repository.day(_state.value.date) }.getOrDefault(_state.value.day),
                     history = runCatching { repository.history() }.getOrDefault(_state.value.history),
                 )

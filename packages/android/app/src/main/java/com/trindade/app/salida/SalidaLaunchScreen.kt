@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.trindade.app.R
+import com.trindade.app.aero.shouldShowErpSlowNotice
 import com.trindade.app.ui.components.ActionResultDialog
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpButton
@@ -78,6 +79,7 @@ private fun salidaBlockLabel(block: String): String {
  * it. Extracting the row makes that a test instead of a reading.
  */
 /** El tag con el que un test encuentra el botón de lanzamiento, el mismo que usa la web. */
+const val SALIDA_ERP_SLOW_TAG = "salida-erp-slow"
 const val SALIDA_LAUNCH_BAR_TAG: String = "salida-launch"
 
 /**
@@ -95,6 +97,8 @@ internal fun SalidaLaunchBar(
     products: Int,
     totalUnits: Int,
     submitting: Boolean,
+    erpWaitSeconds: Int? = null,
+    onCancelErpWait: () -> Unit = {},
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -125,11 +129,29 @@ internal fun SalidaLaunchBar(
             ) {
                 Text(
                     when {
+                        submitting && erpWaitSeconds != null ->
+                            stringResource(R.string.salida_erp_sending, erpWaitSeconds)
                         submitting -> stringResource(R.string.salida_launching)
                         products > 0 -> stringResource(R.string.salida_launch_with_count, products)
                         else -> stringResource(R.string.salida_launch)
                     },
                 )
+            }
+
+            // A los quince segundos el operario decide: abandonar la espera no borra la baja, que ya está guardada.
+            if (submitting && erpWaitSeconds != null && shouldShowErpSlowNotice(erpWaitSeconds)) {
+                Text(
+                    text = stringResource(R.string.salida_erp_slow),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(SALIDA_ERP_SLOW_TAG),
+                )
+                OutlinedButton(
+                    onClick = onCancelErpWait,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                ) {
+                    Text(stringResource(R.string.salida_erp_cancel_wait))
+                }
             }
         }
     }
@@ -229,6 +251,8 @@ fun SalidaLaunchScreen(
             products = state.selection.lines.size,
             totalUnits = state.selection.totalUnits,
             submitting = state.submitting,
+            erpWaitSeconds = state.erpWaitSeconds,
+            onCancelErpWait = viewModel::cancelErpWait,
             onLaunch = viewModel::requestLaunch,
         )
     }

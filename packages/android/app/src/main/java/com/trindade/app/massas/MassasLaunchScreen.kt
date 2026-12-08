@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.trindade.app.R
+import com.trindade.app.aero.shouldShowErpSlowNotice
 import com.trindade.app.network.MassaIndividualLaunch
 import com.trindade.app.ui.BrazilianPhoneVisualTransformation
 import com.trindade.app.ui.components.AdminSecondaryButton
@@ -83,6 +84,8 @@ import androidx.compose.ui.platform.testTag
 internal fun MassasLaunchBar(
     hasAnyQuantity: Boolean,
     isSubmitting: Boolean,
+    erpWaitSeconds: Int? = null,
+    onCancelErpWait: () -> Unit = {},
     onClear: () -> Unit,
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -127,12 +130,44 @@ internal fun MassasLaunchBar(
                         strokeWidth = 2.dp,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.massas_submitting))
+                    Text(
+                        // El contador es lo que separa «está enviando» de «se colgó»: un número que sube se puede
+                        // leer; un botón gris no dice nada.
+                        text = erpWaitSeconds?.let { stringResource(R.string.massas_erp_sending, it) }
+                            ?: stringResource(R.string.massas_submitting),
+                    )
                 } else {
                     Text(
                         text = stringResource(R.string.massas_submit),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
+                }
+            }
+        }
+
+        // Capa 2: a los quince segundos el operario tiene que poder decidir. Abandonar no pierde nada: el
+        // lanzamiento ya está guardado y su pendiente en la cola.
+        val slow = erpWaitSeconds != null && shouldShowErpSlowNotice(erpWaitSeconds)
+        if (isSubmitting && slow) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.massas_erp_slow),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onCancelErpWait,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.massas_erp_cancel_wait), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -667,6 +702,8 @@ fun MassasLaunchScreen(
         MassasLaunchBar(
             hasAnyQuantity = state.quantities.values.any { (it.toIntOrNull() ?: 0) > 0 },
             isSubmitting = state.isSubmitting,
+            erpWaitSeconds = state.erpWaitSeconds,
+            onCancelErpWait = viewModel::cancelErpWait,
             onClear = viewModel::clearQuantities,
             onLaunch = viewModel::requestLaunchConfirmation,
         )

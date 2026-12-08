@@ -181,9 +181,20 @@ class SalidaErpVerdictOutsideTodayTest {
      * El ViewModel escribe el aviso cuando vuelve del ERP, así que la espera es real y con tope: un test que se
      * queda mirando un estado que nunca llega tiene que fallar por timeout, no colgarse.
      */
+    /**
+     * El primer aviso que **no** es el de «enviando».
+     *
+     * Desde la capa 3 la baja se anuncia como registrada antes de esperar al ERP: el aviso que estos casos juzgan
+     * es el veredicto que lo reemplaza, no el de salida.
+     */
     private suspend fun awaitNotice(vm: SalidaViewModel): SalidaNotice = withTimeout(15_000) {
-        while (vm.state.value.notice == null) delay(25)
-        vm.state.value.notice!!
+        while (true) {
+            val notice = vm.state.value.notice
+            if (notice != null && !notice.message.startsWith("Baja registrada. Enviando")) return@withTimeout notice
+            delay(25)
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("sin veredicto")
     }
 
     /** La API de Trindade: la baja se crea y el veredicto contesta lo que el caso decidió. */
