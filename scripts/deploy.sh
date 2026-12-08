@@ -1,33 +1,71 @@
 #!/usr/bin/env bash
-# Levanta los servicios y después poda lo viejo, en ese orden.
-#
-# El orden importa: la poda conserva las imágenes que acaban de quedar en uso y las N anteriores. Si se podara antes
-# de levantar, la imagen que el rollback necesita sería la que se borra.
-#
-# Uso:
-#   scripts/deploy.sh                # api y web
-#   scripts/deploy.sh api            # sólo api
+# Despliega API/web, verifica el par activo y emite un informe. Nunca borra.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
-
+PROJECT=trindade
+DRY_RUN="${TRINDADE_DRY_RUN:-0}"
 SERVICES=("$@")
-if (( ${#SERVICES[@]} == 0 )); then
-  SERVICES=(api web)
+if (("${#SERVICES[@]}" == 0)); then SERVICES=(api web); fi
+fail() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
+[[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || fail 'TRINDADE_DRY_RUN debe ser 0 o 1'
+declare -A selected=()
+for service in "${SERVICES[@]}"; do
+  case "$service" in api|web) ;; *) fail "servicio no admitido: $service" ;; esac
+  [[ -z "${selected[$service]+x}" ]] || fail "servicio repetido: $service"
+  selected[$service]=1
+done
+[[ -z "${COMPOSE_PROJECT_NAME:-}" || "$COMPOSE_PROJECT_NAME" == "$PROJECT" ]] || fail 'COMPOSE_PROJECT_NAME debe ser trindade'
+COMPOSE=(docker compose --project-name "$PROJECT")
+REPORT=(python3 -B scripts/report-retention-pairs.py)
+if [[ "$DRY_RUN" == 1 ]]; then
+  printf '+ %s\n' "${REPORT[*]} --phase before"
+  printf '+ %s\n' "${COMPOSE[*]} up -d --build --wait --wait-timeout 120 ${SERVICES[*]}"
+  printf '+ %s\n' "${REPORT[*]} --phase after"
+  exit 0
 fi
 
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+command -v flock >/dev/null || fail 'falta flock'
+STATE="${TRINDADE_RETENTION_STATE_DIR:-$HOME/.local/state/trindade-retention}"
+(umask 077; mkdir -p -- "$STATE")
+[[ ! -L "$STATE" && -O "$STATE" && "$(stat -c %a "$STATE")" == 700 && ! -L "$STATE/deploy.lock" ]] || fail 'directorio de bloqueo inseguro'
+(umask 077; touch -- "$STATE/deploy.lock")
+exec 9>>"$STATE/deploy.lock"
+flock -n 9 || fail 'otro despliegue de Trindade está activo'
 
-docker compose up -d --build "${SERVICES[@]}"
+TMP="$(mktemp -d)"
+trap 'rm -rf -- "$TMP"' EXIT
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+record_pair() {
+  local report="$1" tag="$2" actual ref id repo service
+  for service in api web; do
+    id="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["current_healthy_pair"][sys.argv[2]]["image_id"])' "$report" "$service")"
+    repo="trindade-$service"; ref="$repo:$tag"
+    actual="$(docker image ls --no-trunc --format '{{.ID}}' --filter "reference=$ref")"
+    if [[ -n "$actual" ]]; then
+      [[ "$actual" == "$id" ]] || fail "la etiqueta $ref ya identifica otra imagen; no se sobrescribe"
+    else
+      docker image tag "$id" "$ref"
+    fi
+    [[ "$(docker image inspect --format '{{.Id}}' "$ref")" == "$id" ]] || fail "no se pudo verificar $ref"
+    printf 'Par registrado: %s %s\n' "$ref" "$id"
+  done
+}
 
-# Cada build queda etiquetado: sin tag, la imagen anterior es un `<none>` que la poda no puede conservar como ventana
-# de rollback. El tag lleva la fecha UTC, que es lo que ordena la retención.
-for service in "${SERVICES[@]}"; do
-  repo="trindade-$service"
-  if docker image inspect "$repo:latest" >/dev/null 2>&1; then
-    docker tag "$repo:latest" "$repo:$STAMP"
-    printf 'Etiquetada %s:%s para la ventana de rollback.\n' "$repo" "$STAMP"
+# Un despliegue nuevo solo puede comenzar sin contenedores o con un par sano.
+# Un estado parcial existente requiere revisión, no una retención por separado.
+existing="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")"
+if [[ -n "$existing" ]]; then
+  "${REPORT[@]}" --phase before > "$TMP/before.json"
+  cat "$TMP/before.json"
+  if ! python3 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["current_pair_dated_tags"] else 1)' "$TMP/before.json"; then
+    record_pair "$TMP/before.json" "pre-deploy-$(stamp)"
   fi
-done
+elif (("${#SERVICES[@]}" != 2)); then
+  fail 'el primer despliegue debe iniciar API y web juntas'
+fi
 
-scripts/prune-disk.sh --apply --keep 3
+"${COMPOSE[@]}" up -d --build --wait --wait-timeout 120 "${SERVICES[@]}"
+"${REPORT[@]}" --phase after > "$TMP/after.json"
+record_pair "$TMP/after.json" "$(stamp)"
+# Print the verified post-tag inventory, not the pre-tag snapshot.
+"${REPORT[@]}" --phase after

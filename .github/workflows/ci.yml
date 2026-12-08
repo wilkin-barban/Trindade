@@ -23,6 +23,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Verify Docker retention report
+        run: python3 -B scripts/test-retention-pairs.py
       - name: Run canonical CI gate
         run: bash scripts/ci.sh
       # The release workflow has its own contract tests, and they run here so a change to it cannot land
