@@ -142,7 +142,16 @@ que ser conservadora —ante la duda, `ambiguous`— y el cambio va con verifica
 | A4 | poda de capturas en Android | ✅ en el build 8023 |
 | Paridad | 409 visible y `X-Trindade-Attempt` en Android | ✅ en el build 8023 |
 | A6 | build 8023 | ✅ publicado y sirviendo |
-| A7 | reclamo retenido tras un fallo de preflight | 🔍 detectado en producción, documentado, sin cambios |
+| A7 | reclamo retenido tras un fallo de preflight | 🔧 en curso |
 
 Queda abierto lo de la sección B (entorno) y la deuda del intento por contexto de corrutina.
+
+## A8 · Después de lanzar, ir al histórico del módulo
+
+En la web, aceptar el diálogo de resultado deja al operario en el histórico de lo que acaba de lanzar. En Android se
+queda en la pantalla de lanzamiento, con las cajas ya limpias y sin ver si el lanzamiento quedó donde corresponde.
+
+Regla: al cerrar el diálogo de éxito o de error de un lanzamiento, la pantalla navega al histórico del mismo módulo —
+Salida/Bajas al Histórico de Salidas, Lançamento de Massas al Histórico de Massas. Sólo después de un lanzamiento, no
+en cada diálogo: un rechazo al enviar desde una fila existente no mueve al operario de donde está.
 
