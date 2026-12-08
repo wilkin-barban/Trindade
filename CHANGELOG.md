@@ -35,6 +35,15 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Después de lanzar, al histórico; y el reclamo que se suelta (build 8027, canal interno)
+
+- **Android: aceptar el resultado de un lanzamiento lleva al histórico del módulo**, como ya hacía la web.
+  Lançamento de Massas va a Histórico de Massas y Saída / Baixas a Histórico de Saídas. Sólo después de un
+  lanzamiento: cerrar un rechazo sobre una fila existente no mueve al operador de donde está.
+- **El reclamo del despacho se libera cuando el teléfono ni siquiera está en la red de la planta.** Antes la fila
+  quedaba bloqueada diez minutos con el mensaje «otro dispositivo está enviando», cuando el que había fallado era el
+  mismo operador. El endpoint de liberación ya existía; faltaba el test que fijara la secuencia.
+
 ### El envío al ERP deja de ser una espera muda (build 8026, canal interno)
 
 - Mientras el envío al ERP corre, la pantalla muestra los segundos transcurridos (`Enviando al ERP… 12 s`) en lugar de un

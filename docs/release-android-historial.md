@@ -26,6 +26,7 @@ Los builds que publica el CI en el release `internal` no son releases con tag: s
 | 8022 | 0.8.13 | `a5c03f7370ec06d57e2d3e655117827463870dcb8c6afea88673fcebf7261c2a` | 11 908 166 B | run 46932478834 (canal `internal`) | sirvió hasta el 8023; queda en el volumen como ventana de rollback |
 | 8023 | 0.8.13 | `2e4c645a5df00fcc2fb92d6e7e5e0549abbbef9524048e43b70e6c12d10fab56` | 11 929 122 B | run 47097308867 (canal `internal`) | **servido desde el 2026-12-03**; el 8022 queda como ventana de rollback en el volumen |
 | 8026 | 0.8.14 | `4ad34a15f4f47a60c2afa0db12d6f3fd96bf27e9b01e7248aa20f6305e8d31f9` | 11 937 890 B | run 48083224995 (canal `internal`) | **servido desde el 2026-12-08**; trae las tres capas de aviso del envío al ERP en Masas y Salida, y el `catch` que libera el botón ante un fallo inesperado. El 8025 no las tiene: fue preparado desde el binario de la release antes de este trabajo |
+| 8027 | 0.8.14 | `dd7cc9ce9e95ba835148b8e99154e08af247ac31350ae5ed641956bd65cc5893` | 11 937 886 B | run 48127901677 (canal `internal`) | **servido desde el 2026-12-08**; suma A8 (tras lanzar, el operador cae en el histórico de su módulo, como en la web) y fija A7 (sin red de planta el reclamo se libera en el acto) |
 
 Contiene la tanda de Compartir completa en Android: sección única de producción, QR en el módulo, botón de preparar en
 lugar de descargar, sin botón suelto de crear y sin «Copiar mensagem». **No** incluye las traducciones de los rechazos
