@@ -35,6 +35,18 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### El envío al ERP deja de ser una espera muda (build 8026, canal interno)
+
+- Mientras el envío al ERP corre, la pantalla muestra los segundos transcurridos (`Enviando al ERP… 12 s`) en lugar de un
+  botón gris. La espera puede durar hasta 180 s según el tamaño del lote, y no decía nada.
+- A los quince segundos aparece un aviso de que el ERP demora, con la opción de **cancelar la espera**. Cancelar no borra
+  el lanzamiento ni la cola: sólo deja de esperar algo que ya está guardado.
+- El guardado local se anuncia **antes** del veredicto del ERP. Antes el mensaje de éxito llegaba al final, así que
+  mientras se esperaba el operario no sabía si su lanzamiento existía.
+- El botón ya no puede quedar deshabilitado para siempre: un fallo inesperado se captura y el estado se libera en un
+  `finally`. El reloj de progreso se cancela al terminar el viaje — sin eso quedaba una corrutina infinita por cada envío.
+- Aplica a **Lançamento de Massas** y a **Saída / Baixas**, con los textos en español y portugués.
+
 ### Tanda del build 8023 (canal interno)
 
 - **El veredicto del ERP no entra fuera del día de planta.** `POST /api/salida/:id/erp-result` responde
