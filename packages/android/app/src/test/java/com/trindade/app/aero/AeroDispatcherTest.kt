@@ -388,6 +388,28 @@ class AeroDispatcherTest {
     }
 
     @Test
+    fun `a phone without the plant network releases the claim, because nothing was written`() = runTest {
+        // A7: el reclamo se toma antes del preflight y, si el aparato ni siquiera está en la red de la planta, la
+        // fila quedaba bloqueada diez minutos con el mensaje «outro dispositivo». El viaje no escribió nada, así que
+        // el reclamo se suelta.
+        val recorder = Recorder()
+        val calls = mutableListOf<String>()
+        val claims = object : AeroDispatchClaimPort {
+            override suspend fun claim(launchIds: List<Int>): com.trindade.app.massas.DispatchClaim {
+                calls += "claim:$launchIds"
+                return com.trindade.app.massas.DispatchClaim.Claimed
+            }
+            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+        }
+
+        val outcome = dispatcher(recorder, reachability = AeroDiagnosis(wifiConnected = false, hostReachable = null), claims = claims)
+            .dispatch(settings, request)
+
+        assertTrue(outcome is AeroDispatchOutcome.Failed)
+        assertEquals(listOf("claim:[42]", "release:[42]"), calls)
+    }
+
+    @Test
     fun `a backend that never answers is reported as unreachable, not as a refusal`() = runTest {
         val recorder = Recorder()
 

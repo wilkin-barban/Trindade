@@ -30,6 +30,8 @@ data class SalidaUiState(
     val submitting: Boolean = false,
     /** Segundos de espera al ERP; null cuando no hay viaje en curso. */
     val erpWaitSeconds: Int? = null,
+    /** True mientras el aviso visible sea el de una baja recién registrada. */
+    val launchJustStored: Boolean = false,
     val notice: SalidaNotice? = null,
     val day: List<SalidaCreateResponseMovement> = emptyList(),
     /** Los días del histórico, del más nuevo al más viejo, como los manda el servidor. */
@@ -208,6 +210,7 @@ class SalidaViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 notice = SalidaNotice("Baja registrada. Enviando al ERP…", isError = false),
                 erpWaitSeconds = 0,
+                launchJustStored = true,
             )
 
             // Capa 1: el reloj vive lo que vive este viaje y se apaga solo al salir del bloque.
@@ -530,8 +533,12 @@ class SalidaViewModel @Inject constructor(
     /** Reenvía la cola al ERP con el mismo cliente que usa el lanzamiento. */
     /** Lo que el operario acaba de leer: se cierra solo cuando él lo cierra. */
     fun dismissNotice() {
-        _state.value = _state.value.copy(notice = null)
+        // Cerrar consume la marca de «recién lanzada»: la pantalla decide la navegación antes de llegar acá.
+        _state.value = _state.value.copy(notice = null, launchJustStored = false)
     }
+
+    /** Si el aviso que se está cerrando corresponde a una baja recién registrada. */
+    fun noticeFollowsLaunch(): Boolean = _state.value.launchJustStored
 
     /** El error del espejo también es una ventana: se explica una vez, no debajo de un botón. */
     fun dismissErpError() {

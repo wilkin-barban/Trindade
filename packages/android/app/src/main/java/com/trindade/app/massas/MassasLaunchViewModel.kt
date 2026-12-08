@@ -100,6 +100,8 @@ class MassasLaunchViewModel @Inject constructor(
         val isSubmitting: Boolean = false,
         /** Segundos de espera al ERP desde que empezó el viaje; null cuando no hay viaje en curso. */
         val erpWaitSeconds: Int? = null,
+        /** True mientras el diálogo visible sea el de un lanzamiento recién guardado. */
+        val launchJustStored: Boolean = false,
         val isPollingActive: Boolean = false,
         val editingLaunchId: Int? = null,
         val editingBoxes: String = "",
@@ -499,6 +501,7 @@ class MassasLaunchViewModel @Inject constructor(
                         // el operario no confunda «todavía no llegó al ERP» con «no se guardó».
                         resultDialogMessage = UiText.of(R.string.massas_saved_sending_to_erp),
                         resultDialogIsSuccess = true,
+                        launchJustStored = true,
                     )
                     // El estado dura hasta que el lote termina de viajar: liberarlo con la escritura local
                     // hecha dejaba la pantalla aceptando un segundo toque con las mismas cajas en vuelo.
@@ -1316,10 +1319,26 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun dismissResultDialog() {
+        // La marca se consume al cerrar: la pantalla navega con [resultDialogFollowsLaunch] antes de esto, y un
+        // diálogo posterior -- el de un reintento, por ejemplo -- no arrastra la navegación del anterior.
         _state.value = _state.value.copy(
             resultDialogMessage = null,
             resultDialogIsSuccess = false,
+            launchJustStored = false,
         )
+    }
+
+    /**
+     * Si el diálogo que se está cerrando es el de un lanzamiento.
+     *
+     * La pantalla lo usa para navegar al histórico, como la web: después de lanzar, el operario quiere ver su fila.
+     * Un rechazo al enviar una fila que ya existía no es un lanzamiento y no tiene que moverlo de donde está.
+     */
+    fun resultDialogFollowsLaunch(): Boolean = _state.value.launchJustStored
+
+    /** Cualquier otro desenlace deja de ser «un lanzamiento recién guardado». */
+    private fun clearLaunchJustStored() {
+        if (_state.value.launchJustStored) _state.value = _state.value.copy(launchJustStored = false)
     }
 
     fun submitLaunch() {

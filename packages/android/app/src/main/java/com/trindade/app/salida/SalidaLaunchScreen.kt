@@ -260,7 +260,16 @@ fun SalidaLaunchScreen(
     // La respuesta de un lanzamiento -- guardado y enviado, pendiente o rechazado -- se lee en su ventana. Vive
     // fuera de la confirmación: confirmar la cierra, y antes el aviso quedaba adentro de un bloque que ya no se
     // dibujaba. Sobrevive al cambio de día y a la recarga del histórico.
-    SalidaLaunchActionResults(notice = state.notice, onDismiss = viewModel::dismissNotice)
+    SalidaLaunchActionResults(
+        notice = state.notice,
+        onDismiss = {
+            // A8: aceptar el resultado de una baja lleva a su histórico, como en la web. La marca se consulta antes
+            // de cerrar, porque cerrar la consume.
+            val follows = viewModel.noticeFollowsLaunch()
+            viewModel.dismissNotice()
+            if (follows) onOpenHistory()
+        },
+    )
 
     if (state.confirmOpen) {
         val selection = state.selection

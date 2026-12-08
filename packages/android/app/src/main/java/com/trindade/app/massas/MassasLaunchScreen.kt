@@ -324,7 +324,13 @@ fun MassasLaunchScreen(
             dialog = state.resultDialogMessage,
             dialogIsSuccess = state.resultDialogIsSuccess,
             onClearNotice = { viewModel.clearNotice() },
-            onDismissDialog = { viewModel.dismissResultDialog() },
+            onDismissDialog = {
+                // A8: como en la web, aceptar el resultado de un lanzamiento lleva al histórico del módulo. Se
+                // consulta antes de cerrar, porque cerrar consume la marca.
+                val follows = viewModel.resultDialogFollowsLaunch()
+                viewModel.dismissResultDialog()
+                if (follows && origin == MassasOrigin.LAUNCH) onNavigateToHistory()
+            },
         )
 
         if (state.errorMessage != null) {
