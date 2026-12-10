@@ -142,6 +142,30 @@ describe('salida routes', () => {
     db.close();
   });
 
+  describe('ERP-only exits', () => {
+    it('serves unclaimed seats to all day readers without changing the day response', async () => {
+      const date = '2031-03-01';
+      db.prepare(`INSERT INTO aero_movements
+        (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+        VALUES (?, 9301, '001673', 'GORDURA', 5, ?, 'MANUAL', 'S', ?)`).run(date, date, new Date().toISOString());
+      const dayBefore = await app.inject({ method: 'GET', url: `/api/salida?date=${date}`, headers: wilkin() });
+      for (const token of [wilkinToken, workerToken, guestToken]) {
+        const response = await app.inject({ method: 'GET', url: `/api/salida/erp-only?date=${date}`, headers: auth(token) });
+        assert.equal(response.statusCode, 200, response.body);
+        assert.deepEqual(JSON.parse(response.body), { date, seats: [
+          { ent_lan: 9301, product_code: '001673', product_desc: 'GORDURA', quantity: 5, operator_name: 'MANUAL' },
+        ] });
+      }
+      const dayAfter = await app.inject({ method: 'GET', url: `/api/salida?date=${date}`, headers: wilkin() });
+      assert.equal(dayAfter.body, dayBefore.body);
+      assert.deepEqual(JSON.parse(dayAfter.body), { date, movements: [] });
+      const anonymous = await app.inject({ method: 'GET', url: `/api/salida/erp-only?date=${date}` });
+      assert.equal(anonymous.statusCode, 401);
+      const invalid = await app.inject({ method: 'GET', url: '/api/salida/erp-only?date=bad', headers: wilkin() });
+      assert.equal(invalid.statusCode, 400);
+    });
+  });
+
   describe('catalog', () => {
     it('serves the fixed 19 products in the S1 order, split 11/3/5', async () => {
       const response = await app.inject({ method: 'GET', url: '/api/salida/catalog', headers: wilkin() });
@@ -769,6 +793,69 @@ describe('salida routes', () => {
         total: number;
       };
       assert.equal(gone.total, 0);
+    });
+  });
+
+  describe('claiming the ERP re-send: POST /api/salida/:id/dispatch-claim', () => {
+    const claim = (movementId: number | string, headers: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `/api/salida/${movementId}/dispatch-claim`, headers });
+
+    it('claims a movement and answer with when the claim expires', async () => {
+      const movementId = await launchOne('1673', 5);
+      const response = await claim(movementId, wilkin());
+      assert.equal(response.statusCode, 200, response.body);
+      const body = JSON.parse(response.body) as { movement_id: number; claimed_at: string; expires_at: string };
+      assert.equal(body.movement_id, movementId);
+      assert.ok(Date.parse(body.expires_at) > Date.parse(body.claimed_at));
+    });
+
+    it('refuses a second claim while the first is on its way', async () => {
+      const movementId = await launchOne('1673', 5);
+      assert.equal((await claim(movementId, wilkin())).statusCode, 200, 'the first trip takes the movement');
+
+      const second = await claim(movementId, wilkin());
+      assert.equal(second.statusCode, 409, second.body);
+      assert.match(second.body, /SALIDA_DISPATCH_IN_FLIGHT/);
+    });
+
+    it('hands the movement back when the trip that took it releases it', async () => {
+      const movementId = await launchOne('1673', 5);
+      assert.equal((await claim(movementId, wilkin())).statusCode, 200, 'claim');
+
+      const released = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/dispatch-release`,
+        headers: wilkin(),
+      });
+      assert.equal(released.statusCode, 200, released.body);
+
+      const again = await claim(movementId, wilkin());
+      assert.equal(again.statusCode, 200, again.body);
+    });
+
+    it('refuses the claim to another operator who did not launch the baixa', async () => {
+      const movementId = await launchOne('1673', 5);
+      const response = await claim(movementId, auth(workerToken));
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /SALIDA_NOT_OWNER/);
+    });
+
+    it('refuses another day: the past is read-only', async () => {
+      const owner = db.prepare("SELECT id FROM users WHERE username = 'wilkin'").get() as { id: number };
+      const past = service.createSalidaMovement(db, {
+        items: [{ code: '1673', quantity: 5 }],
+        userId: owner.id,
+        date: '2026-01-02',
+      });
+
+      const response = await claim(past.id, wilkin());
+      assert.equal(response.statusCode, 409, response.body);
+      assert.match(response.body, /SALIDA_OUTSIDE_TODAY/);
+    });
+
+    it('answers 404 for an unknown movement and 400 for an invalid id', async () => {
+      assert.equal((await claim(999999, wilkin())).statusCode, 404);
+      assert.equal((await claim('not-an-id', wilkin())).statusCode, 400);
     });
   });
 

@@ -120,6 +120,9 @@ import {
   SalidaErpSchema,
   SalidaHistoryResponseSchema,
   SalidaListResponseSchema,
+  SalidaErpOnlyResponseSchema,
+  SalidaDispatchClaimSchema,
+  SalidaDispatchReleaseSchema,
   SalidaPhotoResponseSchema,
   SalidaPhotosResponseSchema,
   SalidaProductSchema,
@@ -503,6 +506,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'SalidaErpResultRequest', SalidaErpResultBodySchema);
   registerComponent(registry, 'SalidaErpResultResponse', SalidaErpResultResponseSchema);
   registerComponent(registry, 'SalidaListResponse', SalidaListResponseSchema);
+  registerComponent(registry, 'SalidaErpOnlyResponse', SalidaErpOnlyResponseSchema);
+  registerComponent(registry, 'SalidaDispatchClaim', SalidaDispatchClaimSchema);
+  registerComponent(registry, 'SalidaDispatchRelease', SalidaDispatchReleaseSchema);
   registerComponent(registry, 'SalidaHistoryResponse', SalidaHistoryResponseSchema);
   registerComponent(registry, 'SalidaPhotoResponse', SalidaPhotoResponseSchema);
   registerComponent(registry, 'SalidaPhotosResponse', SalidaPhotosResponseSchema);
@@ -1772,6 +1778,21 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
 
   registry.registerPath({
     method: 'get',
+    path: '/api/salida/erp-only',
+    summary: 'Read unclaimed ERP exits of one plant day',
+    description: `${SALIDA_AUTH_ONLY} Answers exit seats not consumed by a baixa, in seat order. Without a date it answers the plant's current day.`,
+    tags: ['salida'],
+    request: { query: z.object({ date: z.string().optional() }) },
+    responses: {
+      200: jsonResponse('The day and its unclaimed ERP exits', SalidaErpOnlyResponseSchema),
+      400: errorResponse('The date is not `YYYY-MM-DD` (`SALIDA_INVALID_DATE_FORMAT`)'),
+      401: UNAUTHORIZED,
+      403: SALIDA_FORBIDDEN,
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/salida/history',
     summary: 'Read the days that carry baixas',
     description:
@@ -1812,6 +1833,46 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
         'The movement belongs to another plant day and only today\'s accept the verdict (`SALIDA_OUTSIDE_TODAY`), ' +
           'or the ERP already confirmed it and the verdict cannot go backwards (`SALIDA_ERP_CONFIRMED`)',
       ),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/salida/{id}/dispatch-claim',
+    summary: 'Claim the ERP re-send of one baixa',
+    description:
+      `${SALIDA_AUTH_ONLY} Takes the single claim that allows this movement to be written to the ERP. A movement ` +
+      'already in flight is refused for every account until the claim expires, because a second write is a second ' +
+      'exit document. Only the plant\'s today can be claimed: the past is read-only.',
+    tags: ['salida'],
+    request: { params: SALIDA_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The claim and when it expires', SalidaDispatchClaimSchema),
+      400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
+      401: UNAUTHORIZED,
+      403: SALIDA_FORBIDDEN,
+      404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
+      409: errorResponse(
+        'Another send is in flight (`SALIDA_DISPATCH_IN_FLIGHT`), or the movement is not from today (`SALIDA_OUTSIDE_TODAY`)',
+      ),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/salida/{id}/dispatch-release',
+    summary: 'Release the ERP re-send claim of one baixa',
+    description:
+      `${SALIDA_AUTH_ONLY} Frees the claim because that trip wrote nothing to the company. The movement stays ` +
+      'unconfirmed and the next attempt —same operator or an administrator— can take it immediately.',
+    tags: ['salida'],
+    request: { params: SALIDA_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The claim was released', SalidaDispatchReleaseSchema),
+      400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
+      401: UNAUTHORIZED,
+      403: SALIDA_FORBIDDEN,
+      404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
     },
   });
 

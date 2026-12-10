@@ -158,7 +158,13 @@ function seatsForDate(db: Database.Database, date: string) {
  * the seats belong to the company and can arrive hours after the baixa, so a stored verdict would tell the
  * operator "Pendente" forever on a movement the plant already recorded.
  */
-function readMovementsOfDate(db: Database.Database, date: string, publicBaseUrl?: string): SalidaMovement[] {
+function readMovementsOfDate(
+  db: Database.Database,
+  date: string,
+  publicBaseUrl?: string,
+  seats = seatsForDate(db, date),
+  consumedSeats = new Set<number>(),
+): SalidaMovement[] {
   const movements = db
     .prepare(
       `SELECT m.id, m.movement_date, m.user_id, m.created_at, u.username, u.display_name,
@@ -205,8 +211,7 @@ function readMovementsOfDate(db: Database.Database, date: string, publicBaseUrl?
     else photosByMovement.set(row.movement_id, [photo]);
   }
 
-  const seats = seatsForDate(db, date);
-
+  // One set for the whole day: seats are spent in oldest launch order and may also be inspected by ERP-only reads.
   return movements.map((movement) => {
     const items = itemsByMovement.get(movement.id) ?? [];
     // The reconciliation's own vocabulary is the rule's (`entLans`, `matchedItemIds`); the wire keeps the
@@ -222,6 +227,7 @@ function readMovementsOfDate(db: Database.Database, date: string, publicBaseUrl?
         quantity: item.quantity,
       })),
       seats,
+      consumedSeats,
     });
 
     const erp = movement.erp_status
@@ -258,6 +264,18 @@ export function listSalidaMovements(
   input: { date: string; publicBaseUrl?: string },
 ): SalidaMovement[] {
   return readMovementsOfDate(db, input.date, input.publicBaseUrl);
+}
+
+/** Exit seats not consumed by any movement of the day, in mirror order. */
+export function listSalidaErpOnlySeats(db: Database.Database, input: { date: string }) {
+  const seats = seatsForDate(db, input.date);
+  const consumedSeats = new Set<number>();
+  readMovementsOfDate(db, input.date, undefined, seats, consumedSeats);
+  return seats
+    .filter((seat, index) => seat.movement_type === 'S' && seat.entry_date.slice(0, 10) === input.date && !consumedSeats.has(index))
+    .map(({ ent_lan, product_code, product_desc, quantity, operator_name }) => ({
+      ent_lan, product_code, product_desc, quantity, operator_name,
+    }));
 }
 
 /** One movement by id, or `null` when it does not exist. */

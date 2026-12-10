@@ -27,6 +27,17 @@ function makeRevisionOneShape(db: Database.Database): void {
   db.pragma('user_version = 1');
 }
 
+/**
+ * Build the revision 16 shape: the current schema minus the claim table revision 17 introduces.
+ *
+ * It is what production looked like on 2026-12-10 (stamped 16, 38 salida movements), and it is the fixture that
+ * proves the 16 → 17 step is reachable and keeps every row.
+ */
+function makeRevisionSixteenShape(db: Database.Database): void {
+  db.exec('DROP TABLE salida_movement_dispatches');
+  db.pragma('user_version = 16');
+}
+
 /** Insert an administrator and return its id, for fixtures that need a report owner. */
 function insertUser(db: Database.Database, username: string): number {
   const roleId = db.prepare("SELECT id FROM roles WHERE name = 'Administrador'").pluck().get() as number;
@@ -796,6 +807,46 @@ describe('schema migration', () => {
     db.close();
   });
 
+  it('adds the salida claim table from revision 16 without touching a row (revision 17)', () => {
+    const path = join(fixtureRoot(), 'revision-sixteen.db');
+    const build = new Database(path);
+    build.exec(schema);
+    build.exec(seed);
+    const userId = insertUser(build, 'revision-seventeen');
+    build
+      .prepare("INSERT INTO salida_movements (movement_date, user_id, created_at) VALUES ('2026-12-10', ?, '2026-12-10T12:00:00.000Z')")
+      .run(userId);
+    build
+      .prepare("INSERT INTO salida_movement_items (movement_id, product_code, product_name, block, quantity, position) VALUES (1, '1673', 'GORDURA VEGETAL', 'materia-prima', 5, 0)")
+      .run();
+    makeRevisionSixteenShape(build);
+    build.close();
+
+    const db = new Database(path);
+    assert.equal(readSchemaReport(db).version, 16);
+    const result = migrateDatabase(db);
+    assert.equal(result.outcome, 'migrated');
+    assert.equal(result.to, 17);
+    assert.equal(db.pragma('user_version', { simple: true }), 17);
+
+    // Las filas del día siguen ahí, con sus ítems.
+    assert.deepEqual(db.prepare('SELECT movement_date, user_id FROM salida_movements').all(), [
+      { movement_date: '2026-12-10', user_id: userId },
+    ]);
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM salida_movement_items').get() as { n: number }).n, 1);
+
+    // La tabla nueva existe, con las dos claves foráneas que declara una instalación nueva.
+    const foreignKeys = db.prepare('PRAGMA foreign_key_list(salida_movement_dispatches)').all() as {
+      table: string;
+      from: string;
+    }[];
+    assert.deepEqual(
+      foreignKeys.map((key) => `${key.from}->${key.table}`).sort(),
+      ['movement_id->salida_movements', 'user_id->users'],
+    );
+    db.close();
+  });
+
   it('adds result and result_at to aero_bridge_tickets and keeps every row (revision 14)', () => {
     const path = join(fixtureRoot(), 'revision-thirteen.db');
     const build = new Database(path);
@@ -817,9 +868,9 @@ describe('schema migration', () => {
     assert.equal(result.outcome, 'migrated');
     assert.equal(result.from, 13);
     assert.equal(result.to, SCHEMA_VERSION);
-    // La migración de la 14 se prueba desde una base 13; el build ya está en la 16, así que los pasos
+    // La migración de la 14 se prueba desde una base 13; el build ya está por delante, así que los pasos
     // siguientes corren encima y el sello final es el de esta build.
-    assert.equal(SCHEMA_VERSION, 16);
+    assert.equal(SCHEMA_VERSION, 17);
     assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     const columns = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);

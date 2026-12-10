@@ -158,6 +158,28 @@ export function migrateMassaLaunchDispatches(db: Database.Database): void {
 }
 
 /**
+ * Revision 16 → 17: claim the re-send of a baixa to the ERP, one holder at a time.
+ *
+ * Same shape and same TTL as `massa_launch_dispatches`: the claim is what stops two clients —the operator's phone
+ * and an administrator's browser— from writing the same exit twice. Additive and empty on arrival, so existing
+ * rows and every earlier behaviour stay untouched.
+ */
+export function migrateSalidaMovementDispatches(db: Database.Database): void {
+  db.transaction(() => {
+    db.exec(`CREATE TABLE IF NOT EXISTS salida_movement_dispatches (
+      movement_id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      claimed_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      FOREIGN KEY (movement_id) REFERENCES salida_movements(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_salida_movement_dispatches_expires ON salida_movement_dispatches(expires_at)');
+    stampSchemaVersion(db, 17);
+  }).immediate();
+}
+
+/**
  * Revision 13 → 14: store bridge ticket results on the server instead of callback URL.
  *
  * Adds `result` and `result_at` to `aero_bridge_tickets`.
@@ -268,6 +290,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     },
     { to: 15, apply: () => migrateMassasTabletAcks(db) },
     { to: 16, apply: () => migrateMassaLaunchDispatches(db) },
+    { to: 17, apply: () => migrateSalidaMovementDispatches(db) },
   ];
 
   for (const step of steps) {

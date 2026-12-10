@@ -6626,6 +6626,87 @@
         ],
         "additionalProperties": false
       },
+      "SalidaErpOnlyResponse": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "seats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ent_lan": {
+                  "type": "integer"
+                },
+                "product_code": {
+                  "type": "string"
+                },
+                "product_desc": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "operator_name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ent_lan",
+                "product_code",
+                "product_desc",
+                "quantity",
+                "operator_name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "date",
+          "seats"
+        ],
+        "additionalProperties": false
+      },
+      "SalidaDispatchClaim": {
+        "type": "object",
+        "properties": {
+          "movement_id": {
+            "type": "integer"
+          },
+          "claimed_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "movement_id",
+          "claimed_at",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "SalidaDispatchRelease": {
+        "type": "object",
+        "properties": {
+          "movement_id": {
+            "type": "integer"
+          },
+          "released": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "movement_id",
+          "released"
+        ],
+        "additionalProperties": false
+      },
       "SalidaHistoryResponse": {
         "type": "object",
         "properties": {
@@ -11358,6 +11439,67 @@
         }
       }
     },
+    "/api/salida/erp-only": {
+      "get": {
+        "summary": "Read unclaimed ERP exits of one plant day",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Answers exit seats not consumed by a baixa, in seat order. Without a date it answers the plant's current day.",
+        "tags": [
+          "salida"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "date",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The day and its unclaimed ERP exits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalidaErpOnlyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The date is not `YYYY-MM-DD` (`SALIDA_INVALID_DATE_FORMAT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/salida/history": {
       "get": {
         "summary": "Read the days that carry baixas",
@@ -11478,6 +11620,158 @@
           },
           "409": {
             "description": "The movement belongs to another plant day and only today's accept the verdict (`SALIDA_OUTSIDE_TODAY`), or the ERP already confirmed it and the verdict cannot go backwards (`SALIDA_ERP_CONFIRMED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/salida/{id}/dispatch-claim": {
+      "post": {
+        "summary": "Claim the ERP re-send of one baixa",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Takes the single claim that allows this movement to be written to the ERP. A movement already in flight is refused for every account until the claim expires, because a second write is a second exit document. Only the plant's today can be claimed: the past is read-only.",
+        "tags": [
+          "salida"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The claim and when it expires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalidaDispatchClaim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The identifier is not a valid number (`SALIDA_INVALID_ID`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such movement (`SALIDA_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another send is in flight (`SALIDA_DISPATCH_IN_FLIGHT`), or the movement is not from today (`SALIDA_OUTSIDE_TODAY`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/salida/{id}/dispatch-release": {
+      "post": {
+        "summary": "Release the ERP re-send claim of one baixa",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Frees the claim because that trip wrote nothing to the company. The movement stays unconfirmed and the next attempt —same operator or an administrator— can take it immediately.",
+        "tags": [
+          "salida"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The claim was released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalidaDispatchRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The identifier is not a valid number (`SALIDA_INVALID_ID`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such movement (`SALIDA_NOT_FOUND`)",
             "content": {
               "application/json": {
                 "schema": {

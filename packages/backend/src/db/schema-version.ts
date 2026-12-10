@@ -30,7 +30,7 @@ import type Database from 'better-sqlite3';
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -115,11 +115,15 @@ export const REVISION_FIFTEEN_TABLES = ['massa_tablet_acks'] as const;
 /** Revision 16 reclama el despacho de un lanzamiento al ERP para que no salga dos veces. */
 export const REVISION_SIXTEEN_TABLES = ['massa_launch_dispatches'] as const;
 
+/** Revision 17 reclama el reenvío de una baja al ERP, por la misma razón y con el mismo vencimiento. */
+export const REVISION_SEVENTEEN_TABLES = ['salida_movement_dispatches'] as const;
+
 export const SCHEMA_TABLES: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
   ...REVISION_FIFTEEN_TABLES,
   ...REVISION_SIXTEEN_TABLES,
+  ...REVISION_SEVENTEEN_TABLES,
 ].sort();
 
 /**
@@ -144,7 +148,16 @@ export function requiredTablesFor(version: number): readonly string[] {
   // migrate command refuses that verdict without opening the file, so the migration could never run.
   // Revision 16 adds `massa_launch_dispatches`; a 15 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
-  if (version >= 16) return SCHEMA_TABLES;
+  // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
+  // `incompatible` and the migration could never run.
+  if (version >= 17) return SCHEMA_TABLES;
+  if (version >= 16)
+    return [
+      ...TABLES_THROUGH_REVISION_TEN,
+      ...REVISION_ELEVEN_TABLES,
+      ...REVISION_FIFTEEN_TABLES,
+      ...REVISION_SIXTEEN_TABLES,
+    ].sort();
   if (version >= 15) return [...TABLES_THROUGH_REVISION_TEN, ...REVISION_ELEVEN_TABLES, ...REVISION_FIFTEEN_TABLES].sort();
   if (version >= 11) return [...TABLES_THROUGH_REVISION_TEN, ...REVISION_ELEVEN_TABLES].sort();
   // A revision 10 database predates the salida module. Asking it for the three tables would classify it

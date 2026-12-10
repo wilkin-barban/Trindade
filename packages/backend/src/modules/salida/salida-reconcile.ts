@@ -70,6 +70,15 @@ export function reconcileSalidaMovement(args: {
   operatorNames: readonly (string | null | undefined)[];
   items: readonly SalidaReconcilableItem[];
   seats: readonly SalidaReconcilableSeat[];
+  /**
+   * Seats the day already settled for an earlier movement.
+   *
+   * A seat is one ERP document: it belongs to one baixa. Reading the movements of a day one by one with a fresh
+   * set each time lets a single seat settle every identical baixa of that day, which is how the 2026-12-10 launch
+   * that never reached the plant read as reconciled. The caller that projects a whole day shares this set across
+   * its movements, in the order the day is stored.
+   */
+  consumedSeats?: Set<number>;
 }): SalidaReconciliation {
   const { date, items, seats } = args;
   const operatorNames = args.operatorNames.map((name) => String(name ?? '').trim()).filter((name) => name !== '');
@@ -88,7 +97,7 @@ export function reconcileSalidaMovement(args: {
     else seatIndexesByKey.set(key, [index]);
   }
 
-  const consumed = new Set<number>();
+  const consumed = args.consumedSeats ?? new Set<number>();
   const matchedSeatIndexes: number[] = [];
   const matchedItemIds: number[] = [];
   const unmatchedItemIds: number[] = [];

@@ -22,6 +22,7 @@ export const SALIDA_ERROR_CODES = {
   PHOTO_TOO_LARGE: 'SALIDA_PHOTO_TOO_LARGE',
   INVALID_ERP_RESULT: 'SALIDA_INVALID_ERP_RESULT',
   ERP_CONFIRMED: 'SALIDA_ERP_CONFIRMED',
+  DISPATCH_IN_FLIGHT: 'SALIDA_DISPATCH_IN_FLIGHT',
   DELETE_FAILED: 'SALIDA_DELETE_FAILED',
   HISTORY_FROZEN: 'SALIDA_HISTORY_FROZEN',
   OUTSIDE_TODAY: 'SALIDA_OUTSIDE_TODAY',
@@ -153,6 +154,34 @@ export const SalidaListResponseSchema = z
   .object({
     date: dateOnly,
     movements: z.array(SalidaMovementSchema),
+  })
+  .strict();
+
+export const SalidaErpOnlyResponseSchema = z.object({
+  date: dateOnly,
+  seats: z.array(z.object({
+    ent_lan: z.number().int(),
+    product_code: z.string(),
+    product_desc: z.string(),
+    quantity: z.number(),
+    operator_name: z.string(),
+  }).strict()),
+}).strict();
+
+/** La respuesta de reclamar el reenvío: hasta cuándo vale el reclamo que se acaba de tomar. */
+export const SalidaDispatchClaimSchema = z
+  .object({
+    movement_id: z.number().int(),
+    claimed_at: z.string(),
+    expires_at: z.string(),
+  })
+  .strict();
+
+/** La respuesta de soltar el reclamo, para que el cliente sepa que su viaje no quedó prendido. */
+export const SalidaDispatchReleaseSchema = z
+  .object({
+    movement_id: z.number().int(),
+    released: z.boolean(),
   })
   .strict();
 

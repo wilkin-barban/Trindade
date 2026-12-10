@@ -85,9 +85,13 @@ const EXPECTED_PATHS = [
   '/api/reports/{id}/photos',
   '/api/salida',
   '/api/salida/catalog',
+  '/api/salida/erp-only',
   '/api/salida/history',
+
   '/api/salida/photos/public/{token}',
   '/api/salida/photos/{photoId}',
+  '/api/salida/{id}/dispatch-claim',
+  '/api/salida/{id}/dispatch-release',
   '/api/salida/{id}/erp-result',
   '/api/salida/{id}/photos',
   '/api/salida/{movementId}',

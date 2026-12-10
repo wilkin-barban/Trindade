@@ -4,6 +4,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-helper.js';
+import { createSalidaMovement } from '../salida/salida.service.js';
+import { getSaoPauloDateString } from '../../utils/date.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
 import { GUEST_USERNAME } from '../../guest-user.js';
 
@@ -327,8 +329,39 @@ describe('ERP vault and bridge tickets', () => {
       await clearAs(workerToken);
     });
 
-    it('refuses a launch that already carries its ERP entry', async () => {
-      // `ent_lan` es el número que puso la empresa: la fila ya está en el ERP y reenviarla crea otro documento.
+    it('claims a baixa so two tabs cannot send the same exit', async () => {
+      const movement = createSalidaMovement(db, {
+        items: [{ code: '1673', quantity: 5 }],
+        userId: fixtures.worker.id,
+        date: getSaoPauloDateString(),
+      });
+      const payload = {
+        action: 'saida',
+        payloads: [{ PRO_COD: '001673' }],
+        movementIds: [movement.id],
+      };
+
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload,
+      });
+      assert.equal(first.statusCode, 201, first.body);
+
+      // La segunda pestaña, o el segundo dispositivo, no puede emitir otro ticket para la misma baja: sería un
+      // segundo documento de las mismas cajas en la empresa.
+      const second = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload,
+      });
+      assert.equal(second.statusCode, 409, second.body);
+      assert.equal(JSON.parse(second.body).code, 'AERO_BRIDGE_IN_FLIGHT');
+    });
+
+    it('refuses a launch that already carries its ERP entry', async () => {      // `ent_lan` es el número que puso la empresa: la fila ya está en el ERP y reenviarla crea otro documento.
       const own = launchOwnedBy('wilkin');
       db.prepare('UPDATE massa_launches SET ent_lan = 36435 WHERE id = ?').run(own);
 

@@ -9,6 +9,7 @@ import { getSaoPauloDateString } from '../../utils/date.js';
 import { SALIDA_PRODUCTS, findSalidaProduct } from './salida.catalog.js';
 import { CreateSalidaBodySchema, SALIDA_ERROR_CODES, SalidaErpResultBodySchema } from './salida.schema.js';
 import * as service from './salida.service.js';
+import { claimSalidaMovement, releaseSalidaMovement } from './salida-dispatch.service.js';
 import { appendLocalAeroLog } from '../integration/aero.log.service.js';
 
 /**
@@ -180,6 +181,17 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     return reply.send({ date, movements: service.listSalidaMovements(fastify.db, { date, publicBaseUrl }) });
   });
 
+  /** GET /erp-only?date=YYYY-MM-DD: exits the day did not consume. */
+  fastify.get('/erp-only', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = dateQuery.safeParse(request.query);
+    const raw = parsed.success ? parsed.data.date : undefined;
+    if (raw !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return reply.status(400).send(apiError('Data inválida: use AAAA-MM-DD', SALIDA_ERROR_CODES.INVALID_DATE_FORMAT));
+    }
+    const date = raw ?? getSaoPauloDateString();
+    return reply.send({ date, seats: service.listSalidaErpOnlySeats(fastify.db, { date }) });
+  });
+
   /**
    * GET /history
    *
@@ -276,6 +288,100 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     }
 
     return reply.status(200).send({ movement });
+  });
+
+  // ---- Dispatch claim ----
+
+  /**
+   * POST /:id/dispatch-claim
+   *
+   * Reclama el reenvío de esta baja al ERP para una sola cuenta.
+   *
+   * La escritura al ERP la hace el cliente, así que el servidor no puede impedir que el ERP reciba una petición:
+   * lo que puede es no dejar que dos clientes crean a la vez que les toca. El reclamo vence solo (`DISPATCH_TTL_MS`),
+   * y el llamador lo suelta cuando su viaje no escribió nada.
+   *
+   * Sólo el día de planta: el pasado es lectura, y un reclamo sobre ayer habilitaría la escritura que el veredicto
+   * después rechaza, dejando el documento en la empresa sin registro en Trindade.
+   */
+  fastify.post('/:id/dispatch-claim', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const movementId = parseId((request.params as { id: string }).id);
+    if (movementId === null) return invalidId(reply);
+    if (!service.salidaMovementExists(fastify.db, movementId)) {
+      return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
+    }
+
+    const owner = service.salidaMovementOwnerId(fastify.db, movementId);
+    const isAdmin = request.user!.role === 'Administrador';
+    if (!isAdmin && (owner === null || owner !== request.user!.sub)) {
+      return reply
+        .status(403)
+        .send(
+          apiError(
+            'Somente quem lançou o movimento ou um administrador pode reenviá-lo ao ERP.',
+            SALIDA_ERROR_CODES.NOT_OWNER,
+          ),
+        );
+    }
+
+    const movementDate = service.salidaMovementDate(fastify.db, movementId);
+    if (movementDate !== null && movementDate !== getSaoPauloDateString()) {
+      return reply
+        .status(409)
+        .send(
+          apiError(
+            'Movimento de outro dia: o reenvio ao ERP só vale para hoje.',
+            SALIDA_ERROR_CODES.OUTSIDE_TODAY,
+          ),
+        );
+    }
+
+    const outcome = claimSalidaMovement(fastify.db, movementId, request.user!.sub);
+    if (!outcome.claimed) {
+      return reply
+        .status(409)
+        .send(
+          apiError(
+            'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
+            SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
+          ),
+        );
+    }
+
+    return reply.status(200).send({
+      movement_id: movementId,
+      claimed_at: outcome.claimedAt,
+      expires_at: outcome.expiresAt,
+    });
+  });
+
+  /**
+   * POST /:id/dispatch-release
+   *
+   * Suelta el reclamo porque ese viaje no escribió nada en la empresa.
+   */
+  fastify.post('/:id/dispatch-release', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const movementId = parseId((request.params as { id: string }).id);
+    if (movementId === null) return invalidId(reply);
+    if (!service.salidaMovementExists(fastify.db, movementId)) {
+      return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
+    }
+
+    const owner = service.salidaMovementOwnerId(fastify.db, movementId);
+    const isAdmin = request.user!.role === 'Administrador';
+    if (!isAdmin && (owner === null || owner !== request.user!.sub)) {
+      return reply
+        .status(403)
+        .send(
+          apiError(
+            'Somente quem lançou o movimento ou um administrador pode liberar o reenvio.',
+            SALIDA_ERROR_CODES.NOT_OWNER,
+          ),
+        );
+    }
+
+    releaseSalidaMovement(fastify.db, movementId, request.user!.sub);
+    return reply.status(200).send({ movement_id: movementId, released: true });
   });
 
   // ---- Photos ----

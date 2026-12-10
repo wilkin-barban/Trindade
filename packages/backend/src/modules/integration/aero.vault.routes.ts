@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandl
 import { apiError } from '../../utils/api-error.js';
 import { massaLaunchOwnerId } from '../massas/massas.service.js';
 import { claimLaunchesForDispatch, releaseDispatchClaim } from '../massas/massas-dispatch.service.js';
+import { claimSalidaMovements, releaseSalidaMovement } from '../salida/salida-dispatch.service.js';
 import { salidaMovementOwnerId } from '../salida/salida.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
 import { optionalVaultKey } from './vault.crypto.js';
@@ -286,11 +287,33 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       // el 2026-11-30 con el lanzamiento 274. Un lanzamiento con `ent_lan` ya está en la empresa; uno reclamado
       // hace menos de diez minutos está viajando por otro dispositivo.
       const dispatch = claimLaunchesForDispatch(fastify.db, claimedLaunches, userId);
+
+      // Las bajas de Salida viajan en el mismo ticket y con el mismo riesgo: dos pestañas del mismo administrador
+      // acuñaban dos tickets para la misma baja. Se reclaman junto con los lanzamientos, y cualquier negativa suelta
+      // lo que este lote ya tomó.
+      const movementDispatch = claimSalidaMovements(fastify.db, parsed.request.movementIds, userId);
+      const releaseEverything = () => {
+        for (const launchId of dispatch.claimed) releaseDispatchClaim(fastify.db, launchId);
+        for (const movementId of movementDispatch.claimed) releaseSalidaMovement(fastify.db, movementId, userId);
+      };
+
+      if (movementDispatch.refused.length > 0) {
+        releaseEverything();
+        return reply
+          .status(409)
+          .send(
+            apiError(
+              'Esta baixa já está sendo enviada ao ERP por outro dispositivo.',
+              AERO_BRIDGE_ERROR_CODES.IN_FLIGHT,
+            ),
+          );
+      }
+
       const refusal = dispatch.refused[0];
       if (refusal) {
         // Lo que este lote ya reclamó se suelta: si el viaje no se emite, esos reclamos bloquearían las filas
         // diez minutos sin que nada las esté enviando.
-        for (const launchId of dispatch.claimed) releaseDispatchClaim(fastify.db, launchId);
+        releaseEverything();
         const alreadySent = refusal.reason === 'already-sent';
         return reply
           .status(409)
@@ -304,13 +327,21 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           );
       }
 
-      const issued = issueBridgeTicket(fastify.db, {
-        userId,
-        action: parsed.request.action,
-        payloads: parsed.request.payloads,
-        callbackUrl,
-        publicAppUrl,
-      });
+      // Si la emisión del ticket falla, lo que este lote ya reclamó se suelta: si no, dos filas quedarían bloqueadas
+      // diez minutos por un viaje que nunca salió.
+      let issued: Awaited<ReturnType<typeof issueBridgeTicket>>;
+      try {
+        issued = issueBridgeTicket(fastify.db, {
+          userId,
+          action: parsed.request.action,
+          payloads: parsed.request.payloads,
+          callbackUrl,
+          publicAppUrl,
+        });
+      } catch (error) {
+        releaseEverything();
+        throw error;
+      }
       return reply.status(201).send(issued);
     },
   );

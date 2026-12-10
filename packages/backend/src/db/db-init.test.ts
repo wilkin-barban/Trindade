@@ -49,6 +49,7 @@ describe('Database Initialization', () => {
       'reports',
       'roles',
       'salida_movement_items',
+      'salida_movement_dispatches',
       'salida_movements',
       'salida_photos',
       'settings',

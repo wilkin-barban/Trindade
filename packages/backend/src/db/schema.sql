@@ -283,6 +283,16 @@ CREATE TABLE IF NOT EXISTS massa_launch_dispatches (
   expires_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at);
+
+-- Revision 17: one re-send of a baixa to the ERP at a time. Same rule as the launch claim above: the claim is
+-- what stops a second client from writing the same exit while the first one is still on its way.
+CREATE TABLE IF NOT EXISTS salida_movement_dispatches (
+  movement_id     INTEGER PRIMARY KEY REFERENCES salida_movements(id) ON DELETE CASCADE,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  claimed_at      TEXT NOT NULL,
+  expires_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_salida_movement_dispatches_expires ON salida_movement_dispatches(expires_at);
 -- One launch per seat, many launches without one: the same seat imported twice is a duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_massa_launches_ent_lan
   ON massa_launches(ent_lan) WHERE ent_lan IS NOT NULL;

@@ -17,6 +17,7 @@ import {
   getSalidaPhotoById,
   getSalidaPhotoByPublicToken,
   listSalidaMovements,
+  listSalidaErpOnlySeats,
   recordSalidaErpResult,
   salidaHistory,
   saveSalidaPhoto,
@@ -194,6 +195,66 @@ describe('salida service', () => {
       const [read] = listSalidaMovements(db, { date: '2026-11-04' });
       assert.equal(read.reconciliation.status, 'pending');
       assert.deepEqual(read.reconciliation.ent_lans, []);
+    });
+
+    it('never settles two identical baixas of the day with the same ERP seat', () => {
+      // The incident of 2026-12-10: the same operator gave the same boxes twice, one baixa failed on the network,
+      // and a single ERP seat made both of them read as reconciled. One seat is one document, one baixa.
+      const first = createSalidaMovement(db, { items: [{ code: '1673', quantity: 5 }], userId, date: '2026-11-05' });
+      const second = createSalidaMovement(db, { items: [{ code: '1673', quantity: 5 }], userId, date: '2026-11-05' });
+      insertSeat({ movement_date: '2026-11-05', ent_lan: 9101, product_code: '001673', quantity: 5, operator_name: 'wilkin', movement_type: 'S' });
+
+      const withOneSeat = listSalidaMovements(db, { date: '2026-11-05' });
+      assert.deepEqual(
+        withOneSeat.map((movement) => movement.id),
+        [first.id, second.id],
+      );
+      assert.equal(withOneSeat[0].reconciliation.status, 'reconciled');
+      assert.deepEqual(withOneSeat[0].reconciliation.ent_lans, [9101]);
+      assert.equal(withOneSeat[1].reconciliation.status, 'pending');
+      assert.deepEqual(withOneSeat[1].reconciliation.ent_lans, []);
+      assert.deepEqual(withOneSeat[1].reconciliation.matched_item_ids, []);
+
+      // When the plant records the second document, each baixa keeps its own seat and neither borrows the other's.
+      insertSeat({ movement_date: '2026-11-05', ent_lan: 9102, product_code: '001673', quantity: 5, operator_name: 'WILKIN', movement_type: 'S' });
+
+      const withTwoSeats = listSalidaMovements(db, { date: '2026-11-05' });
+      assert.deepEqual(
+        withTwoSeats.map((movement) => movement.reconciliation.status),
+        ['reconciled', 'reconciled'],
+      );
+      assert.deepEqual(
+        withTwoSeats.map((movement) => movement.reconciliation.ent_lans),
+        [[9101], [9102]],
+      );
+    });
+  });
+
+  describe('unclaimed ERP exits', () => {
+    it('shares consumption with the day and includes only unclaimed exits in seat order', () => {
+      const date = '2030-02-01';
+      createSalidaMovement(db, { items: [{ code: '1673', quantity: 5 }], userId, date });
+      insertSeat({ movement_date: date, ent_lan: 9201, product_code: '001673', quantity: 5, operator_name: 'wilkin', movement_type: 'S' });
+      insertSeat({ movement_date: date, ent_lan: 9202, product_code: '001673', quantity: 5, operator_name: 'wilkin', movement_type: 'S' });
+      insertSeat({ movement_date: date, ent_lan: 9203, product_code: '001357', quantity: 2, operator_name: 'MANUAL', movement_type: 'S' });
+      insertSeat({ movement_date: date, ent_lan: 9204, product_code: '001357', quantity: 2, operator_name: 'MANUAL', movement_type: 'E' });
+      insertSeat({ movement_date: '2030-02-02', ent_lan: 9205, product_code: '001357', quantity: 2, operator_name: 'MANUAL', movement_type: 'S' });
+
+      const before = JSON.stringify(listSalidaMovements(db, { date }));
+      assert.deepEqual(listSalidaErpOnlySeats(db, { date }), [
+        { ent_lan: 9202, product_code: '001673', product_desc: 'PRODUCT', quantity: 5, operator_name: 'wilkin' },
+        { ent_lan: 9203, product_code: '001357', product_desc: 'PRODUCT', quantity: 2, operator_name: 'MANUAL' },
+      ]);
+      assert.equal(JSON.stringify(listSalidaMovements(db, { date })), before);
+      createSalidaMovement(db, { items: [{ code: '1673', quantity: 5 }], userId, date });
+      assert.deepEqual(listSalidaErpOnlySeats(db, { date }).map((seat) => seat.ent_lan), [9203]);
+
+      const matchedDay = '2030-02-03';
+      for (const ent_lan of [9211, 9212]) {
+        createSalidaMovement(db, { items: [{ code: '1673', quantity: 5 }], userId, date: matchedDay });
+        insertSeat({ movement_date: matchedDay, ent_lan, product_code: '001673', quantity: 5, operator_name: 'wilkin', movement_type: 'S' });
+      }
+      assert.deepEqual(listSalidaErpOnlySeats(db, { date: matchedDay }), []);
     });
   });
 
