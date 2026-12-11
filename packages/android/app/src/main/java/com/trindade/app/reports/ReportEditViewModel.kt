@@ -539,8 +539,16 @@ class ReportEditViewModel @Inject constructor(
      * espejo y vuelve a leer las tres tarjetas. La edición se sigue guardando con el update de siempre.
      */
     fun syncErp() {
-        if (state.value.isSyncingErp) return
-        val date = state.value.report?.reportDate?.takeIf { it.isNotBlank() } ?: return
+        if (state.value.isSyncingErp) {
+            _state.update { it.copy(erpError = com.trindade.app.ui.UiText.of(R.string.erp_sync_in_progress)) }
+            return
+        }
+        val date = state.value.report?.reportDate?.takeIf { it.isNotBlank() }
+        if (date == null) {
+            // El reporte todavía no se leyó: antes del cambio esto era un `return` mudo.
+            _state.update { it.copy(erpError = com.trindade.app.ui.UiText.of(R.string.erp_sync_report_loading)) }
+            return
+        }
         val dispatcher = aeroDispatcher
         val store = aeroSettingsStore
         if (dispatcher == null || store == null) {

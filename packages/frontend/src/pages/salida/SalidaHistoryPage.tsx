@@ -49,6 +49,7 @@ import {
   salidaBatchToDialogOutcome,
   salidaBatchToErpStatus,
   salidaDaySummaryText,
+  salidaErpOnlySeats,
   salidaPhotoFiles,
   salidaReadRequestedEvent,
   salidaReadResultEvent,
@@ -61,6 +62,7 @@ import {
   writeSalidaOutbox,
   type SalidaBlock,
   type SalidaMovement,
+  type SalidaErpOnlySeat,
   type SalidaOutbox,
 } from '../../lib/salida';
 
@@ -181,6 +183,19 @@ export function SalidaHistoryPage() {
   const processingMovements = useRef<string | null>(null);
   const [erpNote, setErpNote] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   const [erpRefetchKey, setErpRefetchKey] = useState(0);
+  const [erpOnly, setErpOnly] = useState<{ date: string; seats: SalidaErpOnlySeat[] } | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setErpOnly(null);
+    void api.get<unknown>(`/salida/erp-only?date=${date}`).then((body) => {
+      if (active) setErpOnly({ date, seats: salidaErpOnlySeats(body, date) });
+    }).catch(() => {
+      if (active) setErpOnly(null);
+    });
+    return () => { active = false; };
+  }, [date, erpRefetchKey, historyRefreshKey]);
   // El día que leyó la sección del ERP, para sumarlo al mensaje sin pedirlo dos veces.
   const [erpDay, setErpDay] = useState<SalidaReportDay | null>(null);
   // La última lectura del espejo de ese día, como la muestra el Histórico de Masas.
@@ -274,6 +289,7 @@ export function SalidaHistoryPage() {
   );
 
   const load = useCallback(async () => {
+    setHistoryRefreshKey((key) => key + 1);
     try {
       const body = await api.get<{ days?: SalidaHistoryDay[] }>('/salida/history');
       if (!Array.isArray(body?.days)) throw new Error(t('salida.historyLoadError'));
@@ -740,7 +756,10 @@ export function SalidaHistoryPage() {
   // que leer. "Sem saídas para compartilhar" es para el día sin nada, no para el que el ERP sí registró.
   const hasShareableData =
     visibleMovements.length > 0 ||
-    (erpDay?.operators ?? []).some((operator) => operator.products.some((product) => product.units > 0));
+    (erpDay?.operators ?? []).some((operator) => operator.products.some((product) => product.units > 0)) ||
+    // Un asiento que el ERP registró a mano también hace que el día tenga algo que leer, aunque Trindade no
+    // tenga ni una baja de ese día.
+    (erpOnly?.date === date && erpOnly.seats.length > 0);
 
   const previewMessage = useMemo(() => {
     const erpOperators = erpDay?.operators ?? [];
@@ -763,7 +782,6 @@ export function SalidaHistoryPage() {
           reconciled: t('salida.reconciled'),
           partial: t('salida.erpPartial'),
           pending: t('salida.erpPending'),
-          sent: t('salida.erpSent'),
         },
       },
     });
@@ -899,6 +917,21 @@ export function SalidaHistoryPage() {
         )}
 
       </div>
+
+      {erpOnly?.date === date && erpOnly.seats.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-6" data-testid="salida-erp-only">
+          <h2 className="font-semibold text-gray-900">{t('salida.erpOnlyTitle')}</h2>
+          <p className="mt-1 text-sm text-gray-600">{t('salida.erpOnlyReadOnly')}</p>
+          <ul className="mt-3 space-y-2">
+            {erpOnly.seats.map((seat, index) => (
+              <li key={`${seat.ent_lan}-${index}`} className="min-w-0 rounded-lg border border-amber-200 bg-white p-3 text-sm">
+                <p className="break-words font-semibold text-gray-900">{seat.operator_name} · {seat.product_desc}</p>
+                <p className="mt-1 text-gray-600">{t('salida.erpOnlyQuantity', { quantity: seat.quantity })} · {t('salida.erpOnlySeat', { seat: seat.ent_lan })}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!isReadOnly && !hasShareableData ? (
         <div

@@ -138,18 +138,12 @@ class AeroErpClient @Inject constructor(
                         code = AeroFailureCode.ERP_REFUSED,
                     )
                 } else {
-                    val body = response.body()
-                    if (body != null) {
-                        val parsed = readAeroWriteResult(body)
-                        if (parsed is AeroWriteResult.Failed) {
-                            parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
-                        } else {
-                            parsed
-                        }
+                    // A 2xx without a success envelope does not confirm the write.
+                    val parsed = readAeroWriteResult(response.body())
+                    if (parsed is AeroWriteResult.Failed) {
+                        parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
                     } else {
-                        // A 2xx with no body is the ERP accepting the entry: Firebird answered with nothing
-                        // to read, which is not the same as refusing it.
-                        AeroWriteResult.Ok(null)
+                        parsed
                     }
                 }
             },
@@ -184,17 +178,12 @@ class AeroErpClient @Inject constructor(
                         code = AeroFailureCode.ERP_REFUSED,
                     )
                 } else {
-                    val body = response.body()
-                    if (body != null) {
-                        val parsed = readAeroWriteResult(body)
-                        if (parsed is AeroWriteResult.Failed) {
-                            parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
-                        } else {
-                            parsed
-                        }
+                    // A 2xx without a success envelope does not confirm the write.
+                    val parsed = readAeroWriteResult(response.body())
+                    if (parsed is AeroWriteResult.Failed) {
+                        parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
                     } else {
-                        // A 2xx with no body is the ERP accepting the exit.
-                        AeroWriteResult.Ok(null)
+                        parsed
                     }
                 }
             },

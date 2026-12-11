@@ -746,7 +746,14 @@ class MassasLaunchViewModel @Inject constructor(
         // ofrece la acción en el pasado; esto es la misma regla del lado que escribe, por si alguna superficie la
         // ofreciera igual.
         if (current.isReadOnly) return
-        if (current.isSyncingAero || readInFlight) return
+        if (current.isSyncingAero || readInFlight) {
+            // El botón se puede pulsar mientras una lectura está en vuelo: sin esta línea la pulsación no dejaba
+            // rastro y parecía que la aplicación no respondía.
+            _state.value = _state.value.copy(
+                noticeMessage = UiText.of(R.string.erp_sync_in_progress),
+            )
+            return
+        }
         val settings = current.aeroSettings
         if (!settings.ready) {
             // The bridge has no settings yet: the press is what says so, because a disabled button over a

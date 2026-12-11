@@ -189,9 +189,21 @@ class ReportDetailViewModel @Inject constructor(
      * Reads the plant's day from the ERP via bridge and updates both massas and receipts (S6, S7).
      */
     fun syncErp() {
-        val currentReport = state.value.report ?: return
-        val date = currentReport.reportDate.takeIf { it.isNotBlank() } ?: return
-        if (state.value.isSyncingErp) return
+        val currentReport = state.value.report
+        if (currentReport == null) {
+            // Antes era un `return` mudo: el operario pulsaba y no pasaba nada.
+            _state.update { it.copy(message = com.trindade.app.ui.UiText.of(R.string.erp_sync_report_loading), messageIsError = true) }
+            return
+        }
+        val date = currentReport.reportDate.takeIf { it.isNotBlank() }
+        if (date == null) {
+            _state.update { it.copy(message = com.trindade.app.ui.UiText.of(R.string.erp_sync_report_loading), messageIsError = true) }
+            return
+        }
+        if (state.value.isSyncingErp) {
+            _state.update { it.copy(message = com.trindade.app.ui.UiText.of(R.string.erp_sync_in_progress), messageIsError = false) }
+            return
+        }
         val dispatcher = aeroDispatcher
         val store = aeroSettingsStore
         if (dispatcher == null || store == null) {

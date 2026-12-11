@@ -122,13 +122,11 @@ export function SalidaMovementCard({
   const label = (block: SalidaBlock): string => t(`salida.blocks.${block}`);
 
   const badgeToneClass =
-    status === 'sent'
-      ? 'border-blue-200 bg-blue-50 text-blue-800'
-      : status === 'reconciled'
-        ? 'border-green-200 bg-green-50 text-green-800'
-        : status === 'partial'
-          ? 'border-amber-200 bg-amber-50 text-amber-800'
-          : 'border-gray-300 bg-gray-100 text-gray-700';
+    status === 'reconciled'
+      ? 'border-green-200 bg-green-50 text-green-800'
+      : status === 'partial' || status === 'unconfirmed'
+        ? 'border-amber-200 bg-amber-50 text-amber-800'
+        : 'border-gray-300 bg-gray-100 text-gray-700';
 
   const full = movement.photos.length >= SALIDA_MAX_PHOTOS;
   const canAddPhoto = !readOnly && !full;

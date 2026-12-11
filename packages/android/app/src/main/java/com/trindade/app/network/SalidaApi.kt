@@ -46,13 +46,27 @@ interface SalidaApi {
     @GET("api/salida")
     suspend fun day(@Query("date") date: String): Response<SalidaListResponse>
 
+    @GET("api/salida/erp-only")
+    suspend fun erpOnly(@Query("date") date: String): Response<com.trindade.app.contract.models.SalidaErpOnlyResponse>
+
     /** Los días con sus movimientos, del más nuevo al más viejo. */
     @GET("api/salida/history")
     suspend fun history(): Response<SalidaHistoryResponse>
 
+    /** El reclamo del reenvío: un solo cliente escribe la baja en la empresa por vez. */
+    @POST("api/salida/{id}/dispatch-claim")
+    suspend fun claimDispatch(
+        @Path("id") id: Int,
+    ): Response<com.trindade.app.contract.models.SalidaDispatchClaim>
+
+    /** Suelta ese reclamo cuando el viaje no escribió nada. */
+    @POST("api/salida/{id}/dispatch-release")
+    suspend fun releaseDispatch(
+        @Path("id") id: Int,
+    ): Response<com.trindade.app.contract.models.SalidaDispatchRelease>
+
     /** El veredicto del viaje al ERP, que el servidor guarda con la auditoría. */
-    @POST("api/salida/{id}/erp-result")
-    suspend fun recordErpResult(
+    @POST("api/salida/{id}/erp-result")    suspend fun recordErpResult(
         @Path("id") id: Int,
         @Body body: SalidaErpResultRequest,
     ): Response<SalidaErpResultResponse>

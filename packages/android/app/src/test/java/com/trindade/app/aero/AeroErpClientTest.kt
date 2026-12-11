@@ -79,6 +79,22 @@ class AeroErpClientTest {
     }
 
     @Test
+    fun `empty successful writes are not accepted and success envelopes are accepted`() = runBlocking {
+        val exit = com.trindade.app.salida.SalidaErpPayload.payload(
+            com.trindade.app.salida.SalidaLine("1673", 5), "2026-10-30", "7",
+        )!!
+        val entry = buildEntradaItemPayload("1192", "MASSA QUADRADA", 15.0, "2026-10-30", "7")
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(client.postExit(wsUrl(), "user", "password", exit) is AeroWriteResult.Failed)
+        server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        assertEquals(AeroWriteResult.Ok(null), client.postExit(wsUrl(), "user", "password", exit))
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(client.postEntry(wsUrl(), "user", "password", entry) is AeroWriteResult.Failed)
+        server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        assertEquals(AeroWriteResult.Ok(null), client.postEntry(wsUrl(), "user", "password", entry))
+    }
+
+    @Test
     fun `a refusal from the erp keeps its own sentence`() = runBlocking {
         server.enqueue(
             MockResponse().setBody("""{"success":false,"message":"Produto nao cadastrado"}"""),

@@ -11,6 +11,8 @@ import com.trindade.app.contract.models.SalidaCatalogResponse
 import com.trindade.app.contract.models.SalidaCreateRequest
 import com.trindade.app.contract.models.SalidaCreateResponse
 import com.trindade.app.contract.models.SalidaCreateResponseMovement
+import com.trindade.app.contract.models.SalidaDispatchClaim
+import com.trindade.app.contract.models.SalidaDispatchRelease
 import com.trindade.app.contract.models.SalidaErpResultRequest
 import com.trindade.app.contract.models.SalidaErpResultResponse
 import com.trindade.app.contract.models.SalidaHistoryResponse
@@ -24,11 +26,14 @@ import com.trindade.app.network.AeroAuditLogRequest
 import com.trindade.app.network.SalidaApi
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -388,11 +393,64 @@ class SalidaRetryPendingTest {
         assertTrue(unconfiguredRepo.hasPendingOutbox(103))
         assertEquals(3, unconfiguredRepo.pendingItemCount(threeItems))
     }
+
+    @Test
+    fun `sendToErp while another account holds the claim writes nothing and says so`() = runBlocking {
+        api.claimRefusal = """{"code":"SALIDA_DISPATCH_IN_FLIGHT"}"""
+        val movement = multiItemMovement(104, null, listOf("1673"))
+
+        val outcome = repository.sendToErp(movement, "jaime")
+
+        assertEquals(SalidaErpOutcome.InFlight, outcome)
+        assertEquals("el ERP no se tocó: la baja la está enviando otra cuenta", 0, server.requestCount)
+        assertTrue("sin viaje no hay veredicto que guardar", api.recorded.isEmpty())
+        assertEquals(listOf(104), api.claims)
+    }
+
+    @Test
+    fun `a trip that never reached the erp releases the claim so the next attempt can take it`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
+        }
+        val movement = multiItemMovement(105, null, listOf("1673"))
+
+        val outcome = repository.sendToErp(movement, "jaime")
+
+        assertTrue(outcome is SalidaErpOutcome.Failed)
+        assertEquals(listOf(105), api.claims)
+        assertEquals("el reclamo se suelta cuando el viaje no escribió nada", listOf(105), api.releases)
+    }
 }
 
 /** Lo único que este test le pide a la API de Trindade: que anote el veredicto que recibió. */
 private class RecordingSalidaApi : SalidaApi {
     val recorded = mutableListOf<Pair<Int, SalidaErpResultRequest.Status>>()
+
+    /** Lo que el servidor contesta al reclamo del reenvío; null es un reclamo concedido. */
+    var claimRefusal: String? = null
+    val claims = mutableListOf<Int>()
+    val releases = mutableListOf<Int>()
+
+    override suspend fun claimDispatch(id: Int): Response<SalidaDispatchClaim> {
+        claims += id
+        val refusal = claimRefusal
+        if (refusal != null) {
+            return Response.error(409, refusal.toResponseBody("application/json".toMediaType()))
+        }
+        return Response.success(
+            SalidaDispatchClaim(
+                movementId = id,
+                claimedAt = "2026-12-10T12:00:00Z",
+                expiresAt = "2026-12-10T12:10:00Z",
+            ),
+        )
+    }
+
+    override suspend fun releaseDispatch(id: Int): Response<SalidaDispatchRelease> {
+        releases += id
+        return Response.success(SalidaDispatchRelease(movementId = id, released = true))
+    }
 
     override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> {
         recorded += id to body.status
@@ -403,6 +461,7 @@ private class RecordingSalidaApi : SalidaApi {
     override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = unused()
     override suspend fun day(date: String): Response<SalidaListResponse> = unused()
     override suspend fun history(): Response<SalidaHistoryResponse> = unused()
+    override suspend fun erpOnly(date: String): Response<com.trindade.app.contract.models.SalidaErpOnlyResponse> = Response.success(null)
     override suspend fun photos(id: Int): Response<PhotosResponse> = unused()
     override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> = unused()
     override suspend fun deleteMovement(movementId: Int): Response<Unit> = unused()

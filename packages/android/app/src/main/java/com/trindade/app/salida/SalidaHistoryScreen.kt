@@ -350,6 +350,21 @@ fun SalidaHistoryScreen(
             }
         } else {
 
+        val erpOnlySeats = salidaErpOnlySeats(selected, state.erpOnly)
+        if (erpOnlySeats.isNotEmpty()) {
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.salida_erp_only_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.salida_erp_only_description), style = MaterialTheme.typography.bodyMedium)
+                        erpOnlySeats.forEach { seat ->
+                            Text(stringResource(R.string.salida_erp_only_seat, seat.operatorName, seat.productDesc, seat.quantity.toPlainString(), seat.entLan), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        }
+
         // El día vacío se dibuja como en la web: su estado -- con la puerta al lanzamiento si es hoy -- y,
         // debajo, el bloque de compartir con la prévia vacía y el envío deshabilitado. Ocultarlo dejaba al
         // operario sin saber si el día no tenía nada o si la pantalla no había cargado.
@@ -721,12 +736,32 @@ internal fun SalidaHistoryChips(
 }
 
 @Composable
-private fun statusLabel(status: com.trindade.app.contract.models.SalidaMovementErp.Status?): String = when (status?.value?.lowercase()) {
-    "sent" -> stringResource(R.string.salida_status_sent)
-    "reconciled" -> stringResource(R.string.salida_status_reconciled)
-    "partial" -> stringResource(R.string.salida_status_partial)
-    "failed" -> stringResource(R.string.salida_status_pending)
-    else -> stringResource(R.string.salida_status_pending)
+private fun statusLabel(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): String =
+    when (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value)) {
+        SalidaCardState.Reconciled -> stringResource(R.string.salida_status_reconciled)
+        SalidaCardState.Unconfirmed -> stringResource(R.string.salida_status_unconfirmed)
+        SalidaCardState.Partial -> stringResource(R.string.salida_status_partial)
+        SalidaCardState.Pending -> stringResource(R.string.salida_status_pending)
+    }
+
+/**
+ * El estado que la tarjeta muestra, derivado de las dos fuentes del día.
+ *
+ * La reconciliación es la que manda: un asiento del ERP es el documento que concilia la baja. Sin asiento, un envío
+ * es sólo un intento del teléfono, y por eso "Enviado ao ERP" queda reservado a lo confirmado: el intento se lee
+ * como `Unconfirmed`. Es el mismo orden de verdad que la web (`salidaPrimaryStatus`).
+ */
+internal enum class SalidaCardState { Reconciled, Unconfirmed, Partial, Pending }
+
+internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?): SalidaCardState {
+    val reconciliation = reconciliationStatus?.lowercase()
+    val erp = erpStatus?.lowercase()
+    return when {
+        reconciliation == "reconciled" -> SalidaCardState.Reconciled
+        erp == "sent" -> SalidaCardState.Unconfirmed
+        erp == "partial" || reconciliation == "partial" -> SalidaCardState.Partial
+        else -> SalidaCardState.Pending
+    }
 }
 
 /** Una acción de la grilla 2×2 de la tarjeta: su etiqueta, su tag y si es destructiva. */
@@ -854,7 +889,7 @@ internal fun SalidaMovementCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Text(
-                        text = statusLabel(movement.erp?.status),
+                        text = statusLabel(movement),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,

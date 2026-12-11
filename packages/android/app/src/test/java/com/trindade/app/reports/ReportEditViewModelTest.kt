@@ -60,6 +60,15 @@ class ReportEditViewModelTest {
 
     private fun viewModel(api: ReportsApi) = ReportEditViewModel(ReportsRepository(api))
 
+    @Test
+    fun `sync while report is loading gives a message`() {
+        val model = viewModel(fake())
+
+        model.syncErp()
+
+        org.junit.Assert.assertNotNull(model.state.value.erpError)
+    }
+
     // ---- The data a stored report is built from ----
 
     /**

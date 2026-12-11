@@ -831,6 +831,30 @@ const WITH_PHOTO = movement({
   ],
 });
 
+describe('SalidaHistoryPage — ERP-only seats', () => {
+  const seat = { ent_lan: 424242, product_code: '001673', product_desc: 'GORDURA DO ERP', quantity: 5, operator_name: 'JAIME' };
+
+  it('shows the selected day seats as read-only ERP documents', async () => {
+    get.mockImplementation(async (url: string) => url === '/salida/history' ? history()
+      : url === '/salida/erp-only?date=2026-11-13' ? { date: '2026-11-13', seats: [seat] } : {});
+    await renderReady();
+    const section = await screen.findByTestId('salida-erp-only');
+    for (const value of ['JAIME', 'GORDURA DO ERP', '5', '424242']) expect(section).toHaveTextContent(value);
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    { date: '2026-11-12', seats: [seat] },
+    { date: '2026-11-13', seats: [] },
+  ])('does not render another day or an empty response', async (answer) => {
+    get.mockImplementation(async (url: string) => url === '/salida/history' ? history()
+      : url.startsWith('/salida/erp-only?') ? answer : {});
+    await renderReady();
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/salida/erp-only?date=2026-11-13'));
+    expect(screen.queryByTestId('salida-erp-only')).toBeNull();
+  });
+});
+
 describe('SalidaHistoryPage — iPhone share and layout', () => {
   beforeEach(() => {
     shareSalidaMock.mockClear();
@@ -987,7 +1011,7 @@ describe('SalidaHistoryPage — a photo the retention window already removed', (
 });
 
 describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filtering and WhatsApp', () => {
-  it('renders Enviado ao ERP badge when movement has erp status sent and does not offer relaunch', async () => {
+  it('renders an unconfirmed warning for sent movements without reconciliation and does not offer relaunch', async () => {
     const sentMovement = movement({
       id: 50,
       erp: { status: 'sent', message: 'OK', sentAt: '2026-11-13T12:00:00Z' },
@@ -1003,7 +1027,8 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     await renderReady('/salida-history?date=2026-11-13');
 
     const badge = screen.getByTestId('salida-badge-50');
-    expect(badge.textContent).toBe('Enviado ao ERP');
+    expect(badge.textContent).toBe(i18n.t('salida.erpUnconfirmed'));
+    expect(badge.className).toContain('bg-amber-50');
     expect(screen.queryByTestId('salida-resend-50')).toBeNull();
   });
 

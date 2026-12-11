@@ -3,6 +3,7 @@ package com.trindade.app.salida
 import com.trindade.app.contract.models.SalidaReportDayView
 import com.trindade.app.contract.models.SalidaReportDayViewOperatorsInner
 import com.trindade.app.contract.models.SalidaReportOperatorProductsInner
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,5 +53,32 @@ class SalidaErpStateTest {
     @Test
     fun `local movements are enough on their own`() {
         assertTrue(salidaHasShareableData(movements = 2, erpOperators = emptyList()))
+    }
+
+    /**
+     * El estado de la tarjeta de una baja, con la reconciliación como evidencia.
+     *
+     * El incidente del 2026-12-10: una baja cuyo envío falló compartió el asiento de otra y se leyó como conciliada.
+     * El asiento manda; un envío sin asiento no es "enviado", es un intento sin confirmar.
+     */
+    @Test
+    fun `an erp seat reconciles the baixa whatever the transmission says`() {
+        assertEquals(SalidaCardState.Reconciled, salidaCardState("sent", "reconciled"))
+        assertEquals(SalidaCardState.Reconciled, salidaCardState("failed", "reconciled"))
+        assertEquals(SalidaCardState.Reconciled, salidaCardState(null, "reconciled"))
+    }
+
+    @Test
+    fun `a transmission without a seat is not published as sent`() {
+        assertEquals(SalidaCardState.Unconfirmed, salidaCardState("sent", "pending"))
+        assertEquals(SalidaCardState.Unconfirmed, salidaCardState("sent", "partial"))
+    }
+
+    @Test
+    fun `partial and pending keep their own sentence`() {
+        assertEquals(SalidaCardState.Partial, salidaCardState("failed", "partial"))
+        assertEquals(SalidaCardState.Partial, salidaCardState("partial", "pending"))
+        assertEquals(SalidaCardState.Pending, salidaCardState("failed", "pending"))
+        assertEquals(SalidaCardState.Pending, salidaCardState(null, "pending"))
     }
 }

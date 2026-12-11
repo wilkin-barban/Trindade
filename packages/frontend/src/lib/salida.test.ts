@@ -16,6 +16,7 @@ import {
   readSalidaLastMovement,
   readSalidaOutbox,
   salidaDateLine,
+  salidaErpOnlySeats,
   salidaEntLans,
   salidaItemsFromQuantities,
   salidaMovementBlocks,
@@ -102,6 +103,16 @@ function movement(overrides: Partial<SalidaMovement> = {}): SalidaMovement {
     ...overrides,
   };
 }
+
+describe('ERP-only seats for the selected day', () => {
+  it('accepts only a well-shaped response for that day', () => {
+    const seat = { ent_lan: 42, product_code: '001673', product_desc: 'ERP GORDURA', quantity: 5, operator_name: 'JAIME' };
+    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [seat] }, '2026-11-13'), [seat]);
+    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-12', seats: [seat] }, '2026-11-13'), []);
+    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [] }, '2026-11-13'), []);
+    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [{}] }, '2026-11-13'), []);
+  });
+});
 
 describe('the fixed catalogue', () => {
   const grouped = salidaProductsByBlock(CATALOG);
@@ -563,21 +574,49 @@ describe('batch verdict and erp mapping (T1)', () => {
 });
 
 describe('movement primary status and relaunch rules (T3)', () => {
-  it('follows the strict order of truth: sent > reconciled > partial > pending', () => {
-    // 1. Sent to ERP wins first
+  it('marks a sent transmission without reconciliation as unconfirmed', () => {
+    assert.equal(salidaPrimaryStatus({
+      erp: { status: 'sent', message: 'OK', sentAt: '2026-11-16T15:14:00Z' },
+      reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] },
+    }), 'unconfirmed');
+  });
+
+  it('prioritizes a sent transmission over partial reconciliation', () => {
+    assert.equal(salidaPrimaryStatus({
+      erp: { status: 'sent', message: 'OK', sentAt: '2026-11-16T15:14:00Z' },
+      reconciliation: { status: 'partial', ent_lans: [123], matched_item_ids: [1] },
+    }), 'unconfirmed');
+  });
+
+  it('prioritizes reconciliation over a sent transmission', () => {
+    assert.equal(salidaPrimaryStatus({
+      erp: { status: 'sent', message: 'OK', sentAt: '2026-11-16T15:14:00Z' },
+      reconciliation: { status: 'reconciled', ent_lans: [123], matched_item_ids: [1] },
+    }), 'reconciled');
+  });
+
+  it('prioritizes reconciliation over a failed transmission', () => {
+    assert.equal(salidaPrimaryStatus({
+      erp: { status: 'failed', message: 'Erro', sentAt: '2026-11-16T15:14:00Z' },
+      reconciliation: { status: 'reconciled', ent_lans: [123], matched_item_ids: [1] },
+    }), 'reconciled');
+  });
+
+  it('follows the strict order of truth: reconciled > unconfirmed > partial > pending', () => {
+    // A transmission without reconciliation is unconfirmed.
     assert.equal(
       salidaPrimaryStatus({
         erp: { status: 'sent', message: 'OK', sentAt: '2026-11-16T15:14:00Z' },
         reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] },
       }),
-      'sent',
+      'unconfirmed',
     );
     assert.equal(
       salidaPrimaryStatus({
         erp: { status: 'sent', message: 'OK', sentAt: '2026-11-16T15:14:00Z' },
         reconciliation: { status: 'reconciled', ent_lans: [123], matched_item_ids: [1] },
       }),
-      'sent',
+      'reconciled',
     );
 
     // 2. Conciliado when reconciliation is reconciled and erp is not sent
@@ -693,6 +732,29 @@ describe('movement primary status and relaunch rules (T3)', () => {
       }),
       false,
     );
+  });
+
+  it('never offers the resend on a baixa the erp already settled', () => {
+    // El incidente del 2026-12-10: la baja que falló por red quedó conciliada con un asiento que era de otra baja.
+    // Reenviarla le daría a la empresa un segundo documento de la misma salida.
+    const reconciled = movement({
+      username: 'ana',
+      erp: { status: 'failed', message: 'AERO_ERP_UNREACHABLE', sentAt: '2026-12-10T15:50:48.000Z' },
+      reconciliation: { status: 'reconciled', ent_lans: [342888], matched_item_ids: [1] },
+    });
+    const partiallyReconciled = movement({
+      username: 'ana',
+      erp: { status: 'failed', message: 'AERO_ERP_UNREACHABLE', sentAt: '2026-12-10T15:50:48.000Z' },
+      reconciliation: { status: 'partial', ent_lans: [342888], matched_item_ids: [1] },
+    });
+
+    assert.equal(salidaOffersResend(reconciled, 'ana', false), false);
+    assert.equal(salidaOffersResend(reconciled, 'wilkin', true), false);
+    // Reconciled gana incluso al viaje que todavía debe un documento: el asiento ya existe.
+    assert.equal(salidaOffersResend(reconciled, 'ana', true, true), false);
+    assert.equal(salidaOffersResend(partiallyReconciled, 'ana', false), false);
+    // Un viaje que aún debe un documento sí se reenvía, aunque la reconciliación sea parcial.
+    assert.equal(salidaOffersResend(partiallyReconciled, 'ana', false, true), true);
   });
 
   it('identifies earlier days as read-only and today as manageable (S9)', () => {
@@ -1077,6 +1139,11 @@ describe('salida i18n parity', () => {
       assert.ok((pt.get(key) ?? '').trim().length > 0, `pt-BR is missing ${key}`);
       assert.ok((es.get(key) ?? '').trim().length > 0, `es is missing ${key}`);
     }
+  });
+
+  it('names an unconfirmed transmission explicitly in both languages', () => {
+    assert.equal(pt.get('salida.erpUnconfirmed'), 'Enviado, sem confirmação');
+    assert.equal(es.get('salida.erpUnconfirmed'), 'Enviado, sin confirmación');
   });
 
   it('has the same salida keys on both sides', () => {

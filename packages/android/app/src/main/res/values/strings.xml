@@ -712,6 +712,10 @@
     <string name="salida_status_sent">Enviado</string>
     <string name="salida_status_reconciled">Conciliado</string>
     <string name="salida_status_partial">Parcial</string>
+    <string name="salida_status_unconfirmed">Enviado, sem confirmação</string>
+    <string name="erp_sync_in_progress">A sincronização com o ERP já está em andamento.</string>
+    <string name="erp_sync_report_loading">O relatório ainda está carregando. Tente de novo.</string>
+    <string name="salida_sync_up_to_date">Espelho do dia em dia: nenhuma baixa pendente de envio.</string>
     <string name="salida_status_pending">Pendente</string>
     <string name="salida_photos_count">Fotos (%1$d)</string>
     <string name="salida_photo_delete">Excluir foto</string>
@@ -1218,4 +1222,7 @@
     <string name="salida_erp_sending">Enviando ao ERP… %1$d s</string>
     <string name="salida_erp_slow">O ERP está demorando. A baixa já está salva: pode aguardar ou cancelar.</string>
     <string name="salida_erp_cancel_wait">Cancelar espera</string>
+    <string name="salida_erp_only_title">Só ERP</string>
+    <string name="salida_erp_only_description">Documentos da empresa, não lançamentos da Trindade.</string>
+    <string name="salida_erp_only_seat">%1$s · %2$s · %3$s · Nº %4$d</string>
 </resources>

@@ -36,6 +36,7 @@ data class SalidaUiState(
     val day: List<SalidaCreateResponseMovement> = emptyList(),
     /** Los días del histórico, del más nuevo al más viejo, como los manda el servidor. */
     val history: List<SalidaHistoryResponseDaysInner> = emptyList(),
+    val erpOnly: com.trindade.app.contract.models.SalidaErpOnlyResponse? = null,
     /** La fecha elegida en el histórico; null es «hoy», que es donde la pantalla abre. */
     val historyDate: String? = null,
     /** Si el histórico muestra todas las fechas en vez de hoy más las cinco anteriores. */
@@ -103,6 +104,7 @@ class SalidaViewModel @Inject constructor(
     private val photoFiles: com.trindade.app.reports.ReportPhotoFiles? = null,
 ) : ViewModel() {
 
+    private var erpOnlyRequest = 0
     private val _state = MutableStateFlow(SalidaUiState(date = saoPauloDate()))
     val state: StateFlow<SalidaUiState> = _state.asStateFlow()
 
@@ -360,6 +362,16 @@ class SalidaViewModel @Inject constructor(
     private suspend fun refreshHistory() {
         val days = runCatching { repository.history() }.getOrDefault(_state.value.history)
         _state.value = _state.value.copy(history = days)
+        refreshErpOnly(_state.value.historyDate ?: _state.value.date)
+    }
+
+    private suspend fun refreshErpOnly(date: String) {
+        if (date.isBlank()) return
+        val request = ++erpOnlyRequest
+        val response = runCatching { repository.erpOnly(date) }.getOrNull()
+        if (request == erpOnlyRequest && date == (_state.value.historyDate ?: _state.value.date)) {
+            _state.value = _state.value.copy(erpOnly = response)
+        }
     }
 
     /**
@@ -415,7 +427,17 @@ class SalidaViewModel @Inject constructor(
      * marca de última sincronización, como la lectura del Relatório.
      */
     fun syncSalidaDay(viewerUsername: String = "", viewerIsAdmin: Boolean = false) {
-        if (_state.value.erpSyncing) return
+        if (_state.value.erpSyncing) {
+            // Una pulsación que no hace nada es indistinguible de una aplicación colgada: la ventana dice qué pasa.
+            _state.value = _state.value.copy(
+                notice = SalidaNotice(
+                    "Ya hay una sincronización con el ERP en curso.",
+                    isError = false,
+                    localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_sync_in_progress),
+                ),
+            )
+            return
+        }
         val dispatcher = aeroDispatcher
         val store = aeroSettingsStore
         val reports = reportsRepository
@@ -433,6 +455,7 @@ class SalidaViewModel @Inject constructor(
             _state.value = _state.value.copy(erpSyncing = true, erpError = null)
             when (val outcome = dispatcher.syncDay(settings, date, includeExits = true)) {
                 is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
+                    refreshErpOnly(date)
                     store.markSynced(date, com.trindade.app.massas.MassasLaunchViewModel.nowLabel())
                     val day = runCatching { reports.salidaDay(date) }.getOrNull()
                     _state.value = _state.value.copy(
@@ -474,6 +497,16 @@ class SalidaViewModel @Inject constructor(
                                     isError = sent != pending.size,
                                 )
                             },
+                        )
+                    } else {
+                        // El espejo se leyó y no había nada que mandar: antes esta rama no decía nada y el operario
+                        // no sabía si el botón había hecho algo.
+                        _state.value = _state.value.copy(
+                            notice = SalidaNotice(
+                                "Espejo del día al día: no hay bajas pendientes de envío.",
+                                isError = false,
+                                localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_sync_up_to_date),
+                            ),
                         )
                     }
                 }
@@ -762,6 +795,8 @@ internal fun SalidaErpOutcome.message(): String = when (this) {
     is SalidaErpOutcome.Failed -> "Baja registrada en Trindade. El ERP no la recibió: queda pendiente."
     SalidaErpOutcome.NotConfigured -> "Baja registrada en Trindade. Falta el acceso al ERP para enviarla."
     SalidaErpOutcome.Skipped -> "Baja registrada en Trindade."
+    SalidaErpOutcome.InFlight ->
+        "Baja registrada en Trindade. Otra cuenta la está enviando al ERP: esperá la respuesta antes de reintentar."
 }
 
 /**

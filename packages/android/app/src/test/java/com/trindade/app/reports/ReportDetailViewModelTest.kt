@@ -59,6 +59,15 @@ class ReportDetailViewModelTest {
     ) = ReportDetailViewModel(ReportsRepository(api), compressor).also { it.load(REPORT_ID) }
 
     @Test
+    fun `sync while report is loading gives a message`() {
+        val model = ReportDetailViewModel(ReportsRepository(FakeReportsApi()), FakePhotoCompressor())
+
+        model.syncErp()
+
+        assertNotNull(model.state.value.message)
+    }
+
+    @Test
     fun `sharing the report hands its export text to the platform chooser`() {
         val payload = "Relatório — segunda linha"
         val fullText = "$payload\n📸 *FOTOS:*\nhttps://example.test/photo.jpg"

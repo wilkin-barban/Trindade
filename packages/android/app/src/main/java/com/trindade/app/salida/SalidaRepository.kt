@@ -54,6 +54,9 @@ sealed interface SalidaDeleteOutcome {
 /** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
 const val SALIDA_OUTSIDE_TODAY = "SALIDA_OUTSIDE_TODAY"
 
+/** El código con el que el servidor dice que otra cuenta tiene el reclamo del reenvío. */
+const val SALIDA_DISPATCH_IN_FLIGHT = "SALIDA_DISPATCH_IN_FLIGHT"
+
 /**
  * El código semántico del cuerpo de un error, cuando el servidor lo mandó.
  *
@@ -101,6 +104,14 @@ sealed interface SalidaErpOutcome {
 
     data object NotConfigured : SalidaErpOutcome
     data object Skipped : SalidaErpOutcome
+
+    /**
+     * Otra cuenta tiene el reclamo del reenvío.
+     *
+     * No es un fallo del ERP: la baja puede estar llegando a la empresa desde otro dispositivo, y reintentar a
+     * ciegas es cómo se escribe dos veces la misma salida. La pantalla lo dice y no invita a tocar de nuevo.
+     */
+    data object InFlight : SalidaErpOutcome
 }
 
 /** El mismo resultado, con la negativa que el servidor contestó al guardar el veredicto. */
@@ -230,20 +241,29 @@ open class SalidaRepository @Inject constructor(
         credentials: AeroSettings,
         priorPartial: Boolean,
     ): SalidaErpOutcome {
+        // El reclamo va antes de cualquier otra cosa: es lo único que el servidor puede hacer para que dos clientes
+        // no crean a la vez que les toca. Si el servidor no contesta o contesta otra cosa, el viaje sigue: un candado
+        // que no se puede consultar no puede dejar al operario sin reenviar su baja.
+        if (!claimDispatch(movementId)) return SalidaErpOutcome.InFlight
+
         if (initialPayloads.isEmpty()) {
+            // Nada que mandar: la baja no viajó, así que el reclamo se devuelve enseguida. Se suelta después de
+            // tomarlo, nunca antes: un viaje ajeno no puede perder su reclamo por esto.
             outbox.clearFor(movementId)
+            releaseDispatch(movementId)
             return SalidaErpOutcome.Skipped
         }
-        val stillOwed = initialPayloads.toMutableList()
-        // Save the full pending payload list before the first HTTP call so any timeout or crash leaves unsent rows recoverable.
-        outbox.save(SalidaOutbox(movementId, date, SalidaErpPayload.trips(stillOwed)))
 
+        val stillOwed = initialPayloads.toMutableList()
         var sent = 0
         var failed = 0
         var message: String? = null
         var completedNormally = false
 
         try {
+            // Save the full pending payload list before the first HTTP call so any timeout or crash leaves unsent
+            // rows recoverable. Dentro del `try`: si el guardado falla, el reclamo se devuelve en el `finally`.
+            outbox.save(SalidaOutbox(movementId, date, SalidaErpPayload.trips(stillOwed)))
             val snapshot = stillOwed.toList()
             for ((index, payload) in snapshot.withIndex()) {
                 val result = audit.recordWrite(movementId, credentials.wsUrl) {
@@ -269,6 +289,9 @@ open class SalidaRepository @Inject constructor(
         } finally {
             if (!completedNormally) {
                 withContext(NonCancellable) {
+                    // El reclamo se suelta primero: si el resto falla, la baja no puede quedar bloqueada por un viaje
+                    // que ya sabemos que no escribió nada.
+                    if (sent == 0) releaseDispatch(movementId)
                     persistRemainingOutbox(movementId, date, stillOwed)
                     val interruptedStatus =
                         if (sent > 0 || priorPartial) SalidaErpResultRequest.Status.partial
@@ -288,7 +311,31 @@ open class SalidaRepository @Inject constructor(
             sent > 0 || priorPartial -> SalidaErpResultRequest.Status.partial
             else -> SalidaErpResultRequest.Status.failed
         }
+        // Un viaje que no escribió nada no puede quedarse con el reclamo: el siguiente intento tiene que poder
+        // tomarlo enseguida, sin esperar los diez minutos del vencimiento.
+        if (sent == 0) releaseDispatch(movementId)
         return outcome.withVerdictRefusal(recordStatus(movementId, status))
+    }
+
+    /**
+     * Toma el reclamo del reenvío. `false` sólo cuando otra cuenta lo tiene ahora mismo.
+     *
+     * Un error de red o una respuesta que este cliente no entiende dejan pasar el viaje a propósito: el reclamo
+     * evita duplicados, y perderlo no puede convertirse en una baja que el operario no puede reenviar.
+     */
+    private suspend fun claimDispatch(movementId: Int): Boolean = withContext(Dispatchers.IO) {
+        val response = runCatching { api.claimDispatch(movementId) }.getOrNull() ?: return@withContext true
+        if (response.isSuccessful) return@withContext true
+        val inFlight = response.code() == 409 &&
+            salidaErrorCode(runCatching { response.errorBody()?.string() }.getOrNull()) == SALIDA_DISPATCH_IN_FLIGHT
+        !inFlight
+    }
+
+    /** Suelta el reclamo cuando el viaje no escribió nada en la empresa. */
+    private suspend fun releaseDispatch(movementId: Int) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { api.releaseDispatch(movementId) }
+        }
     }
 
     private fun persistRemainingOutbox(
@@ -337,6 +384,10 @@ open class SalidaRepository @Inject constructor(
      */
     open suspend fun history(): List<SalidaHistoryResponseDaysInner> = withContext(Dispatchers.IO) {
         api.history().body()?.days ?: emptyList()
+    }
+
+    open suspend fun erpOnly(date: String): com.trindade.app.contract.models.SalidaErpOnlyResponse? = withContext(Dispatchers.IO) {
+        api.erpOnly(date).body()
     }
 
     /**

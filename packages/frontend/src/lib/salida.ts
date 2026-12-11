@@ -240,6 +240,25 @@ export function buildSalidaTrips(payloads: readonly AeroSaidaPayload[]): SalidaT
   return trips;
 }
 
+export interface SalidaErpOnlySeat {
+  ent_lan: number;
+  product_code: string;
+  product_desc: string;
+  quantity: number;
+  operator_name: string;
+}
+
+export function salidaErpOnlySeats(body: unknown, date: string): SalidaErpOnlySeat[] {
+  if (!body || typeof body !== 'object') return [];
+  const response = body as { date?: unknown; seats?: unknown };
+  if (response.date !== date || !Array.isArray(response.seats)) return [];
+  return response.seats.filter((seat): seat is SalidaErpOnlySeat =>
+    seat !== null && typeof seat === 'object' && Number.isInteger(seat.ent_lan) &&
+    typeof seat.product_code === 'string' && typeof seat.product_desc === 'string' &&
+    typeof seat.quantity === 'number' && Number.isFinite(seat.quantity) && typeof seat.operator_name === 'string',
+  );
+}
+
 // ---- Movement shape the backend serves ----
 
 export type SalidaReconciliationStatus = 'reconciled' | 'partial' | 'pending';
@@ -294,19 +313,19 @@ export interface SalidaMovement {
 }
 
 /** The primary state of a movement card, following the strict order of truth (T3). */
-export type SalidaCardStatus = 'sent' | 'reconciled' | 'partial' | 'pending';
+export type SalidaCardStatus = 'unconfirmed' | 'reconciled' | 'partial' | 'pending';
 
 export function salidaPrimaryStatus(
   movement: Pick<SalidaMovement, 'erp' | 'reconciliation'> | null | undefined,
 ): SalidaCardStatus {
-  if (movement?.erp?.status === 'sent') return 'sent';
   if (movement?.reconciliation?.status === 'reconciled') return 'reconciled';
+  if (movement?.erp?.status === 'sent') return 'unconfirmed';
   if (movement?.erp?.status === 'partial' || movement?.reconciliation?.status === 'partial') return 'partial';
   return 'pending';
 }
 
 export function salidaPrimaryStatusLabelKey(status: SalidaCardStatus): string {
-  if (status === 'sent') return 'salida.erpSent';
+  if (status === 'unconfirmed') return 'salida.erpUnconfirmed';
   if (status === 'reconciled') return 'salida.reconciled';
   if (status === 'partial') return 'salida.erpPartial';
   return 'salida.erpPending';
@@ -335,7 +354,7 @@ export function isSalidaReadOnly(date: string, today: string = saoPauloToday()):
  * botón y la página vuelve a preguntar lo mismo antes de armar el viaje.
  */
 export function salidaOffersResend(
-  movement: Pick<SalidaMovement, 'username' | 'erp'>,
+  movement: Pick<SalidaMovement, 'username' | 'erp' | 'reconciliation'>,
   viewerUsername: string | null | undefined,
   isAdmin: boolean,
   /**
@@ -345,9 +364,15 @@ export function salidaOffersResend(
    */
   hasOwedTrip = false,
 ): boolean {
+  // Un asiento del ERP es un documento y concilia una sola baja: si la empresa ya tiene este movimiento, reenviarlo
+  // le daría una segunda salida de las mismas cajas. La reconciliación manda sobre el veredicto del envío, igual que
+  // en Android (`SalidaViewModel.isPending`), porque el veredicto lo escribe el teléfono y el asiento lo escribe el ERP.
+  const reconciliation = movement.reconciliation?.status ?? null;
+  if (reconciliation === 'reconciled') return false;
   const status = movement.erp?.status ?? null;
   const isPending = status === null || status === 'failed' || hasOwedTrip;
   if (!isPending) return false;
+  if (reconciliation === 'partial' && !hasOwedTrip) return false;
   if (isAdmin) return true;
   const cleanViewer = String(viewerUsername ?? '').trim().toLowerCase();
   const cleanOwner = String(movement.username ?? '').trim().toLowerCase();
