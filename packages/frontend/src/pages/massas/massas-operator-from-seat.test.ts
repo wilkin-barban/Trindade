@@ -62,12 +62,12 @@ describe('operator creation from ERP seat (S16-S19)', () => {
   });
 
   it('gives every action a full-width, thumb-sized target on mobile and keeps it natural on desktop', () => {
-    for (const testId of ['massas-import-', 'massas-create-operator-', 'massas-unified-send', 'massas-ack-']) {
+    for (const testId of ['massas-import-', 'massas-create-operator-', 'massas-unified-verify', 'massas-unified-send', 'massas-ack-']) {
       assert.ok(table.includes(testId), `${testId} must still be rendered`);
     }
     const responsiveControl = 'min-h-[44px] w-full items-center justify-center gap-1.5';
     const count = table.split(responsiveControl).length - 1;
-    assert.equal(count, 4, 'every row action keeps its 44 px floor and goes full width on mobile');
+    assert.equal(count, 5, 'every row action keeps its 44 px floor and goes full width on mobile');
     assert.ok(table.includes('sm:w-auto sm:justify-start'));
   });
 
