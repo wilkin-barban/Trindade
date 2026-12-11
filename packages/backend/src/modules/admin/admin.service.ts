@@ -343,11 +343,32 @@ export function listDrivers(db: Database.Database): DriverRow[] {
     .all() as DriverRow[];
 }
 
+/**
+ * Un motorista de la casa no lleva teléfono: no lo necesita, y el formulario de las dos apps no lo deja escribir.
+ *
+ * El error es propio para que la ruta pueda contestar 400 con un código y no con una frase que el cliente tenga que
+ * adivinar.
+ */
+export class DriverPhoneNotAllowedError extends Error {
+  readonly code = 'ADMIN_DRIVER_PHONE_NOT_ALLOWED';
+
+  constructor() {
+    super('Um motorista da casa não tem celular: deixe o campo vazio.');
+  }
+}
+
+/** Un teléfono con algo además de espacios es un teléfono que alguien quiso guardar. */
+function hasPhone(phone: string | null | undefined): boolean {
+  return typeof phone === 'string' && phone.trim() !== '';
+}
+
 export function createDriver(
   db: Database.Database,
   data: CreateDriverBody,
   createdByUserId: number | null = null
 ): DriverRow {
+  const driverType = data.driver_type ?? 'fletero';
+  if (driverType === 'casa' && hasPhone(data.phone)) throw new DriverPhoneNotAllowedError();
   const result = db
     .prepare(
       `INSERT INTO drivers (name, license_plate, phone, driver_type, created_by_user_id)
@@ -356,8 +377,9 @@ export function createDriver(
     .run(
       data.name,
       data.license_plate ?? null,
-      data.phone ?? null,
-      data.driver_type ?? 'fletero',
+      // La casa nunca guarda un teléfono: si ya había uno guardado, este guardado lo deja en null.
+      driverType === 'casa' ? null : data.phone ?? null,
+      driverType,
       createdByUserId
     );
 
@@ -387,9 +409,17 @@ export function updateDriver(
     updates.push('license_plate = ?');
     params.push(data.license_plate);
   }
+  // El tipo que queda después de este guardado decide si el teléfono tiene sentido.
+  const driverType = data.driver_type ?? existing.driver_type;
+  if (driverType === 'casa' && hasPhone(data.phone)) throw new DriverPhoneNotAllowedError();
+
   // `null` is a value here and `undefined` is not: an operator who clears the field is removing the
-  // number, and one who never touched it must leave whatever is stored alone.
-  if (data.phone !== undefined) {
+  // number, and one who never touched it must leave whatever is stored alone. Un motorista de la casa sí se vacía
+  // siempre: el que ya tenía un número guardado lo pierde en el primer guardado, que es lo acordado.
+  if (driverType === 'casa') {
+    updates.push('phone = ?');
+    params.push(null);
+  } else if (data.phone !== undefined) {
     updates.push('phone = ?');
     params.push(data.phone);
   }

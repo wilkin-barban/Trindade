@@ -85,6 +85,30 @@ class DriversViewModelTest {
         assertEquals(0, adminApi.creates)
     }
 
+    @Test fun `house driver clears phone when saved`() {
+        val api = DriverApi(rows = listOf(driver(8, 42, phone = "+55 11999999999")))
+        val model = viewModel(api, role = "Administrador")
+        model.load()
+        model.edit(model.state.value.drivers.single())
+        model.onDriverTypeChange("casa")
+        assertFalse(model.state.value.phoneEnabled)
+        assertEquals("", model.state.value.displayedPhone)
+        model.save()
+        assertTrue("House phone must be removed", api.lastUpdateBody?.get("phone") is JsonNull)
+    }
+
+    @Test fun `freelance driver keeps typed phone enabled and saves it`() {
+        val api = DriverApi()
+        val model = viewModel(api, role = "Administrador")
+        model.load()
+        model.onNameChange("Driver")
+        model.onPhoneChange("+55 11999999999")
+        assertTrue(model.state.value.phoneEnabled)
+        assertEquals("+55 11999999999", model.state.value.displayedPhone)
+        model.save()
+        assertEquals("+55 11999999999", api.lastCreate?.phone)
+    }
+
     @Test fun `administrator may create casa edit fields and toggle active`() {
         val api = DriverApi()
         val model = viewModel(api, role = "Administrador")

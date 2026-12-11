@@ -165,7 +165,7 @@ function InlineForm({
   savingLabel,
   children,
 }: {
-  fields: { label: string; name: string; type?: string; value: string; onChange: (v: string) => void; required?: boolean }[];
+  fields: { label: string; name: string; type?: string; value: string; onChange: (v: string) => void; required?: boolean; disabled?: boolean }[];
   onSubmit: (e: FormEvent) => void;
   onCancel: () => void;
   title: string;
@@ -187,6 +187,7 @@ function InlineForm({
               value={f.value}
               onChange={(e) => f.onChange(e.target.value)}
               required={f.required !== false}
+              disabled={f.disabled}
             />
           </div>
         ))}
@@ -697,13 +698,13 @@ export function AdminDashboard() {
           name: trimmedName,
           // An emptied field on an edit removes the number, which is why it is null here and undefined on
           // a create: the endpoint treats null as "remove it" and an omitted key as "leave it alone".
-          phone: cleanPhone(driverPhone) || null,
+          phone: !isWorker && driverType === 'casa' ? null : cleanPhone(driverPhone) || null,
           driver_type: isWorker ? 'fletero' : driverType,
         });
       } else {
         await api.post('/admin/drivers', {
           name: trimmedName,
-          phone: cleanPhone(driverPhone) || undefined,
+          phone: !isWorker && driverType === 'casa' ? null : cleanPhone(driverPhone) || undefined,
           driver_type: isWorker ? 'fletero' : driverType,
         });
       }
@@ -1068,7 +1069,8 @@ export function AdminDashboard() {
             {
               label: t('admin.form.phone'),
               name: 'phone',
-              value: driverPhone,
+              value: driverType === 'casa' ? '' : driverPhone,
+              disabled: driverType === 'casa',
               onChange: (value: string) => setDriverPhone(filterPhoneInput(value)),
               // The number is optional, and this form makes every field required unless told otherwise:
               // without this, the browser would refuse to save a driver whose number nobody has yet.

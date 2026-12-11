@@ -675,6 +675,67 @@ describe('Admin Routes', () => {
     );
   });
 
+  it('POST /admin/drivers refuses a phone for a house driver', async () => {
+    // Un motorista de la casa no necesita celular: el formulario lo deja vacío y el servidor no acepta uno.
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/admin/drivers',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'Casa Com Telefone', driver_type: 'casa', phone: '5511955554444' },
+    });
+
+    assert.strictEqual(refused.statusCode, 400, refused.body);
+    assert.strictEqual(JSON.parse(refused.body).code, 'ADMIN_DRIVER_PHONE_NOT_ALLOWED');
+    const stored = db.prepare("SELECT id FROM drivers WHERE name = 'Casa Com Telefone'").get();
+    assert.strictEqual(stored, undefined, 'a refused create must not have written the row');
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/api/admin/drivers',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'Casa Sem Telefone', driver_type: 'casa' },
+    });
+    assert.strictEqual(accepted.statusCode, 201, accepted.body);
+    assert.strictEqual(JSON.parse(accepted.body).driver.phone, null);
+  });
+
+  it('PATCH /admin/drivers/:id clears the stored phone when the driver becomes a house driver', async () => {
+    const created = JSON.parse(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/admin/drivers',
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: { name: 'Fletero Que Pasa a Casa', phone: '5511933332222' },
+        })
+      ).body,
+    ).driver;
+    assert.strictEqual(created.phone, '5511933332222');
+
+    const moved = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/drivers/${created.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { driver_type: 'casa' },
+    });
+    assert.strictEqual(moved.statusCode, 200, moved.body);
+    assert.strictEqual(
+      JSON.parse(moved.body).driver.phone,
+      null,
+      'the stored number goes away when the driver stops being a fletero',
+    );
+
+    // Y ya como casa, un teléfono en el cuerpo se rechaza en vez de guardarse.
+    const refused = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/drivers/${created.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { phone: '5511900001111' },
+    });
+    assert.strictEqual(refused.statusCode, 400, refused.body);
+    assert.strictEqual(JSON.parse(refused.body).code, 'ADMIN_DRIVER_PHONE_NOT_ALLOWED');
+  });
+
   it('PATCH /admin/drivers/:id sets a phone and clears it again with null', async () => {
     const created = JSON.parse(
       (

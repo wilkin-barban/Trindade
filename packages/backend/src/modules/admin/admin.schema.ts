@@ -58,9 +58,10 @@ export const CreateDriverSchema = z.object({
   name: z.string().min(1, 'Driver name is required'),
   license_plate: z.string().optional(),
   // The number the one-on-one WhatsApp dispatch opens a chat with. Optional because a driver list is
-  // mostly company drivers and fleteros whose number nobody has yet, and nullable on the update so an
-  // operator can take a number back off a driver rather than only replace it.
-  phone: z.string().optional(),
+  // mostly company drivers and fleteros whose number nobody has yet. Nullable here as well as on the update:
+  // the two apps send `null` for a house driver, which never carries a phone, and a create that refused the
+  // shape the forms produce would be a form nobody can submit.
+  phone: z.string().nullable().optional(),
   driver_type: z.enum(['casa', 'fletero']).optional().default('fletero'),
 });
 

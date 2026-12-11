@@ -5072,7 +5072,10 @@
             "type": "string"
           },
           "phone": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "driver_type": {
             "type": "string",

@@ -185,14 +185,14 @@ fun DriversScreen(
             )
             // The number is optional, formatted with Brazilian phone mask.
             OutlinedTextField(
-                value = state.phone,
+                value = state.displayedPhone,
                 onValueChange = { onPhoneChange(filterPhoneDigits(it)) },
                 visualTransformation = BrazilianPhoneVisualTransformation(),
                 label = { Text(stringResource(R.string.drivers_phone)) },
                 placeholder = { Text(stringResource(R.string.whatsapp_phone_placeholder)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
-                enabled = !state.saving,
+                enabled = state.phoneEnabled,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (state.isAdmin) {

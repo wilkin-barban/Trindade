@@ -13,6 +13,7 @@ import {
   UpdateTimeSlotsSchema,
   CreateUserSchema,
   UpdateUserSchema,
+  type DriverRow,
 } from './admin.schema.js';
 import * as service from './admin.service.js';
 
@@ -291,11 +292,19 @@ export async function adminRoutes(fastify: FastifyInstance) {
       if (isWorker(request) && parse.data.driver_type !== 'fletero') {
         return reply.status(403).send({ error: 'Insufficient permissions' });
       }
-      const driver = service.createDriver(
-        fastify.db,
-        parse.data,
-        isWorker(request) ? request.user!.sub : null
-      );
+      let driver: DriverRow;
+      try {
+        driver = service.createDriver(
+          fastify.db,
+          parse.data,
+          isWorker(request) ? request.user!.sub : null
+        );
+      } catch (error) {
+        if (error instanceof service.DriverPhoneNotAllowedError) {
+          return reply.status(400).send({ error: error.message, code: error.code });
+        }
+        throw error;
+      }
       // Audit: driver created
       auditLog(fastify.db, {
         userId: request.user!.sub,
@@ -327,7 +336,15 @@ export async function adminRoutes(fastify: FastifyInstance) {
         });
       }
 
-      const driver = service.updateDriver(fastify.db, driverId, parse.data);
+      let driver: DriverRow | null;
+      try {
+        driver = service.updateDriver(fastify.db, driverId, parse.data);
+      } catch (error) {
+        if (error instanceof service.DriverPhoneNotAllowedError) {
+          return reply.status(400).send({ error: error.message, code: error.code });
+        }
+        throw error;
+      }
       if (!driver) {
         return reply.status(404).send({ error: 'Driver not found' });
       }

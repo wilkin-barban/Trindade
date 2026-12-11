@@ -39,6 +39,8 @@ class DriversViewModel @Inject constructor(
         val refusedStatus: Int? = null,
         val outcome: AdminOutcome? = null,
     ) {
+        val phoneEnabled: Boolean get() = !saving && driverType != CASA
+        val displayedPhone: String get() = if (driverType == CASA) "" else phone
         val isAdmin: Boolean get() = role == ADMIN
         fun canEdit(driver: AdminDriverResponseDriver): Boolean = isAdmin ||
             (role == WORKER && driver.driverType == AdminDriverResponseDriver.DriverType.fletero &&
@@ -106,11 +108,8 @@ class DriversViewModel @Inject constructor(
         // An emptied field on an edit is the operator asking for the number to go, and the repository
         // turns that empty value into the explicit null the endpoint reads as removal. On a create,
         // empty is simply a number nobody has yet, so the key stays out of the body.
-        val phone = if (current.editingId != null) {
-            cleanPhone(current.phone)
-        } else {
-            cleanPhone(current.phone).ifEmpty { null }
-        }
+        val cleanedPhone = if (type == CASA) "" else cleanPhone(current.phone)
+        val phone = if (current.editingId != null) cleanedPhone else cleanedPhone.ifEmpty { null }
         val isCreate = current.editingId == null
         val successMessage = if (isCreate) CREATED else UPDATED
 
