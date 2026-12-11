@@ -52,8 +52,7 @@ class SalidaViewModelBatchTest {
         override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = Response.success(null)
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
         override suspend fun history(): Response<SalidaHistoryResponse> = Response.success(null)
-        override suspend fun erpOnly(date: String): Response<com.trindade.app.contract.models.SalidaErpOnlyResponse> = Response.success(null)
-    override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
         Response.success(com.trindade.app.contract.models.SalidaDispatchClaim(movementId = id, claimedAt = "2026-12-10T12:00:00Z", expiresAt = "2026-12-10T12:10:00Z"))
 
     override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =

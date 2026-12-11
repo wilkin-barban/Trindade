@@ -120,7 +120,6 @@ import {
   SalidaErpSchema,
   SalidaHistoryResponseSchema,
   SalidaListResponseSchema,
-  SalidaErpOnlyResponseSchema,
   SalidaDispatchClaimSchema,
   SalidaDispatchReleaseSchema,
   SalidaPhotoResponseSchema,
@@ -506,7 +505,6 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'SalidaErpResultRequest', SalidaErpResultBodySchema);
   registerComponent(registry, 'SalidaErpResultResponse', SalidaErpResultResponseSchema);
   registerComponent(registry, 'SalidaListResponse', SalidaListResponseSchema);
-  registerComponent(registry, 'SalidaErpOnlyResponse', SalidaErpOnlyResponseSchema);
   registerComponent(registry, 'SalidaDispatchClaim', SalidaDispatchClaimSchema);
   registerComponent(registry, 'SalidaDispatchRelease', SalidaDispatchReleaseSchema);
   registerComponent(registry, 'SalidaHistoryResponse', SalidaHistoryResponseSchema);
@@ -1770,21 +1768,6 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     },
     responses: {
       200: jsonResponse('The day and its movements', SalidaListResponseSchema),
-      400: errorResponse('The date is not `YYYY-MM-DD` (`SALIDA_INVALID_DATE_FORMAT`)'),
-      401: UNAUTHORIZED,
-      403: SALIDA_FORBIDDEN,
-    },
-  });
-
-  registry.registerPath({
-    method: 'get',
-    path: '/api/salida/erp-only',
-    summary: 'Read unclaimed ERP exits of one plant day',
-    description: `${SALIDA_AUTH_ONLY} Answers exit seats not consumed by a baixa, in seat order. Without a date it answers the plant's current day.`,
-    tags: ['salida'],
-    request: { query: z.object({ date: z.string().optional() }) },
-    responses: {
-      200: jsonResponse('The day and its unclaimed ERP exits', SalidaErpOnlyResponseSchema),
       400: errorResponse('The date is not `YYYY-MM-DD` (`SALIDA_INVALID_DATE_FORMAT`)'),
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,

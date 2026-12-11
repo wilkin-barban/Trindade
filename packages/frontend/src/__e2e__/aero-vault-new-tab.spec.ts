@@ -18,20 +18,8 @@ const IPHONE_UA =
 
 test.use({ viewport: { width: 390, height: 844 }, userAgent: IPHONE_UA });
 
-function today(): string {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const parts = formatter.formatToParts(new Date());
-  const pick = (type: string) => parts.find((part) => part.type === type)?.value;
-  return `${pick('year')}-${pick('month')}-${pick('day')}`;
-}
-
 test.describe('the ERP vault across tabs', () => {
-  test('a second tab launches and reads without ever asking for the password again', async ({ page, context }) => {
+  test('a second tab does not expose the password or a history sync button', async ({ page, context }) => {
     await loginAsAeroOwner(page);
 
     // One save, in the admin panel, with the password typed exactly once.
@@ -52,51 +40,7 @@ test.describe('the ERP vault across tabs', () => {
     const second = await context.newPage();
     await second.goto('/massas-history');
 
-    const sync = second.locator('[data-testid="massas-sync-erp"]');
-    await expect(sync).toBeEnabled();
-    await expect(second.getByText(/no está guardada en el servidor|não está guardada no servidor/)).toHaveCount(0);
-
-    // It asks the server for a ticket. A request that carried an `Authorization` would mean the page still holds
-    // the secret, so its absence is the assertion, not a detail.
-    const ticketResponse = second.waitForResponse(
-      (response) => response.url().includes('/bridge-tickets') && response.request().method() === 'POST',
-    );
-    await sync.click().catch(() => undefined);
-    const issued = await ticketResponse;
-    expect(issued.status()).toBe(201);
-    // The app's own session token is expected; what must never appear is the ERP credential.
-    const authorization = issued.request().headers()['authorization'] ?? '';
-    expect(authorization.startsWith('Bearer ')).toBe(true);
-    expect(authorization).not.toContain('Basic ');
-    const ticketBody = issued.request().postDataJSON() as { action?: string };
-    expect(ticketBody.action).toBe('movimentos');
-    expect(JSON.stringify(ticketBody)).not.toContain(PASSWORD);
-
-    // The callback the shortcut would return, received in that same second tab, still reaches the mirror: the
-    // read needs the ticket the server already spent, never the password.
-    const date = today();
-    const answer = JSON.stringify({
-      success: true,
-      data: [
-        {
-          ENT_LAN: 88123,
-          PRO_COD: '001192',
-          PRO_DES: 'MASSA QUADRADA',
-          PRO_QTD: 90,
-          ENT_DTA: date,
-          ENT_USU: 'WILKIN',
-          ENTSAI: 'E',
-        },
-      ],
-    });
-
-    const mirrored = second.waitForResponse(
-      (response) =>
-        response.url().endsWith('/api/integration/aero/movements') && response.request().method() === 'POST',
-    );
-    await second.goto(`/massas-history?aero_action=movimentos&aero_data=${encodeURIComponent(answer)}`);
-    expect((await mirrored).status()).toBe(201);
-
+    await expect(second.locator('[data-testid="massas-sync-erp"]')).toHaveCount(0);
     await expect(second.getByText(/no está guardada en el servidor|não está guardada no servidor/)).toHaveCount(0);
     const stillNoSecret = await second.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(stillNoSecret).not.toContain(PASSWORD);

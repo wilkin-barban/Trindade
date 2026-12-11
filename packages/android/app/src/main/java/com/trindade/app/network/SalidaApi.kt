@@ -46,9 +46,6 @@ interface SalidaApi {
     @GET("api/salida")
     suspend fun day(@Query("date") date: String): Response<SalidaListResponse>
 
-    @GET("api/salida/erp-only")
-    suspend fun erpOnly(@Query("date") date: String): Response<com.trindade.app.contract.models.SalidaErpOnlyResponse>
-
     /** Los días con sus movimientos, del más nuevo al más viejo. */
     @GET("api/salida/history")
     suspend fun history(): Response<SalidaHistoryResponse>

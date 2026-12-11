@@ -266,18 +266,6 @@ export function listSalidaMovements(
   return readMovementsOfDate(db, input.date, input.publicBaseUrl);
 }
 
-/** Exit seats not consumed by any movement of the day, in mirror order. */
-export function listSalidaErpOnlySeats(db: Database.Database, input: { date: string }) {
-  const seats = seatsForDate(db, input.date);
-  const consumedSeats = new Set<number>();
-  readMovementsOfDate(db, input.date, undefined, seats, consumedSeats);
-  return seats
-    .filter((seat, index) => seat.movement_type === 'S' && seat.entry_date.slice(0, 10) === input.date && !consumedSeats.has(index))
-    .map(({ ent_lan, product_code, product_desc, quantity, operator_name }) => ({
-      ent_lan, product_code, product_desc, quantity, operator_name,
-    }));
-}
-
 /** One movement by id, or `null` when it does not exist. */
 export function readSalidaMovement(
   db: Database.Database,

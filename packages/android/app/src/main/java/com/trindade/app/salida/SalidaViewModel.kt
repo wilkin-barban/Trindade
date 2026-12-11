@@ -36,7 +36,6 @@ data class SalidaUiState(
     val day: List<SalidaCreateResponseMovement> = emptyList(),
     /** Los días del histórico, del más nuevo al más viejo, como los manda el servidor. */
     val history: List<SalidaHistoryResponseDaysInner> = emptyList(),
-    val erpOnly: com.trindade.app.contract.models.SalidaErpOnlyResponse? = null,
     /** La fecha elegida en el histórico; null es «hoy», que es donde la pantalla abre. */
     val historyDate: String? = null,
     /** Si el histórico muestra todas las fechas en vez de hoy más las cinco anteriores. */
@@ -49,8 +48,6 @@ data class SalidaUiState(
      * locales, con el operario y su marca de `erpOnly`. Se lee del servidor; esta pantalla no lanza nada.
      */
     val salidaDay: com.trindade.app.contract.models.SalidaReportDayView? = null,
-    /** Una sincronización del espejo en vuelo, para que el botón no se apriete dos veces. */
-    val erpSyncing: Boolean = false,
     /** Lo que dijo el ERP o la falta de credenciales, para leerlo debajo del botón. */
     val erpError: com.trindade.app.ui.UiText? = null,
     /** La hora de la última lectura del espejo para el día elegido, como la muestra el archivo de Masas. */
@@ -104,7 +101,6 @@ class SalidaViewModel @Inject constructor(
     private val photoFiles: com.trindade.app.reports.ReportPhotoFiles? = null,
 ) : ViewModel() {
 
-    private var erpOnlyRequest = 0
     private val _state = MutableStateFlow(SalidaUiState(date = saoPauloDate()))
     val state: StateFlow<SalidaUiState> = _state.asStateFlow()
 
@@ -362,16 +358,6 @@ class SalidaViewModel @Inject constructor(
     private suspend fun refreshHistory() {
         val days = runCatching { repository.history() }.getOrDefault(_state.value.history)
         _state.value = _state.value.copy(history = days)
-        refreshErpOnly(_state.value.historyDate ?: _state.value.date)
-    }
-
-    private suspend fun refreshErpOnly(date: String) {
-        if (date.isBlank()) return
-        val request = ++erpOnlyRequest
-        val response = runCatching { repository.erpOnly(date) }.getOrNull()
-        if (request == erpOnlyRequest && date == (_state.value.historyDate ?: _state.value.date)) {
-            _state.value = _state.value.copy(erpOnly = response)
-        }
     }
 
     /**
@@ -416,103 +402,6 @@ class SalidaViewModel @Inject constructor(
                 },
                 lastSyncedAt = aeroSettingsStore?.syncedAt(date) ?: _state.value.lastSyncedAt,
             )
-        }
-    }
-
-    /**
-     * Trae del ERP los movimientos de salida del día, incluidos los que lanzaron otros usuarios.
-     *
-     * Es el mismo viaje del Relatório: `syncDay(..., includeExits = true)` lee los dos lados del día y deja el
-     * espejo listo; después se relee el bloque del servidor. No escribe nada en Trindade -- sólo el espejo y la
-     * marca de última sincronización, como la lectura del Relatório.
-     */
-    fun syncSalidaDay(viewerUsername: String = "", viewerIsAdmin: Boolean = false) {
-        if (_state.value.erpSyncing) {
-            // Una pulsación que no hace nada es indistinguible de una aplicación colgada: la ventana dice qué pasa.
-            _state.value = _state.value.copy(
-                notice = SalidaNotice(
-                    "Ya hay una sincronización con el ERP en curso.",
-                    isError = false,
-                    localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_sync_in_progress),
-                ),
-            )
-            return
-        }
-        val dispatcher = aeroDispatcher
-        val store = aeroSettingsStore
-        val reports = reportsRepository
-        val date = _state.value.historyDate ?: _state.value.date
-        if (dispatcher == null || store == null || reports == null) {
-            _state.value = _state.value.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_erp_not_configured))
-            return
-        }
-        viewModelScope.launch {
-            val settings = store.load()
-            if (!settings.ready) {
-                _state.value = _state.value.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_erp_not_configured))
-                return@launch
-            }
-            _state.value = _state.value.copy(erpSyncing = true, erpError = null)
-            when (val outcome = dispatcher.syncDay(settings, date, includeExits = true)) {
-                is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
-                    refreshErpOnly(date)
-                    store.markSynced(date, com.trindade.app.massas.MassasLaunchViewModel.nowLabel())
-                    val day = runCatching { reports.salidaDay(date) }.getOrNull()
-                    _state.value = _state.value.copy(
-                        erpSyncing = false,
-                        lastSyncedAt = store.syncedAt(date),
-                        salidaDay = day ?: _state.value.salidaDay,
-                        erpError = if (day == null) {
-                            com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_salida_read_error)
-                        } else {
-                            null
-                        },
-                    )
-                    // Leer el espejo no manda nada. Lo pendiente de este día sale en el mismo gesto, y sólo lo que
-                    // esta cuenta puede enviar: el operario lo suyo, el Administrador lo de todos. Antes el botón
-                    // decía «Sincronizar» y dejaba las bajas en «Pendente» sin avisar.
-                    val pending = runCatching { repository.day(date) }.getOrDefault(_state.value.day).filter { movement ->
-                        salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement))
-                    }
-                    if (pending.isNotEmpty()) {
-                        // Se guarda el veredicto de cada reenvío, y si alguno fue de otro día eso es lo que se lee:
-                        // un «Sincronizado» encima de un veredicto que no se guardó diría lo contrario.
-                        var sent = 0
-                        var refusedOutsideToday = false
-                        for (movement in pending) {
-                            val outcome = resendNow(movement)
-                            if (outcome.countsAsSent()) sent += 1
-                            if (outcome?.verdictRefusal != null) refusedOutsideToday = true
-                        }
-                        _state.value = _state.value.copy(
-                            notice = if (refusedOutsideToday) {
-                                salidaOutsideTodayNotice()
-                            } else {
-                                SalidaNotice(
-                                    if (sent == pending.size) {
-                                        "Sincronizado: ${pending.size} baja(s) enviada(s) al ERP."
-                                    } else {
-                                        "Sincronizado: $sent de ${pending.size} baja(s) enviada(s); el resto sigue pendiente."
-                                    },
-                                    isError = sent != pending.size,
-                                )
-                            },
-                        )
-                    } else {
-                        // El espejo se leyó y no había nada que mandar: antes esta rama no decía nada y el operario
-                        // no sabía si el botón había hecho algo.
-                        _state.value = _state.value.copy(
-                            notice = SalidaNotice(
-                                "Espejo del día al día: no hay bajas pendientes de envío.",
-                                isError = false,
-                                localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_sync_up_to_date),
-                            ),
-                        )
-                    }
-                }
-                is com.trindade.app.aero.AeroSyncOutcome.Failed ->
-                    _state.value = _state.value.copy(erpSyncing = false, erpError = outcome.failure.describe())
-            }
         }
     }
 

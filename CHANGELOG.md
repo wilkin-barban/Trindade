@@ -35,6 +35,16 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fuera el botón Sincronizar de los históricos y la sección Só ERP de Salida
+
+- **Los históricos de Masas y de Salida ya no ofrecen "Sincronizar com ERP" ni la hora de la última lectura.** El
+  botón confundía: cuando un lanzamiento no llegaba al ERP, lo que hay que reenviar sale con el **"Enviar ao ERP"** de
+  esa misma fila, y el espejo se sigue leyendo al abrir el día.
+- **El histórico de Salida deja de listar los asientos "Só ERP"**: esa pantalla muestra lo que lanzaron los operarios.
+  Con la sección se retiró su endpoint (`GET /api/salida/erp-only`), sus esquemas y los modelos del cliente Android.
+- Se conservan la tarjeta resumen del ERP, la lectura del espejo y el reenvío por fila.
+
+
 ### Pendiente para el próximo build de Android: volver al lanzamiento desde el histórico
 
 - **Histórico de Masas: botón «Ir para o Lançamento» / «Ir al Lanzamiento»**, visible bajo la cabecera y de 48 dp.

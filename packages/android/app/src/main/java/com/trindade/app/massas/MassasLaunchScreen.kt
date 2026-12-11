@@ -202,9 +202,6 @@ internal fun massasHistoryShowsDayBody(origin: MassasOrigin, readOnly: Boolean):
  * día está abierto. Preguntar sólo por el origen dejaba el botón a la vista en una fecha pasada, que es un día que
  * el servidor va a rechazar.
  */
-internal fun offersErpSync(origin: MassasOrigin, readOnly: Boolean): Boolean =
-    origin == MassasOrigin.HISTORY && !readOnly
-
 @Composable
 fun MassasLaunchScreen(
     viewModel: MassasLaunchViewModel,
@@ -377,7 +374,7 @@ fun MassasLaunchScreen(
                 isSyncing = state.isSyncingAero,
                 // El sync del espejo es del histórico y sólo de un día abierto: el lanzamiento lanza y el día se
                 // consulta donde se lee, pero un día pasado no se sincroniza.
-                onSync = if (offersErpSync(origin, state.isReadOnly)) viewModel::syncAeroDay else null,
+                onSync = null,
                 readOnly = state.isReadOnly,
             )
         }

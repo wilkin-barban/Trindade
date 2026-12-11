@@ -298,19 +298,6 @@ describe('SalidaHistoryPage', () => {
     expect(JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!)).toMatchObject({ attemptId: 'newer' });
   });
 
-  it('arms a dated, correlated movements attempt before opening the bridge', async () => {
-    vault.mockResolvedValue({ configured: true, wsUrl: 'http://192.168.25.250:1453/api', username: 'OPERADOR', hasPassword: true });
-    ticket.mockResolvedValue({ ticket: 'fixture-ticket', ticketUrl: 'https://app.example/ticket' });
-    await renderReady();
-    fireEvent.click(screen.getByTestId('salida-history-erp-sync'));
-    await waitFor(() => expect(ticket).toHaveBeenCalled());
-    const attempt = JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!);
-    expect(attempt).toMatchObject({ action: 'movimentos', date: '2026-11-13' });
-    expect(ticket.mock.calls[0][0]).toMatchObject({ action: 'movimentos', callbackPath: expect.stringContaining(`movimentos_attempt=${attempt.attemptId}`) });
-    await waitFor(() => expect(lineOf('requested', 'read_history').attemptId).toBe(attempt.attemptId));
-    expectNoCredential(audit);
-  });
-
   it('does not store movements from another day', async () => {
     saveSalidaMovementsAttempt({ action: 'movimentos', attemptId: 'wrong-day', startedAt: 1_700_000_000_000, date: '2026-11-13' });
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [
@@ -523,10 +510,10 @@ describe('SalidaHistoryPage', () => {
           : {},
     );
 
-    // Hoy: se opera, se comparte y se sincroniza.
+    // Hoy: se opera y se comparte.
     await renderReady('/salida-history?date=2026-11-13');
     expect(screen.getByTestId('salida-history-actions')).toBeInTheDocument();
-    expect(screen.getByTestId('salida-history-erp-sync')).toBeInTheDocument();
+    expect(screen.queryByTestId('salida-history-erp-sync')).not.toBeInTheDocument();
     expect(screen.getByTestId('salida-report-section')).toBeInTheDocument();
     expect(screen.getByTestId('salida-resend-2')).toBeInTheDocument();
 
@@ -834,24 +821,19 @@ const WITH_PHOTO = movement({
 describe('SalidaHistoryPage — ERP-only seats', () => {
   const seat = { ent_lan: 424242, product_code: '001673', product_desc: 'GORDURA DO ERP', quantity: 5, operator_name: 'JAIME' };
 
-  it('shows the selected day seats as read-only ERP documents', async () => {
-    get.mockImplementation(async (url: string) => url === '/salida/history' ? history()
-      : url === '/salida/erp-only?date=2026-11-13' ? { date: '2026-11-13', seats: [seat] } : {});
+  it('does not show a sync action or its timestamp', async () => {
     await renderReady();
-    const section = await screen.findByTestId('salida-erp-only');
-    for (const value of ['JAIME', 'GORDURA DO ERP', '5', '424242']) expect(section).toHaveTextContent(value);
-    expect(within(section).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('salida-history-erp-sync')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('salida-last-sync')).not.toBeInTheDocument();
   });
 
-  it.each([
-    { date: '2026-11-12', seats: [seat] },
-    { date: '2026-11-13', seats: [] },
-  ])('does not render another day or an empty response', async (answer) => {
+  it('does not show or request ERP-only seats', async () => {
     get.mockImplementation(async (url: string) => url === '/salida/history' ? history()
-      : url.startsWith('/salida/erp-only?') ? answer : {});
+      : url.startsWith('/salida/erp-only?') ? { date: '2026-11-13', seats: [seat] } : {});
     await renderReady();
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/salida/erp-only?date=2026-11-13'));
-    expect(screen.queryByTestId('salida-erp-only')).toBeNull();
+    await screen.findByText('BOBINA ROLO');
+    expect(get.mock.calls.some(([url]) => String(url).startsWith('/salida/erp-only'))).toBe(false);
+    expect(screen.queryByTestId('salida-erp-only')).not.toBeInTheDocument();
   });
 });
 
@@ -1198,36 +1180,6 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(screen.getByTestId('salida-preview-message').textContent).toContain('WILKIN:');
   });
 
-  it('the ERP sync button is the amber compact one, in its own row', async () => {
-    get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
-        ? { days: [{ date: '2026-11-13', total_units: 20, movements: [PENDING_BOBINA] }] }
-        : {},
-    );
-
-    await renderReady('/salida-history?date=2026-11-13');
-
-    const sync = screen.getByTestId('salida-history-erp-sync');
-    expect(sync.className).toContain('bg-amber-600');
-    expect(sync.className).toContain('min-h-[44px]');
-    expect(sync.textContent).toContain(i18n.t('massas.syncHeader.action'));
-    // El sync vive en la tarjeta de la fecha y los filtros, y la hora lo acompaña; no hay una segunda instancia.
-    const actions = screen.getByTestId('salida-history-actions');
-    expect(actions.contains(sync)).toBe(true);
-    // La tarjeta es la misma que monta la fecha y los chips.
-    expect(actions.parentElement?.contains(screen.getByTestId('salida-history-date'))).toBe(true);
-    // En 390 px la fila se apila; en desktop, filtros a la izquierda y sync a la derecha.
-    expect(actions.className).toContain('flex-col');
-    expect(actions.className).toContain('sm:flex-row');
-    expect(actions.className).toContain('sm:justify-between');
-    expect(screen.getAllByTestId('salida-history-erp-sync')).toHaveLength(1);
-    expect(screen.getAllByTestId('salida-last-sync')).toHaveLength(1);
-    // El bloque del ERP ya no repite el botón: sólo muestra las salidas del espejo.
-    expect(
-      screen.getByTestId('salida-history-erp').querySelector('[data-testid="salida-history-erp-sync"]'),
-    ).toBeNull();
-  });
-
   it('offers the photo actions on a movement launched by another operator of today', async () => {
     // La evidencia es del turno: la cámara y el borrado no dependen de quién lanzó la baja.
     vi.setSystemTime(new Date('2026-11-13T14:00:00Z'));
@@ -1372,28 +1324,6 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
   });
 
   /**
-   * Un fallo de sync o de red no se dibuja debajo del botón.
-   *
-   * El botón del espejo falla por credenciales, por el Wi-Fi de la planta o porque el ERP rechazó: la frase se lee
-   * en una ventana que el operario cierra, igual que el resto de las respuestas de la app.
-   */
-  it('opens the sync failure in a dialog instead of a note under the button', async () => {
-    get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return history();
-      return {};
-    });
-
-    await renderReady();
-    fireEvent.click(screen.getByTestId('salida-history-erp-sync'));
-
-    const dialog = await screen.findByTestId('salida-history-erp-note');
-    expect(within(dialog).getByText('El ERP no está configurado en este dispositivo.')).toBeTruthy();
-    // La nota ya no vive como un párrafo de la pantalla: el diálogo es su único lugar.
-    expect(screen.queryByText('El ERP no está configurado en este dispositivo.', { selector: 'p.text-xs' })).toBeNull();
-  });
-
-
-  /**
    * El conteo de pendientes ya no vive arriba del día.
    *
    * Cada tarjeta dice su estado y ofrece su reenvío o su exclusión: una cifra suelta en la tarjeta de la fecha se
@@ -1434,80 +1364,6 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(within(actions).getByTestId('salida-resend-2')).toBeInTheDocument();
     // Ningún botón full-width apilado en la ficha.
     expect(within(card).getByTestId('salida-share-2').className).toContain('min-h-[44px]');
-  });
-
-  /**
-   * Un sync que arranca no abre un modal rojo.
-   *
-   * El progreso ("Leyendo las salidas del ERP…") acompaña al botón mientras el pedido viaja; el modal queda para lo
-   * que de verdad falló. Antes, disparar el viaje abría un diálogo de error con la frase de progreso.
-   */
-  it('shows the sync progress beside the button, not as an error dialog', async () => {
-    get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return history();
-      return {};
-    });
-    // El viaje queda en vuelo el tiempo justo para leer el estado de progreso.
-    let release: (value: boolean) => void = () => {};
-    const pending = new Promise<boolean>((resolve) => {
-      release = resolve;
-    });
-    const { triggerAeroMovementsSync } = await import('../../lib/aero-mirror');
-    const spy = vi.spyOn({ triggerAeroMovementsSync }, 'triggerAeroMovementsSync');
-    void spy;
-    vault.mockResolvedValue({
-      configured: true,
-      wsUrl: 'http://192.168.25.250:1453/api',
-      username: 'WILKIN',
-      hasPassword: true,
-      updatedAt: null,
-    });
-    ticket.mockReturnValue(pending);
-
-    await renderReady();
-    fireEvent.click(screen.getByTestId('salida-history-erp-sync'));
-
-    await waitFor(() => expect(screen.getByTestId('salida-history-erp-progress')).toBeTruthy());
-    // No hay modal: ni el de error del sync ni el de la nota.
-    expect(screen.queryByTestId('salida-history-erp-note')).toBeNull();
-    expect(screen.queryByText('Leyendo las salidas del ERP…', { selector: '[role="alertdialog"] *' })).toBeNull();
-
-    release(true);
-    await waitFor(() => expect(screen.queryByTestId('salida-history-erp-progress')).toBeNull());
-    expect(screen.queryByTestId('salida-history-erp-note')).toBeNull();
-  });
-
-  /**
-   * Si el viaje no sale, el modal dice el fallo de acceso, con Cerrar.
-   *
-   * El texto de error es el del ERP inaccesible/configurado mal, no la frase de progreso que antes se colaba.
-   */
-  it('explains a sync that could not start with the access error and closes it', async () => {
-    get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return history();
-      if (url === '/aero/vault/settings') {
-        return { configured: true, wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', hasPassword: true };
-      }
-      return {};
-    });
-    vault.mockResolvedValue({
-      configured: true,
-      wsUrl: 'http://192.168.25.250:1453/api',
-      username: 'WILKIN',
-      hasPassword: true,
-      updatedAt: null,
-    });
-    ticket.mockRejectedValue(new Error('offline'));
-
-    await renderReady();
-    fireEvent.click(screen.getByTestId('salida-history-erp-sync'));
-
-    const dialog = await screen.findByTestId('salida-history-erp-note');
-    expect(within(dialog).getByText('No se pudo consultar el ERP. Revisá el acceso configurado y volvé a intentarlo.')).toBeTruthy();
-    expect(within(dialog).queryByText('Leyendo las salidas del ERP…')).toBeNull();
-    // Cerrar devuelve la pantalla.
-    fireEvent.click(within(dialog).getByText('Cerrar'));
-    await waitFor(() => expect(screen.queryByTestId('salida-history-erp-note')).toBeNull());
   });
 
   /** En la celda de 390 px el botón verde dice «Compartilhar», no una frase que se corta con puntos. */

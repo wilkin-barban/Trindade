@@ -16,7 +16,6 @@ import {
   readSalidaLastMovement,
   readSalidaOutbox,
   salidaDateLine,
-  salidaErpOnlySeats,
   salidaEntLans,
   salidaItemsFromQuantities,
   salidaMovementBlocks,
@@ -103,16 +102,6 @@ function movement(overrides: Partial<SalidaMovement> = {}): SalidaMovement {
     ...overrides,
   };
 }
-
-describe('ERP-only seats for the selected day', () => {
-  it('accepts only a well-shaped response for that day', () => {
-    const seat = { ent_lan: 42, product_code: '001673', product_desc: 'ERP GORDURA', quantity: 5, operator_name: 'JAIME' };
-    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [seat] }, '2026-11-13'), [seat]);
-    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-12', seats: [seat] }, '2026-11-13'), []);
-    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [] }, '2026-11-13'), []);
-    assert.deepEqual(salidaErpOnlySeats({ date: '2026-11-13', seats: [{}] }, '2026-11-13'), []);
-  });
-});
 
 describe('the fixed catalogue', () => {
   const grouped = salidaProductsByBlock(CATALOG);

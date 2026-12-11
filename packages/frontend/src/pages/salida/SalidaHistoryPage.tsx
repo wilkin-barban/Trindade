@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ClipboardX, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ClipboardX } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../../components/ui/button';
@@ -12,9 +12,8 @@ import { SalidaBlockFilter, SalidaMovementCard } from '../../components/salida/S
 import { SalidaWhatsAppShare } from '../../components/salida/SalidaWhatsAppShare';
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
-import { aeroSettingsReady, type AeroSettings } from '../../lib/aero-integration';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
-import { lastSyncLabel, readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
+import { readAeroMovementsSnapshot } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
 import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed } from '../../lib/salida';
 import {
@@ -31,7 +30,7 @@ import {
 } from '../../lib/aero-integration';
 import { readAeroBatchResult } from '../../lib/aero-feedback';
 import { markAeroBridgePending } from '../../lib/aero-watchdog';
-import { aeroAttemptDate, clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt, saveAeroPendingAttempt } from '../../lib/aero-pending-attempt';
+import { aeroAttemptDate, clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt } from '../../lib/aero-pending-attempt';
 import { aeroAttemptHeaders, newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
 import { requestAeroBridgeTicket } from '../../lib/aero-vault';
 import {
@@ -49,9 +48,7 @@ import {
   salidaBatchToDialogOutcome,
   salidaBatchToErpStatus,
   salidaDaySummaryText,
-  salidaErpOnlySeats,
   salidaPhotoFiles,
-  salidaReadRequestedEvent,
   salidaReadResultEvent,
   salidaSummaryText,
   salidaSyncRequestedEvent,
@@ -62,7 +59,6 @@ import {
   writeSalidaOutbox,
   type SalidaBlock,
   type SalidaMovement,
-  type SalidaErpOnlySeat,
   type SalidaOutbox,
 } from '../../lib/salida';
 
@@ -178,106 +174,25 @@ export function SalidaHistoryPage() {
 
   // El sync del espejo es del día de hoy y no escribe en Trindade: lee las salidas que el ERP registró -- las de
   // otros operarios incluidas -- y el bloque del Relatório las muestra. El pasado se queda con el share solo.
-  const [erpSyncing, setErpSyncing] = useState(false);
-  const erpSyncStarting = useRef(false);
   const processingMovements = useRef<string | null>(null);
   const [erpNote, setErpNote] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   const [erpRefetchKey, setErpRefetchKey] = useState(0);
-  const [erpOnly, setErpOnly] = useState<{ date: string; seats: SalidaErpOnlySeat[] } | null>(null);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setErpOnly(null);
-    void api.get<unknown>(`/salida/erp-only?date=${date}`).then((body) => {
-      if (active) setErpOnly({ date, seats: salidaErpOnlySeats(body, date) });
-    }).catch(() => {
-      if (active) setErpOnly(null);
-    });
-    return () => { active = false; };
-  }, [date, erpRefetchKey, historyRefreshKey]);
   // El día que leyó la sección del ERP, para sumarlo al mensaje sin pedirlo dos veces.
   const [erpDay, setErpDay] = useState<SalidaReportDay | null>(null);
-  // La última lectura del espejo de ese día, como la muestra el Histórico de Masas.
-  const [lastSync, setLastSync] = useState<string | null>(null);
   const [erpSnapshotCount, setErpSnapshotCount] = useState<number>(0);
 
   const loadLastSync = useCallback(async (targetDate: string) => {
     try {
       const body = await api.get<unknown>(`/integration/aero/movements?date=${targetDate}`);
       const snapshot = readAeroMovementsSnapshot(body);
-      setLastSync(snapshot?.syncedAt ?? null);
       setErpSnapshotCount(snapshot?.movements.length ?? 0);
     } catch {
-      // Sin lectura no hay hora que mostrar: el botón sigue ofreciendo la sincronización.
-      setLastSync(null);
+      // Sin lectura no hay movimientos para contar.
       setErpSnapshotCount(0);
     }
   }, []);
-
-  const handleSyncErp = useCallback(async () => {
-    if (erpSyncing || erpSyncStarting.current) return;
-    if (!navigator.locks) {
-      setErpNote({ tone: 'error', message: t('salida.erpSyncLockUnavailable') });
-      return;
-    }
-    erpSyncStarting.current = true;
-    setErpSyncing(true);
-    setErpNote(null);
-    const armed = { attempt: null as { action: 'movimentos'; attemptId: string; startedAt: number; date: string } | null };
-    try {
-      const vault = await fetchAeroVaultSettings();
-      if (!vault.configured) {
-        setErpNote({ tone: 'error', message: t('salida.erpSyncUnavailable') });
-        return;
-      }
-      const settings: AeroSettings = {
-        wsUrl: vault.wsUrl ?? '',
-        username: vault.username ?? '',
-        hasPassword: vault.hasPassword,
-        syncEnabled: true,
-        lastSyncAt: null,
-      };
-      if (!aeroSettingsReady(settings)) {
-        setErpNote({ tone: 'error', message: t('salida.erpSyncUnavailable') });
-        return;
-      }
-      // Reserve the shared attempt while holding the same lock used by this page's callback.
-      await navigator.locks.request('trindade:salida-movimentos', async () => {
-        const pending = loadAeroPendingAttempt('movimentos', salidaMovementsStorage);
-        if (pending && (pending.action !== 'movimentos' || Date.now() - pending.startedAt < 10 * 60 * 1000)) {
-          setErpNote({ tone: 'error', message: t('salida.erpCheckError') });
-          return;
-        }
-        if (pending) clearAeroPendingAttempt(salidaMovementsStorage, 'movimentos');
-        const attempt = { action: 'movimentos' as const, ...newAeroAttempt(), date };
-        armed.attempt = attempt;
-        saveAeroPendingAttempt(attempt, salidaMovementsStorage);
-        void postAeroAuditEvent(salidaReadRequestedEvent({ date, attempt }));
-        const fired = await triggerAeroMovementsSync(settings, {
-          date,
-          callbackPath: `${location.pathname}?date=${date}&movimentos_attempt=${encodeURIComponent(attempt.attemptId)}`,
-          includeExits: true,
-        });
-        if (!fired && loadAeroPendingAttempt('movimentos', salidaMovementsStorage)?.attemptId === attempt.attemptId) {
-          clearAeroPendingAttempt(salidaMovementsStorage, 'movimentos');
-          void postAeroAuditEvent(salidaReadResultEvent({ date, attempt, seats: null, error: 'bridge_not_started' }));
-        }
-        if (!fired) setErpNote({ tone: 'error', message: t('salida.erpCheckError') });
-      });
-    } catch {
-      if (armed.attempt && loadAeroPendingAttempt('movimentos', salidaMovementsStorage)?.attemptId === armed.attempt.attemptId) {
-        clearAeroPendingAttempt(salidaMovementsStorage, 'movimentos');
-        void postAeroAuditEvent(salidaReadResultEvent({ date, attempt: armed.attempt, seats: null, error: 'bridge_not_started' }));
-      }
-      setErpNote({ tone: 'error', message: t('salida.erpCheckError') });
-    } finally {
-      erpSyncStarting.current = false;
-      setErpSyncing(false);
-      setErpRefetchKey((key) => key + 1);
-      await loadLastSync(date);
-    }
-  }, [date, erpSyncing, loadLastSync, location.pathname, t]);
 
   const labels = useMemo<Record<SalidaBlock, string>>(
     () => ({
@@ -756,10 +671,7 @@ export function SalidaHistoryPage() {
   // que leer. "Sem saídas para compartilhar" es para el día sin nada, no para el que el ERP sí registró.
   const hasShareableData =
     visibleMovements.length > 0 ||
-    (erpDay?.operators ?? []).some((operator) => operator.products.some((product) => product.units > 0)) ||
-    // Un asiento que el ERP registró a mano también hace que el día tenga algo que leer, aunque Trindade no
-    // tenga ni una baja de ese día.
-    (erpOnly?.date === date && erpOnly.seats.length > 0);
+    (erpDay?.operators ?? []).some((operator) => operator.products.some((product) => product.units > 0));
 
   const previewMessage = useMemo(() => {
     const erpOperators = erpDay?.operators ?? [];
@@ -872,66 +784,18 @@ export function SalidaHistoryPage() {
             estos controles son del día de hoy, que es el que se lanza y se corrige. */}
         {!isReadOnly && (
           <>
-            {/* Filtros y sync en la misma fila de la tarjeta del día: el espejo es parte de la fecha que se
-                está mirando, no un bloque aparte debajo de las tarjetas. En 390 px la fila se apila. */}
+            {/* Los filtros pertenecen a la fecha seleccionada. */}
             <div
               data-testid="salida-history-actions"
               className="flex flex-col gap-2 border-t border-gray-100 pt-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <SalidaBlockFilter value={block} onChange={setBlock} />
-              {/* El mismo botón que el Histórico de Masas: ámbar, compacto y en su fila. */}
-              <div
-                className="flex flex-wrap items-center gap-2"
-                data-testid="salida-history-erp-sync-row"
-              >
-                <button
-                  type="button"
-                  onClick={() => void handleSyncErp()}
-                  disabled={erpSyncing}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
-                  data-testid="salida-history-erp-sync"
-                >
-                  <RefreshCw className={`h-4 w-4 shrink-0 ${erpSyncing ? 'animate-spin' : ''}`} />
-                  {t('massas.syncHeader.action', 'Sincronizar com ERP')}
-                </button>
-                {erpSyncing && (
-                  <span
-                    role="status"
-                    className="text-[11px] text-gray-500"
-                    data-testid="salida-history-erp-progress"
-                  >
-                    {t('salida.erpSyncRequested')}
-                  </span>
-                )}
-                {/* La hora de la última lectura del espejo: dice si lo que se lee es de esta mañana. */}
-                <span className="text-xs text-gray-500" data-testid="salida-last-sync">
-                  {t('massas.syncHeader.lastSync', 'Último sync:')}{' '}
-                  <span className="font-semibold tabular-nums text-gray-700">
-                    {lastSyncLabel(lastSync)}
-                  </span>
-                </span>
-              </div>
             </div>
 
           </>
         )}
 
       </div>
-
-      {erpOnly?.date === date && erpOnly.seats.length > 0 && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-6" data-testid="salida-erp-only">
-          <h2 className="font-semibold text-gray-900">{t('salida.erpOnlyTitle')}</h2>
-          <p className="mt-1 text-sm text-gray-600">{t('salida.erpOnlyReadOnly')}</p>
-          <ul className="mt-3 space-y-2">
-            {erpOnly.seats.map((seat, index) => (
-              <li key={`${seat.ent_lan}-${index}`} className="min-w-0 rounded-lg border border-amber-200 bg-white p-3 text-sm">
-                <p className="break-words font-semibold text-gray-900">{seat.operator_name} · {seat.product_desc}</p>
-                <p className="mt-1 text-gray-600">{t('salida.erpOnlyQuantity', { quantity: seat.quantity })} · {t('salida.erpOnlySeat', { seat: seat.ent_lan })}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {!isReadOnly && !hasShareableData ? (
         <div

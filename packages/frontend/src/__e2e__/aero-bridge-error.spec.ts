@@ -35,8 +35,8 @@ test('a bridge that cannot reach the plant explains itself instead of leaving th
   await close.click();
   await expect(dialog).toHaveCount(0);
 
-  // Nada quedó bloqueado: la sincronización vuelve a estar disponible para reintentar.
-  await expect(page.locator('[data-testid="massas-sync-erp"]')).toBeEnabled();
+  // El histórico ya no ofrece sincronización manual.
+  await expect(page.locator('[data-testid="massas-sync-erp"]')).toHaveCount(0);
 
   await page.reload();
   await expect(page.locator('[data-testid="massa-result-modal"]')).toHaveCount(0);

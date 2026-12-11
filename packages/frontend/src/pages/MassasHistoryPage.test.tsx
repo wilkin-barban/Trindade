@@ -153,10 +153,12 @@ describe('MassasHistoryPage', () => {
     expect(await screen.findByTestId('massas-whatsapp-phone')).toBeInTheDocument();
   });
 
-  it('shows ERP sync button for today and hides it for past days (Item 5)', async () => {
+  it('does not show ERP sync or its timestamp on today or past days', async () => {
     // Today
     const { unmount } = renderPage(`/massas-history?date=${saoPauloToday()}`);
-    expect(await screen.findByTestId('massas-sync-erp')).toBeInTheDocument();
+    await screen.findByTestId('massas-history-date');
+    expect(screen.queryByTestId('massas-sync-erp')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('massas-last-sync')).not.toBeInTheDocument();
     unmount();
 
     // Past day: sin sync y sin cuerpo, sólo el mensaje.

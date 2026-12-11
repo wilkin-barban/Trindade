@@ -142,30 +142,6 @@ describe('salida routes', () => {
     db.close();
   });
 
-  describe('ERP-only exits', () => {
-    it('serves unclaimed seats to all day readers without changing the day response', async () => {
-      const date = '2031-03-01';
-      db.prepare(`INSERT INTO aero_movements
-        (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
-        VALUES (?, 9301, '001673', 'GORDURA', 5, ?, 'MANUAL', 'S', ?)`).run(date, date, new Date().toISOString());
-      const dayBefore = await app.inject({ method: 'GET', url: `/api/salida?date=${date}`, headers: wilkin() });
-      for (const token of [wilkinToken, workerToken, guestToken]) {
-        const response = await app.inject({ method: 'GET', url: `/api/salida/erp-only?date=${date}`, headers: auth(token) });
-        assert.equal(response.statusCode, 200, response.body);
-        assert.deepEqual(JSON.parse(response.body), { date, seats: [
-          { ent_lan: 9301, product_code: '001673', product_desc: 'GORDURA', quantity: 5, operator_name: 'MANUAL' },
-        ] });
-      }
-      const dayAfter = await app.inject({ method: 'GET', url: `/api/salida?date=${date}`, headers: wilkin() });
-      assert.equal(dayAfter.body, dayBefore.body);
-      assert.deepEqual(JSON.parse(dayAfter.body), { date, movements: [] });
-      const anonymous = await app.inject({ method: 'GET', url: `/api/salida/erp-only?date=${date}` });
-      assert.equal(anonymous.statusCode, 401);
-      const invalid = await app.inject({ method: 'GET', url: '/api/salida/erp-only?date=bad', headers: wilkin() });
-      assert.equal(invalid.statusCode, 400);
-    });
-  });
-
   describe('catalog', () => {
     it('serves the fixed 19 products in the S1 order, split 11/3/5', async () => {
       const response = await app.inject({ method: 'GET', url: '/api/salida/catalog', headers: wilkin() });

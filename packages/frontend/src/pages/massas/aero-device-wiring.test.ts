@@ -46,17 +46,12 @@ describe('launch screen honours the device', () => {
   it('shows the banner before the controls it explains', () => {
     const banner = launch.indexOf('<AeroDeviceBanner device={device} />');
     assert.ok(banner > 0);
-    const historyBanner = history.indexOf('<AeroDeviceBanner device={device} />');
-    const syncButton = history.indexOf('data-testid="massas-sync-erp"');
-    assert.ok(historyBanner > 0 && syncButton > historyBanner);
+    assert.ok(history.includes('<AeroDeviceBanner device={device} />'));
   });
 
-  it('disables the dispatch, the sync and the mirror import on a desktop', () => {
+  it('disables dispatch on a desktop and offers no history sync button', () => {
     assert.ok(launch.includes('deviceLimited'));
-    assert.ok(history.includes('data-testid="massas-sync-erp"'));
-    const sync = history.slice(history.indexOf('data-testid="massas-sync-erp"') - 300, history.indexOf('data-testid="massas-sync-erp"'));
-    assert.ok(sync.includes('deviceLimited'), 'the header sync must be disabled');
-    assert.ok(history.includes('disabled={mirror.loading || !aeroSettingsReady(aeroSettings) || deviceLimited}'));
+    assert.ok(!history.includes('data-testid="massas-sync-erp"'));
     assert.ok(history.includes('deviceLimited={deviceLimited}'));
   });
 

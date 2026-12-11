@@ -18,7 +18,7 @@ import {
   type MassasLaunchDayView,
   type MassaIndividualLaunch,
 } from '../lib/massas';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { MassasCollectiveTable } from './massas/MassasCollectiveTable';
 import {
@@ -102,7 +102,6 @@ import {
 import {
   aeroImportPayload,
   aeroMovementsPayload,
-  lastSyncLabel,
   readAeroMovementsSnapshot,
   type AeroMovementSnapshot,
 } from '../lib/aero-mirror';
@@ -1206,28 +1205,6 @@ export function MassasHistoryPage() {
           failed={days.failed}
           failedMessage={t('massas.historyDaysUnavailable')}
         />
-
-        {/* ERP Sync button for today (Item 5), or Read-Only line for past days (Item 7) */}
-        {aeroAllowed && isToday && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100" data-testid="massas-sync-header">
-            <button
-              type="button"
-              onClick={handleSyncFromErp}
-              disabled={mirror.loading || !aeroSettingsReady(aeroSettings) || deviceLimited}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
-              data-testid="massas-sync-erp"
-            >
-              <RefreshCw className={`h-4 w-4 shrink-0 ${mirror.loading ? 'animate-spin' : ''}`} />
-              {t('massas.syncHeader.action', 'Sincronizar com ERP')}
-            </button>
-            <span className="text-xs text-gray-500" data-testid="massas-last-sync">
-              {t('massas.syncHeader.lastSync', 'Último sync')}:{' '}
-              <span className="font-semibold tabular-nums text-gray-700">
-                {lastSyncLabel(mirror.snapshot?.syncedAt ?? null)}
-              </span>
-            </span>
-          </div>
-        )}
 
         {/* El pasado no lleva nota: debajo del selector queda sólo el mensaje que se comparte, como en Android. */}
       </div>

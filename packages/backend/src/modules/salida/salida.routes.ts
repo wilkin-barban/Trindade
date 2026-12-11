@@ -181,17 +181,6 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     return reply.send({ date, movements: service.listSalidaMovements(fastify.db, { date, publicBaseUrl }) });
   });
 
-  /** GET /erp-only?date=YYYY-MM-DD: exits the day did not consume. */
-  fastify.get('/erp-only', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const parsed = dateQuery.safeParse(request.query);
-    const raw = parsed.success ? parsed.data.date : undefined;
-    if (raw !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-      return reply.status(400).send(apiError('Data inválida: use AAAA-MM-DD', SALIDA_ERROR_CODES.INVALID_DATE_FORMAT));
-    }
-    const date = raw ?? getSaoPauloDateString();
-    return reply.send({ date, seats: service.listSalidaErpOnlySeats(fastify.db, { date }) });
-  });
-
   /**
    * GET /history
    *

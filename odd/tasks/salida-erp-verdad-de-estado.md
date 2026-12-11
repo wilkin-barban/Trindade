@@ -34,7 +34,7 @@ S7 — «ya el stock en la empresa se corrigio». Este frente no escribe ni corr
 | T1 | S2 | Un asiento del ERP concilia una sola baja del día: consumo compartido entre movimientos | backend | — hecho |
 | T2 | S2 | La web deja de ofrecer reenvío sobre un movimiento ya conciliado (paridad con Android) | frontend | — hecho |
 | T3 | S3 | «Enviado ao ERP» exige confirmación: un 2xx sin cuerpo o sin `success` no es éxito | android + backend | hecho (web y Android) |
-| T4 | S2 | Asientos del ERP sin baja se publican como `Só ERP` en Salida (web y Android) | backend + contrato + ambas apps | hecho |
+| T4 | S2 | Asientos del ERP sin baja se publican como `Só ERP` en Salida (web y Android) | backend + contrato + ambas apps | revertido el 2026-12-11: el dueño no quiere la sección |
 | T5 | S1, S5 | Reenvío del operario y del administrador sin depender del teléfono; reclamo único por movimiento | backend + ambas apps | hecho |
 | T6 | S6 | Sincronizar siempre contesta: sin salidas mudas en Salida, Masas y Relatório | android | hecho |
 

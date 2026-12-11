@@ -317,15 +317,11 @@ fun SalidaHistoryScreen(
 
         if (salidaHistoryShowsDayBody(selected, today)) {
             item {
-            // Hoy es el día que se consulta y se sincroniza. El pasado se queda con el share solo -- ni sync, ni
-            // bloque del ERP, ni tarjetas --, que es la regla que el dueño pidió dos veces.
+            // Hoy es el día que se consulta. Sin botón de sincronizar: lo que hay que reenviar sale con el
+            // «Enviar ao ERP» de cada fila, y el espejo se lee al abrir el día.
             SalidaErpBlock(
-                isSyncing = state.erpSyncing,
-                // Sincronizar lee el espejo y además manda lo pendiente que esta cuenta puede mandar.
-                onSync = { viewModel.syncSalidaDay(viewerUsername, viewerIsAdmin) },
                 day = state.salidaDay,
                 date = com.trindade.app.massas.brazilianDate(selected),
-                syncedAt = state.lastSyncedAt?.substringAfter(' ')?.take(5),
                 showEmptyText = false,
             )
             }
@@ -349,21 +345,6 @@ fun SalidaHistoryScreen(
             )
             }
         } else {
-
-        val erpOnlySeats = salidaErpOnlySeats(selected, state.erpOnly)
-        if (erpOnlySeats.isNotEmpty()) {
-            item {
-                Card {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.salida_erp_only_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.salida_erp_only_description), style = MaterialTheme.typography.bodyMedium)
-                        erpOnlySeats.forEach { seat ->
-                            Text(stringResource(R.string.salida_erp_only_seat, seat.operatorName, seat.productDesc, seat.quantity.toPlainString(), seat.entLan), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-        }
 
         // El día vacío se dibuja como en la web: su estado -- con la puerta al lanzamiento si es hoy -- y,
         // debajo, el bloque de compartir con la prévia vacía y el envío deshabilitado. Ocultarlo dejaba al
@@ -620,11 +601,9 @@ internal fun SalidaCreateResponseMovement.owns(viewerUsername: String): Boolean 
     viewerUsername.isNotBlank() && username.equals(viewerUsername, ignoreCase = true)
 
 /** El tag con el que un test encuentra la sincronización del espejo en este histórico. */
-const val SALIDA_HISTORY_ERP_SYNC_TAG: String = "salida-history-erp-sync"
+const val SALIDA_HISTORY_ERP_DATE_TAG: String = "salida-history-erp-date"
 
 /** El spinner del botón, para que un test distinga «sincronizando» de «no pasó nada». */
-const val SALIDA_HISTORY_ERP_SYNC_SPINNER_TAG: String = "salida-history-erp-sync-progress"
-
 /**
  * Las salidas del ERP del día, con la acción que las trae. Sólo se dibuja en el día de hoy.
  *
@@ -635,14 +614,10 @@ const val SALIDA_HISTORY_ERP_SYNC_SPINNER_TAG: String = "salida-history-erp-sync
  */
 @Composable
 internal fun SalidaErpBlock(
-    isSyncing: Boolean,
-    onSync: () -> Unit,
     day: com.trindade.app.contract.models.SalidaReportDayView?,
     modifier: Modifier = Modifier,
     /** La fecha del día elegido, como la escribe la planta: la línea «Data de Produção» del header. */
     date: String,
-    /** La hora de la última lectura del espejo, o null cuando nunca se leyó. */
-    syncedAt: String? = null,
     /**
      * Si la tarjeta del ERP explica el día vacío. El histórico lo apaga: su propia tarjeta de estado vacío ya lo
      * dice, con la acción al lado.
@@ -650,17 +625,11 @@ internal fun SalidaErpBlock(
     showEmptyText: Boolean = true,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // El mismo panel del archivo de Masas -- fecha, última lectura y la píldora tonal -- en vez de un botón
-        // ámbar propio: una sola forma de sincronizar el espejo en toda la app. El tag se conserva para esta
-        // pantalla a través del header.
-        MassasDayHeader(
-            date = date,
-            syncedAt = syncedAt,
-            isSyncing = isSyncing,
-            onSync = onSync,
-            readOnly = false,
-            syncTestTag = SALIDA_HISTORY_ERP_SYNC_TAG,
-            syncSpinnerTestTag = SALIDA_HISTORY_ERP_SYNC_SPINNER_TAG,
+        // Sin acción: el bloque dice de qué día es lo que muestra el espejo. Reenviar es cosa de cada fila.
+        Text(
+            text = date,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag(SALIDA_HISTORY_ERP_DATE_TAG),
         )
         SalidaReportCard(
             day = day,

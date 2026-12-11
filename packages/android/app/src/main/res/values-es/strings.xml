@@ -1230,8 +1230,5 @@
     <string name="salida_erp_sending">Enviando al ERP… %1$d s</string>
     <string name="salida_erp_slow">El ERP está demorando. La baja ya está guardada: podés esperar o cancelar.</string>
     <string name="salida_erp_cancel_wait">Cancelar espera</string>
-    <string name="salida_erp_only_title">Solo ERP</string>
-    <string name="salida_erp_only_description">Documentos de la empresa, no lanzamientos de Trindade.</string>
-    <string name="salida_erp_only_seat">%1$s · %2$s · %3$s · N.º %4$d</string>
     <string name="massas_all_products">Todos los productos</string>
 </resources>

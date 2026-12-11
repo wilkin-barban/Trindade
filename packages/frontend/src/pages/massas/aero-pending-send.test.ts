@@ -32,8 +32,9 @@ describe('the pending row sends its own launch', () => {
     assert.match(history, /operatorName: row\.operatorName/);
     assert.match(history, /launchIds: row\.launchIds/);
     assert.match(history, /triggerAeroSync\(queue\)/);
-    // The movements read stays where it belongs: the header's "Sincronizar com ERP".
-    assert.match(history, /onClick=\{handleSyncFromErp\}/);
+    // The automatic movements read remains available without a manual header button.
+    assert.match(history, /void handleSyncFromErp\(\)/);
+    assert.doesNotMatch(history, /data-testid="massas-sync-erp"/);
   });
 
   it('signs each queued entry with its own operator, falling back to the session', () => {

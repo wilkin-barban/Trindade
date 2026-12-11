@@ -157,17 +157,6 @@ export const SalidaListResponseSchema = z
   })
   .strict();
 
-export const SalidaErpOnlyResponseSchema = z.object({
-  date: dateOnly,
-  seats: z.array(z.object({
-    ent_lan: z.number().int(),
-    product_code: z.string(),
-    product_desc: z.string(),
-    quantity: z.number(),
-    operator_name: z.string(),
-  }).strict()),
-}).strict();
-
 /** La respuesta de reclamar el reenvío: hasta cuándo vale el reclamo que se acaba de tomar. */
 export const SalidaDispatchClaimSchema = z
   .object({

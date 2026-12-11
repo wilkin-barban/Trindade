@@ -240,25 +240,6 @@ export function buildSalidaTrips(payloads: readonly AeroSaidaPayload[]): SalidaT
   return trips;
 }
 
-export interface SalidaErpOnlySeat {
-  ent_lan: number;
-  product_code: string;
-  product_desc: string;
-  quantity: number;
-  operator_name: string;
-}
-
-export function salidaErpOnlySeats(body: unknown, date: string): SalidaErpOnlySeat[] {
-  if (!body || typeof body !== 'object') return [];
-  const response = body as { date?: unknown; seats?: unknown };
-  if (response.date !== date || !Array.isArray(response.seats)) return [];
-  return response.seats.filter((seat): seat is SalidaErpOnlySeat =>
-    seat !== null && typeof seat === 'object' && Number.isInteger(seat.ent_lan) &&
-    typeof seat.product_code === 'string' && typeof seat.product_desc === 'string' &&
-    typeof seat.quantity === 'number' && Number.isFinite(seat.quantity) && typeof seat.operator_name === 'string',
-  );
-}
-
 // ---- Movement shape the backend serves ----
 
 export type SalidaReconciliationStatus = 'reconciled' | 'partial' | 'pending';

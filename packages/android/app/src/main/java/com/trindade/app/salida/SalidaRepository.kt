@@ -386,10 +386,6 @@ open class SalidaRepository @Inject constructor(
         api.history().body()?.days ?: emptyList()
     }
 
-    open suspend fun erpOnly(date: String): com.trindade.app.contract.models.SalidaErpOnlyResponse? = withContext(Dispatchers.IO) {
-        api.erpOnly(date).body()
-    }
-
     /**
      * Las fotos del movimiento, o null cuando el servidor no puede contestar.
      *

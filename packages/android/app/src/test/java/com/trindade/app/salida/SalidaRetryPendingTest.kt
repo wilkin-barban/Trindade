@@ -461,7 +461,6 @@ private class RecordingSalidaApi : SalidaApi {
     override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = unused()
     override suspend fun day(date: String): Response<SalidaListResponse> = unused()
     override suspend fun history(): Response<SalidaHistoryResponse> = unused()
-    override suspend fun erpOnly(date: String): Response<com.trindade.app.contract.models.SalidaErpOnlyResponse> = Response.success(null)
     override suspend fun photos(id: Int): Response<PhotosResponse> = unused()
     override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> = unused()
     override suspend fun deleteMovement(movementId: Int): Response<Unit> = unused()
