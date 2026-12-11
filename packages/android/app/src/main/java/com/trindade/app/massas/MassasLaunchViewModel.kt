@@ -143,6 +143,8 @@ class MassasLaunchViewModel @Inject constructor(
         val queuedLaunches: Int = 0,
         val sendingLaunchIds: Set<Int> = emptySet(),
         val dispatchedLaunchIds: Set<Int> = emptySet(),
+        val verifyingLaunchIds: Set<Int> = emptySet(),
+        val verifiedMissingLaunchIds: Set<Int> = emptySet(),
     ) {
         /** True when a launch can be sent to the plant without asking the operator anything else. */
         val aeroReady: Boolean get() = aeroSettings.ready
@@ -706,13 +708,13 @@ class MassasLaunchViewModel @Inject constructor(
      * The caller decides how to tell a failure, because the button replaces the dialog and the automatic path
      * must leave it alone.
      */
-    private suspend fun readAeroDay(date: String): AeroSyncOutcome? {
+    private suspend fun readAeroDay(date: String, includeExits: Boolean = false): AeroSyncOutcome? {
         if (readInFlight) return null
         val settings = state.value.aeroSettings
         if (!settings.ready) return null
         readInFlight = true
         return try {
-            val outcome = aeroDispatcher.syncDay(settings, date)
+            val outcome = aeroDispatcher.syncDay(settings, date, includeExits = includeExits)
             if (outcome is AeroSyncOutcome.Synced) {
                 // El backend guardó el día: la hora del teléfono y el espejo recién guardado son la prueba.
                 aeroSettingsStore.markSynced(date, nowLabel())
@@ -815,6 +817,43 @@ class MassasLaunchViewModel @Inject constructor(
      * The row already exists locally; what is at stake is only whether it becomes reconciled. The day is
      * reloaded afterwards because the state lives in the ERP, not in this table.
      */
+    fun verifyLaunch(row: MassasUnifiedRow) {
+        val current = state.value
+        val id = row.launchIds.singleOrNull() ?: return
+        if (current.isReadOnly || current.date != saopauloToday() || row.state != MassasRowState.PENDING_ERP) return
+        if (readInFlight || current.verifyingLaunchIds.isNotEmpty()) {
+            _state.value = current.copy(noticeMessage = UiText.of(R.string.erp_sync_in_progress))
+            return
+        }
+        _state.value = current.copy(verifyingLaunchIds = setOf(id), verifiedMissingLaunchIds = current.verifiedMissingLaunchIds - id)
+        viewModelScope.launch {
+            try {
+                when (val outcome = readAeroDay(current.date, includeExits = true)) {
+                    is AeroSyncOutcome.Synced -> {
+                        val day = repository.day(current.date)
+                        val mirror = repository.storedAeroMovements(current.date)
+                        if (day == null || mirror == null) {
+                            _state.value = state.value.copy(noticeMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
+                        } else if (state.value.date == current.date) {
+                            _state.value = state.value.copy(dayView = day, aeroMirror = mirror.movements.map { it.toLogic() })
+                            if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
+                                _state.value = state.value.copy(verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id)
+                            }
+                        }
+                    }
+                    is AeroSyncOutcome.Failed -> _state.value = state.value.copy(noticeMessage = outcome.failure.describe())
+                    null -> _state.value = state.value.copy(noticeMessage = if (!current.aeroSettings.ready) AeroFailure.notConfigured.describe() else UiText.of(R.string.erp_sync_in_progress))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = state.value.copy(noticeMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
+            } finally {
+                _state.value = state.value.copy(verifyingLaunchIds = emptySet())
+            }
+        }
+    }
+
     fun sendPendingLaunch(row: MassasUnifiedRow) {
         val settings = state.value.aeroSettings
         if (!settings.ready) {
@@ -835,7 +874,7 @@ class MassasLaunchViewModel @Inject constructor(
         // La planta ya tiene este asiento. Volver a mandarlo es la forma más fácil de duplicar una caja, y la
         // fila no debería haber ofrecido el botón: si llegó acá es porque el espejo cambió entre el toque y la
         // respuesta, y lo que se contesta es que ya está, no un error de red.
-        if (launch.id in settledLaunchIds()) {
+        if (launch.id in reconciledLaunchIds(state.value.unifiedRows) || (launch.id in dispatchedLaunchIds && launch.id !in state.value.verifiedMissingLaunchIds)) {
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.massas_error_reconciled),
                 resultDialogIsSuccess = false,
@@ -847,7 +886,7 @@ class MassasLaunchViewModel @Inject constructor(
         if (!mayManagePending(row)) return
 
         synchronized(rowSendLock) {
-            if (row.launchIds.any { it in state.value.sendingLaunchIds || it in state.value.dispatchedLaunchIds }) return
+            if (state.value.isReadOnly || state.value.date != saopauloToday() || row.launchIds.any { it in state.value.verifyingLaunchIds || it in state.value.sendingLaunchIds || (it in state.value.dispatchedLaunchIds && it !in state.value.verifiedMissingLaunchIds) }) return
             _state.value = _state.value.copy(sendingLaunchIds = state.value.sendingLaunchIds + row.launchIds)
         }
         viewModelScope.launch {
@@ -875,7 +914,7 @@ class MassasLaunchViewModel @Inject constructor(
         _state.value = _state.value.copy(noticeMessage = null, errorMessage = null)
         // La fila se revalida dentro del turno: entre el toque y este punto pudo terminar el envío que
         // estaba en vuelo, y repetirlo es exactamente la caja duplicada que esta salida serializada evita.
-        if (launch.id in settledLaunchIds()) {
+        if (launch.id in reconciledLaunchIds(state.value.unifiedRows) || (launch.id in dispatchedLaunchIds && launch.id !in state.value.verifiedMissingLaunchIds)) {
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.massas_error_reconciled),
                 resultDialogIsSuccess = false,
@@ -905,7 +944,7 @@ class MassasLaunchViewModel @Inject constructor(
         when (val outcome = aeroDispatcher.dispatch(settings, request)) {
             is AeroDispatchOutcome.Sent -> {
                 dispatchedLaunchIds += request.launchId
-                _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
+                _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet(), verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds - request.launchId)
                 aeroQueueStore.write(queue.settle(listOf(request.launchId)))
                 // El asiento recién enviado se busca en el mismo viaje que el lote: una lectura, y la
                 // fila deja de estar pendiente sin que el operario toque «Sincronizar con ERP».

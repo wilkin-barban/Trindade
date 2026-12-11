@@ -96,6 +96,28 @@ class MassasUnifiedTableTest {
     }
 
     @Test
+    fun `una fila local sin asiento ofrece verificar no ERP`() {
+        val launch = MassaIndividualLaunch(
+            id = 5, launchDate = "2026-10-30", date = "2026-10-30", productCode = "1192",
+            productName = "MASSA PASTEL", boxes = 2, units = 20, userId = 1,
+            username = "jefferson", displayName = "Jefferson",
+        )
+        draw(MassasLaunchViewModel.UiState(dayView = day(listOf(launch))))
+        composeRule.onNodeWithText("Verificar no ERP").assertIsDisplayed()
+    }
+
+    @Test
+    fun `un dia cerrado no ofrece verificar`() {
+        val launch = MassaIndividualLaunch(
+            id = 5, launchDate = "2026-10-30", date = "2026-10-30", productCode = "1192",
+            productName = "MASSA PASTEL", boxes = 2, units = 20, userId = 1,
+            username = "jefferson", displayName = "Jefferson",
+        )
+        draw(MassasLaunchViewModel.UiState(dayView = day(listOf(launch)), isReadOnly = true))
+        composeRule.onNodeWithText("Verificar no ERP").assertDoesNotExist()
+    }
+
+    @Test
     fun `una fila ya marcada ofrece deshacer y lo hace`() {
         val launch = MassaIndividualLaunch(
             id = 5,

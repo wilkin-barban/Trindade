@@ -673,6 +673,13 @@ describe('movement primary status and relaunch rules (T3)', () => {
     assert.equal(salidaOffersResend(pending, 'wilkin', true), true);
   });
 
+  it('offers a verified missing sent movement only to its owner or an administrator', () => {
+    const sent = movement({ username: 'ana', erp: { status: 'sent', message: 'OK', sentAt: '2026-11-13T12:00:00Z' }, reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] } });
+    assert.equal(salidaOffersResend(sent, 'ana', false, false, true), true);
+    assert.equal(salidaOffersResend(sent, 'other', false, false, true), false);
+    assert.equal(salidaOffersResend(sent, 'other', true, false, true), true);
+  });
+
   it('never offers the resend on a movement the erp already took', () => {
     const sent = movement({
       username: 'ana',

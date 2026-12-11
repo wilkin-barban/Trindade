@@ -1271,6 +1271,7 @@ export function MassasHistoryPage() {
           canSync={aeroAllowed && aeroSettingsReady(aeroSettings)}
           deviceLimited={deviceLimited}
           onSendToErp={isToday ? handleSendPendingLaunch : undefined}
+          onVerifyErp={isToday ? () => void handleSyncFromErp() : undefined}
           onImport={isToday ? ((request) => void handleImportErpSeat(request)) : undefined}
           importingEntLan={isToday ? importingEntLan : null}
           onCreateOperator={isToday ? ((row) => void handleCreateOperator(row)) : undefined}

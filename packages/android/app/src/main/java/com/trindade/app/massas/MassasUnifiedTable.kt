@@ -47,6 +47,7 @@ fun MassasUnifiedTable(
     onAcknowledge: (MassasUnifiedRow) -> Unit,
     onUndoAcknowledge: (MassasUnifiedRow) -> Unit = onAcknowledge,
     onImport: (MassasUnifiedRow) -> Unit,
+    onVerify: (MassasUnifiedRow) -> Unit = {},
     onCreateOperator: ((MassasUnifiedRow) -> Unit)? = null,
     /** Las filas ya filtradas por el trabajador elegido: el chip gobierna la tabla, no sólo una lista aparte. */
     rows: List<MassasUnifiedRow> = state.unifiedRows,
@@ -110,8 +111,11 @@ fun MassasUnifiedTable(
                     UnifiedRow(
                         row = row,
                         readOnly = state.isReadOnly,
+                        verifying = row.launchIds.any { it in state.verifyingLaunchIds },
+                        verifiedMissing = row.launchIds.any { it in state.verifiedMissingLaunchIds },
+                        onVerify = { onVerify(row) },
                         canManagePending = canManagePending,
-                        sendEnabled = row.launchIds.none { it in state.sendingLaunchIds || it in state.dispatchedLaunchIds },
+                        sendEnabled = row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
                         isAdmin = isAdmin,
                         canImport = canImport,
                         canCreate = canCreate,
@@ -177,6 +181,9 @@ private fun BalanceBar(balance: MassasBalance, modifier: Modifier = Modifier) {
 private fun UnifiedRow(
     row: MassasUnifiedRow,
     readOnly: Boolean,
+    verifying: Boolean,
+    verifiedMissing: Boolean,
+    onVerify: () -> Unit,
     canManagePending: Boolean,
     sendEnabled: Boolean,
     isAdmin: Boolean,
@@ -229,6 +236,14 @@ private fun UnifiedRow(
             }
         }
 
+        if (!readOnly && row.state == MassasRowState.PENDING_ERP) {
+            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            RowAction(
+                label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                onClick = onVerify,
+                enabled = !verifying,
+            )
+        }
         if (!readOnly) {
             when (row.state) {
                 MassasRowState.RECONCILED -> Unit

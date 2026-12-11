@@ -1069,7 +1069,11 @@
     "deleteFailed": "No se pudo excluir el movimiento.",
     "deleteConfirmTitle": "Excluir salida del {{date}}",
     "resendNotOwed": "Esta baja ya no tiene un viaje pendiente: revisá el estado antes de reenviarla.",
-    "resendBusy": "Otra pestaña está enviando esta baja. Esperá la respuesta."
+    "resendBusy": "Otra pestaña está enviando esta baja. Esperá la respuesta.",
+    "verifyErp": "Verificar en el ERP",
+    "verifying": "Verificando…",
+    "verifyNotFound": "El ERP no registró esta salida. Podés reenviarla.",
+    "verifyUnavailable": "No se pudo verificar en el ERP ahora. Probá de nuevo."
   },
   "stock": {
     "add": "Agregar",

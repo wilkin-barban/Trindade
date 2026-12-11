@@ -234,6 +234,19 @@ open class SalidaRepository @Inject constructor(
         )
     }
 
+    /**
+     * Reenvía lo que una verificación confirmó que el ERP no tiene, después de una transmisión «enviada».
+     *
+     * Las credenciales se preguntan **antes** de tocar la cola: un dispositivo sin integración no debe dejar filas
+     * pendientes por un viaje que nunca se intentó. Sólo viajan los ítems que la conciliación no matcheó, así que un
+     * movimiento parcialmente conciliado no repite los asientos que la empresa ya tiene.
+     */
+    suspend fun retryVerifiedMissing(movement: SalidaCreateResponseMovement): SalidaErpOutcome = withContext(Dispatchers.IO) {
+        val credentials = credentials() ?: return@withContext SalidaErpOutcome.NotConfigured
+        val pending = rebuild(movement, movement.username, allowSent = true) ?: return@withContext SalidaErpOutcome.Skipped
+        dispatchPayloads(pending.movementId, pending.date, pending.pendingTrips.flatten(), credentials, priorPartial = false)
+    }
+
     private suspend fun dispatchPayloads(
         movementId: Int,
         date: String,
@@ -359,11 +372,13 @@ open class SalidaRepository @Inject constructor(
     private fun rebuild(
         movement: SalidaCreateResponseMovement?,
         username: String?,
+        allowSent: Boolean = false,
     ): SalidaOutbox? {
         if (movement == null) return null
         val erpStatus = movement.erp?.status
-        if (erpStatus != null && erpStatus != SalidaMovementErp.Status.failed) return null
-        val lines = movement.items.map { SalidaLine(it.productCode, it.quantity) }
+        if (erpStatus != null && erpStatus != SalidaMovementErp.Status.failed && !(allowSent && erpStatus == SalidaMovementErp.Status.sent)) return null
+        val lines = movement.items.filter { !allowSent || it.id !in movement.reconciliation.matchedItemIds }
+            .map { SalidaLine(it.productCode, it.quantity) }
         val payloads = SalidaErpPayload.payloads(
             SalidaSelection(lines),
             movement.movementDate,

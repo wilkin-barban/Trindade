@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, ImageOff, MessageCircle, RefreshCw, Trash2 } from 'lucide-react';
+import { Camera, ImageOff, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { formatDateLabel } from '../../lib/date';
@@ -37,6 +37,8 @@ export function SalidaMovementCard({
   onResend,
   queuedRetry,
   onRefresh,
+  onVerifyErp,
+  verifying = false,
   resending = false,
   readOnly = false,
   /** Las fotos son de quien lanzó el movimiento: las de otro operario se ven y no se tocan. */
@@ -53,6 +55,14 @@ export function SalidaMovementCard({
   onResend?: (movement: SalidaMovement) => void;
   queuedRetry?: SalidaOutbox;
   onRefresh?: () => void;
+  /**
+   * Preguntarle al ERP si este movimiento ya tiene su asiento.
+   *
+   * La pantalla lo pasa sólo cuando la tarjeta está en «Enviado, sin confirmación» y el día es hoy: verificar es
+   * leer el día otra vez y dejar que el servidor recalcule. No marca nada a mano.
+   */
+  onVerifyErp?: (movement: SalidaMovement) => void;
+  verifying?: boolean;
   resending?: boolean;
   readOnly?: boolean;
   canManagePhotos?: boolean;
@@ -331,6 +341,20 @@ export function SalidaMovementCard({
                   puntos suspensivos. El icono sigue diciendo de qué red se trata. */}
               <span className="truncate sm:overflow-visible">{t('salida.share')}</span>
             </Button>
+            {onVerifyErp && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onVerifyErp(movement)}
+                disabled={verifying}
+                className="min-h-[44px] w-full justify-center px-2 text-xs sm:w-auto"
+                data-testid={`salida-verify-${movement.id}`}
+              >
+                <Search className={`h-4 w-4 ${verifying ? 'animate-pulse' : ''}`} />
+                {verifying ? t('salida.verifying') : t('salida.verifyErp')}
+              </Button>
+            )}
             {(queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) && onResend && (
               <Button
                 type="button"

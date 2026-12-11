@@ -420,7 +420,12 @@ fun SalidaHistoryScreen(
                             onOpenWhatsApp(viewModel.movementShareLink(movement, summaryLabels))
                         }
                     },
-                    onResend = if (salidaOffersResend(movement, viewerUsername, viewerIsAdmin, viewModel.isPending(movement))) {
+                    onVerify = if (selected == today && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed) {
+                        { viewModel.verifyMovement(movement) }
+                    } else null,
+                    verifying = state.verifyingMovementId == movement.id,
+                    verifiedMissing = movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed,
+                    onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, viewModel.isPending(movement) || (movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed))) {
                         { viewModel.resendPending(movement, viewerUsername, viewerIsAdmin) }
                     } else {
                         null
@@ -817,6 +822,9 @@ internal fun SalidaMovementCard(
     onDeletePhoto: ((Int) -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onResend: (() -> Unit)? = null,
+    onVerify: (() -> Unit)? = null,
+    verifying: Boolean = false,
+    verifiedMissing: Boolean = false,
     /**
      * Retirar el borrador. La pantalla lo ofrece sólo cuando el servidor lo va a aceptar -- el propio operario o el
      * Administrador, y el ERP sin confirmar --; el servidor decide igual.
@@ -924,6 +932,12 @@ internal fun SalidaMovementCard(
                 }
             }
 
+            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            if (onVerify != null) {
+                TextButton(onClick = onVerify, enabled = !verifying, modifier = Modifier.testTag("salida-verify-${movement.id}")) {
+                    Text(stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify))
+                }
+            }
             Spacer(Modifier.height(6.dp))
             // FlowRow y no Row: tres acciones con nombre no entran en 390 dp y «Reenviar ao ERP» se partía en una
             // columna de letras. Cada botón conserva sus 48 dp y baja a la línea siguiente cuando no entra.

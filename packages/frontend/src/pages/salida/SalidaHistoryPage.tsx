@@ -13,15 +13,16 @@ import { SalidaWhatsAppShare } from '../../components/salida/SalidaWhatsAppShare
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
-import { readAeroMovementsSnapshot } from '../../lib/aero-mirror';
+import { readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
-import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed } from '../../lib/salida';
+import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaPrimaryStatus } from '../../lib/salida';
 import {
   SalidaSuccessDialog,
   type SalidaErpOutcome,
 } from '../../components/salida/SalidaSuccessDialog';
 import { formatDateLabel, saoPauloDaysAgo, saoPauloToday } from '../../lib/date';
 import {
+  aeroSettingsReady,
   aeroBridgeCallbackFor,
   buildAeroBridgeTriggerUrl,
   buildAeroMovementsSnapshot,
@@ -30,7 +31,7 @@ import {
 } from '../../lib/aero-integration';
 import { readAeroBatchResult } from '../../lib/aero-feedback';
 import { markAeroBridgePending } from '../../lib/aero-watchdog';
-import { aeroAttemptDate, clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt } from '../../lib/aero-pending-attempt';
+import { aeroAttemptDate, clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt, saveAeroPendingAttempt } from '../../lib/aero-pending-attempt';
 import { aeroAttemptHeaders, newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
 import { requestAeroBridgeTicket } from '../../lib/aero-vault';
 import {
@@ -89,6 +90,37 @@ function nextSalidaOutboxOnFailure(
 /** One day of the history, as `GET /api/salida/history` serves it. */
 // A movements read from Salida must never replace or consume Massas' pending bridge attempt.
 const SALIDA_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.salida-movimentos-attempt.v1';
+/** Lo que hay que recordar cuando el puente se lleva la página: qué movimiento se mandó a verificar. */
+const SALIDA_VERIFY_KEY = 'trindade.aero.salida-verify.v1';
+
+function saveVerifyMarker(marker: { movementId: number; date: string; attemptId: string }): void {
+  try {
+    localStorage.setItem(SALIDA_VERIFY_KEY, JSON.stringify(marker));
+  } catch {
+    // Sin almacenamiento no hay marca: la verificación corre igual y sólo se pierde el mensaje de "no está".
+  }
+}
+
+function readVerifyMarker(): { movementId: number; date: string; attemptId: string } | null {
+  try {
+    const raw = localStorage.getItem(SALIDA_VERIFY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { movementId?: unknown; date?: unknown; attemptId?: unknown };
+    if (typeof parsed?.movementId !== 'number' || typeof parsed?.date !== 'string') return null;
+    return { movementId: parsed.movementId, date: parsed.date, attemptId: String(parsed.attemptId ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+function clearVerifyMarker(): void {
+  try {
+    localStorage.removeItem(SALIDA_VERIFY_KEY);
+  } catch {
+    // idem
+  }
+}
+
 const salidaMovementsStorage = {
   getItem: () => localStorage.getItem(SALIDA_MOVEMENTS_ATTEMPT_KEY),
   setItem: (_key: string, value: string) => localStorage.setItem(SALIDA_MOVEMENTS_ATTEMPT_KEY, value),
@@ -132,6 +164,13 @@ export function SalidaHistoryPage() {
   const [block, setBlock] = useState<SalidaBlock | 'all'>('all');
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
+  // «Verificar no ERP»: la acción es una lectura del día, así que la tarjeta no guarda ningún veredicto. Lo único que
+  // se recuerda es qué movimiento se estaba verificando, para poder decir si el ERP no lo tiene cuando la lectura
+  // vuelve -- el puente abandona la página y el estado de React no sobrevive.
+  const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  // Movimientos que se verificaron y el ERP sigue sin tener: son los únicos que pueden reenviarse aunque su
+  // transmisión diga «enviada». Se recalcula con cada lectura; no se escribe en el servidor.
+  const [verifiedMissing, setVerifiedMissing] = useState<ReadonlySet<number>>(new Set());
   const [outbox, setOutbox] = useState<SalidaOutbox | null>(null);
   /** The dialog the return of a resend shows, the same one the launch screen shows. */
   const [success, setSuccess] = useState<{
@@ -210,6 +249,19 @@ export function SalidaHistoryPage() {
       if (!Array.isArray(body?.days)) throw new Error(t('salida.historyLoadError'));
       const list = body.days;
       setDays({ loading: false, failed: false, list });
+
+      // Si volvimos de verificar, el día ya se releyó: mirar si el asiento apareció decide si el reenvío se ofrece.
+      const marker = readVerifyMarker();
+      if (marker) {
+        const verified = list
+          .flatMap((entry) => entry.movements)
+          .find((movement) => movement.id === marker.movementId);
+        if (verified && salidaPrimaryStatus(verified) === 'unconfirmed') {
+          setVerifiedMissing((current) => new Set(current).add(marker.movementId));
+          setNotice({ type: 'error', message: t('salida.verifyNotFound') });
+        }
+        clearVerifyMarker();
+      }
     } catch (error) {
       // A day list that could not be read is said once; the screen keeps whatever it already had instead of
       // turning the whole history into an error page.
@@ -543,11 +595,66 @@ export function SalidaHistoryPage() {
     return Boolean(queued && salidaOutboxIsOwed(queued, [target]));
   };
 
+  /**
+   * «Verificar no ERP»: lee el día otra vez y deja que el servidor recalcule.
+   *
+   * No escribe nada: si el asiento aparece, la tarjeta pasa a Conciliado; si no, la próxima lectura del archivo
+   * marca el movimiento como verificado y sin asiento, y recién entonces se ofrece reenviar.
+   */
+  const verifyMovement = async (movement: SalidaMovement) => {
+    if (verifyingId !== null) return;
+    if (!navigator.locks) {
+      setErpNote({ tone: 'error', message: t('salida.erpSyncLockUnavailable') });
+      return;
+    }
+    setVerifyingId(movement.id);
+    setErpNote(null);
+    try {
+      const vault = await fetchAeroVaultSettings();
+      const settings = {
+        wsUrl: vault.wsUrl ?? '',
+        username: vault.username ?? '',
+        hasPassword: vault.hasPassword,
+        syncEnabled: true,
+        lastSyncAt: null,
+      };
+      if (!vault.configured || !aeroSettingsReady(settings)) {
+        setNotice({ type: 'error', message: t('salida.verifyUnavailable') });
+        return;
+      }
+      const attempt = { action: 'movimentos' as const, ...newAeroAttempt(), date: movement.movement_date };
+      saveVerifyMarker({ movementId: movement.id, date: movement.movement_date, attemptId: attempt.attemptId });
+      saveAeroPendingAttempt(attempt, salidaMovementsStorage);
+      const fired = await triggerAeroMovementsSync(settings, {
+        date: movement.movement_date,
+        callbackPath: `${location.pathname}?date=${movement.movement_date}&movimentos_attempt=${encodeURIComponent(attempt.attemptId)}`,
+        includeExits: true,
+      });
+      if (!fired) {
+        clearVerifyMarker();
+        setNotice({ type: 'error', message: t('salida.verifyUnavailable') });
+      }
+    } catch {
+      clearVerifyMarker();
+      setNotice({ type: 'error', message: t('salida.verifyUnavailable') });
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
   const resendToErp = async (movement: SalidaMovement) => {
     if (isReadOnly) return;
     // La tarjeta ya no dibuja el botón de una baja ajena; esto es la misma regla del lado de la acción, porque
     // esconder un botón no autoriza el viaje que llegue igual.
-    if (!salidaOffersResend(movement, user?.username, Boolean(user?.role === 'Administrador'), owesTrip(movement))) {
+    if (
+      !salidaOffersResend(
+        movement,
+        user?.username,
+        Boolean(user?.role === 'Administrador'),
+        owesTrip(movement),
+        verifiedMissing.has(movement.id),
+      )
+    ) {
       setNotice({ type: 'error', message: t('salida.notOwner') });
       return;
     }
@@ -826,8 +933,20 @@ export function SalidaHistoryPage() {
               timeLabel={salidaTimeLabel(movement.created_at)}
               onShare={(target) => void shareMovement(target)}
               queuedRetry={readSalidaOutbox(undefined, movement.id) ?? undefined}
+              onVerifyErp={
+                !isReadOnly && salidaPrimaryStatus(movement) === 'unconfirmed'
+                  ? (target) => void verifyMovement(target)
+                  : undefined
+              }
+              verifying={verifyingId === movement.id}
               onResend={
-                salidaOffersResend(movement, user?.username, Boolean(user?.role === 'Administrador'), owesTrip(movement))
+                salidaOffersResend(
+                  movement,
+                  user?.username,
+                  Boolean(user?.role === 'Administrador'),
+                  owesTrip(movement),
+                  verifiedMissing.has(movement.id),
+                )
                   ? (target) => void resendToErp(target)
                   : undefined
               }

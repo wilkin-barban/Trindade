@@ -50,6 +50,8 @@ data class SalidaUiState(
     val salidaDay: com.trindade.app.contract.models.SalidaReportDayView? = null,
     /** Lo que dijo el ERP o la falta de credenciales, para leerlo debajo del botón. */
     val erpError: com.trindade.app.ui.UiText? = null,
+    val verifyingMovementId: Int? = null,
+    val verifiedMissingMovementIds: Set<Int> = emptySet(),
     /** La hora de la última lectura del espejo para el día elegido, como la muestra el archivo de Masas. */
     val lastSyncedAt: String? = null,
     /** El movimiento que espera la confirmación de borrado, o null cuando no hay nada que confirmar. */
@@ -511,23 +513,63 @@ class SalidaViewModel @Inject constructor(
      * La comprobación de propiedad no es sólo de la pantalla: el ViewModel también la hace, porque reenviar
      * escribe en la empresa a nombre del operario que lanzó la baja y una llamada de más no puede colarse.
      */
+    fun verifyMovement(movement: SalidaCreateResponseMovement) {
+        val current = state.value
+        if (movement.movementDate != saoPauloDate() || salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) != SalidaCardState.Unconfirmed) return
+        if (current.verifyingMovementId != null) {
+            _state.value = current.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_sync_in_progress))
+            return
+        }
+        _state.value = current.copy(verifyingMovementId = movement.id, verifiedMissingMovementIds = current.verifiedMissingMovementIds - movement.id)
+        viewModelScope.launch {
+            try {
+                val settings = aeroSettingsStore?.load()
+                val dispatcher = aeroDispatcher
+                if (settings == null || dispatcher == null) {
+                    _state.value = state.value.copy(erpError = com.trindade.app.aero.AeroFailure.notConfigured.describe())
+                    return@launch
+                }
+                when (val outcome = dispatcher.syncDay(settings, movement.movementDate, includeExits = true)) {
+                    is com.trindade.app.aero.AeroSyncOutcome.Failed -> _state.value = state.value.copy(erpError = outcome.failure.describe())
+                    is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
+                        val history = runCatching { repository.history() }.getOrNull()
+                        val refreshed = history?.firstOrNull { it.date == movement.movementDate }?.movements?.firstOrNull { it.id == movement.id }
+                        if (history == null || refreshed == null) {
+                            _state.value = state.value.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_salida_read_error))
+                        } else {
+                            _state.value = state.value.copy(history = history, verifiedMissingMovementIds = if (salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds)
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = state.value.copy(erpError = com.trindade.app.aero.AeroFailure(com.trindade.app.aero.AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
+            } finally {
+                _state.value = state.value.copy(verifyingMovementId = null)
+            }
+        }
+    }
+
     fun resendPending(
         movement: SalidaCreateResponseMovement? = null,
         viewerUsername: String = "",
         viewerIsAdmin: Boolean = false,
     ) {
         viewModelScope.launch {
-            if (movement != null && !salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement))) {
+            if (movement != null && (movement.movementDate != saoPauloDate() || !salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement) || (movement.id in state.value.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed)))) {
                 _state.value = _state.value.copy(
                     notice = SalidaNotice("Solo quien lanzó la baja puede reenviarla al ERP.", isError = true),
                 )
                 return@launch
             }
+            val verifiedMissing = movement != null && movement.id in state.value.verifiedMissingMovementIds
+            if (movement != null) _state.value = state.value.copy(verifiedMissingMovementIds = state.value.verifiedMissingMovementIds - movement.id)
             val expectedItems = repository.pendingItemCount(movement)
             when (
                 val trip = com.trindade.app.aero.withErpTimeout(
                     com.trindade.app.aero.erpBatchTimeoutMs(expectedItems),
-                ) { repository.retryPending(movement, movement?.username) }
+                ) { if (verifiedMissing && movement != null) repository.retryVerifiedMissing(movement) else repository.retryPending(movement, movement?.username) }
             ) {
                 is com.trindade.app.aero.ErpTrip.Done -> {
                     val outcome = trip.value

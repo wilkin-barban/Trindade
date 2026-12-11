@@ -35,6 +35,17 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### «Verificar no ERP» en la tarjeta, para las salidas sin confirmación
+
+- Una baja enviada que el espejo no muestra queda en «Enviado, sin confirmación». Ahora la tarjeta ofrece
+  **Verificar no ERP**: vuelve a leer el día contra el ERP y deja que el servidor recalcule. Si el asiento aparece, la
+  tarjeta pasa a «Conciliado»; si no, dice que el ERP no registró esa salida y recién entonces habilita el reenvío de
+  esa fila —hoy, dueño o administrador, con el reclamo de siempre—.
+- Lo mismo en la fila pendiente del histórico de Masas. En un día cerrado no se ofrece: el espejo de ayer está
+  congelado (`MASSAS_HISTORY_FROZEN`) y esa regla no se toca.
+- El botón no escribe ningún estado de conciliación: la regla sigue siendo una sola, la del servidor.
+
+
 ### Fuera el botón Sincronizar de los históricos y la sección Só ERP de Salida
 
 - **Los históricos de Masas y de Salida ya no ofrecen "Sincronizar com ERP" ni la hora de la última lectura.** El

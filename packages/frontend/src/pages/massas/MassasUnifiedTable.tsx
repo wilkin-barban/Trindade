@@ -3,7 +3,7 @@ import { Input } from '../../components/ui/input';
 import { Edit2, Trash2, Check, X, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
-import { CloudUpload, Loader2, Smartphone, UserPlus } from 'lucide-react';
+import { CloudUpload, Loader2, Search, Smartphone, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
 import {
   canCreateOperatorRow,
@@ -48,6 +48,13 @@ interface MassasUnifiedTableProps {
    * movements read is a different trip with a different endpoint, and the header keeps that one.
    */
   onSendToErp?: (row: MassasUnifiedRow) => void;
+  /**
+   * Preguntarle al ERP si esta producción ya tiene su asiento.
+   *
+   * Igual que en Salida: es una lectura del día, no un veredicto que se escriba a mano. La pantalla la ofrece sólo
+   * para hoy y sólo en una fila local sin asiento.
+   */
+  onVerifyErp?: (row: MassasUnifiedRow) => void;
   onImport?: (request: AeroImportRequest) => void;
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
@@ -97,6 +104,7 @@ export function MassasUnifiedTable({
   canSync = false,
   deviceLimited = false,
   onSendToErp,
+  onVerifyErp,
   onImport,
   importingEntLan = null,
   onCreateOperator,
@@ -235,6 +243,18 @@ export function MassasUnifiedTable({
 
                     {row.state === 'pendingErp' && canManagePendingRow(row, { userId: currentUserId, isAdmin }) && (
                       <>
+                        {onVerifyErp && (
+                          <button
+                            type="button"
+                            onClick={() => onVerifyErp(row)}
+                            disabled={!canSync || deviceLimited}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-gray-700 disabled:opacity-50 sm:w-auto sm:justify-start"
+                            data-testid="massas-unified-verify"
+                          >
+                            <Search className="h-4 w-4" />
+                            {t('massas.unified.verify', 'Verificar no ERP')}
+                          </button>
+                        )}
                         {onSendToErp && (
                           <button
                             type="button"

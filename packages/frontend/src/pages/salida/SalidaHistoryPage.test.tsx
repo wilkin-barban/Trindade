@@ -992,6 +992,31 @@ describe('SalidaHistoryPage — a photo the retention window already removed', (
   });
 });
 
+describe('SalidaHistoryPage — verificar no ERP', () => {
+  const unconfirmed = movement({ id: 80, erp: { status: 'sent', message: 'OK', sentAt: '2026-11-13T12:00:00Z' } });
+
+  it('offers verification only on unconfirmed cards today', async () => {
+    get.mockImplementation(async (url: string) => url === '/salida/history'
+      ? { days: [{ date: '2026-11-13', total_units: 60, movements: [unconfirmed, RECONCILED, PENDING_BOBINA] }] }
+      : {});
+    await renderReady();
+    await screen.findByTestId('salida-movement-80');
+    expect(screen.getByTestId('salida-verify-80')).toBeInTheDocument();
+    expect(screen.queryByTestId('salida-verify-1')).toBeNull();
+    expect(screen.queryByTestId('salida-verify-2')).toBeNull();
+  });
+
+  it('does not offer verification on a closed day', async () => {
+    const past = { ...unconfirmed, movement_date: '2026-11-12' };
+    get.mockImplementation(async (url: string) => url === '/salida/history'
+      ? { days: [{ date: '2026-11-12', total_units: 20, movements: [past] }] }
+      : {});
+    await renderReady('/salida-history?date=2026-11-12');
+    await waitFor(() => expect(screen.getByTestId('salida-preview-message')).toHaveTextContent('EMBALAG. NHOQUE 1kg'));
+    expect(screen.queryByTestId('salida-verify-80')).toBeNull();
+  });
+});
+
 describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filtering and WhatsApp', () => {
   it('renders an unconfirmed warning for sent movements without reconciliation and does not offer relaunch', async () => {
     const sentMovement = movement({

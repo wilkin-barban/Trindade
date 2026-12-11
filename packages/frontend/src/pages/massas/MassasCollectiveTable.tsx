@@ -41,6 +41,8 @@ interface MassasCollectiveTableProps {
   /** Set on a system where the integration cannot run; the actions render disabled instead of vanishing. */
   deviceLimited?: boolean;
   onSendToErp?: (row: MassasUnifiedRow) => void;
+  /** Verificar no ERP: una lectura del día, nunca un veredicto escrito a mano. */
+  onVerifyErp?: (row: MassasUnifiedRow) => void;
   onImport?: (request: AeroImportRequest) => void;
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
@@ -68,6 +70,7 @@ export function MassasCollectiveTable({
   canSync = false,
   deviceLimited = false,
   onSendToErp,
+  onVerifyErp,
   onImport,
   importingEntLan = null,
   onCreateOperator,
@@ -236,6 +239,7 @@ export function MassasCollectiveTable({
               canSync={canSync}
               deviceLimited={deviceLimited}
               onSendToErp={onSendToErp}
+              onVerifyErp={onVerifyErp}
               onImport={onImport}
               importingEntLan={importingEntLan}
               onCreateOperator={onCreateOperator}

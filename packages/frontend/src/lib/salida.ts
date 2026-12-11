@@ -344,6 +344,7 @@ export function salidaOffersResend(
    * the button would disappear exactly when there is something left to send.
    */
   hasOwedTrip = false,
+  verifiedMissing = false,
 ): boolean {
   // Un asiento del ERP es un documento y concilia una sola baja: si la empresa ya tiene este movimiento, reenviarlo
   // le daría una segunda salida de las mismas cajas. La reconciliación manda sobre el veredicto del envío, igual que
@@ -351,7 +352,8 @@ export function salidaOffersResend(
   const reconciliation = movement.reconciliation?.status ?? null;
   if (reconciliation === 'reconciled') return false;
   const status = movement.erp?.status ?? null;
-  const isPending = status === null || status === 'failed' || hasOwedTrip;
+  const isPending = status === null || status === 'failed' || hasOwedTrip ||
+    (verifiedMissing && status === 'sent' && salidaPrimaryStatus(movement) === 'unconfirmed');
   if (!isPending) return false;
   if (reconciliation === 'partial' && !hasOwedTrip) return false;
   if (isAdmin) return true;

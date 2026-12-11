@@ -560,6 +560,7 @@ fun MassasLaunchScreen(
         MassasUnifiedTable(
             state = state,
             onSend = viewModel::sendPendingLaunch,
+            onVerify = viewModel::verifyLaunch,
             onAcknowledge = viewModel::acknowledgeLaunch,
             onUndoAcknowledge = viewModel::undoAcknowledgeLaunch,
             onImport = viewModel::importErpSeat,

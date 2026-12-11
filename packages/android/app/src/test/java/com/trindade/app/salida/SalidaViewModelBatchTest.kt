@@ -336,7 +336,7 @@ class SalidaViewModelBatchTest {
         assertFalse(vm.isPending(loadedReconciled))
         assertEquals(1, vm.pendingCount())
 
-        vm.resendPending(loadedPartial, "wilkin", false)
+        vm.resendPending(loadedPartial.copy(movementDate = SalidaViewModel.saoPauloDate()), "wilkin", false)
         testScheduler.runCurrent()
         assertEquals(1, repo.retryCalls)
         testScheduler.advanceTimeBy(ERP_DISPATCH_TIMEOUT_MS + 2_000L)

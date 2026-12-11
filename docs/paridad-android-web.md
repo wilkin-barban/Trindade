@@ -168,6 +168,11 @@ diverge, es un defecto de paridad, no una variante.
 5. **Sincronizar siempre contesta** donde la acción existe (Relatório). Los históricos de Masas y Salida ya no tienen el
    botón: reenviar es el «Enviar ao ERP» de cada fila.
 
+6. **«Verificar no ERP» en la tarjeta.** Una baja cuyo envío dice enviado y que el espejo no concilia ofrece, en las
+   dos apps, una lectura del día contra el ERP; si el asiento aparece la tarjeta pasa a «Conciliado», y si no aparece lo
+   dice y habilita el reenvío de esa fila para hoy. Nunca escribe un estado de conciliación. En un día cerrado no se
+   ofrece: el espejo está congelado.
+
 Además, en el histórico de Masas la tabla colectiva filtra por **producto** además de por trabajador, y en el panel de
 Administración el celular de un motorista **de la casa** queda vacío y bloqueado (el servidor rechaza un teléfono para
 ese tipo con `400 ADMIN_DRIVER_PHONE_NOT_ALLOWED`).

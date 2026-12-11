@@ -290,6 +290,8 @@ describe('MassasHistoryPage', () => {
     expect(screen.queryByTestId('massas-unified-card')).not.toBeInTheDocument();
     expect(screen.queryByTitle(/Editar|Editar lançamento/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('massas-unified-send')).not.toBeInTheDocument();
+    // Verificar no ERP es una lectura del día: en un día cerrado el espejo está congelado y no se ofrece.
+    expect(screen.queryByTestId('massas-unified-verify')).not.toBeInTheDocument();
   });
 
   it('changes the table when another day is clicked, and keeps the day in the URL', async () => {

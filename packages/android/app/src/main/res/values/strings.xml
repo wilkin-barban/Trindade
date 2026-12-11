@@ -1224,4 +1224,7 @@
     <string name="salida_erp_slow">O ERP está demorando. A baixa já está salva: pode aguardar ou cancelar.</string>
     <string name="salida_erp_cancel_wait">Cancelar espera</string>
     <string name="massas_all_products">Todos os produtos</string>
+    <string name="erp_verify">Verificar no ERP</string>
+    <string name="erp_verifying">Verificando no ERP…</string>
+    <string name="erp_verify_missing">O ERP não registrou esta saída.</string>
 </resources>
