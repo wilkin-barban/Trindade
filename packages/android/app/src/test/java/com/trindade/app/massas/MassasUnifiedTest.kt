@@ -2,6 +2,7 @@ package com.trindade.app.massas
 
 import com.trindade.app.aero.AeroErpMovement
 import com.trindade.app.network.MassaIndividualLaunch
+import com.trindade.app.network.MassasLaunchDayView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,6 +63,31 @@ class MassasUnifiedTest {
         ownerUserId = ownerUserId,
         ownerStatus = ownerStatus,
     )
+
+    private fun filterState() = MassasLaunchViewModel.UiState(
+        dayView = MassasLaunchDayView(date = "2026-10-30", launches = listOf(
+            launch(id = 1, productCode = "1192", displayName = "Ana"),
+            launch(id = 2, productCode = "0800", displayName = "Ana"),
+            launch(id = 3, productCode = "1192", displayName = "Bia"),
+        )),
+    )
+
+    @Test fun `product filter includes all workers and summary follows rows`() {
+        val rows = filterState().copy(selectedProductCode = "1192").displayedRows
+        assertEquals(setOf(1, 3), rows.flatMap { it.launchIds }.toSet())
+        assertEquals(listOf("1192"), massasUnifiedSummary(rows).products.map { it.code })
+    }
+
+    @Test fun `worker and product filters combine with query`() {
+        val state = filterState().copy(selectedOperatorKey = "ana", selectedProductCode = "1192", unifiedQuery = "1192")
+        assertEquals(listOf(1), state.displayedRows.flatMap { it.launchIds })
+        assertTrue(state.copy(unifiedQuery = "0800").displayedRows.isEmpty())
+    }
+
+    @Test fun `all products retains worker filter`() {
+        val state = filterState().copy(selectedOperatorKey = "ana", selectedProductCode = null)
+        assertEquals(setOf(1, 2), state.displayedRows.flatMap { it.launchIds }.toSet())
+    }
 
     private val products = listOf(
         AeroImportProduct(code = "1192", name = "MASSA DE PASTEL 500G", unitsPerBox = 12),

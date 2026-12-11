@@ -211,6 +211,32 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     expect(within(unified).queryByTestId('massas-unified-row-seat-35983')).not.toBeInTheDocument();
   });
 
+  it('combines product and worker filters in the rows and summary', () => {
+    renderTable({ seats: [
+      seat({ entLan: 35983, productCode: '1192', quantity: 30, operatorName: 'VINICIUS R' }),
+      seat({ entLan: 35984, productCode: '1045', quantity: 30, operatorName: 'VINICIUS R' }),
+    ] });
+    const select = screen.getByLabelText('Producto');
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Todos los productos', 'MASSA CASEIRA', 'MASSA QUADRADA',
+    ]);
+    const summary = screen.getByTestId('massas-collective-summary');
+    fireEvent.change(select, { target: { value: '1045' } });
+    expect(screen.getByTestId('massas-unified-row-launch-111')).toBeInTheDocument();
+    expect(screen.getByTestId('massas-unified-row-seat-35984')).toBeInTheDocument();
+    expect(screen.queryByTestId('massas-unified-row-seat-35983')).not.toBeInTheDocument();
+    expect(within(summary).getAllByText('70 un').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId('filter-operator-alice'));
+    expect(screen.queryByTestId('massas-unified-row-seat-35984')).not.toBeInTheDocument();
+    expect(within(summary).getAllByText('40 un').length).toBeGreaterThan(0);
+    fireEvent.change(select, { target: { value: 'all' } });
+    expect(within(summary).getAllByText('40 un').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId('filter-operator-all'));
+    expect(screen.getByTestId('massas-unified-row-seat-35983')).toBeInTheDocument();
+    expect(within(summary).getAllByText('70 un').length).toBeGreaterThan(0);
+    expect(within(summary).getAllByText('30 un').length).toBeGreaterThan(0);
+  });
+
   it('offers the ERP-only worker in the filter, with the boxes the day really occupies', () => {
     renderTable();
 

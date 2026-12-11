@@ -595,6 +595,8 @@
     "confirmSubtitle": "Verifique os produtos e caixas antes de confirmar o lançamento:",
     "confirmAction": "Confirmar",
     "totalToLaunch": "Total Geral a Lançar",
+    "productFilter": "Produto",
+    "allProducts": "Todos os produtos",
     "allWorkers": "Todos os trabalhadores",
     "workerSubtotal": "Subtotal de",
     "successTitle": "Lançamento Concluído",

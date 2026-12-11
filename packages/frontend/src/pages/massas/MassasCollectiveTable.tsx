@@ -76,6 +76,7 @@ export function MassasCollectiveTable({
 }: MassasCollectiveTableProps) {
   const { t } = useTranslation();
   const [selectedOperatorKey, setSelectedOperatorKey] = useState('all');
+  const [selectedProductCode, setSelectedProductCode] = useState('all');
 
   /**
    * The day both sections read.
@@ -91,6 +92,16 @@ export function MassasCollectiveTable({
   // The filter is the normalised name, not `user_id`: a worker who only typed on the company tablet has no
   // account here, and their boxes still belong in both sections.
   const operators = useMemo(() => massasUnifiedOperators(rows), [rows]);
+  const rowProducts = useMemo(() => {
+    const byCode = new Map(rows.map((row) => [row.productCode, row.productName]));
+    return [...byCode].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  }, [rows]);
+
+  useEffect(() => {
+    if (selectedProductCode !== 'all' && !rowProducts.some(([code]) => code === selectedProductCode)) {
+      setSelectedProductCode('all');
+    }
+  }, [rowProducts, selectedProductCode]);
 
   useEffect(() => {
     if (selectedOperatorKey !== 'all' && !operators.some((operator) => operator.key === selectedOperatorKey)) {
@@ -99,10 +110,11 @@ export function MassasCollectiveTable({
   }, [operators, selectedOperatorKey]);
 
   const displayedRows = useMemo(() => {
-    return selectedOperatorKey === 'all'
-      ? rows
-      : rows.filter((row) => row.operatorKey === selectedOperatorKey);
-  }, [rows, selectedOperatorKey]);
+    return rows.filter((row) =>
+      (selectedOperatorKey === 'all' || row.operatorKey === selectedOperatorKey) &&
+      (selectedProductCode === 'all' || row.productCode === selectedProductCode),
+    );
+  }, [rows, selectedOperatorKey, selectedProductCode]);
 
   /**
    * The collective summary of what is on screen.
@@ -173,6 +185,18 @@ export function MassasCollectiveTable({
                     </button>
                   ))}
                 </div>
+
+                <label className="block text-xs font-medium text-gray-600">
+                  {t('massas.productFilter')}
+                  <select
+                    value={selectedProductCode}
+                    onChange={(event) => setSelectedProductCode(event.target.value)}
+                    className="mt-1 block min-h-[44px] w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm sm:w-auto"
+                  >
+                    <option value="all">{t('massas.allProducts')}</option>
+                    {rowProducts.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                  </select>
+                </label>
 
                 {/* Subtotal del trabajador seleccionado */}
                 {workerSubtotal && (

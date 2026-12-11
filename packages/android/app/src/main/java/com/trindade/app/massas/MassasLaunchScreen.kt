@@ -482,9 +482,9 @@ fun MassasLaunchScreen(
         val rows = state.unifiedRows
         val operators = remember(rows) { massasUnifiedOperators(rows) }
         val selectedKey = state.selectedOperatorKey
-        val displayedRows = remember(rows, selectedKey) {
-            rows.filter { selectedKey == null || it.operatorKey == selectedKey }
-        }
+        val selectedProduct = state.selectedProductCode
+        val products = remember(rows) { rows.distinctBy { it.productCode }.sortedBy { it.productName.lowercase() } }
+        val displayedRows = state.displayedRows
 
         // 1. Chips de filtro por operador no topo
         if (operators.isNotEmpty()) {
@@ -510,8 +510,26 @@ fun MassasLaunchScreen(
                     }
                 }
 
-                // 2. Subtotal do operador selecionado: as caixas de cada produto, as unidades exatas.
-                val worker = operators.firstOrNull { it.key == selectedKey }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MassasFilterChip(
+                        selected = selectedProduct == null,
+                        onClick = { viewModel.selectProductCode(null) },
+                        label = stringResource(R.string.massas_all_products),
+                    )
+                    products.forEach { product ->
+                        MassasFilterChip(
+                            selected = selectedProduct == product.productCode,
+                            onClick = { viewModel.selectProductCode(product.productCode) },
+                            label = product.productName,
+                        )
+                    }
+                }
+
+                // The subtotal follows both filters, like the table and summary.
+                val worker = massasUnifiedOperators(displayedRows).firstOrNull { it.key == selectedKey }
                 if (worker != null) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -587,11 +605,7 @@ fun MassasLaunchScreen(
 
                 // Una sola redondeada por producto: las unidades de todas las filas se suman antes de contar
                 // las cajas, y el resumen no puede decir más cajas que las que se cargaron.
-                val rows = state.unifiedRows
-                val selectedKey = state.selectedOperatorKey
-                val visibleSummary = remember(rows, selectedKey) {
-                    massasUnifiedSummary(rows.filter { selectedKey == null || it.operatorKey == selectedKey })
-                }
+                val visibleSummary = remember(displayedRows) { massasUnifiedSummary(displayedRows) }
                 val collectiveProducts = visibleSummary.products
                 val worker = visibleSummary.workers.firstOrNull { it.key == selectedKey }
 

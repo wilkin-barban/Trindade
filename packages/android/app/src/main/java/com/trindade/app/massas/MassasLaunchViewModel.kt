@@ -122,6 +122,7 @@ class MassasLaunchViewModel @Inject constructor(
          * filtering by id would hide his boxes from both sections.
          */
         val selectedOperatorKey: String? = null,
+        val selectedProductCode: String? = null,
         val isReadOnly: Boolean = false,
         /** The integration as this device holds it; blank credentials mean "not configured yet". */
         val aeroSettings: AeroSettings = AeroSettings(),
@@ -164,6 +165,12 @@ class MassasLaunchViewModel @Inject constructor(
                     row.productCode.lowercase().contains(query) ||
                     row.productName.lowercase().contains(query) ||
                     row.operatorKey.contains(query)
+            }
+
+        val displayedRows: List<MassasUnifiedRow>
+            get() = unifiedRows.filter { row ->
+                (selectedOperatorKey == null || row.operatorKey == selectedOperatorKey) &&
+                    (selectedProductCode == null || row.productCode == selectedProductCode)
             }
 
         val unifiedBalance: MassasBalance get() = massasBalance(unifiedRows)
@@ -418,6 +425,10 @@ class MassasLaunchViewModel @Inject constructor(
 
     fun selectOperatorKey(operatorKey: String?) {
         _state.value = _state.value.copy(selectedOperatorKey = operatorKey)
+    }
+
+    fun selectProductCode(productCode: String?) {
+        _state.value = _state.value.copy(selectedProductCode = productCode)
     }
 
     /**

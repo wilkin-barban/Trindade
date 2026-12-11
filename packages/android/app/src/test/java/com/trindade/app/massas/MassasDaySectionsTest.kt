@@ -44,11 +44,11 @@ class MassasDaySectionsTest {
         )
         assertTrue(
             "The collective summary must round once per product",
-            screen.contains("val visibleSummary = remember(rows, selectedKey)"),
+            screen.contains("val visibleSummary = remember(displayedRows) { massasUnifiedSummary(displayedRows) }"),
         )
         assertTrue(
             "The individual list must read the rows so an ERP-only seat has a line",
-            screen.contains("val displayedRows = remember(rows, selectedKey)"),
+            screen.contains("val displayedRows = state.displayedRows") && screen.contains("rows = displayedRows"),
         )
         assertTrue(
             "A row with an open box says it in one compact datum, not a sentence",

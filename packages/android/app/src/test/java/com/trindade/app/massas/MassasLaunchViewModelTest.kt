@@ -755,6 +755,11 @@ class MassasLaunchViewModelTest {
     }
 
     @Test
+    fun `product selection is available on the day view model`() {
+        assertNotNull("The product filter must be selectable", MassasLaunchViewModel::class.java.methods.firstOrNull { it.name == "selectProductCode" })
+    }
+
+    @Test
     fun selectOperator_updatesSelectedOperatorId() {
         assertNull(viewModel.state.value.selectedOperatorKey)
         viewModel.selectOperatorKey("carlos")

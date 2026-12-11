@@ -1225,4 +1225,5 @@
     <string name="salida_erp_only_title">Só ERP</string>
     <string name="salida_erp_only_description">Documentos da empresa, não lançamentos da Trindade.</string>
     <string name="salida_erp_only_seat">%1$s · %2$s · %3$s · Nº %4$d</string>
+    <string name="massas_all_products">Todos os produtos</string>
 </resources>
