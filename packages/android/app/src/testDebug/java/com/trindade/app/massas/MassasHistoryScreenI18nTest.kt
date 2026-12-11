@@ -50,6 +50,7 @@ class MassasHistoryScreenI18nTest {
                 MassasHistoryScreen(
                     viewModel = vm,
                     onSelectDate = {},
+                    onOpenLaunch = {},
                     today = "2026-11-26",
                 )
             }

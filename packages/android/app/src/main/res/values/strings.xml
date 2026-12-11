@@ -575,6 +575,7 @@
     <string name="massas_tagline">Controle diário coletivo de produção de massas</string>
     <string name="loading_tagline">Carga e horários da frota, dia a dia</string>
     <string name="massas_history_title">Histórico de Massas</string>
+    <string name="massas_history_open_launch">Ir para o Lançamento</string>
     <string name="massas_boxes">Caixas</string>
     <string name="massas_units">Unidades</string>
     <string name="massas_total_boxes">Total de Caixas</string>

@@ -652,6 +652,15 @@ class MainActivity : ComponentActivity() {
                             val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel = hiltViewModel()
                             com.trindade.app.massas.MassasHistoryScreen(
                                 viewModel = historyViewModel,
+                                // Volver al lanzamiento es cerrar el archivo y quedar en el día de hoy: venir de
+                                // un día pasado no debe dejar el lanzamiento apuntando a ese pasado.
+                                onOpenLaunch = {
+                                    massasHistoryOpen = false
+                                    massasLaunchDay = null
+                                    massasDayFromHistory = false
+                                    massasDayFromList = false
+                                    tab = Tab.MASSAS_LAUNCH
+                                },
                                 onSelectDate = { date ->
                                     massasHistoryOpen = false
                                     massasLaunchDay = date

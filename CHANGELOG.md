@@ -35,6 +35,15 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Pendiente para el próximo build de Android: volver al lanzamiento desde el histórico
+
+- **Histórico de Masas: botón «Ir para o Lançamento» / «Ir al Lanzamiento»**, visible bajo la cabecera y de 48 dp.
+  Lanzar termina en el histórico, así que ahora el camino de vuelta es un toque: cierra el archivo y deja el
+  lanzamiento en el día de hoy, sin arrastrar el día pasado que se estuviera mirando.
+- No se publica build: el canal sigue sirviendo el 8028. Esto entra en el próximo `versionCode`, con el filtro por
+  producto y la regla del celular de los motoristas de la casa.
+
+
 ### El estado del ERP deja de mentir, y Só ERP aparece (build 8028, canal interno)
 
 - **Un asiento del ERP concilia una sola baja.** El reconciliador del día repartía cada asiento entre todos los

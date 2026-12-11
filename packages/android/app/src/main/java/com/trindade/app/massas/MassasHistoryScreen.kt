@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,14 @@ fun massasHistoryShownDays(today: String, dates: List<String>, all: Boolean): Li
 fun MassasHistoryScreen(
     viewModel: MassasHistoryViewModel,
     onSelectDate: (String) -> Unit,
+    /**
+     * Vuelve al lanzamiento del día en un toque.
+     *
+     * Lanzar lleva al histórico al terminar, así que sin esta puerta el camino de vuelta era la barra superior o el
+     * cajón: dos gestos para volver al sitio del que se vino. El archivo y el lanzamiento comparten pestaña, así que
+     * esto es cerrar el archivo, no cambiar de módulo.
+     */
+    onOpenLaunch: () -> Unit,
     modifier: Modifier = Modifier,
     /** El día de planta: es el que el chip «Hoje» ofrece aunque el servidor todavía no lo haya devuelto. */
     today: String = com.trindade.app.massas.MassasLaunchViewModel.saopauloToday(),
@@ -111,6 +120,16 @@ fun MassasHistoryScreen(
             // que la barra ya hace.
             onHelp = { viewModel.toggleHelpDialog(true) },
         )
+
+        FilledTonalButton(
+            onClick = onOpenLaunch,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("massas-history-open-launch"),
+        ) {
+            Text(stringResource(R.string.massas_history_open_launch))
+        }
 
         if (state.errorMessage != null) {
             HistoryErrorBanner(
