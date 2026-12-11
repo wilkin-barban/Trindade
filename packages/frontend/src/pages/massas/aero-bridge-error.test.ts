@@ -93,10 +93,10 @@ describe('el aviso de error del puente', () => {
       history.includes("document.addEventListener('visibilitychange', onVisibility)"),
       'volver a la pestaña tiene que revisar la marca',
     );
-    // El aviso limpia la marca y el estado de envío: la pantalla no queda «enviando» para siempre.
+    // El aviso limpia la marca del puente: la pantalla no queda «enviando» para siempre. El estado de «esperando
+    // confirmación» ya no existe -- la confirmación manual se retiró y lo que no llegó se resuelve en la tarjeta.
     const warn = between(history, 'const warnBridgeDidNotReturn = useCallback(', 'const armBridgeWatchdog = useCallback(');
     assert.ok(warn.includes('clearAeroBridgePending()'));
-    assert.ok(warn.includes('setSyncAwaiting(null)'));
   });
 });
 

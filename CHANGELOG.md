@@ -35,6 +35,15 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fuera la confirmación manual del puente
+
+- La tarjeta que preguntaba «¿O Scriptable abriu no iPhone e confirmou o lançamento?» con **Sincronizado** / **Falhou**
+  se retira: cuando un lanzamiento no llega al ERP, la tarjeta del movimiento lo dice y ofrece **Verificar no ERP** y
+  **Enviar ao ERP**. La pregunta manual confundía y pedía al operario un veredicto que no tenía.
+- Se va con ella el estado de «esperando confirmación» y sus textos. El resultado del puente, cuando llega solo, se
+  sigue registrando como siempre. Android no tenía esa tarjeta; ahí no cambia nada.
+
+
 ### «Verificar no ERP» en la tarjeta, para las salidas sin confirmación
 
 - Una baja enviada que el espejo no muestra queda en «Enviado, sin confirmación». Ahora la tarjeta ofrece

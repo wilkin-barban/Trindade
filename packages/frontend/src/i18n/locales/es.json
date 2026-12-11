@@ -655,11 +655,6 @@
       "configureLink": "Configurar conexión",
       "syncNeedsSetup": "Configurá la integración para sincronizar",
       "syncSent": "Lanzamiento enviado a Scriptable",
-      "syncConfirmTitle": "Confirmá el envío al ERP",
-      "syncConfirmHint": "Scriptable se abrió en el iPhone y confirmó el lanzamiento?",
-      "syncConfirmYes": "Sincronizado",
-      "syncConfirmNo": "Falló",
-      "syncRecorded": "Resultado registrado en el servidor",
       "testShortcutOpening": "Abriendo Scriptable en el iPhone para probar la conexión…",
       "testShortcutOk": "La empresa respondió: conexión correcta. Scriptable volvió con success = true.",
       "testShortcutError": "Scriptable volvió con success = false: la empresa no aceptó el usuario o la contraseña guardada.",
@@ -677,7 +672,9 @@
       "passwordNeeded": "La contraseña del ERP no está guardada en el servidor: abrí Admin → Integración y guardala para continuar.",
       "bridgeError": "El puente devolvió un error. Revisá la conexión y reintentá.",
       "alreadySent": "Este lanzamiento ya está en el ERP.",
-      "inFlight": "Otro dispositivo está enviando este lanzamiento."
+      "inFlight": "Otro dispositivo está enviando este lanzamiento.",
+      "syncConfirmYes": "Sincronizado",
+      "syncConfirmNo": "Falló"
     },
     "historyShort": "Historial",
     "todayShort": "Hoy",

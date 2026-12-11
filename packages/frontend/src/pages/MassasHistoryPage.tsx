@@ -128,30 +128,6 @@ function useOptionalAuth() {
  * earlier days are read-only (mutations hidden, one visible read-only line, WhatsApp share kept).
  * Shows the day structured as cards: day header, Produção do dia, Resumo Coletivo do Dia, and WhatsApp share.
  */
-/**
- * El veredicto del envío manual al ERP, en la ventana de producto.
- *
- * La confirmación de la página es una pregunta y puede quedarse mientras espera; esta pieza es la respuesta, y se
- * cierra a mano. Se exporta para poder probar sus dos tonos sin montar todo el histórico.
- */
-export function MassasManualSyncResult({
-  result,
-  onClose,
-}: {
-  result: { tone: 'success' | 'error'; message: string } | null;
-  onClose: () => void;
-}) {
-  return (
-    <MessageDialog
-      open={result !== null}
-      tone={result?.tone ?? 'success'}
-      message={result?.message ?? ''}
-      onClose={onClose}
-      testId="massas-sync-manual-result"
-    />
-  );
-}
-
 export function MassasHistoryPage() {
   const { t } = useTranslation();
   const { user } = useOptionalAuth();
@@ -200,7 +176,6 @@ export function MassasHistoryPage() {
    * La confirmación puede seguir en la página mientras espera, porque es una pregunta; lo que la acción respondió se
    * cierra en un modal, como el resto de los resultados de datos.
    */
-  const [manualResult, setManualResult] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   // WhatsApp state
   const [phone, setPhone] = useState('');
@@ -214,10 +189,6 @@ export function MassasHistoryPage() {
   const device = useDevice();
   const deviceLimited = !canControlAero(device);
 
-  const [syncAwaiting, setSyncAwaiting] = useState<{ date: string; remaining: number } | null>(() => {
-    const queue = readAeroQueue();
-    return queue ? { date: queue.date, remaining: queue.items.length + queue.inFlight.length } : null;
-  });
 
   const aeroCallbackHandled = useRef(false);
 
@@ -371,7 +342,6 @@ export function MassasHistoryPage() {
       const taken = takeAeroBatch(queue, AERO_BATCH_MAX);
       if (taken.batch.length === 0) {
         clearAeroQueue();
-        setSyncAwaiting(null);
         return;
       }
 
@@ -405,7 +375,6 @@ export function MassasHistoryPage() {
           callbackPath: trip.callbackPath,
         });
       } catch (error) {
-        setSyncAwaiting(null);
         // El servidor reclama el despacho una sola vez. Sus dos rechazos no son «no se pudo»: son «ya está en el
         // ERP» y «otro dispositivo lo está enviando». Decirlo con la frase genérica dejaba al operario sin saber
         // si debía reintentar, que es justo lo que produjo el asiento duplicado del 30/11.
@@ -433,7 +402,6 @@ export function MassasHistoryPage() {
       }
 
       writeAeroQueue({ ...taken.rest, inFlight: taken.batch });
-      setSyncAwaiting({ date: queue.date, remaining: taken.batch.length + taken.rest.items.length });
 
       const action: AeroPendingAction = payloads.length === 1 ? 'entrada' : 'entrada_lote';
       const attempt = newAeroAttempt();
@@ -690,20 +658,6 @@ export function MassasHistoryPage() {
     }
   };
 
-  const handleSyncManualResult = async (ok: boolean) => {
-    await postAeroAuditEvent({
-      event: 'launch_sync',
-      phase: 'result',
-      destinationUrl: aeroDestination() ?? aeroSettings.wsUrl ?? '',
-      httpStatus: ok ? 200 : null,
-      note: ok ? 'manual_confirmation:ok' : 'manual_confirmation:failed',
-      error: ok ? null : 'manual_confirmation',
-    });
-    clearAeroQueue();
-    setSyncAwaiting(null);
-    setManualResult({ tone: ok ? 'success' : 'error', message: t('massas.aero.syncRecorded') });
-  };
-
   // Editing handlers for today
   const startEditing = (launch: MassaIndividualLaunch) => {
     if (!isToday) return;
@@ -786,7 +740,6 @@ export function MassasHistoryPage() {
   }, []);
 
   const warnBridgeDidNotReturn = useCallback(() => {
-    setSyncAwaiting(null);
     setNotice({ type: 'error', message: t('massas.aero.scriptableNoReturn') });
     clearAeroBridgePending();
     disarmBridgeWatchdog();
@@ -849,7 +802,6 @@ export function MassasHistoryPage() {
           if (queue && queue.inFlight.length > 0) {
             const restored = requeueInFlightAeroQueue(queue);
             writeAeroQueue(restored);
-            setSyncAwaiting({ date: restored.date, remaining: restored.items.length });
           }
         }
         void postAeroAuditEvent({
@@ -947,7 +899,6 @@ export function MassasHistoryPage() {
               return;
             }
             clearAeroQueue();
-            setSyncAwaiting(null);
             if (batch.ok === 1 && !hasValidRead) armAeroAutoRead(date);
             setResultModal(
               batch.ok === 1
@@ -965,7 +916,6 @@ export function MassasHistoryPage() {
           const rest = queue ? { ...queue, items: [...retryItems, ...queue.items], inFlight: [] } : null;
           if (rest) writeAeroQueue(rest);
           else clearAeroQueue();
-          setSyncAwaiting(rest && rest.items.length > 0 ? { date: rest.date, remaining: rest.items.length } : null);
 
           if (batch.ok > 0 && !rest?.items.length && !hasValidRead) armAeroAutoRead(date);
           setResultModal({
@@ -1018,10 +968,8 @@ export function MassasHistoryPage() {
             : null;
         if (refused && refused.items.length > 0) {
           writeAeroQueue(refused);
-          setSyncAwaiting({ date: refused.date, remaining: refused.items.length });
         } else {
           clearAeroQueue();
-          setSyncAwaiting(null);
         }
 
         if (outcome.status === 'ok' && !hasValidRead) armAeroAutoRead(date);
@@ -1162,7 +1110,7 @@ export function MassasHistoryPage() {
       </div>
 
       <MessageDialog
-        open={Boolean(notice || error) && !deleteTarget && !manualResult && !deleteResult && !resultModal}
+        open={Boolean(notice || error) && !deleteTarget && !deleteResult && !resultModal}
         tone={notice?.type ?? 'error'}
         message={notice?.message ?? error}
         onClose={() => {
@@ -1181,7 +1129,6 @@ export function MassasHistoryPage() {
         })}
         panelTestId="massas-delete-confirm"
       />
-      <MassasManualSyncResult result={manualResult} onClose={() => setManualResult(null)} />
       <MessageDialog
         open={deleteResult !== null}
         tone={deleteResult?.tone ?? 'success'}
@@ -1209,35 +1156,7 @@ export function MassasHistoryPage() {
         {/* El pasado no lleva nota: debajo del selector queda sólo el mensaje que se comparte, como en Android. */}
       </div>
 
-      {/* Fallback confirmation if shortcut never returned */}
-      {isToday && aeroAllowed && syncAwaiting && (
-        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-amber-900">{t('massas.aero.syncConfirmTitle')}</p>
-            <p className="text-xs text-amber-800 mt-0.5">
-              {t('massas.aero.syncConfirmHint')}
-              {syncAwaiting.remaining > 0 && ` · ${syncAwaiting.remaining}`}
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Button
-              type="button"
-              onClick={() => void handleSyncManualResult(true)}
-              className="min-h-[44px] w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white font-semibold"
-            >
-              {t('massas.aero.syncConfirmYes')}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleSyncManualResult(false)}
-              variant="outline"
-              className="min-h-[44px] w-full sm:w-auto font-semibold text-red-700"
-            >
-              {t('massas.aero.syncConfirmNo')}
-            </Button>
-          </div>
-        </div>
-      )}
+
 
       {/* Empty day placeholder when there are neither local launches nor ERP seats */}
       {isToday && dayView && dayView.launches.length === 0 && unifiedRows.length === 0 && (

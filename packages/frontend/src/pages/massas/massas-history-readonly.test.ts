@@ -34,7 +34,9 @@ describe('massas history is read-only on past days, manageable today (S9)', () =
     // El cuerpo -- tabla, tarjeta vacía, sync, resultados -- es del día que se opera.
     assert.ok(historyPage.includes('{isToday && dayView && (dayView.launches.length > 0 || unifiedRows.length > 0) && ('));
     assert.ok(historyPage.includes('{isToday && dayView && dayView.launches.length === 0 && unifiedRows.length === 0 && ('));
-    assert.ok(historyPage.includes('{isToday && aeroAllowed && syncAwaiting && ('));
+    // La tarjeta de confirmación manual ya no existe: lo que no llegó al ERP se resuelve en la tarjeta del
+    // movimiento con «Verificar no ERP» y «Enviar ao ERP».
+    assert.equal(historyPage.includes('syncConfirmTitle'), false);
     // Y el pasado no lleva ni nota ni tarjeta vacía: sólo el share.
     assert.equal(historyPage.includes('data-testid="massas-history-readonly"'), false);
   });
