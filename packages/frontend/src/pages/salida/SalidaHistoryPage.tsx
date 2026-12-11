@@ -15,7 +15,7 @@ import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import { readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
-import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaPrimaryStatus } from '../../lib/salida';
+import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaPrimaryStatus, salidaSeatsOfDay } from '../../lib/salida';
 import {
   SalidaSuccessDialog,
   type SalidaErpOutcome,
@@ -95,21 +95,45 @@ const SALIDA_VERIFY_KEY = 'trindade.aero.salida-verify.v1';
 
 function saveVerifyMarker(marker: { movementId: number; date: string; attemptId: string }): void {
   try {
-    localStorage.setItem(SALIDA_VERIFY_KEY, JSON.stringify(marker));
+    localStorage.setItem(SALIDA_VERIFY_KEY, JSON.stringify({ ...marker, landed: false }));
   } catch {
     // Sin almacenamiento no hay marca: la verificación corre igual y sólo se pierde el mensaje de "no está".
   }
 }
 
-function readVerifyMarker(): { movementId: number; date: string; attemptId: string } | null {
+function readVerifyMarker(): { movementId: number; date: string; attemptId: string; landed: boolean } | null {
   try {
     const raw = localStorage.getItem(SALIDA_VERIFY_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { movementId?: unknown; date?: unknown; attemptId?: unknown };
+    const parsed = JSON.parse(raw) as { movementId?: unknown; date?: unknown; attemptId?: unknown; landed?: unknown };
     if (typeof parsed?.movementId !== 'number' || typeof parsed?.date !== 'string') return null;
-    return { movementId: parsed.movementId, date: parsed.date, attemptId: String(parsed.attemptId ?? '') };
+    return {
+      movementId: parsed.movementId,
+      date: parsed.date,
+      attemptId: String(parsed.attemptId ?? ''),
+      landed: parsed.landed === true,
+    };
   } catch {
     return null;
+  }
+}
+
+/**
+ * La lectura llegó y se guardó: recién ahí el archivo puede concluir que el ERP no tiene el asiento.
+ *
+ * Sin esta marca, una lectura fallida dejaba el movimiento «sin confirmar» y la pantalla afirmaba que el ERP no lo
+ * registró, que es lo contrario de lo que pasó: no se pudo preguntar.
+ */
+function markVerifyLanded(): void {
+  const marker = readVerifyMarker();
+  if (!marker) return;
+  try {
+    localStorage.setItem(
+      SALIDA_VERIFY_KEY,
+      JSON.stringify({ movementId: marker.movementId, date: marker.date, attemptId: marker.attemptId, landed: true }),
+    );
+  } catch {
+    // idem
   }
 }
 
@@ -250,15 +274,18 @@ export function SalidaHistoryPage() {
       const list = body.days;
       setDays({ loading: false, failed: false, list });
 
-      // Si volvimos de verificar, el día ya se releyó: mirar si el asiento apareció decide si el reenvío se ofrece.
+      // Si volvimos de verificar, el día ya se releyó. Sólo una lectura que **llegó y se guardó** puede concluir que
+      // el ERP no tiene el asiento: si el viaje falló, la pantalla ya lo dijo y afirmar lo otro sería mentir.
       const marker = readVerifyMarker();
       if (marker) {
-        const verified = list
-          .flatMap((entry) => entry.movements)
-          .find((movement) => movement.id === marker.movementId);
-        if (verified && salidaPrimaryStatus(verified) === 'unconfirmed') {
-          setVerifiedMissing((current) => new Set(current).add(marker.movementId));
-          setNotice({ type: 'error', message: t('salida.verifyNotFound') });
+        if (marker.landed) {
+          const verified = list
+            .flatMap((entry) => entry.movements)
+            .find((movement) => movement.id === marker.movementId);
+          if (verified && salidaPrimaryStatus(verified) === 'unconfirmed') {
+            setVerifiedMissing((current) => new Set(current).add(marker.movementId));
+            setNotice({ type: 'error', message: t('salida.verifyNotFound') });
+          }
         }
         clearVerifyMarker();
       }
@@ -392,7 +419,13 @@ export function SalidaHistoryPage() {
           }
           const requestedDate = aeroAttemptDate(attempt, answeredDate);
           const read = readAeroMovements(callback.data);
-          if (!isRealPastOrToday(requestedDate) || read.status === 'error' || read.movements.some((movement) => movement.entryDate !== requestedDate)) {
+          // El ERP devuelve el rango pedido, y en los bordes puede venir un asiento de otro día. Se guardan los del
+          // día consultado y se cuentan los que se descartan: tirar la lectura entera dejaba sin conciliar un día que
+          // el ERP sí registró, que es el defecto que esto repara.
+          const split = read.status === 'ok' ? salidaSeatsOfDay(read.movements, requestedDate) : { seats: [], dropped: 0 };
+          const sameDay = split.seats;
+          const foreignSeats = split.dropped;
+          if (!isRealPastOrToday(requestedDate) || read.status === 'error') {
             const detail = read.status === 'error' ? read.message : null;
             setErpNote({ tone: 'error', message: detail || t('salida.erpCheckError') });
             void postAeroAuditEvent(salidaReadResultEvent({ date: requestedDate, attempt, seats: null, error: detail || 'movements_unreadable' }));
@@ -400,17 +433,18 @@ export function SalidaHistoryPage() {
             answeredDate = requestedDate;
             let saved = false;
             try {
-              await api.post('/integration/aero/movements', buildAeroMovementsSnapshot(answeredDate, read.movements), { headers: aeroAttemptHeaders(attempt) });
+              await api.post('/integration/aero/movements', buildAeroMovementsSnapshot(answeredDate, sameDay), { headers: aeroAttemptHeaders(attempt) });
               saved = true;
             } catch {
-              void postAeroAuditEvent(salidaReadResultEvent({ date: answeredDate, attempt, seats: read.movements.length, stored: 0, error: 'snapshot_store_failed' }));
+              void postAeroAuditEvent(salidaReadResultEvent({ date: answeredDate, attempt, seats: sameDay.length, stored: 0, error: 'snapshot_store_failed' }));
               setErpNote({ tone: 'error', message: t('salida.erpSyncSaveFailed') });
             }
             if (saved) {
-              void postAeroAuditEvent(salidaReadResultEvent({ date: answeredDate, attempt, seats: read.movements.length }));
+              markVerifyLanded();
+              void postAeroAuditEvent(salidaReadResultEvent({ date: answeredDate, attempt, seats: sameDay.length, message: foreignSeats > 0 ? `skipped=${foreignSeats}` : null }));
               await loadLastSync(answeredDate);
               setErpRefetchKey((key) => key + 1);
-              setErpNote({ tone: 'success', message: t('salida.erpSyncSuccess', { count: read.movements.length }) });
+              setErpNote({ tone: 'success', message: t('salida.erpSyncSuccess', { count: sameDay.length }) });
               setParams({ date: answeredDate }, { replace: true });
             }
           }

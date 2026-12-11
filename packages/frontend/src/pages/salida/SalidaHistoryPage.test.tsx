@@ -298,14 +298,23 @@ describe('SalidaHistoryPage', () => {
     expect(JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!)).toMatchObject({ attemptId: 'newer' });
   });
 
-  it('does not store movements from another day', async () => {
+  it('stores the asked day and drops the seats dated elsewhere instead of losing the read', async () => {
     saveSalidaMovementsAttempt({ action: 'movimentos', attemptId: 'wrong-day', startedAt: 1_700_000_000_000, date: '2026-11-13' });
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [
       { ENT_LAN: 42, PRO_COD: '001357', PRO_DES: 'DISCO', PRO_QTD: 10, ENT_DTA: '2026-11-12', ENT_USU: 'OPERADOR', ENTSAI: 'S' },
+      { ENT_LAN: 43, PRO_COD: '001673', PRO_DES: 'GORDURA', PRO_QTD: 6, ENT_DTA: '2026-11-13', ENT_USU: 'OPERADOR', ENTSAI: 'S' },
     ] }));
     await renderReady(`/salida-history?movimentos_attempt=wrong-day&aero_action=movimentos&aero_data=${data}`);
-    expect(await screen.findByTestId('salida-history-erp-note')).toBeInTheDocument();
-    expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements')).toHaveLength(0);
+
+    // El asiento de otro día se descarta; el del día consultado se guarda. Antes se tiraba la lectura entera y un día
+    // que el ERP sí registró quedaba sin conciliar.
+    const stored = await waitFor(() => {
+      const call = post.mock.calls.find(([path]) => path === '/integration/aero/movements');
+      expect(call, 'the read of the asked day must be stored').toBeDefined();
+      return call!;
+    });
+    const body = stored[1] as { movements: Array<{ ent_lan: number }> };
+    expect(body.movements.map((seat) => seat.ent_lan)).toEqual([43]);
   });
 
   it('audits a correlated bridge error without writing the mirror', async () => {

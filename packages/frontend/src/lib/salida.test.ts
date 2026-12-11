@@ -38,6 +38,7 @@ import {
   salidaPrimaryStatus,
   canRelaunchSalida,
   salidaOffersResend,
+  salidaSeatsOfDay,
   filterSessionMovements,
   isSalidaReadOnly,
   salidaClassifyError,
@@ -1185,4 +1186,24 @@ describe('salida i18n parity', () => {
     }
   });
 
+});
+
+describe('asientos del día leído', () => {
+  it('keeps the asked day and counts the seats dated elsewhere', () => {
+    const movements = [
+      { entryDate: '2026-12-11', entLan: 343071 },
+      { entryDate: '2026-12-10', entLan: 342755 },
+      { entryDate: '2026-12-11', entLan: 343000 },
+    ];
+
+    const split = salidaSeatsOfDay(movements, '2026-12-11');
+
+    assert.deepEqual(split.seats.map((seat) => seat.entLan), [343071, 343000]);
+    assert.equal(split.dropped, 1);
+  });
+
+  it('answers an empty day without inventing seats', () => {
+    assert.deepEqual(salidaSeatsOfDay([], '2026-12-11'), { seats: [], dropped: 0 });
+    assert.deepEqual(salidaSeatsOfDay([{ entryDate: '2026-12-10' }], '2026-12-11'), { seats: [], dropped: 1 });
+  });
 });

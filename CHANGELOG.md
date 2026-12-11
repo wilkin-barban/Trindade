@@ -35,6 +35,16 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### La verificación concilia: un asiento de otro día ya no tira la lectura
+
+- El histórico de Salida descartaba **toda** la lectura del ERP si un solo asiento venía con otra fecha. El ERP
+  devuelve el rango pedido y en los bordes trae el día vecino, así que un día que la empresa **sí** registró quedaba
+  sin conciliar (caso del 11/12: el asiento 343071 existía y la tarjeta seguía en «Enviado, sin confirmación»). Ahora se
+  guardan los asientos del día consultado y se cuentan los descartados.
+- «Verificar no ERP» ya no puede afirmar que el ERP no registró la salida cuando la lectura **falló**. Sólo concluye
+  eso una lectura que llegó y se guardó; si el viaje falló, la pantalla lo dice una sola vez.
+
+
 ### Fuera la confirmación manual del puente
 
 - La tarjeta que preguntaba «¿O Scriptable abriu no iPhone e confirmou o lançamento?» con **Sincronizado** / **Falhou**

@@ -293,6 +293,21 @@ export interface SalidaMovement {
   erp?: SalidaMovementErp | null;
 }
 
+/**
+ * Los asientos del día consultado, y cuántos se descartaron por venir de otro.
+ *
+ * El ERP devuelve el rango pedido y en los bordes puede traer un asiento de ayer o de mañana. Descartar la lectura
+ * entera por uno de ellos dejaba sin conciliar un día que la empresa sí registró; se guarda lo del día y se cuenta lo
+ * que queda afuera, que es lo que la auditoría registra.
+ */
+export function salidaSeatsOfDay<T extends { entryDate: string }>(
+  movements: readonly T[],
+  date: string,
+): { seats: T[]; dropped: number } {
+  const seats = movements.filter((movement) => movement.entryDate === date);
+  return { seats, dropped: movements.length - seats.length };
+}
+
 /** The primary state of a movement card, following the strict order of truth (T3). */
 export type SalidaCardStatus = 'unconfirmed' | 'reconciled' | 'partial' | 'pending';
 
