@@ -61,9 +61,9 @@ describe('readApkVersionCode', () => {
     // Pinned to the literal rather than to `LOCAL_APK_BUILD_NUMBER`, and to the file name rather than to a
     // wildcard: the whole point is to prove the number the backend announces is the one inside the binary, and
     // comparing a constant against itself would agree while naming the wrong build.
-    const apk = readFileSync(path.join(APK_DIR, 'trindade-0.8.13.apk'));
+    const apk = readFileSync(path.join(APK_DIR, 'trindade-0.8.14.apk'));
 
-    assert.strictEqual(readApkVersionCode(apk), 8021);
+    assert.strictEqual(readApkVersionCode(apk), 8028);
   });
 
   it('answers null for bytes that are not a ZIP at all', () => {

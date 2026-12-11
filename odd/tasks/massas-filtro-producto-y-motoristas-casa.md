@@ -48,3 +48,12 @@ L2 — Decisiones del dueño: el filtro se aplica «Donde ya está el de trabaja
 L3 — Mapa: el producto ya viaja en el payload de las dos apps (`product_code`/`product_name` por lanzamiento y en
 los asientos del ERP), así que el filtro no necesita backend. `driver_type` (`casa`/`fletero`) ya existe de punta a
 punta y hoy ningún tipo restringe `phone`.
+
+L4 — Entregado y desplegado. Filtro por producto en la tabla colectiva (web y Android): opciones de las filas
+unificadas, deduplicadas por código, combinado con trabajador y búsqueda, y el resumen calculado sobre lo filtrado.
+Motorista de la casa: campo vacío y bloqueado en las dos apps, `phone: null` en el payload, y el servidor rechaza un
+teléfono con 400 `ADMIN_DRIVER_PHONE_NOT_ALLOWED`; pasar de fletero a casa borra el número guardado. El alta acepta
+`phone: null` para no trabar el submit. Suites: backend 1137/1137, web 800 node / 370 vitest, `tsc` limpio, Android
+1763 (0 fallos, 1 omitida). CI verde sobre `0e18fbb2` (verify 6m04s, android 8m56s) y desplegado: api y web healthy,
+health 200, bundle `index-DnwrhuOS.js` con `massas.allProducts`, y la regla del teléfono comprobada contra el build
+desplegado (rechazo con código, casa en null, fletero intacto, conversión a casa vacía el número).

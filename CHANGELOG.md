@@ -35,6 +35,30 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### El estado del ERP deja de mentir, y Só ERP aparece (build 8028, canal interno)
+
+- **Un asiento del ERP concilia una sola baja.** El reconciliador del día repartía cada asiento entre todos los
+  movimientos idénticos, así que una baja que nunca viajó se leía como «Conciliado» con el documento de otra. Ahora el
+  día se recorre una vez y cada asiento se gasta una sola vez, del lanzamiento más antiguo al más nuevo.
+- **«Enviado ao ERP» se reserva a lo confirmado por el ERP.** Un envío sin asiento se muestra como «Enviado, sin
+  confirmación» en las dos apps, y el teléfono dejó de aceptar un `2xx` sin sobre `success` como escritura exitosa.
+- **Sección «Só ERP»** en el histórico de Salida: los asientos que la empresa registró a mano se leen, sin botones,
+  en web y Android.
+- **El reenvío se reclama antes de escribir.** Una tabla nueva (revisión 17) y dos rutas impiden que dos pestañas o dos
+  teléfonos escriban la misma salida; el reclamo se suelta cuando el viaje no llegó al ERP y vence solo a los diez
+  minutos. El puente del administrador reclama también los movimientos de salida.
+- **Sincronizar siempre contesta**: una lectura en curso, un espejo al día o un reporte que todavía carga terminan en
+  un mensaje en lugar de en una pulsación muda.
+
+### Filtro por producto en Masas y motoristas de la casa sin celular
+
+- **La tabla colectiva del día filtra por producto**, además de por trabajador: «todos los trabajadores» + un producto
+  muestra todas sus cajas, con subtotal y resumen sobre lo filtrado. En web y Android.
+- **Un motorista de la casa no lleva celular.** El campo queda vacío y bloqueado en las dos apps, el servidor rechaza
+  un teléfono con `400 ADMIN_DRIVER_PHONE_NOT_ALLOWED`, y un fletero que pasa a la casa pierde el número guardado en
+  ese mismo guardado. El alta acepta `phone: null`.
+
+
 ### Después de lanzar, al histórico; y el reclamo que se suelta (build 8027, canal interno)
 
 - **Android: aceptar el resultado de un lanzamiento lleva al histórico del módulo**, como ya hacía la web.

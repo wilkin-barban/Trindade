@@ -451,6 +451,15 @@ con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` po
   certificado representativo para observar Play Protect. Validar alineación de 16 KB en el APK firmado; el emulador de
   desarrollo por sí solo no cubre los avisos de Play Protect.
 
+### Estado del canal interno
+
+La instancia de producción sirve **`versionName 0.8.14`, build interno 8028**: 11.958.238 bytes, sha256
+`a35c70b9e01de6ba58914f2b93371a2aaa66808df3d4968fdcc9581cc78b2311`, firmado con el mismo certificado del proyecto
+(`EE:0E:40:4B…`, el que fija el workflow). Reemplaza al build 8027 bajo la misma versión pública: un teléfono con 8027
+lo detecta por la comparación de `buildNumber`, no por la versión ni por el tamaño. El binario viaja empaquetado en la
+imagen (`packages/backend/apk/trindade-0.8.14.apk` con su `.sha256`), así que gana por número sobre el preparado
+anterior. No se creó ni se movió ningún tag ni release.
+
 ### Cómo se entrega un build
 
 1. Correr el workflow con `version_name` y un `version_code` mayor al que se sirve.

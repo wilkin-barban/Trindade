@@ -54,11 +54,11 @@ interface ChannelRelease {
   buildNumber: number;
 }
 
-/** El release que el canal publica: `v0.8.13`, build 8021, el que `aapt2 dump badging` informa en el asset. */
+/** El release que el canal publica: `v0.8.14`, build 8028, el que `aapt2 dump badging` informa en el asset. */
 const CHANNEL_RELEASE: ChannelRelease = {
-  apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.13.apk')),
-  version: 'v0.8.13',
-  buildNumber: 8021,
+  apk: readFileSync(path.join(REPOSITORY_APK_DIR, 'trindade-0.8.14.apk')),
+  version: 'v0.8.14',
+  buildNumber: 8028,
 };
 
 /**
@@ -70,7 +70,7 @@ const CHANNEL_RELEASE: ChannelRelease = {
  * contenido. El hash va completo y no como prefijo: con ocho caracteres hexadecimales dos binarios distintos podían
  * compartir destino, y el que llegaba segundo pisaba el archivo que los teléfonos estaban bajando.
  */
-const CHANNEL_FILE_NAME = `trindade-0.8.13-8021-${sha256(CHANNEL_RELEASE.apk)}.apk`;
+const CHANNEL_FILE_NAME = `trindade-0.8.14-8028-${sha256(CHANNEL_RELEASE.apk)}.apk`;
 
 /** El tamaño del registro que cierra el ZIP de un APK, que en estos binarios está al final y sin comentario. */
 const END_OF_CENTRAL_DIRECTORY_SIZE = 22;
@@ -289,8 +289,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   /**
    * El anuncio de un build: `prepared-<buildNumber>.json`.
    *
-   * Es el punto de commit de una preparación desde que el anuncio dejó de ser un único archivo que se pisa: el de 8021
-   * y el de 8022 son dos archivos distintos, y por eso un anuncio tardío del menor no puede tapar al mayor.
+   * Es el punto de commit de una preparación desde que el anuncio dejó de ser un único archivo que se pisa: el de 8028
+   * y el de 8029 son dos archivos distintos, y por eso un anuncio tardío del menor no puede tapar al mayor.
    */
   function markerPath(buildNumber: number): string {
     return path.join(apkDir, preparedMarkerFileName(buildNumber));
@@ -352,8 +352,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(response.statusCode, 200, response.body);
     const body = JSON.parse(response.body);
     // El tag del canal siempre se llama `internal`: la versión que se anuncia sale de `build.json`.
-    assert.strictEqual(body.version, 'v0.8.13');
-    assert.strictEqual(body.buildNumber, 8021);
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, 8028);
     assert.strictEqual(body.fileName, CHANNEL_FILE_NAME);
     assert.strictEqual(body.sha256, sha256(CHANNEL_RELEASE.apk));
     assert.strictEqual(body.size, CHANNEL_RELEASE.apk.length);
@@ -382,8 +382,8 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const release = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
     assert.strictEqual(release.statusCode, 200);
     const announced = JSON.parse(release.body);
-    assert.strictEqual(announced.version, 'v0.8.13');
-    assert.strictEqual(announced.buildNumber, 8021);
+    assert.strictEqual(announced.version, 'v0.8.14');
+    assert.strictEqual(announced.buildNumber, 8028);
     assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
     assert.strictEqual(announced.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
     assert.strictEqual(announced.apkName, 'trindade.apk');
@@ -727,7 +727,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     // canal escribe un archivo distinto y no toca el que los teléfonos están bajando; si el anuncio no entra, el
     // anuncio y la descarga quedan idénticos al estado inicial. El binario nuevo sí queda: publicar es irreversible, y
     // borrarlo sería retirar un archivo que otra preparación puede estar anunciando en este mismo instante.
-    const servedApk = withArchiveComment(CHANNEL_RELEASE.apk, 'otro binario que declara el build 8021');
+    const servedApk = withArchiveComment(CHANNEL_RELEASE.apk, 'otro binario que declara el build 8028');
     assert.notDeepStrictEqual(servedApk, CHANNEL_RELEASE.apk, 'the two binaries have to differ');
     assert.strictEqual(
       readApkVersionCode(servedApk),
@@ -737,7 +737,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
 
     const served = seedServed({
       apk: servedApk,
-      version: 'v0.8.13',
+      version: 'v0.8.14',
       buildNumber: CHANNEL_RELEASE.buildNumber,
     });
     setReleaseFetcherForTest(channelDouble(CHANNEL_RELEASE));
@@ -747,7 +747,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.ok(before.has(served.fileName), 'the served binary is not in the directory');
     assert.ok(!before.has(CHANNEL_FILE_NAME), 'the two binaries cannot share a name');
     const announcedBefore = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
-    assert.strictEqual(announcedBefore.version, 'v0.8.13');
+    assert.strictEqual(announcedBefore.version, 'v0.8.14');
     const downloadedBefore = (await app.inject({ method: 'GET', url: '/api/app/download-apk' })).rawPayload;
     assert.deepStrictEqual(downloadedBefore, servedApk);
 
@@ -795,7 +795,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
       body.fileName.includes(digest),
       `the name does not carry the whole hash: ${body.fileName}`,
     );
-    assert.strictEqual(body.fileName, `trindade-0.8.13-8021-${digest}.apk`);
+    assert.strictEqual(body.fileName, `trindade-0.8.14-8028-${digest}.apk`);
     assert.deepStrictEqual(entries(), [preparedMarkerFileName(CHANNEL_RELEASE.buildNumber), body.fileName].sort());
   });
 
@@ -806,7 +806,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     const foreignBytes = new Map([
       // El nombre fijo que dejaba la fórmula anterior: el binario a medio escribir por otra corrida.
       [
-        `trindade-0.8.13-8021-${sha256(CHANNEL_RELEASE.apk).slice(0, 8)}.apk.part`,
+        `trindade-0.8.14-8028-${sha256(CHANNEL_RELEASE.apk).slice(0, 8)}.apk.part`,
         Buffer.from('un temporal de otra corrida'),
       ],
       // Y el del sidecar, por el mismo camino.
@@ -1007,7 +1007,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   });
 
   it('lets a legacy announcement win when its build is higher, because the rule is the number', async () => {
-    // Antes el heredado perdía por su origen: un marcador de 8021 tapaba un heredado de 9001. La regla ahora es una
+    // Antes el heredado perdía por su origen: un marcador de 8035 tapaba un heredado de 9001. La regla ahora es una
     // sola -- gana el build más alto que valide -- y por eso el heredado sigue sirviendo mientras sea el mayor.
     seedServed(PREVIOUS_RELEASE);
     const legacy = {
@@ -1020,9 +1020,9 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     };
     writeFileSync(path.join(apkDir, legacy.fileName), PREVIOUS_RELEASE.apk);
     writeFileSync(sidecarPath(), `${JSON.stringify(legacy, null, 2)}\n`);
-    writeFileSync(path.join(apkDir, 'prepared-8021.json'), `${JSON.stringify({
-      version: 'v0.8.13',
-      buildNumber: 8021,
+    writeFileSync(path.join(apkDir, 'prepared-8035.json'), `${JSON.stringify({
+      version: 'v0.8.14',
+      buildNumber: 8035,
       fileName: CHANNEL_FILE_NAME,
       sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
       size: CHANNEL_RELEASE.apk.length,
@@ -1051,7 +1051,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.deepStrictEqual(readFileSync(path.join(apkDir, CHANNEL_FILE_NAME)), CHANNEL_RELEASE.apk);
 
     const announced = JSON.parse((await app.inject({ method: 'GET', url: '/api/app/latest-release' })).body);
-    assert.strictEqual(announced.buildNumber, 8021);
+    assert.strictEqual(announced.buildNumber, 8028);
     assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
 
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
@@ -1107,9 +1107,9 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   });
 
   it('refuses a build.json that announces a different build than the APK carries', async () => {
-    // build.json dice 8023 y el APK que describe es el 8021: anunciarlo dejaría teléfonos sin actualizar.
+    // build.json dice 8030 y el APK que describe es el 8035: anunciarlo dejaría teléfonos sin actualizar.
     const served = seedServed(PREVIOUS_RELEASE);
-    setReleaseFetcherForTest(channelDouble({ ...CHANNEL_RELEASE, buildNumber: 8023 }));
+    setReleaseFetcherForTest(channelDouble({ ...CHANNEL_RELEASE, buildNumber: 8030 }));
 
     const response = await prepare(app, adminToken);
 
@@ -1213,7 +1213,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
   });
 
   it('refuses a channel build older than the one already served', async () => {
-    // Sin sidecar, lo servido es el build de las constantes (8021) y el canal publica el 8017: prepararlo degradaría
+    // Sin sidecar, lo servido es el build de las constantes (8035) y el canal publica el 8017: prepararlo degradaría
     // el binario que ya tienen los teléfonos.
     setReleaseFetcherForTest(channelDouble(OLDER_RELEASE));
 
@@ -1617,8 +1617,8 @@ describe('App Routes - the prepared release is what gets announced', () => {
 
     assert.strictEqual(response.statusCode, 200);
     const body = JSON.parse(response.body);
-    assert.strictEqual(body.version, 'v0.8.13');
-    assert.strictEqual(body.buildNumber, 8021);
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, 8028);
   });
 
   it('ignores a sidecar whose file on disk is not the size it describes', async () => {
@@ -1628,8 +1628,8 @@ describe('App Routes - the prepared release is what gets announced', () => {
 
     assert.strictEqual(response.statusCode, 200);
     const body = JSON.parse(response.body);
-    assert.strictEqual(body.version, 'v0.8.13');
-    assert.strictEqual(body.buildNumber, 8021);
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, 8028);
   });
 
   it('ignores a sidecar whose file on disk does not carry the hash it describes', async (t) => {
@@ -1651,8 +1651,8 @@ describe('App Routes - the prepared release is what gets announced', () => {
 
     assert.strictEqual(response.statusCode, 200);
     const body = JSON.parse(response.body);
-    assert.strictEqual(body.version, 'v0.8.13');
-    assert.strictEqual(body.buildNumber, 8021);
+    assert.strictEqual(body.version, 'v0.8.14');
+    assert.strictEqual(body.buildNumber, 8028);
     assert.strictEqual(body.apkSize, shipped.length);
 
     const download = await app.inject({ method: 'GET', url: '/api/app/download-apk' });
@@ -1678,12 +1678,12 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   let apkDir: string;
   let adminToken: string;
 
-  const LOW_BUILD = 8021;
-  const HIGH_BUILD = 8022;
+  const LOW_BUILD = 8028;
+  const HIGH_BUILD = 8029;
   /** Un build por encima de los dos anteriores, para el marcador que no valida. */
-  const SKIPPED_BUILD = 8023;
-  const LOW_BYTES = Buffer.from('PK\x03\x04marker-binary-8021');
-  const HIGH_BYTES = Buffer.from('PK\x03\x04marker-binary-8022');
+  const SKIPPED_BUILD = 8030;
+  const LOW_BYTES = Buffer.from('PK\x03\x04marker-binary-8035');
+  const HIGH_BYTES = Buffer.from('PK\x03\x04marker-binary-8029');
 
   before(async () => {
     const built = await buildTestApp();
@@ -1775,7 +1775,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   }
 
   /** El anuncio heredado: el único archivo que la preparación anterior escribía. */
-  function writeLegacyAnnouncement(buildNumber: number, bytes: Buffer, version = 'v0.8.13'): void {
+  function writeLegacyAnnouncement(buildNumber: number, bytes: Buffer, version = 'v0.8.14'): void {
     const fileName = `trindade-${version.replace(/^v/i, '')}-${buildNumber}.apk`;
     writeFileSync(path.join(apkDir, fileName), bytes);
     writeFileSync(
@@ -1801,7 +1801,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   it('announces and serves the highest build when the directory holds two markers', async () => {
     // El caso base del diseño: dos preparaciones dejaron su anuncio y el que manda es el build más alto, no el último
     // archivo que alguien escribió.
-    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES, preparedAt: '2026-11-20T09:00:00.000Z' });
+    writeAnnouncement(LOW_BUILD, { version: 'v0.8.14', bytes: LOW_BYTES, preparedAt: '2026-11-20T09:00:00.000Z' });
     writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES, preparedAt: '2026-11-21T09:00:00.000Z' });
 
     const body = await announced();
@@ -1817,10 +1817,10 @@ describe('App Routes - the announcement is monotone and the highest valid build 
 
   it('keeps announcing the highest build when a marker for an older build is written afterwards', async () => {
     // El caso del verificador: la carrera entre leer el anuncio y renombrarlo. Con un solo archivo, el último que
-    // escribía era el que se servía, así que un anuncio tardío del 8021 tapaba al 8022 y los teléfonos que ya tenían el
-    // 8022 dejaban de actualizarse. Ahora son dos archivos: el del build menor no puede tapar al mayor.
+    // escribía era el que se servía, así que un anuncio tardío del 8028 tapaba al 8029 y los teléfonos que ya tenían el
+    // 8029 dejaban de actualizarse. Ahora son dos archivos: el del build menor no puede tapar al mayor.
     writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
-    writeAnnouncement(LOW_BUILD, { version: 'v0.8.13', bytes: LOW_BYTES });
+    writeAnnouncement(LOW_BUILD, { version: 'v0.8.14', bytes: LOW_BYTES });
 
     const body = await announced();
     assert.strictEqual(body.version, 'v0.8.14');
@@ -1839,7 +1839,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       freshDirectory();
       const skipped = writeAnnouncement(SKIPPED_BUILD, {
         version: 'v0.8.15',
-        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+        bytes: Buffer.from('PK\x03\x04marker-binary-8030'),
         writeBinary: false,
       });
       writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
@@ -1858,7 +1858,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       freshDirectory();
       writeAnnouncement(SKIPPED_BUILD, {
         version: 'v0.8.15',
-        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+        bytes: Buffer.from('PK\x03\x04marker-binary-8030'),
         sha256: sha256(Buffer.from('PK\x03\x04otros-bytes')),
       });
       writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
@@ -1878,7 +1878,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       freshDirectory();
       const lying = writeAnnouncement(SKIPPED_BUILD, {
         version: 'v0.8.15',
-        bytes: Buffer.from('PK\x03\x04marker-binary-8023'),
+        bytes: Buffer.from('PK\x03\x04marker-binary-8030'),
       });
       writeFileSync(
         lying.markerPath,
@@ -1930,7 +1930,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     writeLegacyAnnouncement(9001, legacyBytes);
 
     const body = await announced();
-    assert.strictEqual(body.version, 'v0.8.13');
+    assert.strictEqual(body.version, 'v0.8.14');
     assert.strictEqual(body.buildNumber, 9001);
     assert.strictEqual(body.apkSize, legacyBytes.length);
     assert.strictEqual(body.publishedAt, '2026-11-01T10:00:00.000Z');
@@ -1941,7 +1941,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   });
 
   it('announces the marker when its build is higher than the legacy one', async () => {
-    // El otro sentido de la misma regla: 9001 en el marcador y 8021 en el heredado anuncia 9001. Sin este caso, el
+    // El otro sentido de la misma regla: 9001 en el marcador y 8035 en el heredado anuncia 9001. Sin este caso, el
     // test sólo probaba que el heredado podía ganar, no que la comparación fuera simétrica.
     writeFileSync(
       path.join(apkDir, 'prepared-9001.json'),
@@ -1963,8 +1963,8 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       path.join(apkDir, 'prepared-release.json'),
       `${JSON.stringify(
         {
-          version: 'v0.8.13',
-          buildNumber: 8021,
+          version: 'v0.8.14',
+          buildNumber: 8035,
           fileName: CHANNEL_FILE_NAME,
           sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
           size: CHANNEL_RELEASE.apk.length,
@@ -1983,7 +1983,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   });
 
   it('gives the highest build the announcement, whatever source it comes from', async () => {
-    // La precedencia es por número, no por origen: un marcador de 8021 y un heredado de 9001 anuncian 9001, y al
+    // La precedencia es por número, no por origen: un marcador de 8035 y un heredado de 9001 anuncian 9001, y al
     // revés también. Cualquier otra regla obliga a explicar por qué un build mayor pierde.
     const legacy = {
       version: 'v0.9.9',
@@ -1996,11 +1996,11 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     writeFileSync(path.join(apkDir, legacy.fileName), PREVIOUS_RELEASE.apk);
     writeFileSync(path.join(apkDir, 'prepared-release.json'), `${JSON.stringify(legacy, null, 2)}\n`);
     writeFileSync(
-      path.join(apkDir, 'prepared-8021.json'),
+      path.join(apkDir, 'prepared-8035.json'),
       `${JSON.stringify(
         {
-          version: 'v0.8.13',
-          buildNumber: 8021,
+          version: 'v0.8.14',
+          buildNumber: 8035,
           fileName: CHANNEL_FILE_NAME,
           sha256: createHash('sha256').update(CHANNEL_RELEASE.apk).digest('hex'),
           size: CHANNEL_RELEASE.apk.length,
@@ -2019,7 +2019,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   });
 
   it('refuses to prepare when a greater build is already announced, and writes nothing', async () => {
-    // Anunciar el 8021 con el 8022 ya servido degradaría el binario que los teléfonos tienen: se rechaza antes de
+    // Anunciar el 8035 con el 8029 ya servido degradaría el binario que los teléfonos tienen: se rechaza antes de
     // escribir el marcador, con el código y la frase que ya existen, y el directorio queda como estaba.
     writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
     const before = snapshot();
@@ -2052,8 +2052,8 @@ describe('App Routes - the announcement is monotone and the highest valid build 
   /**
    * El binario empaquetado en la imagen compite por número, y lo preparado vive en su propia carpeta.
    *
-   * Con un volumen persistente, un anuncio de 8022 sobrevive al despliegue que sube un 8023 en la imagen. Si lo
-   * preparado ganara siempre, los teléfonos seguirían bajando el 8022 viejo para siempre. Y al revés: un preparado
+   * Con un volumen persistente, un anuncio de 8029 sobrevive al despliegue que sube un 8030 en la imagen. Si lo
+   * preparado ganara siempre, los teléfonos seguirían bajando el 8029 viejo para siempre. Y al revés: un preparado
    * que quedó de un despliegue anterior no puede ganarle a un empaquetado mayor. Por eso lo que decide es el build
    * más alto que valide, venga de la carpeta que venga.
    *
@@ -2061,13 +2061,13 @@ describe('App Routes - the announcement is monotone and the highest valid build 
    * en la imagen y se pierde en cada despliegue -- y pasa a `PREPARED_APK_DIR`.
    */
   describe('el empaquetado compite por número y lo preparado tiene su carpeta', () => {
-    const PACKAGED_FILE_NAME = 'trindade-0.8.13.apk';
+    const PACKAGED_FILE_NAME = 'trindade-0.8.14.apk';
     let imageDir: string;
     let packagedApkPath: string;
     let packagedBytes: Buffer;
 
     beforeEach(() => {
-      // El binario empaquetado en la imagen: el 8021 de siempre, en su propio directorio de «imagen».
+      // El binario empaquetado en la imagen: el 8035 de siempre, en su propio directorio de «imagen».
       imageDir = mkdtempSync(path.join(tmpdir(), 'trindade-image-'));
       createdApkDirs.push(imageDir);
       packagedBytes = CHANNEL_RELEASE.apk;
@@ -2097,15 +2097,15 @@ describe('App Routes - the announcement is monotone and the highest valid build 
       // Lo de siempre: sin anuncio, el archivo de la imagen es lo que se sirve, con su tamaño.
       const body = await announced();
 
-      assert.strictEqual(body.version, 'v0.8.13');
-      assert.strictEqual(body.buildNumber, 8021);
+      assert.strictEqual(body.version, 'v0.8.14');
+      assert.strictEqual(body.buildNumber, 8028);
       assert.strictEqual(body.apkSize, packagedBytes.length);
       assert.deepStrictEqual(await downloaded(), packagedBytes);
       assert.deepStrictEqual(entries(), [], 'a preparation wrote into the prepared directory');
     });
 
     it('serves the prepared build when it is higher than the packaged one', async () => {
-      // 8022 preparado sobre un empaquetado 8021: gana el preparado y se sirven sus bytes, no los de la imagen.
+      // 8029 preparado sobre un empaquetado 8035: gana el preparado y se sirven sus bytes, no los de la imagen.
       writeAnnouncement(HIGH_BUILD, { version: 'v0.8.14', bytes: HIGH_BYTES });
 
       const body = await announced();
@@ -2117,7 +2117,7 @@ describe('App Routes - the announcement is monotone and the highest valid build 
     });
 
     it('keeps serving the packaged build when the prepared announcement is older', async () => {
-      // El marcador de 8011 sobrevive al despliegue que subió el 8021 en la imagen. Si lo preparado ganara por estar
+      // El marcador de 8011 sobrevive al despliegue que subió el 8035 en la imagen. Si lo preparado ganara por estar
       // preparado, el teléfono seguiría bajando el 8011; gana el build más alto.
       writeAnnouncement(PREVIOUS_RELEASE.buildNumber, {
         version: PREVIOUS_RELEASE.version,
@@ -2126,8 +2126,8 @@ describe('App Routes - the announcement is monotone and the highest valid build 
 
       const body = await announced();
 
-      assert.strictEqual(body.version, 'v0.8.13');
-      assert.strictEqual(body.buildNumber, 8021);
+      assert.strictEqual(body.version, 'v0.8.14');
+      assert.strictEqual(body.buildNumber, 8028);
       assert.strictEqual(body.apkSize, packagedBytes.length);
       const download = await downloaded();
       assert.deepStrictEqual(download, packagedBytes);
@@ -2317,11 +2317,11 @@ describe('App Routes - la retención de los APK preparados', () => {
   }
 
   it('keeps the five newest markers and the announced one, even when it is the oldest', async () => {
-    // El anunciado es el 8021 que esta preparación escribe: los builds más altos tienen marcador pero no un binario
-    // que valide, así que lo servido es el 8021 aunque sea el más viejo del directorio. La ventana de cinco se queda
-    // con los 8029..8025; el anunciado no puede caer con ellos.
+    // El anunciado es el 8035 que esta preparación escribe: los builds más altos tienen marcador pero no un binario
+    // que valide, así que lo servido es el 8035 aunque sea el más viejo del directorio. La ventana de cinco se queda
+    // con los 8036..8032; el anunciado no puede caer con ellos.
     process.env.PREPARED_KEEP = '5';
-    const unvalidated = [8022, 8023, 8024, 8025, 8026, 8027, 8028, 8029].map((buildNumber) =>
+    const unvalidated = [8029, 8030, 8031, 8032, 8033, 8034, 8035, 8036].map((buildNumber) =>
       writePreparedBuild(buildNumber, { writeBinary: false }),
     );
     age(40, unvalidated.map((marker) => marker.markerPath));
@@ -2330,17 +2330,17 @@ describe('App Routes - la retención de los APK preparados', () => {
 
     assert.strictEqual(release.buildNumber, CHANNEL_RELEASE.buildNumber);
     const left = entries();
-    for (const buildNumber of [8025, 8026, 8027, 8028, 8029]) {
+    for (const buildNumber of [8032, 8033, 8034, 8035, 8036]) {
       assert.ok(left.includes(preparedMarkerFileName(buildNumber)), `marker ${buildNumber} was pruned`);
     }
     assert.ok(
       left.includes(preparedMarkerFileName(CHANNEL_RELEASE.buildNumber)),
       'the announced marker, the oldest of the directory, was pruned',
     );
-    for (const buildNumber of [8022, 8023, 8024]) {
+    for (const buildNumber of [8029, 8030, 8031]) {
       assert.ok(!left.includes(preparedMarkerFileName(buildNumber)), `marker ${buildNumber} was kept`);
     }
-    // Lo anunciado sigue siendo el 8021: la poda no se llevó lo que se está sirviendo.
+    // Lo anunciado sigue siendo el 8035: la poda no se llevó lo que se está sirviendo.
     const announced = await app.inject({ method: 'GET', url: '/api/app/latest-release' });
     assert.strictEqual(JSON.parse(announced.body).buildNumber, CHANNEL_RELEASE.buildNumber);
   });
@@ -2380,7 +2380,7 @@ describe('App Routes - la retención de los APK preparados', () => {
 
   it('never removes a binary a kept marker names, even when its own marker goes', async () => {
     // Dos builds pueden nombrar el mismo archivo. El marcador del 8010 es viejo y sobra; el del 8011 también. Pero el
-    // archivo del 8010 es el que la preparación anuncia -- comparte nombre con el binario del 8021 --, así que se
+    // archivo del 8010 es el que la preparación anuncia -- comparte nombre con el binario del 8035 --, así que se
     // queda aunque su marcador se vaya. El binario del 8011, que nadie más nombra, se va con el suyo.
     const shared = writePreparedBuild(8010, {
       bytes: CHANNEL_RELEASE.apk,
@@ -2433,8 +2433,8 @@ describe('App Routes - la retención de los APK preparados', () => {
   it('removes an old orphan binary and keeps a young one', async () => {
     // Un binario sin marcador es el resto de una preparación que falló en el anuncio. Se mide por su propia edad:
     // nadie puede decir cuándo se preparó si no hay un marcador que lo nombre.
-    const oldOrphan = path.join(apkDir, 'trindade-0.8.14-8030-orphan.apk');
-    const youngOrphan = path.join(apkDir, 'trindade-0.8.15-8031-orphan.apk');
+    const oldOrphan = path.join(apkDir, 'trindade-0.8.14-8037-orphan.apk');
+    const youngOrphan = path.join(apkDir, 'trindade-0.8.15-8038-orphan.apk');
     writeFileSync(oldOrphan, Buffer.from('PK\x03\x04orphan-old'));
     writeFileSync(youngOrphan, Buffer.from('PK\x03\x04orphan-young'));
     age(40, [oldOrphan]);
