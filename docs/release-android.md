@@ -460,6 +460,11 @@ lo detecta por la comparación de `buildNumber`, no por la versión ni por el ta
 imagen (`packages/backend/apk/trindade-0.8.14.apk` con su `.sha256`), así que gana por número sobre el preparado
 anterior. No se creó ni se movió ningún tag ni release.
 
+Los tres assets del tag `internal` se reemplazaron con `--clobber` para que la release describa el mismo binario que
+producción sirve: `build.json` anuncia `v0.8.14` / 8028 y el `trindade.apk` descargado de la release tiene el mismo
+sha256. Con eso, **Preparar APK** sigue rechazando por `APK_RELEASE_NOT_NEWER` (8028 no es mayor que 8028), que es lo
+correcto: no hay nada que preparar hasta que exista un build 8029 o superior.
+
 ### Cómo se entrega un build
 
 1. Correr el workflow con `version_name` y un `version_code` mayor al que se sirve.

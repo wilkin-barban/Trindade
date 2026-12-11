@@ -6,7 +6,7 @@ para iPhone / Safari) en los módulos de **Salida/Baja**, **Lanzamiento de Masas
 **Sesiones** y **Auditoría**.
 
 Cada sección identifica el archivo web que implementa o fija la regla de referencia para facilitar la comparación
-directa de código, pruebas y comportamiento. **Última actualización: 2026-11-18**; la sección final consolida las
+directa de código, pruebas y comportamiento. **Última actualización: 2026-12-11**; la sección final consolida las
 remediaciones de esa etapa y el checklist que Android debe cumplir.
 
 ---
@@ -147,6 +147,30 @@ remediaciones de esa etapa y el checklist que Android debe cumplir.
   - Bloqueo total de mutaciones: se ocultan o deshabilitan los botones de relanzar al ERP, controles de edición, anulación y carga/borrado de fotografías.
 
 ---
+
+## Remediaciones del 2026-12-11 (build 8028)
+
+Cinco reglas que cambian en las dos apps a la vez. La referencia es la misma en web y Android; si una de las dos
+diverge, es un defecto de paridad, no una variante.
+
+1. **Un asiento del ERP concilia una sola baja.** El reconciliador del día comparte un único conjunto de asientos
+   consumidos y recorre los movimientos del más antiguo al más nuevo. Web y Android leen el resultado del servidor;
+   ninguno lo recalcula. Un asiento jamás aparece conciliando dos movimientos.
+2. **«Enviado ao ERP» se reserva a lo confirmado.** El estado de la tarjeta se deriva de las dos fuentes, en el mismo
+   orden en los dos clientes: `reconciled` gana; un `sent` sin asiento se muestra como «Enviado, sin confirmación»
+   (`unconfirmed`, ámbar); después `partial`; después `pending`. El teléfono dejó de aceptar un `2xx` sin sobre
+   `success` como escritura exitosa.
+3. **«Só ERP» se lee en el histórico de Salida.** Los asientos de salida del día que ninguna baja reclamó se listan en
+   una sección de solo lectura, sin acciones, en web y Android. Un asiento de otro día nunca se pinta.
+4. **El reenvío se reclama antes de escribir.** Web y Android piden el reclamo del movimiento antes de tocar el ERP,
+   muestran «otra cuenta lo está enviando» —no un fallo del ERP— cuando lo tiene otro, y lo sueltan cuando el viaje no
+   escribió nada. El operario y el administrador dejan de depender del outbox de un teléfono.
+5. **Sincronizar siempre contesta.** Una lectura en curso, un espejo al día y un reporte que todavía carga terminan en
+   un mensaje visible; ninguna pulsación vuelve en silencio.
+
+Además, en el histórico de Masas la tabla colectiva filtra por **producto** además de por trabajador, y en el panel de
+Administración el celular de un motorista **de la casa** queda vacío y bloqueado (el servidor rechaza un teléfono para
+ese tipo con `400 ADMIN_DRIVER_PHONE_NOT_ALLOWED`).
 
 ## 5. Contrato del puente Web vs Comunicación directa en Android
 
