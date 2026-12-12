@@ -35,6 +35,24 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Rendimiento web: 61 % menos JavaScript en el primer pintado
+
+- **El escritor de PDF salió del arranque.** `index.html` precargaba jsPDF + html2canvas (594 KB crudos / 177 KB gzip)
+  en cada visita, por un import estático en la ruta de horarios y un `manualChunks` que lo ataba al entry. Ahora se
+  baja sólo al exportar, y el HTML precarga nada más el grupo `vendor` (51 KB).
+- **Medición en producción**: JavaScript precargado de 1,14 MB crudos (401 KB gzip) a 499 KB (156 KB gzip).
+- **Un solo idioma en el arranque**: el activo se detecta antes de `init()` y el otro llega bajo demanda; el fallback
+  portugués se prefetchea cuando la página queda ociosa. El montaje espera `i18nReady`, así que no se ven claves crudas.
+- **Histórico de Masas agregado en SQL** (`GROUP BY` por día y producto, más una consulta para los operarios): antes
+  leía una fila por lanzamiento de toda la historia para pintar la tira de fechas.
+- **`GET /api/salida/history?days=N`** (1..366) y la pantalla pide 30: ya no se construyen todos los días con tres
+  consultas cada uno para mostrar uno.
+- **Tabla unificada**: el índice de lanzamientos se arma una vez por render en vez de recorrer el arreglo por fila;
+  **contexto de sesión memoizado** para no re-renderizar el árbol.
+- **gzip nivel 6** en el proxy: 200.701 B → 170.377 B en el entry (−15 %). Brotli no es posible con `nginx:alpine`,
+  que no trae `ngx_brotli`.
+
+
 ### Build interno 8029: todo lo de Android que ya estaba en la web
 
 - **Revisión 18** retira `massa_tablet_acks`: la conciliación manual «Já na tablet» se fue con su tabla, sus rutas y
