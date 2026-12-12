@@ -412,6 +412,36 @@ describe('salida routes', () => {
       assert.deepEqual(dates, [...dates].sort().reverse());
     });
 
+    it('limits how many days it builds when days is asked, and refuses a bad bound', async () => {
+      // El fixture de rutas tiene un solo día; se crea otro para que el límite signifique algo.
+      const owner = db.prepare("SELECT id FROM users WHERE username = 'wilkin'").get() as { id: number };
+      service.createSalidaMovement(db, {
+        items: [{ code: '1673', quantity: 2 }],
+        userId: owner.id,
+        date: '2026-01-05',
+      });
+
+      const full = await app.inject({ method: 'GET', url: '/api/salida/history', headers: wilkin() });
+      const all = (JSON.parse(full.body) as { days: { date: string }[] }).days;
+      assert.ok(all.length >= 2, 'the fixture must have more than one day for this test to mean anything');
+
+      const limited = await app.inject({ method: 'GET', url: '/api/salida/history?days=1', headers: wilkin() });
+      assert.equal(limited.statusCode, 200, limited.body);
+      const { days } = JSON.parse(limited.body) as { days: { date: string; movements: unknown[] }[] };
+      assert.equal(days.length, 1, 'one day asked, one day built');
+      assert.deepEqual(days[0], all[0], 'the newest day, with the same shape');
+
+      for (const bad of ['0', '367', 'abc', '-1', '']) {
+        const response = await app.inject({
+          method: 'GET',
+          url: `/api/salida/history?days=${encodeURIComponent(bad)}`,
+          headers: wilkin(),
+        });
+        assert.equal(response.statusCode, 400, `days=${bad} must be refused`);
+        assert.equal(JSON.parse(response.body).code, 'SALIDA_INVALID_DATE_FORMAT');
+      }
+    });
+
     it('never mutates anything on a read', async () => {
       const snapshot = () =>
         JSON.stringify({

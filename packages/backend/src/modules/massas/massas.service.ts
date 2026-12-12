@@ -456,57 +456,43 @@ export interface MassaHistoryDay {
 }
 
 export function massasLaunchHistory(db: Database.Database): MassaHistoryDay[] {
-  const rows = db
+  // La consulta agrega en SQL: antes se leía **una fila por lanzamiento de la historia entera** para construir la
+  // tira de fechas, así que el costo crecía con la vida de la planta y no con los días que el operario mira.
+  // `units` no se puede sumar en SQL porque `unitsPerBox` es del catálogo, no de la tabla; se resuelve acá sobre
+  // filas que ya están agrupadas por día y producto.
+  const byProduct = db
     .prepare(
-      `SELECT 
-        launch_date,
-        product_code,
-        boxes,
-        user_id
-      FROM massa_launches
-      ORDER BY launch_date DESC, id ASC`,
+      `SELECT launch_date, product_code, SUM(boxes) AS boxes
+         FROM massa_launches
+        GROUP BY launch_date, product_code
+        ORDER BY launch_date DESC`,
     )
-    .all() as Array<{ launch_date: string; product_code: string; boxes: number; user_id: number }>;
+    .all() as Array<{ launch_date: string; product_code: string; boxes: number }>;
 
-  const byDate = new Map<
-    string,
-    {
-      products: Set<string>;
-      boxes: number;
-      units: number;
-      operators: Set<number>;
-    }
-  >();
+  // Los operarios se cuentan por día y no por producto: uno que lanzó dos productos es una persona, no dos.
+  const operatorsByDate = new Map<string, number>();
+  for (const row of db
+    .prepare('SELECT launch_date, COUNT(DISTINCT user_id) AS operators FROM massa_launches GROUP BY launch_date')
+    .all() as Array<{ launch_date: string; operators: number }>) {
+    operatorsByDate.set(row.launch_date, row.operators);
+  }
 
-  for (const row of rows) {
-    let day = byDate.get(row.launch_date);
-    if (!day) {
-      day = {
-        products: new Set<string>(),
-        boxes: 0,
-        units: 0,
-        operators: new Set<number>(),
-      };
-      byDate.set(row.launch_date, day);
-    }
-    day.products.add(row.product_code);
-    day.boxes += row.boxes;
+  const byDate = new Map<string, { products: number; boxes: number; units: number }>();
+  for (const row of byProduct) {
+    const day = byDate.get(row.launch_date) ?? { products: 0, boxes: 0, units: 0 };
     const product = findMassaProduct(row.product_code);
+    day.products += 1;
+    day.boxes += row.boxes;
     day.units += row.boxes * (product?.unitsPerBox ?? 0);
-    day.operators.add(row.user_id);
+    byDate.set(row.launch_date, day);
   }
 
-  const result: MassaHistoryDay[] = [];
-  for (const [date, data] of byDate.entries()) {
-    result.push({
-      date,
-      productsCount: data.products.size,
-      totalBoxes: data.boxes,
-      totalUnits: data.units,
-      operatorsCount: data.operators.size,
-    });
-  }
-
-  return result;
+  return [...byDate.entries()].map(([date, data]) => ({
+    date,
+    productsCount: data.products,
+    totalBoxes: data.boxes,
+    totalUnits: data.units,
+    operatorsCount: operatorsByDate.get(date) ?? 0,
+  }));
 }
 

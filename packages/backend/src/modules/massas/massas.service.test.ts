@@ -59,6 +59,50 @@ describe('massas launch service', () => {
     return Number(result.lastInsertRowid);
   }
 
+  it('aggregates the history in SQL with the same numbers the day view carries', () => {
+    // Dos días, tres lanzamientos, dos operarios y dos productos: los conteos del histórico no pueden depender de
+    // leer una fila por lanzamiento. Se escriben las filas directo porque este test es de la lectura y el alta
+    // rechaza días cerrados. Los valores esperados se calculan del fixture, no de la función.
+    const first = '2031-05-01';
+    const second = '2031-05-02';
+    const now = new Date().toISOString();
+    const insert = db.prepare(
+      'INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    insert.run(first, '1045', 3, userBobId, now, now);
+    insert.run(first, '1192', 2, userBobId, now, now);
+    insert.run(first, '1045', 1, userAliceId, now, now);
+    insert.run(second, '1192', 4, userAliceId, now, now);
+
+    const unitsOf = (code: string, boxes: number) => {
+      const product = MASSAS.find((candidate) => candidate.code === code);
+      assert.ok(product, `the fixture uses a catalog product: ${code}`);
+      return boxes * product.unitsPerBox;
+    };
+
+    const history = massasLaunchHistory(db);
+
+    assert.deepEqual(
+      history.map((day) => day.date),
+      [second, first],
+      'newest day first, the order the chips rely on',
+    );
+    assert.deepEqual(history[0], {
+      date: second,
+      productsCount: 1,
+      totalBoxes: 4,
+      totalUnits: unitsOf('1192', 4),
+      operatorsCount: 1,
+    });
+    assert.deepEqual(history[1], {
+      date: first,
+      productsCount: 2,
+      totalBoxes: 6,
+      totalUnits: unitsOf('1045', 4) + unitsOf('1192', 2),
+      operatorsCount: 2,
+    });
+  });
+
   it('keeps the seat an imported launch came from and attributes it to that seat\'s operator', () => {
     // The seat says VICTOR; the request arrives signed by whoever pressed Importar. The launch has to carry
     // both facts, or the day shows VICTOR's boxes under the importer's name and never reconciles.

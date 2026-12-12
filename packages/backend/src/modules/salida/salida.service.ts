@@ -365,10 +365,29 @@ export function createSalidaMovement(
  * A day is a day of launches, not a calendar day: only dates with something in them answer, which is what the
  * history chips need in order to offer "hoy / ayer / 7 días" without inventing an empty row per day.
  */
-export function salidaHistory(db: Database.Database, input: { publicBaseUrl?: string } = {}): SalidaHistoryDay[] {
-  const days = db
-    .prepare('SELECT DISTINCT movement_date AS date FROM salida_movements ORDER BY movement_date DESC')
-    .all() as { date: string }[];
+/**
+ * Los días con bajas, del más nuevo al más viejo.
+ *
+ * `days` acota cuántos días se construyen: cada día cuesta tres consultas más la conciliación, y la pantalla
+ * muestra uno. Sin el parámetro se mantiene el comportamiento de siempre -- la lista completa -- para los
+ * clientes que ya lo consumían así.
+ */
+export function salidaHistory(
+  db: Database.Database,
+  input: { publicBaseUrl?: string; days?: number } = {},
+): SalidaHistoryDay[] {
+  const limit = input.days !== undefined && input.days > 0 ? input.days : null;
+  const days = (
+    limit === null
+      ? db
+          .prepare('SELECT DISTINCT movement_date AS date FROM salida_movements ORDER BY movement_date DESC')
+          .all()
+      : db
+          .prepare(
+            'SELECT DISTINCT movement_date AS date FROM salida_movements ORDER BY movement_date DESC LIMIT ?',
+          )
+          .all(limit)
+  ) as { date: string }[];
 
   return days.map(({ date }) => {
     const movements = readMovementsOfDate(db, date, input.publicBaseUrl);

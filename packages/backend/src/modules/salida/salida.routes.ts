@@ -187,8 +187,20 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
    * The days that carry launches, newest first, each with its movements. Read-only: nothing in this module
    * edits or deletes a movement, so this is the only form the past has here.
    */
-  fastify.get('/history', { preHandler: signedIn }, async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.send({ days: service.salidaHistory(fastify.db, { publicBaseUrl }) });
+  fastify.get('/history', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
+    // `?days=N` acota cuántos días se construyen; la pantalla muestra uno y no necesita la historia entera.
+    const raw = (request.query as { days?: unknown } | undefined)?.days;
+    let days: number | undefined;
+    if (raw !== undefined) {
+      const parsed = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 366) {
+        return reply
+          .status(400)
+          .send(apiError('Dias inválidos: use um inteiro entre 1 e 366', SALIDA_ERROR_CODES.INVALID_DATE_FORMAT));
+      }
+      days = parsed;
+    }
+    return reply.send({ days: service.salidaHistory(fastify.db, { publicBaseUrl, days }) });
   });
 
   /**
