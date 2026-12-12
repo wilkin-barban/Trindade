@@ -269,7 +269,9 @@ export function SalidaHistoryPage() {
   const load = useCallback(async () => {
     setHistoryRefreshKey((key) => key + 1);
     try {
-      const body = await api.get<{ days?: SalidaHistoryDay[] }>('/salida/history');
+      // La pantalla muestra un día y ofrece los anteriores como chips: se piden acotados en vez de bajar la
+      // historia entera, que crece con la vida de la planta.
+      const body = await api.get<{ days?: SalidaHistoryDay[] }>('/salida/history?days=30');
       if (!Array.isArray(body?.days)) throw new Error(t('salida.historyLoadError'));
       const list = body.days;
       setDays({ loading: false, failed: false, list });

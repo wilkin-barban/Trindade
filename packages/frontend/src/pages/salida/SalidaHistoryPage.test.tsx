@@ -170,7 +170,7 @@ beforeEach(async () => {
   audit = [];
 
   get.mockImplementation(async (url: string) => {
-    if (url === '/salida/history') return history();
+    if (url.startsWith('/salida/history')) return history();
     return {};
   });
 
@@ -264,7 +264,7 @@ describe('SalidaHistoryPage', () => {
   it('retrieves a stored result for the exact movements attempt', async () => {
     saveSalidaMovementsAttempt({ action: 'movimentos', attemptId: 'stored-read', startedAt: 1_700_000_000_000, date: '2026-11-13' });
     get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return history();
+      if (url.startsWith('/salida/history')) return history();
       if (url === '/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=stored-read') return { data: { success: true, data: [] } };
       return {};
     });
@@ -443,7 +443,7 @@ describe('SalidaHistoryPage', () => {
 
   it('opens on plant today by default, showing empty state when today has no movements (Requirement 2)', async () => {
     get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') {
+      if (url.startsWith('/salida/history')) {
         return {
           days: [
             { date: '2026-11-12', total_units: 5, movements: [PARTIAL_OTHER_DAY] },
@@ -463,7 +463,7 @@ describe('SalidaHistoryPage', () => {
 
   it('falls back to plant today when the URL date is not a real date (Requirement 2)', async () => {
     get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') {
+      if (url.startsWith('/salida/history')) {
         return {
           days: [
             { date: '2026-11-12', total_units: 5, movements: [PARTIAL_OTHER_DAY] },
@@ -487,7 +487,7 @@ describe('SalidaHistoryPage', () => {
    */
   it('on an earlier day only the share block is drawn, and yesterday offers no ERP sync', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? {
             days: [
               { date: '2026-11-13', total_units: 20, movements: [PENDING_BOBINA] },
@@ -645,7 +645,7 @@ describe('SalidaHistoryPage', () => {
     // The operator reads the same dialog the launch screen shows, and the day is read again.
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
     expect(screen.getByTestId('salida-erp-answer').textContent).toContain('Saida enviada');
-    expect(get).toHaveBeenCalledWith('/salida/history');
+    expect(get).toHaveBeenCalledWith('/salida/history?days=30');
     expectNoCredential(audit);
   });
 
@@ -837,7 +837,7 @@ describe('SalidaHistoryPage — ERP-only seats', () => {
   });
 
   it('does not show or request ERP-only seats', async () => {
-    get.mockImplementation(async (url: string) => url === '/salida/history' ? history()
+    get.mockImplementation(async (url: string) => url.startsWith('/salida/history') ? history()
       : url.startsWith('/salida/erp-only?') ? { date: '2026-11-13', seats: [seat] } : {});
     await renderReady();
     await screen.findByText('BOBINA ROLO');
@@ -858,7 +858,7 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
 
   it('keeps the day share visible and disabled when the day has no movements, and says why', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-14', total_units: 0, movements: [] }] }
         : {},
     );
@@ -874,7 +874,7 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
 
   it('shares the day with its summary and every photo of the visible movements', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 23, movements: [RECONCILED, WITH_PHOTO] }] }
         : {},
     );
@@ -893,7 +893,7 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
 
   it('shares one movement with its own photos from the green card action', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [WITH_PHOTO] }] }
         : {},
     );
@@ -912,7 +912,7 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
 
   it('replaces the bare empty paragraph with an icon, a sentence and a launch action', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-14', total_units: 0, movements: [] }] }
         : {},
     );
@@ -973,7 +973,7 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
 describe('SalidaHistoryPage — a photo the retention window already removed', () => {
   it('replaces the broken image with the plain unavailable notice in both keys', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [WITH_PHOTO] }] }
         : {},
     );
@@ -1005,7 +1005,7 @@ describe('SalidaHistoryPage — verificar no ERP', () => {
   const unconfirmed = movement({ id: 80, erp: { status: 'sent', message: 'OK', sentAt: '2026-11-13T12:00:00Z' } });
 
   it('offers verification only on unconfirmed cards today', async () => {
-    get.mockImplementation(async (url: string) => url === '/salida/history'
+    get.mockImplementation(async (url: string) => url.startsWith('/salida/history')
       ? { days: [{ date: '2026-11-13', total_units: 60, movements: [unconfirmed, RECONCILED, PENDING_BOBINA] }] }
       : {});
     await renderReady();
@@ -1017,7 +1017,7 @@ describe('SalidaHistoryPage — verificar no ERP', () => {
 
   it('does not offer verification on a closed day', async () => {
     const past = { ...unconfirmed, movement_date: '2026-11-12' };
-    get.mockImplementation(async (url: string) => url === '/salida/history'
+    get.mockImplementation(async (url: string) => url.startsWith('/salida/history')
       ? { days: [{ date: '2026-11-12', total_units: 20, movements: [past] }] }
       : {});
     await renderReady('/salida-history?date=2026-11-12');
@@ -1035,7 +1035,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     });
 
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [sentMovement] }] }
         : {},
     );
@@ -1055,7 +1055,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const jaimeMovement = movement({ id: 102, username: 'jaime' });
 
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 40, movements: [wilkinMovement, jaimeMovement] }] }
         : {},
     );
@@ -1072,7 +1072,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
   it('persists phone number to storage, displays live message preview, and has no copy report button', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [RECONCILED] }] }
         : {},
     );
@@ -1111,7 +1111,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     });
 
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [singlePhotoMovement] }] }
         : {},
     );
@@ -1147,7 +1147,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
    */
   it('shows the photos of the day above the shared message, in the past too', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? {
             days: [
               {
@@ -1184,7 +1184,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
    */
   it('merges the ERP-only operators into the day message', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [PENDING_BOBINA] }] }
         : url === '/reports/day/salidas?date=2026-11-13'
           ? {
@@ -1227,7 +1227,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     });
 
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [foreign] }] }
         : {},
     );
@@ -1250,7 +1250,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     });
 
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 20, movements: [fullPhotosMovement] }] }
         : {},
     );
@@ -1269,7 +1269,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
    */
   it('an ERP-only day draws no empty card and can still be shared', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [] }
         : url === '/reports/day/salidas?date=2026-11-13'
           ? {
@@ -1303,7 +1303,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
   it('a day with nothing at all keeps the empty card and its launch CTA', async () => {
     get.mockImplementation(async (url: string) =>
-      url === '/salida/history'
+      url.startsWith('/salida/history')
         ? { days: [] }
         : url === '/reports/day/salidas?date=2026-11-13'
           ? { date: '2026-11-13', totalUnits: 0, movementCount: 0, operators: [] }
@@ -1467,14 +1467,14 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     }));
     if (scenario === 'a failed read') {
       get.mockImplementation(async (path: string) => {
-        if (path === '/salida/history') throw new Error('History unavailable');
+        if (path.startsWith('/salida/history')) throw new Error('History unavailable');
         return {};
       });
     }
     const view = await renderReady(scenario === 'another date' ? '/salida-history?date=2026-11-12' : '/salida-history');
     expect(screen.queryByTestId('salida-history-outbox')).not.toBeInTheDocument();
     view.unmount();
-    get.mockImplementation(async (path: string) => path === '/salida/history' ? history() : {});
+    get.mockImplementation(async (path: string) => path.startsWith('/salida/history') ? history() : {});
     await renderReady();
     expect(await screen.findByTestId('salida-history-outbox')).toBeInTheDocument();
   });
@@ -1492,7 +1492,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       ...PENDING_BOBINA,
       erp: { status: scenario === 'partial' ? 'partial' : 'sent', message: null, sentAt: new Date().toISOString() },
     };
-    get.mockImplementation(async (path: string) => path === '/salida/history' ? {
+    get.mockImplementation(async (path: string) => path.startsWith('/salida/history') ? {
       days: scenario === 'missing date' ? [] : [{ date: '2026-11-13', total_units: 3, movements: [movement] }],
     } : {});
     await renderReady();
@@ -1510,7 +1510,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       startedAt: new Date().toISOString(),
     }));
     const pending = { ...PENDING_BOBINA, erp: { status: 'sent', message: null, sentAt: '2026-11-13' } };
-    get.mockImplementation(async (path: string) => path === '/salida/history' ? {
+    get.mockImplementation(async (path: string) => path.startsWith('/salida/history') ? {
       days: [{ date: '2026-11-13', total_units: 3, movements: [pending] }],
     } : {});
     await renderReady();
@@ -1552,7 +1552,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
   });
 
   it('does not request a second ticket while the first ticket is unresolved', async () => {
-    get.mockImplementation(async (path: string) => path === '/salida/history' ? {
+    get.mockImplementation(async (path: string) => path.startsWith('/salida/history') ? {
       days: [{ date: '2026-11-13', total_units: 6, movements: [PENDING_BOBINA, { ...PENDING_BOBINA, id: 4 }] }],
     } : {});
     ticket.mockImplementation(() => new Promise(() => {}));
@@ -1619,7 +1619,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       erp: { status: 'failed' as const, message: 'wifi_required', sentAt: new Date().toISOString() },
     };
     get.mockImplementation(async (path: string) =>
-      path === '/salida/history'
+      path.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 3, movements: [failedMovement] }] }
         : {},
     );
@@ -1721,7 +1721,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       erp: { status: 'failed' as const, message: 'Produto invalido', sentAt: new Date().toISOString() },
     };
     get.mockImplementation(async (path: string) =>
-      path === '/salida/history'
+      path.startsWith('/salida/history')
         ? { days: [{ date: '2026-11-13', total_units: 3, movements: [failedMovement] }] }
         : {},
     );
@@ -1831,7 +1831,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const partialMov = movement({ id: 2, erp: { status: 'partial', message: null, sentAt: new Date().toISOString() } });
     const otherMov = movement({ id: 99, erp: { status: 'partial', message: null, sentAt: new Date().toISOString() } });
     get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return { days: [{ date: '2026-11-13', total_units: 40, movements: [partialMov, otherMov] }] };
+      if (url.startsWith('/salida/history')) return { days: [{ date: '2026-11-13', total_units: 40, movements: [partialMov, otherMov] }] };
       return {};
     });
 
@@ -1901,7 +1901,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const partialMov = movement({ id: 2, erp: { status: 'partial', message: null, sentAt: new Date().toISOString() } });
     const otherMov = movement({ id: 99, erp: { status: 'partial', message: null, sentAt: new Date().toISOString() } });
     get.mockImplementation(async (url: string) => {
-      if (url === '/salida/history') return { days: [{ date: '2026-11-13', total_units: 40, movements: [partialMov, otherMov] }] };
+      if (url.startsWith('/salida/history')) return { days: [{ date: '2026-11-13', total_units: 40, movements: [partialMov, otherMov] }] };
       return {};
     });
     localStorage.setItem(
