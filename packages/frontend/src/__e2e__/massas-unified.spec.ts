@@ -138,11 +138,10 @@ test.describe('unified massas day on a phone screen', () => {
     // launch are here, whatever else the day already held.
     expect(await erpOnly.count()).toBeGreaterThanOrEqual(2);
 
-    // A pending row can be acknowledged on this phone without pretending Delphi has it.
-    const ack = ownPending.locator('[data-testid^="massas-ack-"]');
-    expect((await ack.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await ack.click();
-    await expect(ownPending).toContainText('já na tablet');
+    // A pending row is not acknowledged by hand any more: it is verified against the ERP or re-sent, never
+    // marked as settled by the operator's word.
+    await expect(ownPending.locator('[data-testid^="massas-ack-"]')).toHaveCount(0);
+    await expect(ownPending).not.toContainText('já na tablet');
     await expect(ownPending).toHaveAttribute('data-state', 'pendingErp');
 
     // 90 units of a 15-unit box are 6 boxes: the import is offerable, and the control is thumb-sized.
