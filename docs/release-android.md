@@ -453,9 +453,9 @@ con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` po
 
 ### Estado del canal interno
 
-La instancia de producción sirve **`versionName 0.8.14`, build interno 8028**: 11.958.238 bytes, sha256
-`a35c70b9e01de6ba58914f2b93371a2aaa66808df3d4968fdcc9581cc78b2311`, firmado con el mismo certificado del proyecto
-(`EE:0E:40:4B…`, el que fija el workflow). Reemplaza al build 8027 bajo la misma versión pública: un teléfono con 8027
+La instancia de producción sirve **`versionName 0.8.14`, build interno 8029**: 11.957.202 bytes, sha256
+`244082da313463d02ecf06f7109feb122ad3a893eb477dc7a059789c5760f1b1`, firmado con el mismo certificado del proyecto
+(`EE:0E:40:4B…`, el que fija el workflow). Reemplaza al build 8028 bajo la misma versión pública: un teléfono con 8028
 lo detecta por la comparación de `buildNumber`, no por la versión ni por el tamaño. El binario viaja empaquetado en la
 imagen (`packages/backend/apk/trindade-0.8.14.apk` con su `.sha256`), así que gana por número sobre el preparado
 anterior. No se creó ni se movió ningún tag ni release.

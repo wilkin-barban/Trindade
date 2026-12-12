@@ -35,6 +35,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Build interno 8029: todo lo de Android que ya estaba en la web
+
+- **Revisión 18** retira `massa_tablet_acks`: la conciliación manual «Já na tablet» se fue con su tabla, sus rutas y
+  su campo del contrato.
+- **Filtro por producto** en la tabla colectiva de Masas, junto al de trabajador.
+- **«Ir para o Lançamento»** en el histórico de Masas: cierra el archivo y deja el lanzamiento en el día de hoy.
+- **«Verificar no ERP»** en la tarjeta de Salida y en la fila de Masas: lee el día contra el ERP y concilia si el asiento
+  aparece; si no aparece lo dice y habilita el reenvío de esa fila.
+- **Fuera «Sincronizar com ERP»** de los dos históricos y la sección «Só ERP» de Salida, con su endpoint.
+- **Celular de solo lectura** para el motorista de la casa.
+- Mismo `versionName` público (0.8.14); sube el `versionCode` interno. Un teléfono con el 8028 lo detecta por
+  `buildNumber`.
+
+
 ### Fuera «Já na tablet»: un lanzamiento no se concilia con la palabra del operario
 
 - El histórico de Masas ofrecía un botón por fila que marcaba el lanzamiento como «já na tablet», y una insignia con

@@ -63,7 +63,7 @@ describe('readApkVersionCode', () => {
     // comparing a constant against itself would agree while naming the wrong build.
     const apk = readFileSync(path.join(APK_DIR, 'trindade-0.8.14.apk'));
 
-    assert.strictEqual(readApkVersionCode(apk), 8028);
+    assert.strictEqual(readApkVersionCode(apk), 8029);
   });
 
   it('answers null for bytes that are not a ZIP at all', () => {
