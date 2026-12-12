@@ -56,16 +56,12 @@ class MassasUnifiedTableTest {
     private fun draw(
         state: MassasLaunchViewModel.UiState,
         viewer: com.trindade.app.contract.models.ProfileResponseUser? = admin,
-        onAcknowledge: (MassasUnifiedRow) -> Unit = {},
-        onUndoAcknowledge: (MassasUnifiedRow) -> Unit = {},
     ) {
         composeRule.setContent {
             TrindadeTheme {
                 MassasUnifiedTable(
                     state = state.copy(currentUser = viewer),
                     onSend = {},
-                    onAcknowledge = onAcknowledge,
-                    onUndoAcknowledge = onUndoAcknowledge,
                     onImport = {},
                 )
             }
@@ -131,16 +127,11 @@ class MassasUnifiedTableTest {
             username = "jefferson",
             displayName = "Jefferson",
         )
-        var undone: MassasUnifiedRow? = null
-        draw(
-            state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch)), ackedLaunchIds = setOf(5)),
-            onUndoAcknowledge = { undone = it },
-        )
+        draw(state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch)), ackedLaunchIds = setOf(5)))
 
-        // La fila marcada ya no ofrece volver a marcarla: ofrece deshacer, que es la única acción que le queda.
-        composeRule.onNodeWithText(string(R.string.massas_action_undo_on_tablet)).performClick()
-
-        assertEquals(listOf(5), undone?.launchIds)
+        composeRule.onNodeWithText("Desfazer").assertDoesNotExist()
+        composeRule.onNodeWithText("Já na tablet").assertDoesNotExist()
+        composeRule.onNodeWithText("Verificar no ERP").assertIsDisplayed()
     }
 
     @Test
@@ -157,15 +148,11 @@ class MassasUnifiedTableTest {
             username = "jefferson",
             displayName = "Jefferson",
         )
-        var acked: MassasUnifiedRow? = null
-        draw(
-            state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch))),
-            onAcknowledge = { acked = it },
-        )
+        draw(state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch))))
 
-        composeRule.onNodeWithText(string(R.string.massas_action_on_tablet)).performClick()
-
-        assertEquals(listOf(6), acked?.launchIds)
+        composeRule.onNodeWithText("Já na tablet").assertDoesNotExist()
+        composeRule.onNodeWithText("Desfazer").assertDoesNotExist()
+        composeRule.onNodeWithText("Verificar no ERP").assertIsDisplayed()
     }
 
     /** El bloqueo pertenece al lanzamiento, no a toda la tabla ni al índice visual de la fila. */
@@ -187,7 +174,7 @@ class MassasUnifiedTableTest {
         composeRule.setContent {
             TrindadeTheme {
                 MassasUnifiedTable(
-                    state = state.value, onSend = {}, onAcknowledge = {}, onImport = {},
+                    state = state.value, onSend = {}, onImport = {},
                 )
             }
         }

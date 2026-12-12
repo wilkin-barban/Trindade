@@ -1061,7 +1061,6 @@
     <string name="massas_error_already_sent">Este lançamento já está no ERP.</string>
     <string name="massas_error_in_flight">Este lançamento já está sendo enviado por outro dispositivo.</string>
     <string name="massas_error_not_owner">Somente quem lançou esta produção ou um administrador pode enviá-la ao ERP.</string>
-    <string name="massas_error_tablet_ack_failed">Não foi possível salvar o aviso da tablet. Tente novamente.</string>
     <string name="report_photos_not_uploaded">O relatório foi salvo, mas algumas fotos não chegaram. Abra o relatório e envie de novo.</string>
     <string name="massas_error_invalid_boxes">Quantidade de caixas inválida.</string>
     <string name="massas_error_future_date">Não é possível lançar em datas futuras.</string>
@@ -1122,8 +1121,6 @@
     <string name="massas_open_box_compact">1 caixa aberta · %1$d un</string>
     <string name="massas_erp_only_read_only">Somente leitura (ERP)</string>
     <string name="massas_action_send">Enviar</string>
-    <string name="massas_action_on_tablet">Já na tablet</string>
-    <string name="massas_action_undo_on_tablet">Desfazer</string>
     <string name="massas_import_hint_unknown_product">O produto deste assento não está no catálogo da fábrica.</string>
     <string name="massas_import_hint_not_an_entry">Este movimento é uma saída de estoque, não produção.</string>
     <string name="massas_queue_retry">Reenviar pendentes (%1$d)</string>

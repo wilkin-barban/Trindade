@@ -618,19 +618,12 @@ describe('MassasHistoryPage', () => {
     expect(screen.queryByText(i18n.t('ui.actionDone'))).not.toBeInTheDocument();
   });
 
-  /**
-   * El ack de la tablet se escribe en el servidor, no en este navegador.
-   *
-   * Antes `localStorage` era la verdad: marcar una fila acá no cambiaba nada en el teléfono del operario. Ahora el
-   * botón llama al endpoint y el día releído es lo que se muestra.
-   */
-  it('posts the tablet ack to the server and takes the day as the truth', async () => {
+  it.each([false, true])('never offers manual tablet acknowledgement (server ack: %s)', async (ackedOnServer) => {
     const today = saoPauloToday();
     localStorage.clear();
     sessionStorage.clear();
     saveAeroSettings({ wsUrl: 'http://192.168.25.250:1453/api', username: 'APL', syncEnabled: true, hasPassword: true, lastSyncAt: null });
 
-    let ackedOnServer = false;
     get.mockImplementation(async (url: string) => {
       if (url.startsWith('/massas-launch/history')) return { days: [{ date: today, productsCount: 1, totalBoxes: 1, totalUnits: 10, operatorsCount: 1 }] };
       if (url.startsWith('/massas-launch?')) {
@@ -643,21 +636,12 @@ describe('MassasHistoryPage', () => {
       }
       return {};
     });
-    post.mockImplementation(async (url: string) => {
-      if (url.endsWith('/tablet-ack')) {
-        ackedOnServer = true;
-        return { launchId: 1, tabletAcked: true };
-      }
-      return { ok: true };
-    });
-
     renderPage();
-    const button = await screen.findByTestId(/^massas-ack-/);
-    fireEvent.click(button);
-
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/massas-launch\/\d+\/tablet-ack$/), expect.anything()));
-    // El estado no se inventa localmente: vuelve a leerse el día, que ahora dice marcado.
-    await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining('/massas-launch?date=')));
+    const row = await screen.findByTestId('massas-unified-row-launch-1');
+    expect(within(row).queryByTestId(/^massas-ack-/)).not.toBeInTheDocument();
+    expect(within(row).queryByText(/^(já na tablet|ya en tablet|desfazer|deshacer)$/i)).not.toBeInTheDocument();
+    expect(post.mock.calls.some(([url]) => String(url).includes('/tablet-ack'))).toBe(false);
+    expect(del.mock.calls.some(([url]) => String(url).includes('/tablet-ack'))).toBe(false);
   });
 
   it('logs read_history and leaves aeroQueue untouched when error returns for movimentos attempt', async () => {

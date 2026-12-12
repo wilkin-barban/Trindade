@@ -59,7 +59,6 @@ class MassasLaunchViewModelTest {
     private lateinit var authRepository: AuthRepository
     private lateinit var massasRepository: MassasRepository
     private lateinit var settingsPort: FakeSettingsPort
-    private lateinit var ackPort: FakeAckPort
     private lateinit var queuePort: FakeQueuePort
     private lateinit var erpPort: FakeErpPort
     private lateinit var mirrorPort: FakeMirrorPort
@@ -126,7 +125,6 @@ class MassasLaunchViewModelTest {
         authRepository = AuthRepository(authApi, tokenStore, json)
         massasRepository = MassasRepository(massasApi)
         settingsPort = FakeSettingsPort(AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw"))
-        ackPort = FakeAckPort()
         queuePort = FakeQueuePort()
         erpPort = FakeErpPort()
         mirrorPort = FakeMirrorPort()
@@ -271,41 +269,7 @@ class MassasLaunchViewModelTest {
         assertEquals(1, erpPort.payloads.size)
     }
 
-    @Test
-    fun `a viewer who is not the owner cannot acknowledge another operator row`() = runTest {
-        val pending = launch(21)
-        val repo = DayRepository(massasApi, dayWith(pending))
-        val testVm = newViewModel(repo)
-        testVm.setViewer(workerViewer)
-        testVm.refresh()
-        advanceUntilIdle()
 
-        val row = testVm.state.value.unifiedRows.single()
-        assertEquals(MassasRowState.PENDING_ERP, row.state)
-
-        testVm.acknowledgeLaunch(row)
-
-        assertFalse("El ack ajeno no se guarda", testVm.state.value.ackedLaunchIds.contains(pending.id))
-        assertEquals(UiText.of(R.string.massas_error_not_owner), testVm.state.value.resultDialogMessage)
-    }
-
-    @Test
-    fun `a viewer who is not the owner cannot put another operator row back on the tablet`() = runTest {
-        val pending = launch(22)
-        val repo = DayRepository(massasApi, dayWith(pending))
-        val testVm = newViewModel(repo)
-        testVm.setViewer(workerViewer)
-        testVm.refresh()
-        advanceUntilIdle()
-
-        val row = testVm.state.value.unifiedRows.single()
-        testVm.acknowledgeLaunch(row)
-        // El intento anterior tampoco escribió: no hay nada que deshacer y el aviso sigue siendo el mismo.
-        testVm.undoAcknowledgeLaunch(row)
-
-        assertTrue(testVm.state.value.ackedLaunchIds.isEmpty())
-        assertEquals(UiText.of(R.string.massas_error_not_owner), testVm.state.value.resultDialogMessage)
-    }
 
     /**
      * La importación de un asiento tiene que llevar el asiento y el operario que escribió la tableta. Sin
@@ -397,7 +361,6 @@ class MassasLaunchViewModelTest {
                 return dispatchClaim
             }
         }),
-        tabletAckStore = ackPort,
         usersRepository = usersRepository,
     ).also {
         createdViewModels += it
@@ -1891,43 +1854,7 @@ class MassasLaunchViewModelTest {
         )
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun acknowledgeLaunch_persistsTheAckAndDropsTheButtonFromThatRowOnly() = runTest {
-        val repo = DayRepository(massasApi, dayWith(launch(5), launch(6)))
-        val testVm = newViewModel(repo)
-        testScheduler.runCurrent()
 
-        assertEquals(2, testVm.state.value.unifiedRows.size)
-        assertTrue(testVm.state.value.unifiedRows.none { it.tabletAcked })
-
-        testVm.acknowledgeLaunch(testVm.state.value.unifiedRows.first { 5 in it.launchIds })
-        testScheduler.runCurrent()
-
-        assertEquals(setOf(5), ackPort.acked)
-        assertTrue(testVm.state.value.unifiedRows.first { 5 in it.launchIds }.tabletAcked)
-        assertFalse(testVm.state.value.unifiedRows.first { 6 in it.launchIds }.tabletAcked)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun undoAcknowledgeLaunch_bringsTheButtonBackWithoutTouchingTheLaunch() = runTest {
-        val repo = DayRepository(massasApi, dayWith(launch(5)))
-        val testVm = newViewModel(repo)
-        testScheduler.runCurrent()
-        val row = testVm.state.value.unifiedRows.first { 5 in it.launchIds }
-
-        testVm.acknowledgeLaunch(row)
-        testScheduler.runCurrent()
-        testVm.undoAcknowledgeLaunch(row)
-        testScheduler.runCurrent()
-
-        // El ack es la palabra de una persona sobre una tableta de papel, y una persona puede señalar la fila
-        // equivocada. Deshacerlo devuelve el botón y no toca el lanzamiento ni el ERP.
-        assertTrue(ackPort.acked.isEmpty())
-        assertFalse(testVm.state.value.unifiedRows.first { 5 in it.launchIds }.tabletAcked)
-        assertEquals(listOf(5), testVm.state.value.unifiedRows.first { 5 in it.launchIds }.launchIds)
-    }
 
     /** Una cola fresca de hoy: los pendientes de un turno anterior, con su producto y su operario. */
     private fun queueWith(ids: List<Int>, date: String) = AeroQueue(
@@ -2621,7 +2548,6 @@ class MassasLaunchViewModelTest {
             aeroSettingsStore = FakeSettingsPort(AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")),
             aeroQueueStore = localQueue,
             aeroDispatcher = AeroDispatcher(scriptedErp, FakeMirrorPort(), FakeReachability()),
-            tabletAckStore = FakeAckPort(),
         ).also {
             createdViewModels += it
             it.setViewer(adminViewer)
@@ -2697,7 +2623,6 @@ class MassasLaunchViewModelTest {
             aeroSettingsStore = FakeSettingsPort(AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")),
             aeroQueueStore = localQueue,
             aeroDispatcher = AeroDispatcher(scriptedErp, FakeMirrorPort(), FakeReachability()),
-            tabletAckStore = FakeAckPort(),
         ).also {
             createdViewModels += it
             it.setViewer(adminViewer)

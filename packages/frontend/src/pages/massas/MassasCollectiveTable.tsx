@@ -47,7 +47,6 @@ interface MassasCollectiveTableProps {
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
   creatingOperatorEntLan?: number | null;
-  onToggleAck?: (row: MassasUnifiedRow) => void;
 }
 
 export function MassasCollectiveTable({
@@ -75,7 +74,6 @@ export function MassasCollectiveTable({
   importingEntLan = null,
   onCreateOperator,
   creatingOperatorEntLan = null,
-  onToggleAck,
 }: MassasCollectiveTableProps) {
   const { t } = useTranslation();
   const [selectedOperatorKey, setSelectedOperatorKey] = useState('all');
@@ -244,7 +242,6 @@ export function MassasCollectiveTable({
               importingEntLan={importingEntLan}
               onCreateOperator={onCreateOperator}
               creatingOperatorEntLan={creatingOperatorEntLan}
-              onToggleAck={onToggleAck}
             />
           </CardContent>
         </Card>

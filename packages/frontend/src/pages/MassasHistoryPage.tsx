@@ -24,7 +24,6 @@ import { MassasCollectiveTable } from './massas/MassasCollectiveTable';
 import {
   canManagePendingRow,
   deriveDisplayName,
-  loadAckedLaunchIds,
   massasUnifiedRows,
   toggleAckedLaunchId,
   type MassasUnifiedRow,
@@ -201,11 +200,6 @@ export function MassasHistoryPage() {
   const [creatingOperatorEntLan, setCreatingOperatorEntLan] = useState<number | null>(null);
   // La verdad es el servidor: el día leído dice qué está marcado. El almacén local queda como caché de arranque,
   // para que la primera pintura no muestre todo sin marcar mientras llega la lectura.
-  const [ackedCache, setAckedCache] = useState<number[]>(() => loadAckedLaunchIds(date));
-  const ackedLaunchIds = useMemo<number[]>(() => {
-    if (!dayView) return ackedCache;
-    return dayView.launches.filter((launch) => launch.tablet_acked).map((launch) => launch.id);
-  }, [dayView, ackedCache]);
 
   const [syncResult, setSyncResult] = useState<{
     feedback: AeroSyncFeedback;
@@ -323,7 +317,6 @@ export function MassasHistoryPage() {
     setLoading(true);
     void loadDay(date);
     void loadMirror(date);
-    setAckedCache(loadAckedLaunchIds(date));
   }, [date, loadDay, loadMirror]);
 
   const aeroCannotReachInternet = useCallback(() => {
@@ -1006,9 +999,10 @@ export function MassasHistoryPage() {
         launches: dayView?.launches ?? [],
         movements: mirror.snapshot?.movements ?? [],
         products: dayView?.products ?? [],
-        ackedLaunchIds,
+        // Sin confirmación manual: el asiento del ERP es la única evidencia de que un lanzamiento viajó.
+        ackedLaunchIds: [],
       }),
-    [dayView, mirror.snapshot, ackedLaunchIds],
+    [dayView, mirror.snapshot],
   );
 
   // El día tiene algo que mandar sólo si hay lanzamientos o asientos del espejo: con el día vacío la vista previa
@@ -1033,40 +1027,6 @@ export function MassasHistoryPage() {
    * operario, y los dos clientes podían discrepar para siempre. Ahora se escribe en el servidor y el día releído
    * manda; el almacén local queda sólo como caché para pintar mientras llega la lectura.
    */
-  const handleToggleAck = (row: MassasUnifiedRow) => {
-    if (!canManagePendingRow(row, { userId: user?.id, isAdmin: user?.role === 'Administrador' })) {
-      setNotice({ type: 'error', message: t('massas.unified.notOwner') });
-      return;
-    }
-    const launchId = row.launchIds[0];
-    if (launchId === undefined) return;
-
-    const acked = row.tabletAcked;
-    void (async () => {
-      try {
-        if (acked) {
-          await api.del(`/massas-launch/${launchId}/tablet-ack`);
-        } else {
-          await api.post(`/massas-launch/${launchId}/tablet-ack`, {});
-        }
-        await loadDay(date);
-      } catch (error) {
-        // El servidor decide: un día cerrado (409) o un lanzamiento ajeno (403) se leen en la ventana, no como
-        // un cambio que la pantalla finge haber hecho.
-        const status = (error as { status?: number }).status;
-        setNotice({
-          type: 'error',
-          message:
-            status === 409
-              ? t('massas.historyFrozen')
-              : status === 403
-                ? t('massas.unified.notOwner')
-                : t('massas.loadError'),
-        });
-      }
-    })();
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -1195,7 +1155,6 @@ export function MassasHistoryPage() {
           importingEntLan={isToday ? importingEntLan : null}
           onCreateOperator={isToday ? ((row) => void handleCreateOperator(row)) : undefined}
           creatingOperatorEntLan={isToday ? creatingOperatorEntLan : null}
-          onToggleAck={isToday ? handleToggleAck : undefined}
         />
       )}
 

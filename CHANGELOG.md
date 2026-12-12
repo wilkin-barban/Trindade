@@ -35,6 +35,17 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fuera «Já na tablet»: un lanzamiento no se concilia con la palabra del operario
+
+- El histórico de Masas ofrecía un botón por fila que marcaba el lanzamiento como «já na tablet», y una insignia con
+  ese estado. Era una conciliación manual: no le preguntaba nada al ERP. Se retiró en web y Android, con su insignia y
+  su estado local.
+- Quedan los dos caminos que sí verifican: **Verificar no ERP** (pregunta al ERP y concilia si el asiento aparece) y
+  **Enviar ao ERP** (relanza la fila, con el reclamo para no duplicar).
+- El endpoint y la tabla del backend quedan en pie, sin uso desde estas pantallas, para no arrastrar contrato ni
+  migración en este corte.
+
+
 ### La verificación concilia: un asiento de otro día ya no tira la lectura
 
 - El histórico de Salida descartaba **toda** la lectura del ERP si un solo asiento venía con otra fecha. El ERP

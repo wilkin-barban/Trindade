@@ -314,7 +314,8 @@ describe('aero bridge wiring: the ERP mirror', () => {
     // El historial no tiene espejo y no debe inventar una tabla vacía.
     assert.ok(collective.includes('unifiedRows?:'));
     assert.ok(history.includes('massasUnifiedRows({'));
-    assert.ok(history.includes('loadAckedLaunchIds('));
+    // Sin confirmación manual: la tabla ya no recibe el estado de la tablet, que era una conciliación sin ERP.
+    assert.equal(history.includes('loadAckedLaunchIds('), false);
   });
 
   it('carries the launch actions on the day row and keeps every control at the 44px touch floor', () => {

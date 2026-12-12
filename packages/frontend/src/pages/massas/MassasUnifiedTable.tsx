@@ -3,7 +3,7 @@ import { Input } from '../../components/ui/input';
 import { Edit2, Trash2, Check, X, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
-import { CloudUpload, Loader2, Search, Smartphone, UserPlus } from 'lucide-react';
+import { CloudUpload, Loader2, Search, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
 import {
   canCreateOperatorRow,
@@ -59,7 +59,6 @@ interface MassasUnifiedTableProps {
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
   creatingOperatorEntLan?: number | null;
-  onToggleAck?: (row: MassasUnifiedRow) => void;
 }
 
 const STATE_LABEL: Record<MassasRowState, string> = {
@@ -109,7 +108,6 @@ export function MassasUnifiedTable({
   importingEntLan = null,
   onCreateOperator,
   creatingOperatorEntLan = null,
-  onToggleAck,
 }: MassasUnifiedTableProps) {
   const { t } = useTranslation();
   const balance = massasBalance(rows);
@@ -152,11 +150,6 @@ export function MassasUnifiedTable({
                       <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATE_CLASS[row.state]}`}>
                         {t(STATE_LABEL[row.state])}
                       </span>
-                      {row.state === 'pendingErp' && row.tabletAcked && (
-                        <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700">
-                          {t('massas.unified.acked', 'já na tablet')}
-                        </span>
-                      )}
                     </p>
                     <p className="mt-0.5 truncate text-sm text-gray-600">{row.productName}</p>
                     <p className="mt-0.5 text-xs tabular-nums text-gray-500">
@@ -265,20 +258,6 @@ export function MassasUnifiedTable({
                           >
                             <CloudUpload className="h-4 w-4" />
                             {t('massas.unified.send', 'Enviar ao ERP')}
-                          </button>
-                        )}
-                        {onToggleAck && (
-                          <button
-                            type="button"
-                            onClick={() => onToggleAck(row)}
-                            aria-pressed={row.tabletAcked}
-                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-gray-700 sm:w-auto sm:justify-start"
-                            data-testid={`massas-ack-${row.launchIds[0]}`}
-                          >
-                            <Smartphone className="h-4 w-4" />
-                            {row.tabletAcked
-                              ? t('massas.unified.unack', 'Desfazer')
-                              : t('massas.unified.ack', 'Já na tablet')}
                           </button>
                         )}
                       </>

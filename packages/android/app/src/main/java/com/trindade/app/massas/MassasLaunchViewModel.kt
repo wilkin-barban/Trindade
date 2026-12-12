@@ -24,7 +24,6 @@ import com.trindade.app.aero.AeroQueuePort
 import com.trindade.app.aero.AeroSettings
 import com.trindade.app.aero.AeroSettingsPort
 import com.trindade.app.aero.AeroSyncOutcome
-import com.trindade.app.aero.TabletAckPort
 import com.trindade.app.aero.toLogic
 import com.trindade.app.admin.UsersRepository
 import com.trindade.app.admin.UserWriteResult
@@ -70,7 +69,6 @@ class MassasLaunchViewModel @Inject constructor(
     private val aeroSettingsStore: AeroSettingsPort,
     private val aeroQueueStore: AeroQueuePort,
     private val aeroDispatcher: AeroDispatcher,
-    private val tabletAckStore: TabletAckPort,
     private val usersRepository: UsersRepository? = null,
     // The approved abbreviations travel with the message, not with a screen: a message built without them would
     // be a message with full catalogue names, which is exactly what this pass removed.
@@ -229,7 +227,8 @@ class MassasLaunchViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 aeroSettings = settings,
                 aeroSyncedAt = aeroSettingsStore.syncedAt(state.value.date),
-                ackedLaunchIds = tabletAckStore.ackedIds(),
+                // Sin confirmación manual: la única evidencia de que un lanzamiento viajó es el asiento del ERP.
+                ackedLaunchIds = emptySet(),
             )
             // The stored mirror is Trindade's, not this phone's: it is read whether or not the device holds
             // ERP credentials, because a tablet someone else configured still has to see the plant's seats.
@@ -1136,33 +1135,6 @@ class MassasLaunchViewModel @Inject constructor(
      * Kept on the device on purpose: it is what the operator standing next to the tablet knows, and it is not
      * something the ERP can tell us. It silences the button for this device without touching the row.
      */
-    /**
-     * La palabra de la tablet, escrita en el servidor.
-     *
-     * Antes vivía en las preferencias de este teléfono: la web no la veía y los dos clientes podían discrepar
-     * para siempre. El servidor decide —un 403 por lanzamiento ajeno o un 409 por día cerrado se leen en el
-     * diálogo— y lo que la pantalla muestra es el día releído, no una copia optimista.
-     */
-    private fun setTabletAck(row: MassasUnifiedRow, launchId: Int, acked: Boolean) {
-        viewModelScope.launch {
-            val saved = runCatching { repository.setTabletAck(launchId, acked) }.getOrDefault(false)
-            if (!saved) {
-                _state.value = _state.value.copy(
-                    resultDialogMessage = UiText.of(R.string.massas_error_tablet_ack_failed),
-                    resultDialogIsSuccess = false,
-                )
-                return@launch
-            }
-            // La caché local se actualiza para la próxima apertura; la verdad la trae la relectura.
-            if (acked) tabletAckStore.ack(launchId) else tabletAckStore.unack(launchId)
-            repository.day(state.value.date)?.let { refreshed ->
-                _state.value = _state.value.copy(
-                    dayView = refreshed,
-                    ackedLaunchIds = refreshed.launches.filter { it.tabletAcked == true }.map { it.id }.toSet(),
-                )
-            }
-        }
-    }
 
     /**
      * El permiso de operar una fila pendiente, comprobado también acá.
@@ -1187,23 +1159,7 @@ class MassasLaunchViewModel @Inject constructor(
         return allowed
     }
 
-    fun acknowledgeLaunch(row: MassasUnifiedRow) {
-        if (!mayManagePending(row)) return
-        val id = row.launchIds.firstOrNull() ?: return
-        setTabletAck(row, id, acked = true)
-    }
 
-    /**
-     * Takes back the acknowledgement of a row, so the button comes back.
-     *
-     * The ack is a person's word about a paper tablet, and a person can point at the wrong line. Without this
-     * the row stayed silent for the rest of the device's life and the only way out was clearing the app.
-     */
-    fun undoAcknowledgeLaunch(row: MassasUnifiedRow) {
-        if (!mayManagePending(row)) return
-        val id = row.launchIds.firstOrNull() ?: return
-        setTabletAck(row, id, acked = false)
-    }
 
     /**
      * Sends what is still waiting in the queue, right now.

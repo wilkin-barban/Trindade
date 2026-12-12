@@ -561,8 +561,6 @@ fun MassasLaunchScreen(
             state = state,
             onSend = viewModel::sendPendingLaunch,
             onVerify = viewModel::verifyLaunch,
-            onAcknowledge = viewModel::acknowledgeLaunch,
-            onUndoAcknowledge = viewModel::undoAcknowledgeLaunch,
             onImport = viewModel::importErpSeat,
             onCreateOperator = viewModel::createOperatorFromSeat,
             // El chip filtra la tabla del día, que es la única sección de producción que queda.

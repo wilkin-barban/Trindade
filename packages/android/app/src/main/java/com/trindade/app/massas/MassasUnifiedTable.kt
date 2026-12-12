@@ -44,8 +44,6 @@ private const val ADMIN_ROLE = "Administrador"
 fun MassasUnifiedTable(
     state: MassasLaunchViewModel.UiState,
     onSend: (MassasUnifiedRow) -> Unit,
-    onAcknowledge: (MassasUnifiedRow) -> Unit,
-    onUndoAcknowledge: (MassasUnifiedRow) -> Unit = onAcknowledge,
     onImport: (MassasUnifiedRow) -> Unit,
     onVerify: (MassasUnifiedRow) -> Unit = {},
     onCreateOperator: ((MassasUnifiedRow) -> Unit)? = null,
@@ -122,8 +120,6 @@ fun MassasUnifiedTable(
                         isInactive = isInactive,
                         importHint = massasImportHint(row, products),
                         onSend = { onSend(row) },
-                        onAcknowledge = { onAcknowledge(row) },
-                        onUndoAcknowledge = { onUndoAcknowledge(row) },
                         onImport = { onImport(row) },
                         onCreateOperator = { onCreateOperator?.invoke(row) },
                         launches = launches.filter { it.id in row.launchIds },
@@ -192,8 +188,6 @@ private fun UnifiedRow(
     isInactive: Boolean,
     importHint: MassasImportHint?,
     onSend: () -> Unit,
-    onAcknowledge: () -> Unit,
-    onUndoAcknowledge: () -> Unit,
     onImport: () -> Unit,
     onCreateOperator: () -> Unit,
     launches: List<MassaIndividualLaunch>,
@@ -253,14 +247,9 @@ private fun UnifiedRow(
                     primaryLabel = stringResource(R.string.massas_action_send),
                     onPrimary = onSend,
                     primaryEnabled = sendEnabled,
-                    // Una fila ya marcada ofrece deshacer: el ack es la palabra del operario, y una palabra se
-                    // puede decir dos veces. Sin esto, la fila quedaba muda para siempre.
-                    secondaryLabel = if (row.tabletAcked) {
-                        stringResource(R.string.massas_action_undo_on_tablet)
-                    } else {
-                        stringResource(R.string.massas_action_on_tablet)
-                    },
-                    onSecondary = if (row.tabletAcked) onUndoAcknowledge else onAcknowledge,
+                    // Sin segunda acción: un lanzamiento se confirma contra el ERP, no con la palabra del operario.
+                    secondaryLabel = null,
+                    onSecondary = {},
                 )
                 MassasRowState.ERP_ONLY -> when {
                     canImport -> {
