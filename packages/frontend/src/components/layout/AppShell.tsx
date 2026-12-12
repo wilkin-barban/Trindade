@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { DeveloperCredit } from '../ui/DeveloperCredit';
 import { useTranslation } from 'react-i18next';
+import { changeLanguage } from '../../i18n/config';
 import { LucideMenu, LucideX, LayoutDashboard, ClipboardList, Truck, ShieldCheck, History, Share2, Layers, Calculator, Boxes, CalendarDays, Archive, FileClock, FileSearch, PackageMinus, ClipboardX, Warehouse } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSalidaVisible } from '../../lib/salida';
@@ -186,7 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Button
               variant={(i18n.resolvedLanguage || i18n.language || 'pt-BR').startsWith('pt') ? 'default' : 'outline'}
               size="sm"
-              onClick={() => i18n.changeLanguage('pt-BR')}
+              onClick={() => void changeLanguage('pt-BR')}
               className="h-11 min-w-[44px] px-3 text-xs font-semibold sm:h-8"
             >
               PT
@@ -194,7 +195,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Button
               variant={(i18n.resolvedLanguage || i18n.language || 'pt-BR').startsWith('es') ? 'default' : 'outline'}
               size="sm"
-              onClick={() => i18n.changeLanguage('es')}
+              onClick={() => void changeLanguage('es')}
               className="h-11 min-w-[44px] px-3 text-xs font-semibold sm:h-8"
             >
               ES
