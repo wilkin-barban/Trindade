@@ -151,7 +151,7 @@ describe('salidaPhotoFiles', () => {
       return { ok: true, blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }) };
     }) as typeof fetch;
     try {
-      const files = await salidaPhotoFiles([
+      const { files } = await salidaPhotoFiles([
         { id: 7, mime_type: 'image/jpeg', publicUrl: 'https://example.test/api/salida/photos/public/abc' },
       ]);
       assert.equal(files.length, 1);
@@ -162,21 +162,23 @@ describe('salidaPhotoFiles', () => {
     }
   });
 
-  it('leaves out a photo that cannot be fetched instead of losing the whole share', async () => {
+  it('counts the photos that could not be fetched instead of hiding them', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => {
       throw new Error('offline');
     }) as typeof fetch;
     try {
-      const files = await salidaPhotoFiles([
+      const read = await salidaPhotoFiles([
         { id: 1, mime_type: 'image/jpeg', publicUrl: 'https://example.test/a.jpg' },
         { id: 2, mime_type: 'image/jpeg', url: '/b.jpg' },
       ]);
-      assert.deepEqual(files, []);
+      assert.deepEqual(read.files, []);
+      assert.equal(read.failed, 2, 'las dos fotos no llegaron y el mensaje no puede salir sin ellas');
     } finally {
       globalThis.fetch = original;
     }
   });
+
 });
 
 describe('shareSalida fallbacks', () => {
@@ -228,6 +230,25 @@ describe('shareSalida fallbacks', () => {
     async () => {
       const outcome = await shareSalida({ text: 'Hola planta' });
       assert.equal(outcome, 'copied');
+    },
+  ));
+
+  it('does not jump to WhatsApp when a photo of the message could not be read', withBrowser(
+    { open: () => ({}) },
+    async () => {
+      const opened: string[] = [];
+      Object.defineProperty(globalThis.window, 'open', {
+        configurable: true,
+        value: (url: string) => {
+          opened.push(url);
+          return {};
+        },
+      });
+
+      const outcome = await shareSalida({ text: 'Hola planta', failedPhotos: 1 });
+
+      assert.equal(outcome, 'photos-failed', 'la evidencia no llegó: no se comparte');
+      assert.equal(opened.length, 0, 'y no se abre WhatsApp');
     },
   ));
 

@@ -218,10 +218,22 @@ export function ReportViewPage() {
     setSharing(true);
     setShareNote(null);
     try {
-      const files = await reportPhotoFiles(photos);
+      const { files, failed } = await reportPhotoFiles(photos);
       const message = await fetchReportExportText(report.id);
       let missingPhotos = files.length < photos.length;
-      const outcome = await shareReportMessage({ text: message, photos: files, onPhotosMissing: () => { missingPhotos = true; } });
+      const outcome = await shareReportMessage({
+        text: message,
+        photos: files,
+        failedPhotos: failed,
+        onPhotosMissing: () => {
+          missingPhotos = true;
+        },
+      });
+      // La foto no llegó: no se abrió nada y la pantalla lo dice, con el botón listo para reintentar.
+      if (outcome === 'photos-failed') {
+        setShareNote(t('share.photosFailed'));
+        return;
+      }
       // Cada salida dice lo que pasó: la hoja nativa no avisa nada, pero la copia y el enlace sí, y un botón sin
       // efecto -- el defecto que el dueño reportó -- es peor que uno que cuenta por dónde salió el mensaje.
       if (outcome === 'copied') setShareNote(t('reports.shareCopied'));

@@ -14,6 +14,7 @@
 import { saoPauloToday, formatDateLabel } from './date';
 import { abbreviateProduct } from './whatsapp-abbreviations.js';
 import { AERO_BATCH_MAX } from './aero-batch';
+import { readPhotoFile } from './photo-files';
 import { buildSaidaItemPayload, type AeroSaidaPayload, type StorageLike } from './aero-integration';
 import { postAeroAuditEvent, type AeroAuditEvent } from './aero-audit';
 import type { ShareOutcome } from './whatsapp';
@@ -861,29 +862,26 @@ export interface SalidaShareablePhoto {
 }
 
 /**
- * The record's photos as files the share sheet can carry.
+ * Las fotos de una baja, listas para la hoja de compartir, y cuántas no llegaron.
  *
- * A photo that cannot be fetched is left out instead of failing the share: the summary is the message, and the
- * grid under it still offers every photo on its own. The name is derived from the id so two photos of the same
- * movement never collide in the sheet.
+ * Antes una foto ilegible se omitía en silencio: el mensaje salía sin la evidencia y la pantalla decía "compartido".
+ * Ahora el fallo se cuenta y el que llama decide: con una foto caída no se manda el mensaje incompleto.
  */
-export async function salidaPhotoFiles(photos: readonly SalidaShareablePhoto[]): Promise<File[]> {
+export async function salidaPhotoFiles(
+  photos: readonly SalidaShareablePhoto[],
+): Promise<{ files: File[]; failed: number }> {
   const files: File[] = [];
+  let failed = 0;
   for (const photo of photos) {
-    const url = photo.publicUrl || photo.url;
-    if (!url) continue;
-    try {
-      const response = await fetch(url);
-      if (!response.ok) continue;
-      const blob = await response.blob();
-      const type = photo.mime_type || blob.type || 'image/jpeg';
-      const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
-      files.push(new File([blob], `salida-${photo.id}.${extension}`, { type }));
-    } catch {
-      /* one unreadable photo is not a reason to lose the summary */
-    }
+    const result = await readPhotoFile({
+      url: photo.publicUrl || photo.url,
+      name: `salida-${photo.id}`,
+      fallbackType: photo.mime_type,
+    });
+    if (result.file) files.push(result.file);
+    else failed += 1;
   }
-  return files;
+  return { files, failed };
 }
 
 /**
@@ -926,10 +924,16 @@ function openWhatsApp(text: string, phone?: string): boolean {
 export async function shareSalida(args: {
   text: string;
   photos?: readonly File[];
+  /** Fotos del mensaje que no se pudieron leer: con una caída no se comparte el mensaje incompleto. */
+  failedPhotos?: number;
   phone?: string;
 }): Promise<ShareOutcome> {
   const navigatorLike = (globalThis as { navigator?: Navigator }).navigator;
   const photos = args.photos ?? [];
+
+  // La evidencia no llegó: no se manda el resumen sin ella ni se salta a WhatsApp. La pantalla lo dice y el
+  // operario reintenta cuando la conexión mejore.
+  if ((args.failedPhotos ?? 0) > 0) return 'photos-failed';
 
   if (photos.length > 0 && typeof navigatorLike?.share === 'function') {
     const data: ShareData = { text: args.text, files: [...photos] };

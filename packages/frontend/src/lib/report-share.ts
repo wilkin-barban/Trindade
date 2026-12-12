@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import { readPhotoFile } from './photo-files';
 import { openWhatsAppText, type ShareOutcome } from './whatsapp';
 
 /**
@@ -31,27 +32,22 @@ export async function fetchReportExportText(reportId: number, options: { caption
 }
 
 /**
- * The report's photos as files the share sheet can carry.
+ * Las fotos del relatório como archivos, y cuántas no llegaron.
  *
- * A photo that cannot be fetched is left out instead of failing the share: the message is the report, and a
- * missing attachment must not take the text with it. The name comes from the id, so two photos never collide.
+ * Antes una foto ilegible se dejaba afuera en silencio y el mensaje salía sin ella; ahora el fallo se cuenta y el
+ * que llama decide no compartir el mensaje incompleto.
  */
-export async function reportPhotoFiles(photos: readonly ReportSharePhoto[]): Promise<File[]> {
+export async function reportPhotoFiles(
+  photos: readonly ReportSharePhoto[],
+): Promise<{ files: File[]; failed: number }> {
   const files: File[] = [];
+  let failed = 0;
   for (const photo of photos) {
-    const url = photo.publicUrl || photo.url;
-    if (!url) continue;
-    try {
-      const response = await fetch(url);
-      if (!response.ok) continue;
-      const blob = await response.blob();
-      const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/heic' ? 'heic' : blob.type === 'image/heif' ? 'heif' : 'jpg';
-      files.push(new File([blob], `relatorio-${photo.id}.${extension}`, { type: blob.type || 'image/jpeg' }));
-    } catch {
-      // Left out on purpose: see above.
-    }
+    const result = await readPhotoFile({ url: photo.publicUrl || photo.url, name: `relatorio-${photo.id}` });
+    if (result.file) files.push(result.file);
+    else failed += 1;
   }
-  return files;
+  return { files, failed };
 }
 
 /**
@@ -63,12 +59,17 @@ export async function reportPhotoFiles(photos: readonly ReportSharePhoto[]): Pro
 export async function shareReportMessage(args: {
   text: string;
   photos?: readonly File[];
+  /** Fotos del relatório que no se pudieron leer: con una caída no se comparte el mensaje incompleto. */
+  failedPhotos?: number;
   onPhotosMissing?: () => void;
   /** Seam para las pruebas: abrir el enlace de WhatsApp cuando no hay hoja ni portapapeles. */
   open?: (url: string) => unknown;
 }): Promise<ShareOutcome> {
   const photos = args.photos ?? [];
   const navigatorLike = (globalThis as { navigator?: Navigator }).navigator;
+
+  // La evidencia no llegó: ni hoja sin fotos ni salto a WhatsApp. La pantalla lo explica y deja reintentar.
+  if ((args.failedPhotos ?? 0) > 0) return 'photos-failed';
 
   if (photos.length > 0 && typeof navigatorLike?.share === 'function') {
     const data: ShareData = { text: args.text, files: [...photos] };

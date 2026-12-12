@@ -109,7 +109,7 @@ describe('ReportViewPage after a save', () => {
       Object.defineProperty(navigator, 'canShare', { value: originalCanShare, configurable: true });
     }
   });
-  it('shares the full export with photo links when photos cannot be downloaded', async () => {
+  it('stays in the app and explains it when the photos cannot be downloaded', async () => {
     get.mockImplementation(async (url: string) => {
       if (url === '/reports/5') return { report: REPORT };
       if (url === '/reports/5/photos') return { photos: [{ id: 1, url: '/missing.jpg' }] };
@@ -125,8 +125,10 @@ describe('ReportViewPage after a save', () => {
       renderAt('/reports/5?saved=1');
       await waitFor(() => expect(screen.getByTestId('report-share-text').textContent).toContain('FOTOS'));
       fireEvent.click(screen.getByTestId('report-share-whatsapp'));
-      await waitFor(() => expect(share).toHaveBeenCalledWith({ text: 'Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg' }));
-      expect(screen.getByText('reports.sharePhotoNotAttached')).toBeTruthy();
+
+      // La evidencia no llegó: no se abre ninguna hoja con el texto solo, y la pantalla lo dice.
+      await waitFor(() => expect(screen.getByText('share.photosFailed')).toBeTruthy());
+      expect(share).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
       Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });

@@ -789,7 +789,11 @@ export function SalidaHistoryPage() {
   };
 
   const reportShareOutcome = (outcome: Awaited<ReturnType<typeof shareSalida>>) => {
-    if (outcome === 'copied' || outcome === 'shared') {
+    if (outcome === 'photos-failed') {
+      // No se abrió nada: la foto no llegó y el botón sigue disponible para reintentar.
+      setCopyNote(t('share.photosFailed'));
+      setNotice({ type: 'error', message: t('share.photosFailed') });
+    } else if (outcome === 'copied' || outcome === 'shared') {
       setNotice({ type: 'success', message: t('salida.copiedSummary') });
     } else if (outcome === 'failed') {
       setNotice({ type: 'error', message: t('salida.shareFailed') });
@@ -799,10 +803,9 @@ export function SalidaHistoryPage() {
   const shareMovement = async (movement: SalidaMovement) => {
     setNotice(null);
     const text = salidaSummaryText(movement, labels);
-    // The movement's own photos travel with the message; a photo that cannot be fetched is left out rather
-    // than failing the share.
-    const photos = await salidaPhotoFiles(movement.photos);
-    reportShareOutcome(await shareSalida({ text, photos, phone }));
+    // Las fotos del movimiento viajan con el mensaje. Si alguna no llega, no se manda el mensaje incompleto.
+    const read = await salidaPhotoFiles(movement.photos);
+    reportShareOutcome(await shareSalida({ text, photos: read.files, failedPhotos: read.failed, phone }));
   };
 
   useEffect(() => {
@@ -846,9 +849,15 @@ export function SalidaHistoryPage() {
     if (!hasShareableData) return;
     setNotice(null);
     setCopyNote('');
-    const photos = (await Promise.all(visibleMovements.map((movement) => salidaPhotoFiles(movement.photos)))).flat();
-    const outcome = await shareSalida({ text: previewMessage, photos, phone });
-    if (outcome === 'copied' || outcome === 'shared') {
+    const read = await Promise.all(visibleMovements.map((movement) => salidaPhotoFiles(movement.photos)));
+    const photos = read.flatMap((entry) => entry.files);
+    const failedPhotos = read.reduce((sum, entry) => sum + entry.failed, 0);
+    const outcome = await shareSalida({ text: previewMessage, photos, failedPhotos, phone });
+    // La evidencia no llegó: no se saltó a ninguna parte y el operario reintenta.
+    if (outcome === 'photos-failed') {
+      setCopyNote(t('share.photosFailed'));
+      setNotice({ type: 'error', message: t('share.photosFailed') });
+    } else if (outcome === 'copied' || outcome === 'shared') {
       setCopyNote(t('salida.copiedSummary'));
       setNotice({ type: 'success', message: t('salida.copiedSummary') });
     } else if (outcome === 'failed') {

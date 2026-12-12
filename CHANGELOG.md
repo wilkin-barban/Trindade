@@ -35,6 +35,18 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Compartir con fotos: si la imagen no llega, no salta a WhatsApp
+
+- Cuando el mensaje llevaba fotos y alguna no se podía leer, el flujo caía al «compartir sólo texto» y abría WhatsApp
+  igual: el operario veía el error y el mensaje salía sin la evidencia. Ahora ese caso termina en la app, con el
+  motivo («no se pudieron cargar las fotos… el mensaje no se envió») y el botón listo para reintentar.
+- La lectura de cada foto tiene **20 s** de presupuesto. Antes, una conexión lenta dejaba el botón girando sin fin y
+  una red que cortaba se confundía con «este mensaje no tiene fotos».
+- Aplica a **Relatórios** y a **Histórico de Salida**, incluido el share de un movimiento suelto. Salida gana el aviso
+  que no tenía: antes no decía nada si una foto quedaba afuera.
+- Si no hay fotos, o todas se adjuntaron, el comportamiento es el de siempre: hoja nativa, o el enlace de WhatsApp.
+
+
 ### Rendimiento web: 61 % menos JavaScript en el primer pintado
 
 - **El escritor de PDF salió del arranque.** `index.html` precargaba jsPDF + html2canvas (594 KB crudos / 177 KB gzip)
