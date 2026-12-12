@@ -27,7 +27,6 @@ export interface MassasUnifiedRow {
   /** True only for `erpOnly` seats that fit whole boxes; the import action exists for these. */
   importable: boolean;
   /** True when the day and the device already said "carregado na tablet" for a pending row. */
-  tabletAcked: boolean;
   /**
    * The account the line belongs to, or `null` when nobody here owns it.
    *
@@ -152,7 +151,6 @@ export interface MassasUnifiedInput {
   /** The plant's catalogue, used both to filter supplies out and to know `unitsPerBox`. */
   products: readonly AeroImportProduct[];
   /** Launch ids already acknowledged on this device for this day. */
-  ackedLaunchIds?: readonly number[];
 }
 
 /** What importing a seat sends: the seat, its product, the whole boxes it fits and the day it belongs to. */
@@ -216,12 +214,11 @@ export function massasUnifiedRows(
   input: MassasUnifiedInput,
   operatorFilter = '',
 ): MassasUnifiedRow[] {
-  const { launches, movements, products, ackedLaunchIds = [] } = input;
+  const { launches, movements, products } = input;
   const seats = aeroMirrorSeats(movements, products);
   const reconciliation = reconcileAeroMovements(seats, launches);
   const matchedLaunchIds = new Set(reconciliation.matchedLaunchIds);
   const reconciledEntLans = new Set(reconciliation.reconciled);
-  const acked = new Set(ackedLaunchIds);
   const filter = operatorFilter.trim().toLowerCase();
 
   const rows: MassasUnifiedRow[] = [];
@@ -250,7 +247,6 @@ export function massasUnifiedRows(
       // as this launch's seat would be a guess. The row says it is paired and leaves the id to the ERP side.
       entLans: [],
       importable: false,
-      tabletAcked: !reconciled && acked.has(launch.id),
       ownerUserId: launch.user_id ?? null,
     });
   }
@@ -277,7 +273,6 @@ export function massasUnifiedRows(
       launchIds: [],
       entLans: [seat.entLan],
       importable: plan !== null,
-      tabletAcked: false,
       ownerUserId: seat.ownerUserId ?? null,
       ownerStatus: seat.ownerStatus,
     });
@@ -315,39 +310,6 @@ export function massasBalance(rows: MassasUnifiedRow[]): MassasBalance {
   return { produced, registered, difference: registered - produced };
 }
 
-/**
- * The launch ids this phone already carried to the tablet on that day.
- *
- * The mark is per device on purpose: it says "I loaded these boxes", not "the ERP has them". It dies with the
- * day, because a new shift carries new boxes, and it is stored outside the database so acknowledging never
- * looks like a launch.
- */
-export function ackedLaunchIdsKey(date: string): string {
-  return `aero_tablet_acked_${date}`;
-}
-
-export function loadAckedLaunchIds(date: string): number[] {
-  try {
-    const raw = window.localStorage.getItem(ackedLaunchIdsKey(date));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is number => Number.isInteger(id)) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Adds or removes one id and returns the new list, so the caller can render without re-reading. */
-export function toggleAckedLaunchId(date: string, launchId: number): number[] {
-  const current = loadAckedLaunchIds(date);
-  const next = current.includes(launchId) ? current.filter((id) => id !== launchId) : [...current, launchId];
-  try {
-    window.localStorage.setItem(ackedLaunchIdsKey(date), JSON.stringify(next));
-  } catch {
-    // A phone with storage disabled still gets the answer for this render; only the memory is lost.
-  }
-  return next;
-}
 
 /** One worker of the unified day, as the filter and the subtotal need them. */
 export interface MassasUnifiedOperator {

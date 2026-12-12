@@ -161,16 +161,12 @@ describe('massasUnifiedRows', () => {
     assert.deepEqual([...reconciledLaunchIds(rows)], []);
   });
 
-  it('keeps a launch Delphi has not seen as pending, and remembers the day it was already carried', () => {
+  it('keeps a launch Delphi has not seen as pending, with no manual mark to settle it', () => {
     const pending = massasUnifiedRows(input({ launches: [launch({ id: 7 })] }));
     assert.equal(pending.length, 1);
     assert.equal(pending[0].state, 'pendingErp');
-    assert.equal(pending[0].tabletAcked, false);
-
-    const acked = massasUnifiedRows(input({ launches: [launch({ id: 7 })], ackedLaunchIds: [7] }));
-    assert.equal(acked[0].tabletAcked, true);
-    // Acknowledging it on this phone does not pretend Delphi has it.
-    assert.equal(acked[0].state, 'pendingErp');
+    // Ya no existe la marca de la tablet: la única evidencia de que viajó es el asiento del ERP.
+    assert.equal('tabletAcked' in pending[0], false);
   });
 
   it('shows a seat nobody launched here as the operator who typed it, importable in whole boxes', () => {

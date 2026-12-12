@@ -43,7 +43,6 @@ import kotlinx.serialization.Contextual
  * @param entLan 
  * @param createdAt 
  * @param updatedAt 
- * @param tabletAcked 
  */
 @Serializable
 
@@ -83,10 +82,7 @@ data class MassaIndividualLaunch (
     val createdAt: kotlin.String,
 
     @SerialName(value = "updated_at")
-    val updatedAt: kotlin.String,
-
-    @SerialName(value = "tablet_acked")
-    val tabletAcked: kotlin.Boolean? = false
+    val updatedAt: kotlin.String
 
 ) {
 

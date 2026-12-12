@@ -49,7 +49,6 @@ class MassasWhatsAppUnifiedTest {
         launchIds = if (state == MassasRowState.ERP_ONLY) emptyList() else listOf(1),
         entLans = if (state == MassasRowState.ERP_ONLY) listOf(51101) else emptyList(),
         importable = false,
-        tabletAcked = false,
         unitsPerBox = unitsPerBox,
         openBoxUnits = if (unitsPerBox > 0) units % unitsPerBox else 0,
     )

@@ -25,7 +25,6 @@ import {
   canManagePendingRow,
   deriveDisplayName,
   massasUnifiedRows,
-  toggleAckedLaunchId,
   type MassasUnifiedRow,
 } from '../lib/massas-unified';
 import {
@@ -999,8 +998,6 @@ export function MassasHistoryPage() {
         launches: dayView?.launches ?? [],
         movements: mirror.snapshot?.movements ?? [],
         products: dayView?.products ?? [],
-        // Sin confirmación manual: el asiento del ERP es la única evidencia de que un lanzamiento viajó.
-        ackedLaunchIds: [],
       }),
     [dayView, mirror.snapshot],
   );

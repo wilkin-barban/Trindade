@@ -840,7 +840,6 @@ class MassasLaunchViewModelTest {
             launchIds = emptyList(),
             entLans = listOf(35937),
             importable = true,
-            tabletAcked = false,
             ownerUserId = 1,
         )
         testVm.importErpSeat(pastSeat)
@@ -1208,19 +1207,6 @@ class MassasLaunchViewModelTest {
         /** Lo que responde un borrado; por defecto, el día tal como está. */
         var deleteResult: MassasWriteResult? = null
 
-        /** Lo que responde el endpoint del ack; false simula un 403 o un día cerrado. */
-        var ackResult = true
-
-        override suspend fun setTabletAck(launchId: Int, acked: Boolean): Boolean {
-            if (!ackResult) return false
-            // El servidor es la verdad: la relectura del día es lo que la pantalla vuelve a mostrar.
-            view = view?.copy(
-                launches = (view?.launches ?: emptyList()).map {
-                    if (it.id == launchId) it.copy(tabletAcked = acked) else it
-                },
-            )
-            return true
-        }
 
         override suspend fun day(date: String): MassasLaunchDayView? = view
 
@@ -1563,7 +1549,6 @@ class MassasLaunchViewModelTest {
                 launchIds = listOf(999),
                 entLans = emptyList(),
                 importable = false,
-                tabletAcked = false,
                 ownerUserId = 1,
             ),
         )
@@ -1603,7 +1588,6 @@ class MassasLaunchViewModelTest {
                 launchIds = listOf(89),
                 entLans = emptyList(),
                 importable = false,
-                tabletAcked = false,
                 ownerUserId = 2,
             ),
         )
@@ -1678,7 +1662,6 @@ class MassasLaunchViewModelTest {
             launchIds = listOf(89),
             entLans = emptyList(),
             importable = false,
-            tabletAcked = false,
             ownerUserId = 2,
         )
         testVm.sendPendingLaunch(row)
@@ -2028,7 +2011,6 @@ class MassasLaunchViewModelTest {
             launchIds = emptyList(),
             entLans = listOf(35952),
             importable = true,
-            tabletAcked = false,
             ownerUserId = null,
         )
 
@@ -2302,7 +2284,6 @@ class MassasLaunchViewModelTest {
                 launchIds = listOf(89),
                 entLans = emptyList(),
                 importable = false,
-                tabletAcked = false,
                 ownerUserId = 1,
             ),
         )

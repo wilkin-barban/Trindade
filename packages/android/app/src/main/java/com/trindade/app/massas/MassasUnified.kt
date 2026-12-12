@@ -44,7 +44,6 @@ data class MassasUnifiedRow(
     /** True only for `ERP_ONLY` seats that fit whole boxes; the import action exists for these. */
     val importable: Boolean,
     /** True when the operator already said this pending launch is loaded on the tablet. */
-    val tabletAcked: Boolean,
     /**
      * The account the line belongs to, or null when nobody here owns it.
      *
@@ -180,7 +179,6 @@ data class MassasUnifiedInput(
     /** The plant's catalogue, used both to filter supplies out and to know `unitsPerBox`. */
     val products: List<AeroImportProduct>,
     /** Launch ids already acknowledged on this device for this day. */
-    val ackedLaunchIds: Set<Int> = emptySet(),
 )
 
 /** The catalogue entry a launch is recorded against, as the screen already holds it. */
@@ -314,7 +312,6 @@ fun massasUnifiedRows(input: MassasUnifiedInput, operatorFilter: String = ""): L
                 // the id to the ERP side.
                 entLans = emptyList(),
                 importable = false,
-                tabletAcked = !reconciled && launch.id in input.ackedLaunchIds,
                 ownerUserId = launch.userId,
                 unitsPerBox = unitsPerBox,
                 openBoxUnits = openUnitsInBox(launch.units, unitsPerBox),
@@ -346,7 +343,6 @@ fun massasUnifiedRows(input: MassasUnifiedInput, operatorFilter: String = ""): L
                 launchIds = emptyList(),
                 entLans = listOf(seat.entLan),
                 importable = plan != null,
-                tabletAcked = false,
                 ownerUserId = seat.ownerUserId,
                 ownerStatus = seat.ownerStatus,
                 unitsPerBox = product.unitsPerBox,

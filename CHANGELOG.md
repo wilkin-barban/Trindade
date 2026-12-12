@@ -42,8 +42,8 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   su estado local.
 - Quedan los dos caminos que sí verifican: **Verificar no ERP** (pregunta al ERP y concilia si el asiento aparece) y
   **Enviar ao ERP** (relanza la fila, con el reclamo para no duplicar).
-- El endpoint y la tabla del backend quedan en pie, sin uso desde estas pantallas, para no arrastrar contrato ni
-  migración en este corte.
+- El endpoint, el campo del contrato y la tabla se retiraron también: **revisión 18** elimina `massa_tablet_acks`
+  (tenía 0 filas), con sus rutas, su servicio y sus modelos. Una base 17 sigue siendo «outdated», no «incompatible».
 
 
 ### La verificación concilia: un asiento de otro día ya no tira la lectura

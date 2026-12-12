@@ -386,9 +386,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'MassasLaunchCreateRequest', MassasLaunchCreateBodySchema);
   registerComponent(registry, 'MassasLaunchCreateResponse', MassasLaunchCreateResponseSchema);
   registerComponent(registry, 'MassasLaunchUpdateRequest', MassasLaunchUpdateBodySchema);
-  const MassasTabletAckResponseSchema = z.object({ launchId: z.number().int(), tabletAcked: z.boolean() });
   registerComponent(registry, 'MassasLaunchDeleteResponse', MassasLaunchDeleteResponseSchema);
-  registerComponent(registry, 'MassasTabletAckResponse', MassasTabletAckResponseSchema);
   registerComponent(registry, 'MassaHistoryDay', MassaHistoryDaySchema);
   registerComponent(registry, 'MassasHistoryResponse', MassasHistoryResponseSchema);
   registerComponent(registry, 'MassasReportDayView', MassasReportDayViewSchema);
@@ -2069,27 +2067,6 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       404: massasErrorResponse('The launch does not exist'),
     },
   });
-
-  for (const method of ['post', 'delete'] as const) {
-    registry.registerPath({
-      method,
-      path: '/api/massas-launch/{id}/tablet-ack',
-      summary: 'Mark or clear the tablet acknowledgement of one launch',
-      description:
-        'The operator says this launch is already loaded on the plant tablet. Stored on the server since ' +
-        'revision 15, so the web and the phone read the same answer instead of disagreeing forever. Only the ' +
-        "launch's owner or an Administrator may set it.",
-      tags: ['massas'],
-      request: { params: MASSA_LAUNCH_ID_PARAMS },
-      responses: {
-        200: jsonResponse('The acknowledgement was stored or cleared', MassasTabletAckResponseSchema),
-        400: massasErrorResponse('The identifier is not a number'),
-        401: UNAUTHORIZED,
-        403: massasErrorResponse('The launch belongs to another user'),
-        404: massasErrorResponse('The launch does not exist'),
-      },
-    });
-  }
 
   registry.registerPath({
     method: 'delete',

@@ -68,7 +68,6 @@ const EXPECTED_PATHS = [
   '/api/massas-launch/history',
   '/api/massas-launch/report',
   '/api/massas-launch/{id}',
-  '/api/massas-launch/{id}/tablet-ack',
   '/api/reports',
   '/api/reports/categories',
   '/api/reports/day/salidas',

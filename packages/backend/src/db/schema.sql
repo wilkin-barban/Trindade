@@ -268,12 +268,6 @@ CREATE INDEX IF NOT EXISTS idx_massa_launches_date ON massa_launches(launch_date
 
 -- Revision 15: la palabra del operario sobre la tablet, compartida entre dispositivos. Antes vivía en cada
 -- teléfono y en el navegador, así que nadie veía el ack del otro cliente.
-CREATE TABLE IF NOT EXISTS massa_tablet_acks (
-  launch_id       INTEGER PRIMARY KEY REFERENCES massa_launches(id) ON DELETE CASCADE,
-  user_id         INTEGER NOT NULL REFERENCES users(id),
-  acked_at        TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_massa_tablet_acks_user ON massa_tablet_acks(user_id);
 -- El despacho de un lanzamiento al ERP se reclama una vez: dos cuentas autorizadas ya no pueden acuñar dos
 -- tickets para la misma fila. El reclamo vence, para que un envío que nunca vuelve no la bloquee.
 CREATE TABLE IF NOT EXISTS massa_launch_dispatches (

@@ -102,7 +102,6 @@ describe('schema revision', () => {
         ...REVISION_SEVEN_TABLES,
         ...REVISION_TEN_TABLES,
         ...REVISION_ELEVEN_TABLES,
-        ...REVISION_FIFTEEN_TABLES,
         ...REVISION_SIXTEEN_TABLES,
         ...REVISION_SEVENTEEN_TABLES,
       ].sort(),
@@ -173,7 +172,16 @@ describe('schema revision', () => {
     assert.equal(classifySchema(observation({ version: 0 })).verdict, 'unversioned');
     // Stated against the constant rather than against a literal, so the pair stays a pair the next
     // time the supported revision moves: one below it is pending, one above it is never downgraded.
-    assert.equal(classifySchema(observation({ version: SCHEMA_VERSION - 1 })).verdict, 'outdated');
+    // La revisión anterior se juzga con **su** inventario: desde la 18 la build ya no exige la tabla del ack de la
+    // tablet, y una base 17 que no la tuviera sería inconsistente, no pendiente.
+    assert.equal(
+      classifySchema({
+        version: SCHEMA_VERSION - 1,
+        integrity: 'ok',
+        tables: [...requiredTablesFor(SCHEMA_VERSION - 1)],
+      }).verdict,
+      'outdated',
+    );
     assert.equal(classifySchema(observation({ version: SCHEMA_VERSION + 1 })).verdict, 'newer');
     assert.equal(
       classifySchema(observation({ tables: SCHEMA_TABLES.filter((t) => t !== 'reports') })).verdict,

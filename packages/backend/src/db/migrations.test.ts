@@ -35,6 +35,12 @@ function makeRevisionOneShape(db: Database.Database): void {
  */
 function makeRevisionSixteenShape(db: Database.Database): void {
   db.exec('DROP TABLE salida_movement_dispatches');
+  // Una base de la 16 todavía tiene la tabla del ack de la tablet: la 18 es la que la retira.
+  db.exec(`CREATE TABLE IF NOT EXISTS massa_tablet_acks (
+    launch_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    acked_at TEXT NOT NULL
+  )`);
   db.pragma('user_version = 16');
 }
 
@@ -826,8 +832,8 @@ describe('schema migration', () => {
     assert.equal(readSchemaReport(db).version, 16);
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(result.to, 17);
-    assert.equal(db.pragma('user_version', { simple: true }), 17);
+    assert.equal(result.to, 18);
+    assert.equal(db.pragma('user_version', { simple: true }), 18);
 
     // Las filas del día siguen ahí, con sus ítems.
     assert.deepEqual(db.prepare('SELECT movement_date, user_id FROM salida_movements').all(), [
@@ -870,7 +876,7 @@ describe('schema migration', () => {
     assert.equal(result.to, SCHEMA_VERSION);
     // La migración de la 14 se prueba desde una base 13; el build ya está por delante, así que los pasos
     // siguientes corren encima y el sello final es el de esta build.
-    assert.equal(SCHEMA_VERSION, 17);
+    assert.equal(SCHEMA_VERSION, 18);
     assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     const columns = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);

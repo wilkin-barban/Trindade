@@ -1592,10 +1592,6 @@
               "null"
             ]
           },
-          "tablet_acked": {
-            "type": "boolean",
-            "default": false
-          },
           "created_at": {
             "type": "string"
           },
@@ -1697,10 +1693,6 @@
                     "integer",
                     "null"
                   ]
-                },
-                "tablet_acked": {
-                  "type": "boolean",
-                  "default": false
                 },
                 "created_at": {
                   "type": "string"
@@ -1838,10 +1830,6 @@
                     "null"
                   ]
                 },
-                "tablet_acked": {
-                  "type": "boolean",
-                  "default": false
-                },
                 "created_at": {
                   "type": "string"
                 },
@@ -1899,21 +1887,6 @@
           "ok"
         ],
         "additionalProperties": false
-      },
-      "MassasTabletAckResponse": {
-        "type": "object",
-        "properties": {
-          "launchId": {
-            "type": "integer"
-          },
-          "tabletAcked": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "launchId",
-          "tabletAcked"
-        ]
       },
       "MassaHistoryDay": {
         "type": "object",
@@ -12495,146 +12468,6 @@
           },
           "409": {
             "description": "The launch is reconciled with the ERP or belongs to a closed day",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/massas-launch/{id}/tablet-ack": {
-      "post": {
-        "summary": "Mark or clear the tablet acknowledgement of one launch",
-        "description": "The operator says this launch is already loaded on the plant tablet. Stored on the server since revision 15, so the web and the phone read the same answer instead of disagreeing forever. Only the launch's owner or an Administrator may set it.",
-        "tags": [
-          "massas"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The acknowledgement was stored or cleared",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasTabletAckResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The identifier is not a number",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid, or expired credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The launch belongs to another user",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The launch does not exist",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Mark or clear the tablet acknowledgement of one launch",
-        "description": "The operator says this launch is already loaded on the plant tablet. Stored on the server since revision 15, so the web and the phone read the same answer instead of disagreeing forever. Only the launch's owner or an Administrator may set it.",
-        "tags": [
-          "massas"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The acknowledgement was stored or cleared",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasTabletAckResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The identifier is not a number",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid, or expired credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The launch belongs to another user",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MassasErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The launch does not exist",
             "content": {
               "application/json": {
                 "schema": {

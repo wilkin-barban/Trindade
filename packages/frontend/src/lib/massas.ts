@@ -53,7 +53,6 @@ export interface MassaIndividualLaunch {
    * Vive en el servidor desde la revisión 15: los dos clientes leen la misma palabra en vez de guardar cada uno la
    * suya. Opcional porque un cliente viejo puede no recibirlo.
    */
-  tablet_acked?: boolean;
   created_at: string;
   updated_at: string;
 }

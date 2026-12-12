@@ -1,7 +1,6 @@
 package com.trindade.app.network
 
 import com.trindade.app.contract.models.MassasReportDayView
-import com.trindade.app.contract.models.MassasTabletAckResponse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.Response
@@ -38,7 +37,6 @@ data class MassaIndividualLaunch(
     /** El asiento del ERP del que salió este lanzamiento; nulo cuando se cargó acá a mano. */
     @SerialName("ent_lan") val entLan: Int? = null,
     /** Alguien dijo que ya está cargado en la tablet. Vive en el servidor desde la revisión 15. */
-    @SerialName("tablet_acked") val tabletAcked: Boolean = false,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
 )
@@ -190,18 +188,6 @@ interface MassasApi {
     suspend fun deleteLaunch(@Path("id") id: Int): Response<DeleteMassasLaunchResponse>
 
     /** The day as the report reads it: launches here plus the tablet production that reconciles with them. */
-    /**
-     * La palabra del operario sobre la tablet, en el servidor.
-     *
-     * `POST` la escribe, `DELETE` la retira. Antes vivía en las preferencias del teléfono, así que la web no la
-     * veía: los dos clientes podían discrepar para siempre sobre la misma fila.
-     */
-    @POST("api/massas-launch/{id}/tablet-ack")
-    suspend fun setTabletAck(@Path("id") id: Int): Response<MassasTabletAckResponse>
-
-    @DELETE("api/massas-launch/{id}/tablet-ack")
-    suspend fun clearTabletAck(@Path("id") id: Int): Response<MassasTabletAckResponse>
-
     @GET("api/massas-launch/report")
     suspend fun reportDay(@Query("date") date: String): Response<MassasReportDayView>
 

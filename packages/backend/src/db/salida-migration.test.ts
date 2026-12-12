@@ -111,7 +111,12 @@ describe('schema revision 11', () => {
     // La 16 es su propio inventario: el reclamo del reenvío de una baja entra en la 17, y una base 16 que lo
     // exigiera quedaría `incompatible` sin poder migrar.
     assert.equal(requiredTablesFor(16).includes('salida_movement_dispatches'), false);
-    assert.deepEqual([...requiredTablesFor(17)].sort(), [...SCHEMA_TABLES].sort());
+    // La 17 todavía tiene la tabla del ack de la tablet; la 18 la retira, así que el inventario de la build ya no
+    // la pide y el de la 17 sí.
+    assert.equal(requiredTablesFor(17).includes('massa_tablet_acks'), true);
+    assert.equal(requiredTablesFor(17).includes('salida_movement_dispatches'), true);
+    assert.equal(SCHEMA_TABLES.includes('massa_tablet_acks'), false);
+    assert.deepEqual([...requiredTablesFor(18)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

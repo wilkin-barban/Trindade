@@ -134,7 +134,6 @@ class MassasLaunchViewModel @Inject constructor(
         /** The search box: a product code, a name or an operator, matched on both sides. */
         val unifiedQuery: String = "",
         /** Launch ids this device already marked as loaded on the company tablet. */
-        val ackedLaunchIds: Set<Int> = emptySet(),
         /** Operators whose seats were rejected because the account is inactive. */
         val inactiveOperators: Set<String> = emptySet(),
         /** How many launches are still waiting in the persisted queue, for the retry button to say. */
@@ -156,7 +155,6 @@ class MassasLaunchViewModel @Inject constructor(
                     products = dayView?.products.orEmpty().map {
                         AeroImportProduct(code = it.code, name = it.name, unitsPerBox = it.unitsPerBox)
                     },
-                    ackedLaunchIds = ackedLaunchIds,
                 ),
                 operatorFilter = operatorFilter,
             ).filter { row ->
@@ -227,8 +225,6 @@ class MassasLaunchViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 aeroSettings = settings,
                 aeroSyncedAt = aeroSettingsStore.syncedAt(state.value.date),
-                // Sin confirmación manual: la única evidencia de que un lanzamiento viajó es el asiento del ERP.
-                ackedLaunchIds = emptySet(),
             )
             // The stored mirror is Trindade's, not this phone's: it is read whether or not the device holds
             // ERP credentials, because a tablet someone else configured still has to see the plant's seats.

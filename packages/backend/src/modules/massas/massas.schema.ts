@@ -30,7 +30,6 @@ export const MassaIndividualLaunchSchema = z
     ent_lan: z.number().int().nullable(),
     /** Alguien dijo que este lanzamiento ya está cargado en la tablet. Vive en el servidor desde la revisión 15. */
     // Con default, el contrato no rompe a los clientes que ya construían el tipo sin este campo.
-    tablet_acked: z.boolean().default(false),
     created_at: z.string(),
     updated_at: z.string(),
   })

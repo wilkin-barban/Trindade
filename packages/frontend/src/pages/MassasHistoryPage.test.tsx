@@ -628,7 +628,7 @@ describe('MassasHistoryPage', () => {
       if (url.startsWith('/massas-launch/history')) return { days: [{ date: today, productsCount: 1, totalBoxes: 1, totalUnits: 10, operatorsCount: 1 }] };
       if (url.startsWith('/massas-launch?')) {
         const view = dayView(today, 'MASSA DE PASTEL');
-        return { ...view, launches: view.launches.map((launch) => ({ ...launch, tablet_acked: ackedOnServer })) };
+        return view;
       }
       if (url.startsWith('/integration/aero/movements')) return { date: today, movements: [] };
       if (url.startsWith('/integration/aero/settings') || url.startsWith('/admin/aero/vault')) {

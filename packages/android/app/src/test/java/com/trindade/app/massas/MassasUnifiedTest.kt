@@ -279,17 +279,15 @@ class MassasUnifiedTest {
                 launches = listOf(launch(id = 8), launch(id = 9)),
                 movements = listOf(seat(entLan = 908)),
                 products = products,
-                ackedLaunchIds = setOf(8, 9),
             ),
         )
 
         // Which of the two identical launches the seat pairs with is the matcher's business: what the row
-        // must say is that only the pending one is waiting for the tablet, and the reconciled one waits for
-        // nothing.
+        // must say is that one is still pending and the other is settled by the seat, with no mark of its own.
         val pending = rows.single { it.state == MassasRowState.PENDING_ERP }
         val reconciled = rows.single { it.state == MassasRowState.RECONCILED }
-        assertTrue(pending.tabletAcked)
-        assertFalse("A reconciled row is not waiting for anything", reconciled.tabletAcked)
+        assertTrue(pending.launchIds.isNotEmpty())
+        assertTrue("A reconciled row carries the seat", reconciled.launchIds.isNotEmpty())
     }
 
     @Test

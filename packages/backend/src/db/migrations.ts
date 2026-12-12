@@ -291,6 +291,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 15, apply: () => migrateMassasTabletAcks(db) },
     { to: 16, apply: () => migrateMassaLaunchDispatches(db) },
     { to: 17, apply: () => migrateSalidaMovementDispatches(db) },
+    { to: 18, apply: () => migrateDropMassasTabletAcks(db) },
   ];
 
   for (const step of steps) {
@@ -317,4 +318,19 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     return { outcome: 'refused', reason: `migration produced ${after.verdict}: ${after.summary}`, report: after };
   }
   return { outcome: 'migrated', from: before.version, to: SCHEMA_VERSION, rebuiltTemperatures, report: after };
+}
+
+/**
+ * Revision 17 → 18: retire the operator's word about the tablet.
+ *
+ * The acknowledgement was a manual reconciliation: it never asked the ERP anything, and the plant rejected it. The
+ * table held no row when this shipped, so the drop loses nothing; the step stays idempotent for a database that
+ * somehow still carries it.
+ */
+export function migrateDropMassasTabletAcks(db: Database.Database): void {
+  db.transaction(() => {
+    db.exec('DROP INDEX IF EXISTS idx_massa_tablet_acks_user');
+    db.exec('DROP TABLE IF EXISTS massa_tablet_acks');
+    stampSchemaVersion(db, 18);
+  }).immediate();
 }

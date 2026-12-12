@@ -61,16 +61,6 @@ interface MassasDaySource {
 open class MassasRepository @Inject constructor(
     private val api: MassasApi,
 ) : MassasDaySource {
-    /**
-     * Escribe o retira el ack de la tablet en el servidor.
-     *
-     * Devuelve true cuando el servidor aceptó. Un 403 (lanzamiento ajeno) o un 409 (día cerrado) llegan como
-     * false: la pantalla no puede fingir que la fila cambió.
-     */
-    open suspend fun setTabletAck(launchId: Int, acked: Boolean): Boolean =
-        runCatchingCancellable {
-            if (acked) api.setTabletAck(launchId) else api.clearTabletAck(launchId)
-        }.getOrNull()?.isSuccessful == true
 
     open suspend fun day(date: String): MassasLaunchDayView? =
         runCatchingCancellable { api.day(date) }

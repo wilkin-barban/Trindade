@@ -127,7 +127,7 @@ class MassasUnifiedTableTest {
             username = "jefferson",
             displayName = "Jefferson",
         )
-        draw(state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch)), ackedLaunchIds = setOf(5)))
+        draw(state = MassasLaunchViewModel.UiState(dayView = day(listOf(launch))))
 
         composeRule.onNodeWithText("Desfazer").assertDoesNotExist()
         composeRule.onNodeWithText("Já na tablet").assertDoesNotExist()
