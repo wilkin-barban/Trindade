@@ -26,7 +26,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'export-vendor': ['jspdf', 'html2canvas'],
+          vendor: ['react', 'react-dom', 'react-router-dom'],
         },
       },
     },

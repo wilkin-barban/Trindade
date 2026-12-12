@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Edit2, Trash2, Check, X, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -111,6 +112,13 @@ export function MassasUnifiedTable({
 }: MassasUnifiedTableProps) {
   const { t } = useTranslation();
   const balance = massasBalance(rows);
+  const launchesById = useMemo(() => {
+    const index = new Map<number, MassaIndividualLaunch>();
+    for (const launch of launches) {
+      if (!index.has(launch.id)) index.set(launch.id, launch);
+    }
+    return index;
+  }, [launches]);
 
   return (
     <section data-testid="massas-unified" className="space-y-3">
@@ -134,7 +142,7 @@ export function MassasUnifiedTable({
       ) : (
         <ul className="space-y-3" data-testid="massas-unified-rows">
           {rows.map((row) => {
-            const children = row.launchIds.map((id) => launches.find((launch) => launch.id === id)).filter((launch): launch is MassaIndividualLaunch => launch !== undefined);
+            const children = row.launchIds.map((id) => launchesById.get(id)).filter((launch): launch is MassaIndividualLaunch => launch !== undefined);
             const busy = importingEntLan !== null && row.entLans.includes(importingEntLan);
             return (
               <li

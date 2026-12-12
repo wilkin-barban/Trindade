@@ -86,6 +86,17 @@ beforeEach(() => {
 });
 
 describe('the session provider', () => {
+  it('keeps the context value stable across unrelated provider renders', async () => {
+    refreshTokenOnce.mockResolvedValue(false);
+    const values: ReturnType<typeof useAuth>[] = [];
+    function Reader() { values.push(useAuth()); return null; }
+    const child = <Reader />;
+    const view = render(<AuthProvider>{child}</AuthProvider>);
+    await waitFor(() => expect(values.at(-1)?.isLoading).toBe(false));
+    const previous = values.at(-1);
+    view.rerender(<AuthProvider>{child}</AuthProvider>);
+    expect(values.at(-1)).toBe(previous);
+  });
   it('keeps the access token out of localStorage and forgets it, the plant password and the pending read on logout', async () => {
     post.mockResolvedValue({
       token: 'access-1',

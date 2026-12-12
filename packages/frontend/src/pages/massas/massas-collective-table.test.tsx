@@ -193,6 +193,19 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     expect(screen.queryByTestId('massas-launch-detail-999')).not.toBeInTheDocument();
   });
 
+  it('indexes launches once and retains the first duplicate and row order', () => {
+    const duplicate = { ...ALICE_LAUNCH, boxes: 99 };
+    const second = { ...ALICE_LAUNCH, id: 112, boxes: 2, units: 20 };
+    const launches = [ALICE_LAUNCH, duplicate, second];
+    const find = vi.spyOn(launches, 'find');
+    const [row] = massasUnifiedRows({ launches: [ALICE_LAUNCH], movements: [], products: CATALOG });
+    render(<MassasUnifiedTable rows={[{ ...row, launchIds: [112, 999, 111] }]} date={DATE} launches={launches} isAdmin />);
+    expect(find).not.toHaveBeenCalled();
+    const details = screen.getAllByTestId(/^massas-launch-detail-/);
+    expect(details.map((detail) => detail.dataset.testid)).toEqual(['massas-launch-detail-112', 'massas-launch-detail-111']);
+    expect(within(details[1]).getByText(/4 cx · 40 un/)).toBeInTheDocument();
+  });
+
   it('keeps the worker filter in the day production section, where it filters both tables', () => {
     renderTable();
 

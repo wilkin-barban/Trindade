@@ -1,5 +1,3 @@
-import { exportPdf } from './exportPdf';
-
 /** The id the export node is given while it is in the document. */
 export const TEMP_TEXT_ID = 'loading-export-text-temp';
 
@@ -30,6 +28,7 @@ export async function exportScheduleTextAsPdf(text: string, filename: string): P
   document.body.appendChild(node);
 
   try {
+    const { exportPdf } = await import('./exportPdf');
     await exportPdf(TEMP_TEXT_ID, filename);
   } finally {
     node.remove();
