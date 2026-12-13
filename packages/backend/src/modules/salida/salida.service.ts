@@ -368,9 +368,9 @@ export function createSalidaMovement(
 /**
  * Los días con bajas, del más nuevo al más viejo.
  *
- * `days` acota cuántos días se construyen: cada día cuesta tres consultas más la conciliación, y la pantalla
- * muestra uno. Sin el parámetro se mantiene el comportamiento de siempre -- la lista completa -- para los
- * clientes que ya lo consumían así.
+ * `days` acota cuántos días **con datos** se construyen, no una ventana de calendario: cada día cuesta tres consultas
+ * más la conciliación, y la pantalla muestra uno. Un día sin movimientos no aparece ni ocupa lugar. Sin el parámetro
+ * se mantiene el comportamiento de siempre -- la lista completa -- para los clientes que ya lo consumían así.
  */
 export function salidaHistory(
   db: Database.Database,

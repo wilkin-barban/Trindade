@@ -17,6 +17,35 @@ describe('reconcileMassasDay', () => {
     display_name: 'Alice Silva',
   };
 
+  it('documents what a multi-line document still cannot settle (H9, needs ERP evidence)', () => {
+    // Pregunta abierta: ¿Aero32 escribe un documento con varias líneas (mismo ENT_LAN) para una entrada de varios
+    // productos? El emparejamiento por documento guarda **un** lanzamiento por ENT_LAN (el último que se importó) y
+    // después lo empareja con la primera línea del documento **sin mirar producto ni cantidad**. Si el documento
+    // agrupa, esa línea queda liquidada contra el lanzamiento equivocado y el otro lanzamiento del documento sigue
+    // pidiendo importar para siempre.
+    //
+    // Este fixture no arregla nada: fija el comportamiento de hoy para pedir la evidencia real (un documento
+    // multilínea del ERP). Si el ERP nunca agrupa, el caso no existe; si agrupa, hay que decidir el contrato antes de
+    // tocar el emparejamiento.
+    const imported = { ...launch, id: 10, ent_lan: 9001, product_code: '1045', units: 40, boxes: 4 };
+    const importedSibling = { ...launch, id: 11, ent_lan: 9001, product_code: '1060', units: 20, boxes: 2 };
+
+    const result = reconcileMassasDay(
+      [imported, importedSibling],
+      [
+        { ent_lan: 9001, product_code: '1045', quantity: 40, entry_date: '2026-06-12', operator_name: 'ALICE SILVA', movement_type: 'E' },
+        { ent_lan: 9001, product_code: '1060', quantity: 20, entry_date: '2026-06-12', operator_name: 'ALICE SILVA', movement_type: 'E' },
+      ],
+    );
+
+    assert.deepEqual(
+      result.matchedLaunchIds,
+      [11],
+      'se liquida una sola línea y el lanzamiento que la toma es el último importado, aunque su producto no coincida',
+    );
+    assert.equal(result.reconciledEntLans.length, 1, 'el ENT_LAN compartido se cuenta una vez');
+  });
+
   it('pairs one launch with one seat and consumes the launch', () => {
     const result = reconcileMassasDay(
       [launch, { ...launch, id: 2 }],

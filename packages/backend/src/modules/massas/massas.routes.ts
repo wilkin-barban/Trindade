@@ -48,8 +48,20 @@ export async function massasRoutes(fastify: FastifyInstance) {
     return reply.send(massasReportDayView(fastify.db, targetDate));
   });
 
-  fastify.get('/history', { preHandler: [fastify.authenticate] }, async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.send({ days: massasLaunchHistory(fastify.db) });
+  fastify.get('/history', { preHandler: [fastify.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    // `?days=N` acota cuántos días con lanzamientos se devuelven; la tira de fechas no necesita la historia entera.
+    const raw = (request.query as { days?: unknown } | undefined)?.days;
+    let days: number | undefined;
+    if (raw !== undefined) {
+      const parsed = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 366) {
+        return reply
+          .status(400)
+          .send(apiError('Dias inválidos: use um inteiro entre 1 e 366', MASSAS_ERROR_CODES.INVALID_LAUNCH_DATA));
+      }
+      days = parsed;
+    }
+    return reply.send({ days: massasLaunchHistory(fastify.db, { days }) });
   });
 
   fastify.post('/', { preHandler: [fastify.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
