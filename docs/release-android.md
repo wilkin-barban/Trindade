@@ -465,6 +465,20 @@ producción sirve: `build.json` anuncia `v0.8.14` / 8028 y el `trindade.apk` des
 sha256. Con eso, **Preparar APK** sigue rechazando por `APK_RELEASE_NOT_NEWER` (8028 no es mayor que 8028), que es lo
 correcto: no hay nada que preparar hasta que exista un build 8029 o superior.
 
+### Dos artefactos distintos con la misma versión pública
+
+- **Canal interno** (`GET /api/app/download-apk`, release `internal`): es lo que los teléfonos instalan y actualizan, y
+  lo que el repositorio guarda en `packages/backend/apk/trindade-<versión>.apk`. Hoy: **8029**.
+- **Tag público** (`v0.8.14` y su asset): la foto del día en que se publicó, con su propio pin
+  `packages/backend/apk/trindade-<versión>.build`. Hoy: **8025**.
+- El pin pertenece al artefacto del tag, **no** al del canal, y por eso no coinciden. El workflow exige que el pin sea
+  igual o mayor que el piso del tag y después comprueba que el binario commiteado lleve ese `versionCode`: si el pin
+  describe un build anterior al que el canal sirve, la publicación de ese tag **falla cerrada** en vez de publicar un
+  binario que no es el que los teléfonos tienen.
+- Regla al publicar: actualizar el pin y el APK commiteado al mismo build, o no publicar. Para operadores nuevos, el
+  **camino recomendado es el canal** (`/api/app/download-apk`), que siempre sirve el build más alto y es el que el
+  actualizador consulta; el asset del tag queda como registro histórico de esa publicación.
+
 ### Cómo se entrega un build
 
 1. Correr el workflow con `version_name` y un `version_code` mayor al que se sirve.
@@ -551,3 +565,26 @@ el comportamiento de los avisos en dispositivos físicos.
 La publicación en GitHub no activa el envío del APK a VirusTotal. El gate de
 release consulta el hash si hay credenciales; un envío automático del binario
 requiere habilitar explícitamente la variable `VIRUSTOTAL_UPLOAD_PUBLIC_APK`.
+
+## Canal interno: la ruta real, cuándo se ve y cómo se vuelve atrás
+
+**La ruta, tal como está en el workflow.** Un `workflow_dispatch` de `android-release.yml` construye y firma el APK y su
+job `channel` **reemplaza** (`--clobber`) los tres assets de la release `internal`: `trindade.apk`,
+`trindade.apk.sha256` y `build.json`. Después, `POST /api/app/prepare-apk` consume ese canal y deja el binario y su
+marcador `prepared-<buildNumber>.json` en el volumen `trindade_prepared_apk`; el selector compara esos marcadores con el
+APK empaquetado. El teléfono se entera por `/api/app/latest-release`.
+
+Eso significa: **no hace falta tag público, ni release nueva, ni desplegar la API ni la web**. La ruta
+`prepare-apk` y el volumen ya están en el código servido. El pin de `trindade-<version>.build` es el piso del
+`versionCode` en la construcción; con un build interno por encima del pin no bloquea nada, y sólo bloquea publicar un
+tag público cuyo número quede por debajo de lo que producción ya sirve.
+
+**Cuándo lo ve el teléfono.** El actualizador compara primero el `versionName` público y, si es igual, el
+`buildNumber` de `latest-release`. Basta con que ese número suba.
+
+**Cómo verificar archivo y manifiesto.** Descargar `/api/app/download-apk`, calcular `sha256sum` y compararlo con el
+`sha256` de `build.json`; después `aapt2 dump badging` sobre el descargado. Manifiesto, `build.json` y badging tienen
+que decir el mismo `versionCode`.
+
+**Cómo volver atrás sin pedir un downgrade.** Android no instala un `versionCode` menor: revertir es publicar un build
+con número **mayor** que restaure el comportamiento anterior (`8029 → 8030 → 8031`), nunca reinstalar un APK viejo.
