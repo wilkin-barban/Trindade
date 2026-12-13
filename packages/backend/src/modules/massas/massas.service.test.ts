@@ -59,6 +59,103 @@ describe('massas launch service', () => {
     return Number(result.lastInsertRowid);
   }
 
+  it('settles one of two identical launches with a single ERP seat, and only that one is frozen', () => {
+    // Dos lanzamientos idénticos del mismo día y operario, con un solo asiento en la empresa: el asiento liquida
+    // uno, no los dos. El que no lo tomó tiene que poder corregirse, o la caja duplicada queda imposible de
+    // arreglar desde ninguna pantalla.
+    const today = getSaoPauloDateString();
+    const unitsPerBox = MASSAS.find((product) => product.code === '1045')?.unitsPerBox;
+    assert.ok(unitsPerBox, 'the fixture uses a catalog product');
+
+    const first = createMassaLaunches(db, {
+      date: today,
+      userId: userBobId,
+      items: [{ product_code: '1045', boxes: 3 }],
+    })[0]!;
+    const second = createMassaLaunches(db, {
+      date: today,
+      userId: userBobId,
+      items: [{ product_code: '1045', boxes: 3 }],
+    })[0]!;
+
+    db.prepare(
+      `INSERT INTO aero_movements
+         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+       VALUES (?, 9001, '001045', 'MASSA CASEIRA', ?, ?, 'bob', 'E', ?)`,
+    ).run(today, 3 * unitsPerBox, today, new Date().toISOString());
+
+    assert.throws(
+      () => updateMassaLaunch(db, { id: first.id, userId: userBobId, boxes: 5 }),
+      (error: Error & { code?: string }) => error.code === 'RECONCILED',
+      'el asiento pertenece al primer lanzamiento: editarlo está prohibido',
+    );
+
+    const edited = updateMassaLaunch(db, { id: second.id, userId: userBobId, boxes: 4 });
+    assert.equal(edited.boxes, 4, 'el segundo lanzamiento no se concilió y se puede corregir');
+  });
+
+  it('bounds the history to the newest days with data when a limit is asked', () => {
+    // `days` cuenta días **con datos**, no una ventana de calendario: un día sin lanzamientos no aparece ni ocupa
+    // lugar en la lista. Los valores salen del fixture, no de la función.
+    const now = new Date().toISOString();
+    const insert = db.prepare(
+      'INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    insert.run('2032-01-10', '1045', 1, userBobId, now, now);
+    insert.run('2032-01-12', '1045', 1, userBobId, now, now);
+    insert.run('2032-01-20', '1045', 1, userBobId, now, now);
+
+    const bounded = massasLaunchHistory(db, { days: 2 });
+
+    assert.deepEqual(
+      bounded.map((day) => day.date),
+      ['2032-01-20', '2032-01-12'],
+      'los dos días con datos más nuevos, sin rellenar los huecos de calendario',
+    );
+    const all = massasLaunchHistory(db);
+    assert.ok(all.length > bounded.length, 'sin límite se sigue devolviendo la historia completa');
+  });
+
+  it('protects only the settled launch from deletion when two are identical', () => {
+    // Mismo escenario que el caso de edición, con fixture propio y otro día: la edición de aquel test cambia las
+    // cajas del segundo lanzamiento, así que reutilizarlo escondería justamente lo que acá se mira.
+    const today = getSaoPauloDateString();
+    const unitsPerBox = MASSAS.find((product) => product.code === '1045')?.unitsPerBox;
+    assert.ok(unitsPerBox, 'the fixture uses a catalog product');
+
+    const first = createMassaLaunches(db, {
+      date: today,
+      userId: userBobId,
+      items: [{ product_code: '1045', boxes: 2 }],
+    })[0]!;
+    const second = createMassaLaunches(db, {
+      date: today,
+      userId: userBobId,
+      items: [{ product_code: '1045', boxes: 2 }],
+    })[0]!;
+
+    db.prepare(
+      `INSERT INTO aero_movements
+         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+       VALUES (?, 9101, '001045', 'MASSA CASEIRA', ?, ?, 'bob', 'E', ?)`,
+    ).run(today, 2 * unitsPerBox, today, new Date().toISOString());
+
+    assert.throws(
+      () => deleteMassaLaunch(db, { id: first.id, userId: userBobId }),
+      (error: Error & { code?: string }) => error.code === 'RECONCILED',
+      'el lanzamiento que tomó el asiento no se borra',
+    );
+
+    deleteMassaLaunch(db, { id: second.id, userId: userBobId });
+
+    const left = db.prepare('SELECT id FROM massa_launches ORDER BY id').all() as Array<{ id: number }>;
+    assert.deepEqual(
+      left.map((row) => row.id).filter((id) => id === first.id || id === second.id),
+      [first.id],
+      'sólo sobrevive el conciliado',
+    );
+  });
+
   it('aggregates the history in SQL with the same numbers the day view carries', () => {
     // Dos días, tres lanzamientos, dos operarios y dos productos: los conteos del histórico no pueden depender de
     // leer una fila por lanzamiento. Se escriben las filas directo porque este test es de la lectura y el alta

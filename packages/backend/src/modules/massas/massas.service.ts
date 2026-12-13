@@ -333,9 +333,12 @@ function assertLaunchNotReconciled(db: Database.Database, launchId: number, laun
   if (!aeroMovementsTableExists(db)) return;
   const seats = listAeroMovements(db, launchDate);
   if (seats.length === 0) return;
-  const launch = massasLaunchDayView(db, launchDate).launches.find((row) => row.id === launchId);
-  if (!launch) return;
-  const { matchedLaunchIds } = reconcileMassasDay([launch], seats);
+  const launches = massasLaunchDayView(db, launchDate).launches;
+  if (launches.length === 0) return;
+  // La conciliación se decide para el día, no para una fila: los asientos se consumen uno a uno y en orden. Preguntar
+  // por un lanzamiento aislado hacía que dos lanzamientos idénticos reclamaran el mismo asiento y los dos quedaran
+  // congelados, con la caja duplicada imposible de corregir.
+  const { matchedLaunchIds } = reconcileMassasDay(launches, seats);
   if (!matchedLaunchIds.includes(launchId)) return;
   const err = new Error('Esta produção já foi conciliada com o ERP e não pode ser alterada');
   (err as unknown as { code: string }).code = 'RECONCILED';
@@ -455,19 +458,41 @@ export interface MassaHistoryDay {
   operatorsCount: number;
 }
 
-export function massasLaunchHistory(db: Database.Database): MassaHistoryDay[] {
+/**
+ * Los días con lanzamientos, del más nuevo al más viejo.
+ *
+ * `days` acota cuántos días **con datos** se devuelven, no una ventana de calendario: un día sin lanzamientos no
+ * aparece ni ocupa lugar. Sin el parámetro se devuelve la historia completa, que es lo que ya consumían los clientes
+ * anteriores.
+ */
+export function massasLaunchHistory(db: Database.Database, input: { days?: number } = {}): MassaHistoryDay[] {
   // La consulta agrega en SQL: antes se leía **una fila por lanzamiento de la historia entera** para construir la
   // tira de fechas, así que el costo crecía con la vida de la planta y no con los días que el operario mira.
   // `units` no se puede sumar en SQL porque `unitsPerBox` es del catálogo, no de la tabla; se resuelve acá sobre
   // filas que ya están agrupadas por día y producto.
-  const byProduct = db
-    .prepare(
-      `SELECT launch_date, product_code, SUM(boxes) AS boxes
-         FROM massa_launches
-        GROUP BY launch_date, product_code
-        ORDER BY launch_date DESC`,
-    )
-    .all() as Array<{ launch_date: string; product_code: string; boxes: number }>;
+  const limit = input.days !== undefined && input.days > 0 ? input.days : null;
+  const byProduct = (
+    limit === null
+      ? db.prepare(
+          `SELECT launch_date, product_code, SUM(boxes) AS boxes
+             FROM massa_launches
+            GROUP BY launch_date, product_code
+            ORDER BY launch_date DESC`,
+        )
+      : db.prepare(
+          `SELECT launch_date, product_code, SUM(boxes) AS boxes
+             FROM massa_launches
+            WHERE launch_date IN (
+              SELECT DISTINCT launch_date FROM massa_launches ORDER BY launch_date DESC LIMIT ?
+            )
+            GROUP BY launch_date, product_code
+            ORDER BY launch_date DESC`,
+        )
+  ).all(...(limit === null ? [] : [limit])) as Array<{
+    launch_date: string;
+    product_code: string;
+    boxes: number;
+  }>;
 
   // Los operarios se cuentan por día y no por producto: uno que lanzó dos productos es una persona, no dos.
   const operatorsByDate = new Map<string, number>();

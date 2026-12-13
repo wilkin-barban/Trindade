@@ -301,7 +301,7 @@ export function MassasHistoryPage() {
 
   const loadDays = useCallback(async () => {
     try {
-      const loaded = await api.get<{ days?: MassasHistoryDay[] }>('/massas-launch/history');
+      const loaded = await api.get<{ days?: MassasHistoryDay[] }>('/massas-launch/history?days=30');
       setDays({ loading: false, failed: false, list: loaded.days ?? [] });
     } catch {
       setDays((prev) => ({ loading: false, failed: true, list: prev.list }));
