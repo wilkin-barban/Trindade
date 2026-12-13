@@ -160,11 +160,13 @@ class SalidaVerifySeatFoundTest {
         val api = SeatApi(day = listOf(dayWith(seatedMovement())))
         val vm = screen(api, reachability = OffPlantNetwork)
         val unconfirmed = seatedMovement(seated = false)
-        // El ViewModel ya leyó el historial al construirse (`init { refresh() }`): lo que se mide es el refresco
-        // que agregaría la verificación, no el total.
+        // El ViewModel lee el historial al construirse (`init { refresh() }`) en una corrutina: se espera a que esa
+        // lectura arranque antes de tomar la marca, o la marca compite con ella y el delta miente.
+        withTimeout(15_000) { while (api.historyCalls.get() == 0) delay(25) }
         val readsBefore = api.historyCalls.get()
 
         vm.verifyMovement(unconfirmed)
+        awaitError(vm)
         awaitIdle(vm)
 
         // La frase exacta la fija la tabla de fallos; acá importa que el motivo clasificado llegue a la fila.
@@ -270,6 +272,11 @@ class SalidaVerifySeatFoundTest {
             shareManager = shareManager,
             photoFiles = photoFiles,
         ).also { createdVms += it }
+    }
+
+    /** Espera el efecto, no el indicador: con otro dispatcher de `Main` el viaje puede no haber arrancado aún. */
+    private suspend fun awaitError(vm: SalidaViewModel) = withTimeout(15_000) {
+        while (vm.state.value.erpError == null) delay(25)
     }
 
     /** El ViewModel suelta el indicador cuando el viaje termina; se espera con tope, no para siempre. */
