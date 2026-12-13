@@ -246,9 +246,9 @@ class SalidaVerifySeatFoundTest {
         photoFiles: com.trindade.app.reports.ReportPhotoFiles? = null,
     ): SalidaViewModel {
         val settings = AeroSettings(
-            wsUrl = "http://192.168.25.250:1453/api",
+            wsUrl = "http://plant.invalid/api", // sigue siendo 'ready': la prueba no abre red
             username = "wilkin",
-            password = "secret",
+            password = "test-only",
         )
         val dispatcher = AeroDispatcher(
             erp = ReadOnlyErp,
