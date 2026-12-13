@@ -935,16 +935,20 @@ export async function shareSalida(args: {
   // operario reintenta cuando la conexión mejore.
   if ((args.failedPhotos ?? 0) > 0) return 'photos-failed';
 
-  if (photos.length > 0 && typeof navigatorLike?.share === 'function') {
+  if (photos.length > 0) {
     const data: ShareData = { text: args.text, files: [...photos] };
-    const canShare = typeof navigatorLike.canShare === 'function' ? navigatorLike.canShare(data) : false;
-    if (canShare) {
-      try {
-        await navigatorLike.share(data);
-        return 'shared';
-      } catch (error) {
-        if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
-      }
+    const canShare =
+      typeof navigatorLike?.share === 'function' &&
+      typeof navigatorLike.canShare === 'function' &&
+      navigatorLike.canShare(data);
+    // La plataforma no puede llevar los adjuntos: mandar el resumen sin la evidencia y decir "compartido" es el mismo
+    // defecto por otra puerta. Se corta acá y la pantalla ofrece reintentar o descargar las fotos.
+    if (!canShare) return 'photos-failed';
+    try {
+      await navigatorLike.share(data);
+      return 'shared';
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
     }
   }
 
