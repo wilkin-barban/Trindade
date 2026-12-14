@@ -23,6 +23,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # Sin secretos y sin firmar nada: genera almacenes sintéticos y prueba la clasificación de errores del
+      # preflight que corre en el job protegido de firma.
+      - name: Test the signing preflight
+        run: python3 scripts/test_verify_signing_material.py
+
       - name: Verify Docker retention report
         run: python3 -B scripts/test-retention-pairs.py
       - name: Run canonical CI gate

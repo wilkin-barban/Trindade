@@ -641,3 +641,25 @@ python3 scripts/promote_rehearsal.py trindade.apk build.json expected.json <run-
 **Recuperación.** Si el canal quedó con un APK que no pasó el ensayo, se restaura el asset anterior desde la release
 `internal` —sus tres archivos se versionan con cada publicación— y se vuelve a correr el ensayo. La promoción nunca
 borra: sólo reemplaza, y el hash previo queda en el `build.json` que se descargó antes.
+
+**Qué valida el preflight y qué no.** Antes de compilar, en el job que pide el entorno `signing`, el control abre el
+almacén **en sólo lectura**, exige que el alias sea una entrada privada y compara la huella con
+`ee0e404b…31f6`. No firma nada: no usa `-certreq` ni ninguna operación que toque la clave. La contraseña del almacén
+viaja por `-storepass:env`, nunca en `argv`. **La contraseña de clave distinta de la del almacén todavía no se valida**:
+si se configura una y no abre la entrada, el primer síntoma será `packageRelease`, no el preflight.
+
+**Contraseña: cómo recuperarla y rotarla sin perder la clave.** La clave privada no se regenera nunca; lo único que rota
+es la contraseña que la envuelve. El preflight `scripts/verify_signing_material.py` corre antes de compilar y falla con
+`KEYSTORE_WRONG_PASSWORD`, `ALIAS_MISSING`, `CERT_MISMATCH` o `MATERIAL_MISSING`, sin imprimir valores.
+
+```bash
+# rotar la contraseña conservando la clave y el alias
+keytool -storepasswd -keystore trindade-release.jks        # nueva contraseña del almacén
+keytool -keypasswd  -alias trindade -keystore trindade-release.jks   # sólo si el formato separa ambas
+gh secret set SIGNING_KEYSTORE_PASSWORD --env signing --repo <repo>  # valor nuevo, interactivo
+```
+
+Después de rotar, correr un `workflow_dispatch` sin publicar y comprobar que el artefacto sale firmado con la misma
+huella `ee0e404b…31f6`. Si la huella cambia, se firmó con otra clave: detenerse, porque esa actualización no sería
+aceptada por los teléfonos. **Respaldo**: dos copias cifradas del keystore en medios distintos, con la contraseña en el
+gestor y no junto al archivo.
