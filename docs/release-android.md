@@ -588,3 +588,56 @@ que decir el mismo `versionCode`.
 
 **Cómo volver atrás sin pedir un downgrade.** Android no instala un `versionCode` menor: revertir es publicar un build
 con número **mayor** que restaure el comportamiento anterior (`8029 → 8030 → 8031`), nunca reinstalar un APK viejo.
+
+## Firma protegida por entorno: migración, verificación y rollback
+
+**Qué protege.** El job de firma corre con `environment: signing`. Las **reglas de despliegue de ese entorno** —no un
+`if:` del YAML— deciden qué refs pueden pedirlo. Un `if:` ordena pasos dentro de un run que ya tiene los secretos; no
+impide que otro ref los pida.
+
+**Secretos: tres obligatorios y uno opcional.** Viven en el entorno, nunca en el repositorio.
+
+```bash
+gh secret set SIGNING_KEYSTORE_BASE64   --env signing --repo wilkin-barban/Trindade
+gh secret set SIGNING_KEYSTORE_PASSWORD --env signing --repo wilkin-barban/Trindade
+gh secret set SIGNING_KEY_ALIAS         --env signing --repo wilkin-barban/Trindade
+# Opcional: un almacén PKCS12 creado con keytool usa una sola contraseña para el almacén y para la clave.
+gh secret set SIGNING_KEY_PASSWORD      --env signing --repo wilkin-barban/Trindade
+```
+
+`SIGNING_KEY_PASSWORD` es opcional porque el build cae a la del almacén cuando no está; lo que **no** es opcional es
+`-PrequireSigned=true`, que convierte un keystore sin resolver en un fallo en vez de un APK sin firmar que instalaría y
+después no aceptaría ninguna actualización.
+
+**El ensayo interno desde `main`.** El entorno admite `main` y los tags `v*` para esto: un `workflow_dispatch` sobre
+`main`, **sin** `publish_internal_channel`, firma el APK y lo deja como artefacto del run, con el canal `internal`
+intacto. **No se abre a ramas arbitrarias**: desde otra rama el entorno no se obtiene y el run falla cerrado, que es el
+comportamiento buscado.
+
+**Identidad entre el ensayo y el canal.** El run produce el `.apk`, su `.sha256` y un `build.json` con `sha256` y `size`.
+La identidad se prueba con tres valores iguales: el artefacto del run de ensayo, el asset descargado de `internal` y el
+archivo que sirve `/api/app/download-apk`. Los tres contra el `sha256` de `build.json`; si el tercero difiere, el
+manifiesto y el archivo servido no son el mismo artefacto.
+
+**Verificación de las reglas.** `gh api repos/<owner>/<repo>/environments/signing` debe mostrar la política de ramas con
+`main` y `refs/tags/v*`. Sin política, el entorno es una etiqueta.
+
+**Rollback sin reexponer la clave.** Revertir el workflow mientras los secretos vivan sólo en el entorno rompe la firma
+y devuelve la clave al alcance de cualquier ref. Se revierten las **reglas**, no los secretos; si hay que suspender la
+firma, se desactiva el workflow.
+
+**Promocionar el artefacto del ensayo sin recompilar.** Un segundo despacho *con* publicación compila otro APK y
+reemplaza el del canal antes de compararlo con el que se probó. Para evitarlo, `scripts/promote_rehearsal.py` toma el
+artefacto del run de ensayo y sólo lo promociona si puede demostrar cinco cosas: que viene del workflow de firma
+aprobado, que el run tiene commit identificado, que el `sha256` del archivo coincide con el del ensayo, que `build.json`
+declara el mismo hash, versión y `buildNumber`, y que el certificado es el de la clave de producción. Ante cualquier
+discrepancia **se detiene y no toca el canal**.
+
+```bash
+python3 scripts/promote_rehearsal.py trindade.apk build.json expected.json <run-head-sha> <cert-sha256>
+# OK: el artefacto puede promocionarse; el reemplazo se hace aparte, a mano y a propósito.
+```
+
+**Recuperación.** Si el canal quedó con un APK que no pasó el ensayo, se restaura el asset anterior desde la release
+`internal` —sus tres archivos se versionan con cada publicación— y se vuelve a correr el ensayo. La promoción nunca
+borra: sólo reemplaza, y el hash previo queda en el `build.json` que se descargó antes.

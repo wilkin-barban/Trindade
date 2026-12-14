@@ -62,6 +62,10 @@ jobs:
   # download-artifact@v7 for the next tag; the build and verify commands were already exercised locally
   # and in the v0.7.5 release run.
   build:
+    # La firma ocurre dentro de un entorno protegido: sus reglas de despliegue son las que deciden qué refs
+    # pueden pedirlo, y son el único lugar donde viven los secretos del keystore. Mientras el entorno no exista
+    # con sus reglas, el job no consigue el material de firma y falla cerrado.
+    environment: signing
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/cirruslabs/android-sdk:35@sha256:c724009e305b4607157287624033ab97f319af44c244bfc9f73b6293f3bb01b9
@@ -229,9 +233,9 @@ jobs:
         # the runner's temporary directory and never into the workspace, so nothing that inspects, uploads
         # or commits the checkout can pick it up.
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
           set -euo pipefail
           for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
@@ -255,11 +259,11 @@ jobs:
           # URL a release points at is configuration and never a constant, and a release built against a
           # placeholder host is the silent mistake the build's own guard exists to catch.
           RELEASE_API_BASE_URL: ${{ vars.ANDROID_API_BASE_URL || 'https://trindademasas.duckdns.org/' }}
-          TRINDADE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          TRINDADE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TRINDADE_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          TRINDADE_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           # Optional: a PKCS12 store built with keytool uses one password for the store and the key inside
           # it, and the build falls back to the store password when this is not set.
-          TRINDADE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TRINDADE_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           # Every value the build requires is passed explicitly, and -PrequireSigned=true is the one that
@@ -498,6 +502,10 @@ jobs:
   # `/api/app/prepare-apk` tenga algo estable que leer.
   channel:
     needs: build
+    # El canal interno se publica sólo por push: tags y rama de paridad, como siempre. Un despacho manual no tiene
+    # ninguna vía para reemplazarlo -- promociona el artefacto del ensayo con scripts/promote_rehearsal.py, que
+    # verifica origen, hash, versión y certificado antes de subir nada.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
