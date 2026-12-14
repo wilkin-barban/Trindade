@@ -110,7 +110,7 @@ no sustituyen una comprobación independiente de todos los flujos. El usuario in
 | 0.7.0 | — | 2026-11-03 | Reemplazada | Payload de movimientos alineado con el puente web, vista de solo lectura de días cerrados en el Histórico de Cargamento y orden de Lanzamiento de Masas de la web; asset de GitHub | `5dd77e331edb1aace6e2b656e899697819a506068dc375528c8dc6f5a5ade922` |
 | 0.7.1 | — | 2026-11-03 | Reemplazada | Versión pública servida por `latest-release`; el endpoint expone el `buildNumber` interno y el detector lo usa cuando la versión no cambia | `41f87a148e28cc1f40bb2ac25a2e70f31587c598e806f2c65efa37411a46c545` |
 | 0.7.1 | 7012 | 2026-11-03 | **Publicada** | Conciliación automática de Masas después de cada envío en Android y web, y contraseña del ERP en la sesión de la pestaña; asset de GitHub Release `v0.7.1` y binario de producción | `f325edb6d3c03eba2f058b7aa099961fa99ba12243c6ffbec2d8e44e7683de1f` |
-| 0.7.5 | 7019 | 2026-11-07 | **Publicada** | Primera versión pública nueva desde 0.7.3: el enlace Perfil → Releases apunta al repositorio oficial `wilkin-barban/Trindade`, porque `RELEASES_URL` se compila dentro del APK y ningún cambio del servidor alcanza a un equipo ya instalado. Nada más del producto cambia respecto de 0.7.4/7018. Asset de GitHub Release `v0.7.5` y binario de producción | `c43182756745147fff03a642f79ad614299ebb9db9d11eb59965a634a7758a20` |
+| 0.7.5 | 7019 | 2026-11-07 | **Publicada** | Primera versión pública nueva desde 0.7.3: el enlace Perfil → Releases apunta al repositorio oficial `el repositorio`, porque `RELEASES_URL` se compila dentro del APK y ningún cambio del servidor alcanza a un equipo ya instalado. Nada más del producto cambia respecto de 0.7.4/7018. Asset de GitHub Release `v0.7.5` y binario de producción | `c43182756745147fff03a642f79ad614299ebb9db9d11eb59965a634a7758a20` |
 | 0.7.4 | 7018 | 2026-11-04 | **Publicada** | Tercera sustitución de la 0.7.4 bajo la misma versión pública: la pantalla de Masas refrescaba el día pero no el espejo de la planta al reanudar, así que un lanzamiento cuyo asiento ya existía en el ERP seguía dibujándose pendiente y ofrecía Editar y Eliminar hasta reiniciar la app. Reanudar y cada turno del polling leen ahora día y espejo juntos, y recargar la misma fecha conserva el espejo ya leído. Asset de GitHub Release `v0.7.4` reemplazado con `--clobber` y binario de producción | `8c9261515359a64b71a6abb9602d60e1f7db28d95c60ad72747e559e0b2eb522` |
 | 0.7.4 | 7017 | 2026-11-04 | Reemplazada | Segunda sustitución de la 0.7.4: el detalle de Relatório refrescaba su día al reanudar y escribía encima una lectura fallida, así que una red que parpadeaba podía dejar la pantalla en «nada se lanzó hoy»; la lectura vacía conserva lo que ya se leía. Sustituida el mismo día por 7018 al encontrarse que Masas no releía el espejo | `4e6da04819bb3bc1f7bdfe0de02ce590f2f5493d23d81a3401c5f9e339b21c79` |
 | 0.7.4 | 7016 | 2026-11-04 | Reemplazada | Sustitución de la 0.7.4/7015 bajo la misma versión pública: el Android de Relatório relee las masas del día al reanudar la pantalla y tras sincronizar (espejo que sigue moviéndose), respeta la fecha del reporte en el detalle y dibuja el desglose por producto de cada operario y el resumen colectivo del día; sustituida el mismo día por 7017 al encontrarse que la lectura fallida borraba el día | `7b4ae3df7d632a55cfa2ed6c09444f000763e01a1703c1d638a08ad4b0df0851` |
@@ -248,3 +248,50 @@ detener la publicación y revisar el keystore.
 | Algoritmo | RSA 4096, autofirmado, válido hasta 2054 |
 
 Esta huella es pública y es la que se compara en el workflow antes de publicar.
+
+## Canal interno — build 8030 (2026-12-14)
+
+Se publicó el APK que pasó el ensayo, sin release pública ni tag nuevo. El binario llegó a los teléfonos por el canal
+`internal` que consume `POST /api/app/prepare-apk`, y la activación ocurrió cuando ese servicio escribió el marcador
+`prepared-8030.json`, no cuando se subieron los assets.
+
+**El build.**
+
+| Dato | Valor |
+| --- | --- |
+| Run de firma | `49243202787` · commit `6042ab6a` · `workflow_dispatch` · conclusion `success` |
+| `channel` / `publish` del run | omitidos: el despacho manual no publica |
+| Paquete · versión | `com.trindade.app` · `versionName 0.8.14` · `versionCode 8030` |
+| Tamaño | 11 957 198 bytes |
+| SHA-256 | `208e9af6bcefc502fe1e4ec92571d22191aae161a83f7d382c902bcfd82bc3aa` |
+| Certificado | `ee0e404b211052b311ae0e0730606e9c7d5554315463d02f9ef33c9573c431f6` — el mismo de 8029 |
+
+**Lo que sirve el canal, releído después de la activación.**
+
+```
+/api/app/latest-release   v0.8.14 · buildNumber 8030 · 11 957 198 · 2026-12-14T17:13:44Z
+/api/app/download-apk     sha256 208e9af6…  · 11 957 198 bytes
+/api/health               200
+volumen preparado         8 marcadores; prepared-8030.json + su APK nombrado por hash completo
+```
+
+**Por qué no se mezclan bytes entre versiones.** El lector ignora cualquier marcador cuyo archivo no exista, no
+coincida en tamaño o no coincida en SHA-256; y gana el build más alto que valide, no el último escrito. Mientras el
+marcador de 8030 no existió, los teléfonos siguieron viendo 8029 aunque los assets ya estuvieran cargados.
+
+**Snapshot 8029 preservado.**
+
+```
+prepared-8029.json + trindade-0.8.14-8029-244082da…31f9.apk    en el volumen
+copia independiente en el VPS: APK, build.json y .sha256
+```
+
+**Recuperación.** Retirar un marcador no está soportado: revertir el canal es un **forward fix con build superior**
+(8031). Los teléfonos ya actualizados no admiten downgrade — Android no instala un `versionCode` menor — y no se intenta
+bajar por fuerza.
+
+**Límites de esta entrada.** No se verificó la persistencia de datos en la app ni la actualización desde un teléfono
+real: el ensayo en emulador cubrió instalación 8029 → 8030 sin desinstalar, arranque y ausencia de salida de red, no el
+flujo del actualizador. La detección contra un manifiesto local no se ejecutó porque Android 14 no confía en una CA de
+usuario para un APK con `targetSdk 35`. **No se afirma adopción**: que un teléfono consulte y actualice depende de su
+red y de su ciclo de arranque.
