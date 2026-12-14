@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Un despacho manual firma y deja el APK como artefacto, sin tocar el canal interno.
+
+El workflow declaraba el despacho como «reemplazo interno» y, sin embargo, el job `channel` no tenía condición:
+corría también en `workflow_dispatch` y reemplazaba los tres assets de la release `internal`, que es la que leen
+los teléfonos. Este test fija las dos mitades: el ensayo no publica, y la ruta normal sigue publicando.
+"""
+import pathlib
+import re
+import sys
+
+WORKFLOW = pathlib.Path(".github/workflows/android-release.yml")
+
+
+def section(text: str, job: str) -> str:
+    match = re.search(rf"^  {job}:\n(.*?)(?=^  [a-z-]+:\n|\Z)", text, re.M | re.S)
+    if not match:
+        raise SystemExit(f"{job}: job not found")
+    return match.group(1)
+
+
+def main() -> int:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    failures = []
+
+    dispatch = re.search(r"^  workflow_dispatch:\n(.*?)(?=^\S|\Z)", text, re.M | re.S)
+    if not dispatch:
+        failures.append("workflow_dispatch: missing")
+    else:
+        block = dispatch.group(1)
+        if "publish_internal_channel:" not in block:
+            failures.append("dispatch does not declare publish_internal_channel")
+        elif not re.search(r"default: false", block):
+            failures.append("publish_internal_channel does not default to false")
+
+    channel = section(text, "channel")
+    if "if:" not in channel:
+        failures.append("channel has no condition: a dispatch would replace the internal channel")
+    else:
+        condition = re.search(r"^    if: (.+)$", channel, re.M)
+        if not condition:
+            failures.append("channel has no job-level if")
+        else:
+            expr = condition.group(1)
+            if "github.event_name == 'push'" not in expr:
+                failures.append("channel no longer publishes on a normal push")
+            if "inputs.publish_internal_channel" not in expr:
+                failures.append("channel ignores the dispatch flag")
+
+    publish = section(text, "publish")
+    if "refs/tags/" not in publish:
+        failures.append("publish is no longer limited to tags")
+
+    for job in ("channel", "publish"):
+        if job in text and "permissions:" not in section(text, job):
+            failures.append(f"{job} lost its explicit permissions")
+
+    if failures:
+        for failure in failures:
+            print(f"FAIL: {failure}", file=sys.stderr)
+        return 1
+    print("ok: dispatch is artifact-only, push still publishes the channel, publish stays on tags")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
