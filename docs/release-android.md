@@ -652,14 +652,19 @@ si se configura una y no abre la entrada, el primer síntoma será `packageRelea
 es la contraseña que la envuelve. El preflight `scripts/verify_signing_material.py` corre antes de compilar y falla con
 `KEYSTORE_WRONG_PASSWORD`, `ALIAS_MISSING`, `CERT_MISMATCH` o `MATERIAL_MISSING`, sin imprimir valores.
 
-```bash
-# rotar la contraseña conservando la clave y el alias
-keytool -storepasswd -keystore trindade-release.jks        # nueva contraseña del almacén
-keytool -keypasswd  -alias trindade -keystore trindade-release.jks   # sólo si el formato separa ambas
-gh secret set SIGNING_KEYSTORE_PASSWORD --env signing --repo <repo>  # valor nuevo, interactivo
-```
-
-Después de rotar, correr un `workflow_dispatch` sin publicar y comprobar que el artefacto sale firmado con la misma
-huella `ee0e404b…31f6`. Si la huella cambia, se firmó con otra clave: detenerse, porque esa actualización no sería
-aceptada por los teléfonos. **Respaldo**: dos copias cifradas del keystore en medios distintos, con la contraseña en el
-gestor y no junto al archivo.
+1. **Pausar los builds firmados** y esperar a que terminen los que estén en curso. Antes de cambiar nada,
+   confirmar que se puede recuperar el par anterior: dos copias cifradas del almacén en medios distintos
+   y la contraseña en el gestor, separada del archivo.
+2. Cambiar la contraseña del almacén con `keytool -storepasswd`, sin regenerar la clave ni cambiar el alias.
+   Con PKCS12, `keytool` no admite `-keypasswd` por separado. `SIGNING_KEY_PASSWORD` es opcional: si se omite,
+   la compilación usa la contraseña del almacén. Si está configurada, debe corresponder a la clave privada;
+   el preflight no comprueba una contraseña de clave distinta.
+3. **Actualizar el par en el entorno protegido `signing`.** Cambiar la contraseña modifica el archivo.
+   Volver a codificar el almacén modificado en Base64 y sustituir `SIGNING_KEYSTORE_BASE64` y
+   `SIGNING_KEYSTORE_PASSWORD` en la misma intervención. No iniciar builds entre ambas actualizaciones.
+4. **Verificar sin publicar.** Ejecutar únicamente un `workflow_dispatch` de comprobación desde `main`.
+   Confirmar que el preflight pasa con el mismo alias y que la huella SHA-256 del certificado del APK
+   firmado coincide con la de producción. Solo entonces reanudar los builds.
+5. **Si falla algún paso**, mantener la pausa y restaurar juntos el almacén codificado y su contraseña
+   anteriores. Si se modificó la contraseña opcional de la clave, restaurarla también. Repetir la
+   verificación sin publicar antes de reanudar los builds.
