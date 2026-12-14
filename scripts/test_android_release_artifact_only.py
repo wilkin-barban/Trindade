@@ -59,11 +59,22 @@ def main() -> int:
         if job in text and "permissions:" not in section(text, job):
             failures.append(f"{job} lost its explicit permissions")
 
+    # Un verde falso: si el flujo nuevo leyera los nombres viejos, los secretos de repositorio lo satisfarían y la
+    # prueba de que la firma está protegida no probaría nada.
+    # Sólo las REFERENCIAS a secretos: los nombres de variable de entorno que alimentan el script de firma
+    # (`ANDROID_KEYSTORE_BASE64:`) son legítimos y no indican de dónde viene el valor.
+    for legacy in ("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"):
+        if f"secrets.{legacy}" in text:
+            failures.append(f"workflow still reads the repository-scope secret {legacy}")
+    for scoped in ("SIGNING_KEYSTORE_BASE64", "SIGNING_KEYSTORE_PASSWORD", "SIGNING_KEY_ALIAS", "SIGNING_KEY_PASSWORD"):
+        if scoped not in text:
+            failures.append(f"workflow does not read the environment-scope secret {scoped}")
+
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
-    print("ok: signing is environment-gated, dispatch is artifact-only, push still publishes the channel, publish stays on tags")
+    print("ok: signing uses environment-only secret names and is environment-gated, dispatch is artifact-only, push still publishes the channel, publish stays on tags")
     return 0
 
 
