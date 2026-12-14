@@ -551,3 +551,47 @@ el comportamiento de los avisos en dispositivos físicos.
 La publicación en GitHub no activa el envío del APK a VirusTotal. El gate de
 release consulta el hash si hay credenciales; un envío automático del binario
 requiere habilitar explícitamente la variable `VIRUSTOTAL_UPLOAD_PUBLIC_APK`.
+
+## Firma protegida por entorno: migración, verificación y rollback
+
+**Qué protege.** El job de firma corre con `environment: signing`. Las **reglas de despliegue de ese entorno** —no un
+`if:` del YAML— son las que deciden qué refs pueden pedirlo: `refs/tags/v*` para los tags autorizados y nada más. Los
+secretos del keystore viven **en el entorno**, no en el repositorio. Un `workflow_dispatch` sobre una rama arbitraria
+no obtiene el entorno, así que no obtiene la clave: falla cerrado.
+
+Un `if:` en el YAML sólo ordena pasos dentro de un run que ya tiene los secretos; no impide que otro ref los pida. Por
+eso la política vive en el entorno y el YAML únicamente la invoca.
+
+**Migración de los secretos, sin leerlos.** Se copian de un ámbito al otro con la herramienta de GitHub, que los pide
+por entrada interactiva y no los imprime. Nunca pasan por un archivo, un argumento de línea de comandos ni el historial
+del shell.
+
+```bash
+# Uno por uno, con el valor pegado desde el gestor de contraseñas. No se muestran ni se registran.
+gh secret set ANDROID_KEYSTORE_BASE64   --env signing --repo wilkin-barban/Trindade
+gh secret set ANDROID_KEYSTORE_PASSWORD --env signing --repo wilkin-barban/Trindade
+gh secret set ANDROID_KEY_ALIAS         --env signing --repo wilkin-barban/Trindade
+gh secret set ANDROID_KEY_PASSWORD     --env signing --repo wilkin-barban/Trindade
+```
+
+El orden importa: **primero se crean los secretos de entorno y se comprueba que la firma funciona; sólo después se
+borran los de repositorio.** Al revés se queda sin firma en el medio, y volver atrás exige volver a exponer la clave.
+
+**Verificación de las reglas.** Lo soportado por GitHub en entornos: ramas y tags permitidos, revisores requeridos,
+tiempo de espera y aprobación del propio actor.
+
+```bash
+gh api repos/wilkin-barban/Trindade/environments/signing --jq '.deployment_branch_policy, (.protection_rules[]|.type)'
+```
+
+Debe mostrar la política de ramas con `refs/tags/v*` y, si se configuran, los revisores. Sin la política, el entorno no
+protege nada: queda como una etiqueta.
+
+**Rollback sin volver a exponer la clave.** Si hay que deshacer:
+
+1. Revertir el commit del workflow que agregó `environment: signing` deja la firma leyendo los secretos de repositorio
+   otra vez — **no hacerlo mientras los de entorno sigan siendo los únicos que existen**: se rompe la firma y la clave
+   vuelve a estar al alcance de cualquier ref.
+2. El rollback correcto es al revés: mantener los secretos en el entorno, revertir únicamente las **reglas de
+   despliegue** del entorno a un conjunto mínimo —tags autorizados— y volver a agregar revisores cuando se pueda.
+3. Sólo si hubo que suspender la firma por completo, se desactiva el workflow (disable) en vez de aflojar el entorno.

@@ -69,6 +69,10 @@ jobs:
   # download-artifact@v7 for the next tag; the build and verify commands were already exercised locally
   # and in the v0.7.5 release run.
   build:
+    # La firma ocurre dentro de un entorno protegido: sus reglas de despliegue son las que deciden qué refs
+    # pueden pedirlo, y son el único lugar donde viven los secretos del keystore. Mientras el entorno no exista
+    # con sus reglas, el job no consigue el material de firma y falla cerrado.
+    environment: signing
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/cirruslabs/android-sdk:35@sha256:c724009e305b4607157287624033ab97f319af44c244bfc9f73b6293f3bb01b9

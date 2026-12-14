@@ -47,6 +47,10 @@ def main() -> int:
             if "inputs.publish_internal_channel" not in expr:
                 failures.append("channel ignores the dispatch flag")
 
+    build = section(text, "build")
+    if "environment: signing" not in build:
+        failures.append("build does not run inside the protected signing environment")
+
     publish = section(text, "publish")
     if "refs/tags/" not in publish:
         failures.append("publish is no longer limited to tags")
@@ -59,7 +63,7 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
-    print("ok: dispatch is artifact-only, push still publishes the channel, publish stays on tags")
+    print("ok: signing is environment-gated, dispatch is artifact-only, push still publishes the channel, publish stays on tags")
     return 0
 
 
