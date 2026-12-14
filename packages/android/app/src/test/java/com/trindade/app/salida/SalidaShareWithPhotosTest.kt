@@ -119,18 +119,19 @@ class SalidaShareWithPhotosTest {
     }
 
     @Test
-    fun `if no photo arrives the message still goes out alone`() = runTest {
+    fun `if no photo arrives nothing is shared and the operator is told`() = runTest {
         val share = RecordingShareManager()
 
         val handled = shareSalidaWithPhotos("Salidas del día", listOf("https://host/p/1"), share, RecordingPhotoFiles(deliver = false))
 
-        assertFalse("la pantalla puede caer al enlace, pero el texto no se pierde", handled)
+        // Este es el envoltorio booleano: false = no se abrió ninguna hoja. La foto se esperaba y no llegó.
+        assertFalse("nada se abrió", handled)
         assertEquals(emptyList<File>(), share.photos)
-        assertEquals("Salidas del día", share.text)
+        assertNull("no se manda el mensaje sin la evidencia", share.text)
     }
 
     @Test
-    fun `if no photo arrives and a recipient phone is provided the fallback opens that chat link`() = runTest {
+    fun `if no photo arrives and a recipient phone is provided nothing opens`() = runTest {
         var opened: String? = null
         val share = object : ShareManager {
             var text: String? = null
@@ -155,7 +156,8 @@ class SalidaShareWithPhotosTest {
             fallbackLink = "https://api.whatsapp.com/send?phone=5511999998888&text=Salidas",
         )
 
-        assertFalse(handled)
-        assertEquals("https://api.whatsapp.com/send?phone=5511999998888&text=Salidas", opened)
+        // La foto se esperaba y no llegó: ni chat ni texto parcial. Se le avisa y se reintenta.
+        assertEquals(SalidaShareOutcome.PhotosFailed, handled)
+        assertEquals("no se abre el chat sin la evidencia", null, opened)
     }
 }

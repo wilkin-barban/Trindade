@@ -28,10 +28,8 @@ def main() -> int:
         failures.append("workflow_dispatch: missing")
     else:
         block = dispatch.group(1)
-        if "publish_internal_channel:" not in block:
-            failures.append("dispatch does not declare publish_internal_channel")
-        elif not re.search(r"default: false", block):
-            failures.append("publish_internal_channel does not default to false")
+        if "publish_internal_channel:" in block:
+            failures.append("dispatch still carries a flag that can publish the channel")
 
     channel = section(text, "channel")
     if "if:" not in channel:
@@ -44,8 +42,10 @@ def main() -> int:
             expr = condition.group(1)
             if "github.event_name == 'push'" not in expr:
                 failures.append("channel no longer publishes on a normal push")
-            if "inputs.publish_internal_channel" not in expr:
-                failures.append("channel ignores the dispatch flag")
+            if "inputs." in expr:
+                failures.append("channel is reachable from a manual dispatch: it must publish on push only")
+            if expr.strip() != "github.event_name == 'push'":
+                failures.append("channel must publish on push only, tags and the parity branch included")
 
     build = section(text, "build")
     if "environment: signing" not in build:
@@ -74,7 +74,7 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
-    print("ok: signing uses environment-only secret names and is environment-gated, dispatch is artifact-only, push still publishes the channel, publish stays on tags")
+    print("ok: channel publishes on push only, signing uses environment-only secret names and is environment-gated, dispatch is artifact-only, push still publishes the channel, publish stays on tags")
     return 0
 
 

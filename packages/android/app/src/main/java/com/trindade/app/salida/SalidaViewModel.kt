@@ -621,9 +621,7 @@ class SalidaViewModel @Inject constructor(
         val downloader = photoFiles ?: return false
         if (text.isBlank() || candidates.isEmpty()) return false
         val phoneLink = historyWhatsAppLink(labels)?.takeIf { _state.value.historyPhone.isNotBlank() }
-        viewModelScope.launch {
-            shareSalidaWithPhotosCandidates(text, candidates, manager, downloader, fallbackLink = phoneLink)
-        }
+        viewModelScope.launch { shareWithPhotosOrSayWhy(text, candidates, manager, downloader, candidates.size) }
         return true
     }
 
@@ -649,14 +647,33 @@ class SalidaViewModel @Inject constructor(
         if (text.isBlank()) return false
         val candidates = movement.photos
             .map { com.trindade.app.reports.photoCandidateUrls(it.publicUrl, it.url) }
-            .filter { it.isNotEmpty() }
         val downloader = photoFiles
         if (candidates.isEmpty() || downloader == null) {
             manager.shareText(text)
             return true
         }
-        viewModelScope.launch { shareSalidaWithPhotosCandidates(text, candidates, manager, downloader) }
+        viewModelScope.launch { shareWithPhotosOrSayWhy(text, candidates, manager, downloader, candidates.size) }
         return true
+    }
+
+    /**
+     * Comparte con fotos y, si faltó alguna, lo dice en la fila.
+     *
+     * El mensaje incompleto no se manda: el operario lee que no se compartió y puede reintentar cuando la red de
+     * planta entregue la foto.
+     */
+    private suspend fun shareWithPhotosOrSayWhy(
+        text: String,
+        candidates: List<List<String>>,
+        manager: com.trindade.app.export.ShareManager,
+        downloader: com.trindade.app.reports.ReportPhotoFiles,
+        expectedPhotos: Int,
+    ) {
+        if (shareSalidaWithPhotosCandidates(text, candidates, manager, downloader, expectedPhotos) == SalidaShareOutcome.PhotosFailed) {
+            _state.value = state.value.copy(
+                notice = SalidaNotice("No se compartió: faltan fotos. Reintentá cuando la red de planta las entregue.", isError = true),
+            )
+        }
     }
 
     /**
@@ -792,23 +809,27 @@ internal fun salidaSharePhotoUrls(
  * Si ninguna llegó, el mensaje sale solo (o por enlace directo si existe [fallbackLink]): la acción no se pierde
  * por una foto que el servidor no entregó. Devuelve true cuando la hoja recibió archivos.
  */
+/** Las tres respuestas de compartir con fotos: llegaron todas, no había, o faltó alguna. */
+internal enum class SalidaShareOutcome { SharedWithPhotos, NoPhotosExpected, PhotosFailed }
+
 internal suspend fun shareSalidaWithPhotosCandidates(
     text: String,
     candidates: List<List<String>>,
     shareManager: com.trindade.app.export.ShareManager,
     photoFiles: com.trindade.app.reports.ReportPhotoFiles,
+    // Cuántas fotos constan en el reporte. Una foto sin URL utilizable se esperaba igual: no llegó.
+    expectedPhotos: Int = candidates.count { options -> options.any { it.isNotBlank() } },
     fallbackLink: String? = null,
-): Boolean {
-    if (text.isBlank() || candidates.isEmpty()) return false
+): SalidaShareOutcome {
+    if (text.isBlank()) return SalidaShareOutcome.PhotosFailed
+    val expected = expectedPhotos
+    if (expected <= 0) return SalidaShareOutcome.NoPhotosExpected
     val files = photoFiles.downloadWithFallbacks(candidates)
-    return if (files.isEmpty()) {
-        val link = fallbackLink?.takeIf { it.isNotBlank() }
-        if (link != null) shareManager.openLink(link) else shareManager.shareText(text)
-        false
-    } else {
-        shareManager.shareTextWithPhotos(text, files)
-        true
-    }
+    // Con fotos esperadas, una que no llega es un fallo: ni la hoja con archivos incompletos, ni el texto solo, ni
+    // el enlace. El operario cree que mandó evidencia, y medio mensaje es peor que ninguno.
+    if (files.size != expected) return SalidaShareOutcome.PhotosFailed
+    shareManager.shareTextWithPhotos(text, files)
+    return SalidaShareOutcome.SharedWithPhotos
 }
 
 internal suspend fun shareSalidaWithPhotos(
@@ -821,4 +842,4 @@ internal suspend fun shareSalidaWithPhotos(
     candidates = urls.mapNotNull { url -> url.takeIf { it.isNotBlank() }?.let(::listOf) },
     shareManager = shareManager,
     photoFiles = photoFiles,
-)
+) == SalidaShareOutcome.SharedWithPhotos

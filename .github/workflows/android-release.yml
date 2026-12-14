@@ -25,13 +25,6 @@ on:
         description: 'Internal build number, greater than the one already installed'
         required: true
         type: string
-      # Ensayo aislado: firma el APK y lo deja como artefacto, sin tocar el canal que leen los teléfonos.
-      # Apagado por defecto para que un despacho no reemplace `internal` sin decirlo.
-      publish_internal_channel:
-        description: 'Also replace the internal channel release (off leaves the artifact only)'
-        required: false
-        default: false
-        type: boolean
 
 # Read-only by default. The publish job asks for the one write it needs and nothing else, so a failure
 # anywhere in the signing steps cannot touch the repository.
@@ -509,9 +502,10 @@ jobs:
   # `/api/app/prepare-apk` tenga algo estable que leer.
   channel:
     needs: build
-    # Sin despacho explícito no se reemplaza el canal interno: el ensayo se queda en el artefacto. Un push de tag
-    # o de la rama de paridad sigue publicando el canal como siempre.
-    if: github.event_name == 'push' || inputs.publish_internal_channel
+    # El canal interno se publica sólo por push: tags y rama de paridad, como siempre. Un despacho manual no tiene
+    # ninguna vía para reemplazarlo -- promociona el artefacto del ensayo con scripts/promote_rehearsal.py, que
+    # verifica origen, hash, versión y certificado antes de subir nada.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -233,16 +233,30 @@ class SalidaMovementShareTest {
     }
 
     @Test
-    fun `if the photos cannot be downloaded the message still goes out alone`() = runTest {
+    fun `if the expected photos cannot be downloaded nothing is shared`() = runTest {
         val share = RecordingShareManager()
         val viewModel = viewModel(share = share, photos = RecordingPhotoFiles(deliver = false))
 
         val handled = viewModel.shareMovementWithPhotos(movement(listOf(photo(1))))
         advanceUntilIdle()
 
+        // La baja tenía foto y no llegó: no hay hoja, ni WhatsApp, ni texto parcial. Se avisa y se reintenta.
         assertTrue(handled)
         assertTrue(share.photos.isEmpty())
-        assertTrue(share.text.orEmpty().contains("WILKIN"))
+        assertTrue("no se manda el mensaje sin la evidencia", share.text.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a movement that legitimately has no photos still shares its message`() = runTest {
+        val share = RecordingShareManager()
+        val viewModel = viewModel(share = share, photos = RecordingPhotoFiles(deliver = false))
+
+        val handled = viewModel.shareMovementWithPhotos(movement(emptyList()))
+        advanceUntilIdle()
+
+        assertTrue(handled)
+        assertTrue(share.photos.isEmpty())
+        assertTrue("sin fotos esperadas el mensaje sale", share.text.orEmpty().contains("WILKIN"))
     }
 
     @Test

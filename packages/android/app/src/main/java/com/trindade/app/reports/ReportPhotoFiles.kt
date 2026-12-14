@@ -14,10 +14,40 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.Request
 import okio.Buffer
 
 /** Upper bound for downloaded share/thumbnail images, matching upload safety bounds (5 MiB). */
+/**
+ * Una llamada de OkHttp esperada como suspensión cancelable.
+ *
+ * Cancelar la corrutina cancela el `Call`: con `execute()` el timeout abandonaba la espera pero dejaba la descarga
+ * viva hasta que el servidor contestara, una conexión y un hilo por foto.
+ */
+internal object PhotoCallAwait {
+    suspend fun await(call: Call): Response? = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resume(response)
+                }
+
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+            },
+        )
+    }
+}
+
 private const val MAX_DOWNLOAD_PHOTO_BYTES: Long = 5L * 1024 * 1024
 private const val SHARE_PHOTO_TTL_MS: Long = 24L * 60 * 60 * 1000
 
@@ -81,9 +111,11 @@ internal object PhotoDownloadTransport {
         } else {
             publicClient
         }
-        runCatching {
-            val request = Request.Builder().url(resolved).build()
-            client.newCall(request).execute().use { response ->
+        val call = client.newCall(Request.Builder().url(resolved).build())
+        try {
+            val response = PhotoCallAwait.await(call) ?: return@withContext null
+            response.use { r ->
+                val response = r
                 if (!response.isSuccessful) return@use null
                 val body = response.body
                 if (body.contentLength() > MAX_DOWNLOAD_PHOTO_BYTES) return@use null
@@ -103,7 +135,12 @@ internal object PhotoDownloadTransport {
                     extension = detectExtension(response.header("Content-Type"), resolved.encodedPath),
                 )
             }
-        }.getOrNull()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // Cancelar no es fallar: se propaga, y la llamada de OkHttp ya quedó cancelada.
+            throw cancelled
+        } catch (error: Exception) {
+            null
+        }
     }
 
     private fun detectExtension(contentType: String?, path: String): String {
