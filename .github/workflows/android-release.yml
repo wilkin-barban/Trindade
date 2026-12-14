@@ -252,6 +252,15 @@ jobs:
           fi
           printf 'TRINDADE_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
 
+      - name: Verify the signing material before compiling
+        # Falla temprano, con un código accionable, cuando falta una condición, la contraseña no abre el keystore,
+        # el alias no existe o el certificado no es el de producción. No imprime valores ni el contenido del almacén.
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: python3 scripts/verify_signing_material.py
+
       - name: Build the signed release APK
         working-directory: packages/android
         env:
