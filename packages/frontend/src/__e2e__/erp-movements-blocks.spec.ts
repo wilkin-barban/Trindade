@@ -49,7 +49,7 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 5,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     })),
     // Not one of the ten: a supply whose description must not talk the screen into calling it a massa.
     {
@@ -59,7 +59,7 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 2,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     },
     {
       ent_lan: 51201,
@@ -68,7 +68,7 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 4,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     },
   ];
   const res = await seedAeroMirror(page, token, { date, movements });

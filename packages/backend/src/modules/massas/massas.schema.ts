@@ -54,19 +54,7 @@ export const MassasLaunchCreateItemSchema = z
     ent_lan: z.number().int().positive().optional(),
     operator_name: z.string().min(1).optional(),
   })
-  .strict()
-  .refine(
-    (body) =>
-      (body.items ?? []).every(
-        (item) =>
-          item.ent_lan !== undefined ||
-          (item.product_code !== undefined && item.boxes !== undefined) ||
-          // Importación identidad: el ent_lan superior nombra el asiento del único item;
-          // producto puede venir como guarda y cajas/operador se derivan del espejo.
-          (body.ent_lan !== undefined && (body.items ?? []).length === 1),
-      ),
-    { message: 'product_code and boxes are required without ent_lan' },
-  );
+  .strict();
 
 export const MassasLaunchCreateBodySchema = z
   .object({
@@ -82,7 +70,19 @@ export const MassasLaunchCreateBodySchema = z
     ent_lan: z.number().int().positive().optional(),
     operator_name: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (body) =>
+      (body.items ?? []).every(
+        (item) =>
+          item.ent_lan !== undefined ||
+          (item.product_code !== undefined && item.boxes !== undefined) ||
+          // Importación identidad: el ent_lan superior nombra el asiento del único item;
+          // producto puede venir como guarda y cajas/operador se derivan del espejo.
+          (body.ent_lan !== undefined && (body.items ?? []).length === 1),
+      ),
+    { message: 'product_code and boxes are required without ent_lan' },
+  );
 
 export const MassasLaunchUpdateBodySchema = z
   .object({
