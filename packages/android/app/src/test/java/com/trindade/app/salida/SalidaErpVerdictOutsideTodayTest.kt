@@ -100,12 +100,9 @@ class SalidaErpVerdictOutsideTodayTest {
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
         // La frase existe para decir «no se registró» porque el movimiento es de otro día. Con la red caída el
-        // veredicto tampoco quedó guardado, pero nadie dijo que la fecha sea el problema: se lee el envío de siempre.
-        assertFalse("el viaje al ERP salió", notice.isError)
-        assertTrue(
-            "se lee el envío ordinario, no la negativa por fecha",
-            notice.message.startsWith("Baja registrada y enviada al ERP"),
-        )
+        // veredicto tampoco quedó guardado, pero nadie dijo que la fecha sea el problema: se nombra el registro fallido.
+        assertTrue("el veredicto no quedó guardado en Trindade", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     @Test
@@ -117,11 +114,8 @@ class SalidaErpVerdictOutsideTodayTest {
         val notice = awaitNotice(vm)
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
-        assertFalse("el envío salió y el veredicto no se pudo guardar", notice.isError)
-        assertTrue(
-            "un 5xx no es la negativa por fecha",
-            notice.message.startsWith("Baja registrada y enviada al ERP"),
-        )
+        assertTrue("el envío salió y el veredicto no se pudo guardar", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     @Test
@@ -137,7 +131,8 @@ class SalidaErpVerdictOutsideTodayTest {
         val notice = awaitNotice(vm)
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
-        assertFalse("un 409 que no nombra la fecha no inventa la frase", notice.isError)
+        assertTrue("un 409 que no nombra la fecha no inventa la frase, pero tampoco se guarda", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     /** El cuerpo del 409, tal como lo manda el servidor: frase para leer y código para decidir. */

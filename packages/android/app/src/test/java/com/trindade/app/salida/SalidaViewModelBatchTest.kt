@@ -1,6 +1,7 @@
 package com.trindade.app.salida
 
 import androidx.lifecycle.viewModelScope
+import com.trindade.app.R
 import com.trindade.app.aero.AeroErpClient
 import com.trindade.app.aero.AeroMirrorPort
 import com.trindade.app.aero.AeroSettings
@@ -163,8 +164,11 @@ class SalidaViewModelBatchTest {
         advanceUntilIdle()
 
         val notice = vm.state.value.notice
-        assertFalse("Multi-item batch must not time out at 25s: ${notice?.message}", notice?.isError == true)
-        assertTrue(notice?.message.orEmpty().contains("4"))
+        // The write completed past the single-item floor; this test wires no dispatcher, so the
+        // auto-read is reported as failed instead of claiming reconciliation.
+        assertTrue("Multi-item batch must not time out at 25s: ${notice?.message}", notice?.isError == true)
+        assertEquals(R.string.salida_erp_auto_failed, notice?.localizedMessage?.resId)
+        assertTrue(notice?.localizedMessage?.args?.firstOrNull().toString().contains("PRODUCT 1357"))
     }
 
     @Test
@@ -344,7 +348,8 @@ class SalidaViewModelBatchTest {
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertFalse(vm.state.value.notice?.isError == true)
-        assertTrue(vm.state.value.notice?.message.orEmpty().contains("completado"))
+        // Retry completed; without a dispatcher in this test the auto-read failure is explicit.
+        assertTrue(vm.state.value.notice?.isError == true)
+        assertEquals(R.string.salida_erp_auto_failed, vm.state.value.notice?.localizedMessage?.resId)
     }
 }

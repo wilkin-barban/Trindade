@@ -69,7 +69,7 @@ test.describe('the ERP sync, read through each module lens', () => {
     await expect(dialog).toContainText('Massas Sincronizadas');
 
     const message = page.locator('[data-testid="aero-result-message"]');
-    await expect(message).toHaveText(/10 massas sincronizadas do ERP para \d{2}\/\d{2}\/\d{4}\./);
+    await expect(message).toHaveText(/10 linhas de massa lidas do ERP para \d{2}\/\d{2}\/\d{4}\./);
     // The box arrived on the same day and is none of this screen's business. The count is asserted as a
     // count: a bare "11" also matches the eleventh month of the date the message ends with.
     await expect(message).not.toContainText('insumo');
