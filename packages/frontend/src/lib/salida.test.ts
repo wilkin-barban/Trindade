@@ -6,6 +6,8 @@ import {
   SALIDA_TICKET_REFUSED,
   buildSalidaPayloads,
   buildSalidaTrips,
+  resolveSalidaTripItemIds,
+  salidaTripCount,
   salidaReadRequestedEvent,
   salidaReadResultEvent,
   salidaSyncRequestedEvent,
@@ -234,31 +236,41 @@ describe('the ERP payload', () => {
 });
 
 describe('the trips to the ERP', () => {
-  const payloads = buildSalidaPayloads(
-    SALIDA_FALLBACK_PRODUCTS.map((product) => ({ code: product.code, quantity: 1 })),
-    { date: '2026-11-13', username: 'wilkin', products: CATALOG },
-  );
+  const items = Array.from({ length: 19 }, (_, index) => ({ id: index + 1 }));
 
-  it('sends up to eight products per ticket', () => {
-    const trips = buildSalidaTrips(payloads);
-    assert.equal(payloads.length, 19);
-    assert.deepEqual(trips.map((trip) => trip.payloads.length), [8, 8, 3]);
+  it('declares up to eight item ids per ticket', () => {
+    const trips = buildSalidaTrips(items);
+    assert.deepEqual(trips.map((trip) => trip.itemIds.length), [8, 8, 3]);
+    assert.deepEqual(trips[0]!.itemIds, [1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('arms the saida action on every trip', () => {
-    for (const trip of buildSalidaTrips(payloads)) {
-      assert.equal(trip.action, 'saida');
-    }
+    for (const trip of buildSalidaTrips(items)) assert.equal(trip.action, 'saida');
   });
 
   it('sends nothing when there is nothing to send', () => {
     assert.deepEqual(buildSalidaTrips([]), []);
   });
 
-  it('never shares payload objects with the caller', () => {
-    const [first] = buildSalidaTrips(payloads);
-    assert.notEqual(first?.payloads[0], payloads[0]);
-    assert.deepEqual(first?.payloads[0], payloads[0]);
+  it('deduplicates ids and drops invalid ones', () => {
+    assert.deepEqual(buildSalidaTrips([{ id: 1 }, { id: 1 }, { id: 0 }, { id: 2 }])[0]!.itemIds, [1, 2]);
+  });
+
+  it('resolves a legacy payload trip by product code, or refuses it', () => {
+    const movementItems = [
+      { id: 5, product_code: '1357', product_name: 'A', block: 'embalagens' as const, quantity: 1, position: 0 },
+      { id: 6, product_code: '1673', product_name: 'B', block: 'materia-prima' as const, quantity: 1, position: 1 },
+    ];
+    assert.deepEqual(
+      resolveSalidaTripItemIds({ action: 'saida', itemIds: [], legacyProductCodes: ['001357', '1673'] }, movementItems),
+      [5, 6],
+    );
+    assert.equal(
+      resolveSalidaTripItemIds({ action: 'saida', itemIds: [], legacyProductCodes: ['9999'] }, movementItems),
+      null,
+    );
+    assert.equal(resolveSalidaTripItemIds({ action: 'saida', itemIds: [99] }, movementItems), null);
+    assert.equal(salidaTripCount({ action: 'saida', itemIds: [], legacyProductCodes: ['1357'] }), 1);
   });
 });
 
@@ -450,12 +462,7 @@ describe('the fixed date line', () => {
 describe('the trips that must survive leaving the page', () => {
   it('stores the remaining trips and hands them out one at a time', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(
-      buildSalidaPayloads(
-        SALIDA_FALLBACK_PRODUCTS.slice(0, 10).map((product) => ({ code: product.code, quantity: 1 })),
-        { date: '2026-11-13', username: 'wilkin', products: CATALOG },
-      ),
-    );
+    const trips = buildSalidaTrips(Array.from({ length: 10 }, (_, index) => ({ id: index + 1 })));
     writeSalidaOutbox(
       { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00.000Z' },
       storage,
@@ -465,11 +472,11 @@ describe('the trips that must survive leaving the page', () => {
     assert.equal(stored?.trips.length, 2);
 
     const first = takeSalidaTrip(stored);
-    assert.equal(first.trip?.payloads.length, 8);
+    assert.equal(first.trip?.itemIds.length, 8);
     assert.equal(first.rest?.trips.length, 1);
 
     const second = takeSalidaTrip(first.rest);
-    assert.equal(second.trip?.payloads.length, 2);
+    assert.equal(second.trip?.itemIds.length, 2);
     assert.equal(second.rest, null);
 
     clearSalidaOutbox(storage);
@@ -478,10 +485,7 @@ describe('the trips that must survive leaving the page', () => {
 
   it('keeps a legacy movement when adding another and clears only the specified movement', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(buildSalidaPayloads(
-      [{ code: SALIDA_FALLBACK_PRODUCTS[0]!.code, quantity: 1 }],
-      { date: '2026-11-13', username: 'operator', products: CATALOG },
-    ));
+    const trips = buildSalidaTrips([{ id: 1 }]);
     const first = { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00Z' };
     const second = { ...first, movementId: 13 };
     storage.setItem('trindade.salida.outbox.v1', JSON.stringify(first));
@@ -497,10 +501,7 @@ describe('the trips that must survive leaving the page', () => {
 
   it('keeps an explicit ready or review state across a reload', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(buildSalidaPayloads(
-      [{ code: SALIDA_FALLBACK_PRODUCTS[0]!.code, quantity: 1 }],
-      { date: '2026-11-13', username: 'operator', products: CATALOG },
-    ));
+    const trips = buildSalidaTrips([{ id: 1 }]);
     for (const retryState of ['ready', 'review'] as const) {
       const queue = { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00Z', retryState };
       writeSalidaOutbox(queue, storage);
@@ -552,7 +553,7 @@ describe('batch verdict and erp mapping (T1)', () => {
       {
         movementId: 99,
         date: '2026-11-16',
-        trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357' }, { PRO_COD: '1356' }] }],
+        trips: [{ action: 'saida', itemIds: [], legacyProductCodes: ['1357', '1356'] }],
         startedAt: '2026-11-16T15:13:55.000Z',
         currentTripPayloads: 2,
       },
@@ -824,7 +825,7 @@ describe('the audit pair of one trip (S13)', () => {
 
   it('names the same attempt on the requested and the result line', () => {
     const requested = body(
-      salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT, destinationUrl: SALIDA_AUDIT_DESTINATION }),
+      salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT, destinationUrl: SALIDA_AUDIT_DESTINATION }),
     );
     const result = body(
       salidaSyncResultEvent({ attempt: ATTEMPT, outcome: 'ok', message: 'Saidas enviadas', trip: { index: 1, total: 1 } }),
@@ -848,12 +849,11 @@ describe('the audit pair of one trip (S13)', () => {
     assert.equal(result.durationMs, 2400);
   });
 
-  it('carries the trip payloads, in order', () => {
-    const requested = body(salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT }));
-    assert.deepEqual(requested.payload, payloads);
-
-    const single = body(salidaSyncRequestedEvent({ payloads: [payloads[0]!], trip: { index: 1, total: 1 }, attempt: ATTEMPT }));
-    assert.deepEqual(single.payload, payloads[0]);
+  it('carries the declared intention, never ERP payloads', () => {
+    const requested = body(
+      salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT }),
+    );
+    assert.deepEqual(requested.payload, { action: 'saida', movementId: 12, itemIds: [1, 2] });
   });
 
   it('reports the ERP answer and the HTTP outcome of the result', () => {
@@ -873,7 +873,8 @@ describe('the audit pair of one trip (S13)', () => {
   it('names a refused ticket before anything left the page', () => {
     const refused = body(
       salidaSyncRequestedEvent({
-        payloads,
+        movementId: 12,
+        itemIds: [1, 2],
         trip: { index: 1, total: 3 },
         error: SALIDA_TICKET_REFUSED,
         note: 'batch 2 not sent',
@@ -925,7 +926,7 @@ describe('the audit pair of one trip (S13)', () => {
 
   it('never writes a credential or an Authorization value', () => {
     const bodies = [
-      body(salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT })),
+      body(salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT })),
       body(salidaSyncResultEvent({ attempt: ATTEMPT, outcome: 'ok', message: 'OK' })),
       body(salidaReadRequestedEvent({ date: '2026-11-13', payload: { date: '2026-11-13' }, attempt: ATTEMPT })),
       body(salidaReadResultEvent({ date: '2026-11-13', attempt: ATTEMPT, seats: 2, stored: 2 })),
@@ -1062,7 +1063,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
         : jsonResponse(200, { ok: true }),
     );
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'sent', message: 'Saida enviada' }, ATTEMPT);
+      const recorded = await recordSalidaErpResult(12, { status: 'sent', message: 'Saida enviada', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.equal(recorded.movement, null);
       assert.equal(recorded.refusal, 'outside_today');
@@ -1084,7 +1085,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
       url === '/api/salida/12/erp-result' ? new TypeError('Failed to fetch') : jsonResponse(200, { ok: true }),
     );
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'failed' });
+      const recorded = await recordSalidaErpResult(12, { status: 'failed', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.equal(recorded.movement, null);
       assert.equal(recorded.refusal, 'record_failed');
@@ -1102,7 +1103,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
     const stored = movement({ id: 12 });
     const stub = stubFetch(() => jsonResponse(200, { movement: stored }));
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'sent' });
+      const recorded = await recordSalidaErpResult(12, { status: 'sent', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.deepEqual(recorded, { movement: stored, refusal: null });
       assert.equal(stub.calls.length, 1, 'an accepted verdict is one request and no audit line of its own');

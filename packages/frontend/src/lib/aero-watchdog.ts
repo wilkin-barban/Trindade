@@ -20,6 +20,8 @@ export const AERO_BRIDGE_MARK_TTL_MS = 150_000;
 export interface AeroBridgeMark {
   /** The bridge action that left the page: `entrada`, `entrada_lote`, `movimentos`, `test`… */
   action: string;
+  /** Server attemptId of the trip, when the ticket already minted one. */
+  attemptId?: string;
   /** The plant day the launch belonged to, `YYYY-MM-DD`. */
   date: string;
   /** Epoch milliseconds of the moment the page navigated away. */
@@ -49,12 +51,15 @@ function forget(storage: StorageLike | null): void {
  * Scriptable that never came back -- never the launch itself.
  */
 export function markAeroBridgePending(
-  mark: { action: string; date: string; at?: number },
+  mark: { action: string; date: string; at?: number; attemptId?: string },
   storage: StorageLike | null = safeStorage(),
 ): void {
   if (!storage) return;
   const written: AeroBridgeMark = {
     action: mark.action,
+    ...(mark.attemptId && /^[A-Za-z0-9_-]{1,128}$/.test(mark.attemptId)
+      ? { attemptId: mark.attemptId }
+      : {}),
     date: mark.date,
     at: typeof mark.at === 'number' && Number.isFinite(mark.at) ? mark.at : Date.now(),
   };
@@ -121,7 +126,14 @@ export function readAeroBridgePending(
     ) {
       throw new Error('shape');
     }
-    mark = { action: record.action, date: record.date, at: record.at };
+    mark = {
+      action: record.action,
+      ...(typeof record.attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(record.attemptId)
+        ? { attemptId: record.attemptId }
+        : {}),
+      date: record.date,
+      at: record.at,
+    };
   } catch {
     // Media marca no es una marca: se olvida aquí para no arrastrarla hasta el próximo aviso.
     forget(storage);

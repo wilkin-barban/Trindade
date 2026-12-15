@@ -36,7 +36,7 @@ describe('aero bridge wiring: the panel asks for three things and dispatches the
     // cifrada en el servidor y esta página no la tiene, así que el sondeo del navegador dejó de existir.
     assert.ok(panel.includes('requestAeroBridgeTicket('));
     assert.ok(panel.includes("action: 'test'"));
-    assert.ok(panel.includes('payloads: [{}]'));
+    assert.equal(panel.includes('payloads'), false, 'test intention carries no payloads');
     // The test comes back to the tab that asked, not to the launch page: the panel lives in Admin now, so
     // a callback aimed at /massas-launch lands on a page that cannot draw the verdict.
     assert.ok(panel.includes("aeroBridgeCallbackFor('test', `${window.location.pathname}?tab=integration`)"));
@@ -65,11 +65,11 @@ describe('aero bridge wiring: the panel asks for three things and dispatches the
       /const answeredDate = aeroAttemptDate\(attempt, date\);/,
       'the movements answer must be filed under the day the read was armed for',
     );
-    assert.match(
-      history,
-      /buildAeroMovementsSnapshot\(answeredDate, (?:read\.movements|sameDayMovements)\)/,
-      'the snapshot must carry the day the bridge asked for',
+    assert.ok(
+      history.includes('confirmAeroMovementsFromTicket(attempt.attemptId)'),
+      'mirror ingestion is by ticket provenance, never a transformed snapshot',
     );
+    assert.equal(history.includes('buildAeroMovementsSnapshot'), false);
     assert.match(
       history,
       /loadAeroPendingAttempt\('movimentos'\)/,
@@ -184,15 +184,15 @@ describe('aero bridge wiring: a reconciled launch is settled', () => {
 });
 
 describe('aero bridge wiring: the launch hands the bridge a full envelope', () => {
-  it('signs the entry with the username in uppercase and no stored code', () => {
-    assert.equal(launch.includes('userCode:'), true);
-    assert.equal(launch.includes('aeroSettings.userCode'), false);
-    assert.ok(launch.includes('aeroSettings.username?.trim() || user?.username?.trim() || null'));
+  it('declares launch ids; the server signs ENT_USU from the launch owner', () => {
+    assert.equal(launch.includes('buildEntradaItemPayload'), false);
+    assert.ok(launch.includes('launchGroups: trip.launchGroups'));
   });
 
   it('asks for an `entrada` ticket with its own callback instead of building the request', () => {
     assert.ok(launch.includes('requestAeroBridgeTicket({'));
-    assert.ok(launch.includes('payloads: trip.payloads'));
+    assert.ok(launch.includes('launchGroups: trip.launchGroups'));
+    assert.equal(launch.includes('payloads'), false);
     assert.ok(launch.includes('callbackPath: trip.callbackPath'));
     assert.ok(launch.includes("action: trip.action"));
     // The bridge returns to /massas-history per Requirement 6 / Task T7 / Spec S2.
@@ -220,10 +220,10 @@ describe('aero bridge wiring: a launch of many products leaves once', () => {
   it('splits the queue into one ticket and keeps what does not fit waiting', () => {
     assert.ok(launch.includes('takeAeroBatch(queue, AERO_BATCH_MAX)'));
     assert.ok(launch.includes('buildAeroLaunchTrips({'));
-    assert.ok(launch.includes('writeAeroQueue({ ...taken.rest, inFlight: taken.batch })'));
+    assert.ok(launch.includes('writeAeroQueue({ ...taken.rest, inFlight: taken.batch, attemptId: ticket.attemptId })'));
     // El ticket se pide antes de escribir la cola: si el servidor lo niega, nada salió y nada quedó en vuelo.
     const ticketIndex = launch.indexOf('requestAeroBridgeTicket({');
-    const queueIndex = launch.indexOf('writeAeroQueue({ ...taken.rest, inFlight: taken.batch })');
+    const queueIndex = launch.indexOf('writeAeroQueue({ ...taken.rest, inFlight: taken.batch, attemptId: ticket.attemptId })');
     assert.ok(ticketIndex > 0 && queueIndex > ticketIndex, 'the queue is written only after the ticket arrives');
   });
 
@@ -245,7 +245,7 @@ describe('aero bridge wiring: a launch of many products leaves once', () => {
 
   it('logs one line per trip instead of one per product', () => {
     assert.ok(history.includes('`batch ok=${batch.ok} failed=${batch.failed} · via=bridge`'));
-    assert.ok(history.includes('`batch ${payloads.length}'));
+    assert.ok(history.includes('`batch ${trip.launchGroups.length}'));
   });
 
   it('closes the single-product trip instead of draining an empty queue', () => {
@@ -272,7 +272,8 @@ describe('aero bridge wiring: a launch of many products leaves once', () => {
 
 describe('aero bridge wiring: the ERP mirror', () => {
   it('asks for a `movimentos` ticket, with its own callback', () => {
-    assert.ok(history.includes('aeroMovementsPayload({ date, userName: null })'));
+    assert.ok(history.includes("sides: ['E']"));
+    assert.equal(history.includes('aeroMovementsPayload'), false);
     assert.ok(history.includes("action: 'movimentos'"));
     assert.ok(history.includes("aeroBridgeCallbackFor('movimentos'"));
     assert.ok(history.includes("parsed.action === 'movimentos'"));
@@ -284,9 +285,9 @@ describe('aero bridge wiring: the ERP mirror', () => {
   });
 
   it('keeps the day in Trindade, so the plant reads it without running the shortcut', () => {
-    assert.ok(history.includes("'/integration/aero/movements'"));
     assert.ok(history.includes('/integration/aero/movements?date='));
-    assert.ok(history.includes('buildAeroMovementsSnapshot('));
+    assert.ok(history.includes('confirmAeroMovementsFromTicket('));
+    assert.equal(history.includes('buildAeroMovementsSnapshot('), false);
     assert.ok(history.includes('readAeroMovementsSnapshot('));
   });
 
@@ -301,7 +302,7 @@ describe('aero bridge wiring: the ERP mirror', () => {
 
   it('quotes the local launch ids to the ERP so a doubtful seat can be traced back', () => {
     // El atajo manda el cuerpo tal cual: la huella viaja sin tocar la receta certificada.
-    assert.ok(launch.includes('launchIds: item.launchIds'));
+    assert.ok(launch.includes('launchGroups: trip.launchGroups'));
     assert.ok(launch.includes(".filter((launch) => launch.product_code === i.product_code)"));
     assert.ok(launch.includes('trindadeObservation(') === false);
   });

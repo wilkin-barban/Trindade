@@ -22,7 +22,6 @@ import {
   buildAeroBridgeTriggerUrl,
   buildAeroEntryPayload,
   buildEntradaItemPayload,
-  buildAeroMovementsSnapshot,
   buildMovimentoItemPayload,
   readAeroMovements,
   reconcileAeroMovements,
@@ -857,9 +856,10 @@ describe('aero-integration: the ticket Scriptable receives', () => {
       aeroBridgeCallbackPath({ action: 'entrada', basePath: '/' }),
       '/massas-launch?aero_action=entrada&aero_data=',
     );
+    // Fase 2 whitelist is root routes: a deploy base is never prepended.
     assert.equal(
       aeroBridgeCallbackPath({ action: 'movimentos', basePath: '/app' }),
-      '/app/massas-launch?aero_action=movimentos&aero_data=',
+      '/massas-launch?aero_action=movimentos&aero_data=',
     );
   });
 });
@@ -874,10 +874,18 @@ describe('aero-integration: the return path of a bridge callback', () => {
     );
   });
 
-  it('keeps the base path in front of the return route', () => {
+  it('only honours whitelist routes and whitelist query keys', () => {
     assert.equal(
       aeroBridgeCallbackPath({ action: 'movimentos', path: '/reports/new', basePath: '/app' }),
-      '/app/reports/new?aero_action=movimentos&aero_data=',
+      '/massas-launch?aero_action=movimentos&aero_data=',
+    );
+    assert.equal(
+      aeroBridgeCallbackPath({ action: 'saida', path: '/salida-history?date=2026-12-15&saida_attempt=abc&next=evil' }),
+      '/salida-history?date=2026-12-15&saida_attempt=abc&aero_action=saida&aero_data=',
+    );
+    assert.equal(
+      aeroBridgeCallbackPath({ action: 'test', path: '/admin?tab=other' }),
+      '/massas-launch?aero_action=test&aero_data=',
     );
   });
 
@@ -895,8 +903,6 @@ describe('aero-integration: the return path of a bridge callback', () => {
     for (const path of [
       'https://evil.example/reports/67',
       '//evil.example/reports/67',
-      '/reports/67?next=https://evil.example',
-      '/reports/67?next=//evil.example',
       '/reports/67?tab=integration#x',
       '/reports/67#fragment',
       'reports/67',
@@ -907,6 +913,11 @@ describe('aero-integration: the return path of a bridge callback', () => {
         `${path} must not become the return path`,
       );
     }
+    // Unknown query keys are stripped; the whitelist route itself is safe to keep.
+    assert.equal(
+      aeroBridgeCallbackPath({ action: 'movimentos', path: '/reports/67?next=https://evil.example', basePath: '/' }),
+      '/reports/67?aero_action=movimentos&aero_data=',
+    );
   });
 });
 
@@ -983,12 +994,14 @@ describe('aero-integration: bridge callbacks', () => {
       raw: '',
     });
 
-    const saidaParsed = parseAeroCallback('?aero_action=saida&aero_result=stored');
+    const saidaParsed = parseAeroCallback('?aero_attempt=attempt-1&aero_action=saida&aero_data=&aero_result=stored&aero_bridge=2.3.0');
     assert.deepEqual(saidaParsed, {
       kind: 'bridge',
       action: 'saida',
       resultRef: 'stored',
       raw: '',
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
   });
 
@@ -1050,17 +1063,19 @@ describe('aero-integration: resolveAeroCallback', () => {
   it('fetches last-result when resultRef is stored and fills data', async () => {
     const mockClient = {
       get: async <T>(path: string): Promise<T> => {
-        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada');
+        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada&attemptId=attempt-1');
         return { data: { success: true, message: 'Gravado via servidor' } } as T;
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=entrada&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=entrada&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'bridge',
       action: 'entrada',
       data: { success: true, message: 'Gravado via servidor' },
       raw: JSON.stringify({ success: true, message: 'Gravado via servidor' }),
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
   });
 
@@ -1068,17 +1083,19 @@ describe('aero-integration: resolveAeroCallback', () => {
     const jsonStr = '{"success":true,"message":"Gravado string"}';
     const mockClient = {
       get: async <T>(path: string): Promise<T> => {
-        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=saida');
+        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=saida&attemptId=attempt-1');
         return { data: jsonStr } as T;
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=saida&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=saida&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'bridge',
       action: 'saida',
       data: { success: true, message: 'Gravado string' },
       raw: jsonStr,
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
   });
 
@@ -1086,16 +1103,18 @@ describe('aero-integration: resolveAeroCallback', () => {
     const testData = { success: true, data: { CODIGO: 12, NOME: 'WILKIN' } };
     const mockClient = {
       get: async <T>(path: string): Promise<T> => {
-        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=test');
+        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=test&attemptId=attempt-1');
         return { data: testData } as T;
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=test&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=test&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'test',
       verdict: 'ok',
       raw: JSON.stringify(testData),
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
   });
 
@@ -1106,19 +1125,23 @@ describe('aero-integration: resolveAeroCallback', () => {
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=saida&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=saida&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'error',
       action: 'saida',
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
       code: 'result_read_failed',
       message: '404 Not Found',
       uncertain: true,
     });
 
-    const testResult = await resolveAeroCallback('?aero_action=test&aero_result=stored', mockClient);
+    const testResult = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=test&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(testResult, {
       kind: 'error',
       action: 'test',
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
       code: 'result_read_failed',
       message: '404 Not Found',
       uncertain: false,
@@ -1132,17 +1155,19 @@ describe('aero-integration: resolveAeroCallback', () => {
     ];
     const mockClient = {
       get: async <T>(path: string): Promise<T> => {
-        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada_lote');
+        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada_lote&attemptId=attempt-1');
         return { data: batchAnswers } as T;
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=entrada_lote&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=entrada_lote&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'bridge',
       action: 'entrada_lote',
       data: batchAnswers,
       raw: JSON.stringify(batchAnswers),
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
     assert.ok(Array.isArray(result?.kind === 'bridge' ? result.data : null));
   });
@@ -1151,19 +1176,41 @@ describe('aero-integration: resolveAeroCallback', () => {
     const plainError = 'Could not connect to the server';
     const mockClient = {
       get: async <T>(path: string): Promise<T> => {
-        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada_lote');
+        assert.equal(path, '/integration/aero/bridge-tickets/last-result?action=entrada_lote&attemptId=attempt-1');
         return { data: plainError } as T;
       },
     };
 
-    const result = await resolveAeroCallback('?aero_action=entrada_lote&aero_result=stored', mockClient);
+    const result = await resolveAeroCallback('?aero_attempt=attempt-1&aero_action=entrada_lote&aero_data=&aero_result=stored&aero_bridge=2.3.0', mockClient);
     assert.deepEqual(result, {
       kind: 'bridge',
       action: 'entrada_lote',
       data: plainError,
       raw: plainError,
+      attemptId: 'attempt-1',
+      bridgeVersion: '2.3.0',
     });
     assert.equal(typeof (result?.kind === 'bridge' ? result.data : null), 'string');
+  });
+
+  it('refuses another trip answer without fetching it', async () => {
+    let fetched = false;
+    const result = await resolveAeroCallback(
+      '?aero_attempt=other&aero_action=entrada&aero_data=&aero_result=stored&aero_bridge=2.3.0',
+      { get: async <T,>(): Promise<T> => { fetched = true; return {} as T; } },
+      { expectedAttemptId: 'attempt-1' },
+    );
+    assert.equal(fetched, false);
+    assert.equal(result?.kind === 'error' ? result.code : null, 'bridge_attempt_mismatch');
+  });
+
+  it('does not fetch a stored result without an attempt', async () => {
+    let fetched = false;
+    const result = await resolveAeroCallback('?aero_action=entrada&aero_result=stored', {
+      get: async <T,>(): Promise<T> => { fetched = true; return {} as T; },
+    });
+    assert.equal(fetched, false);
+    assert.equal(result?.kind === 'error' ? result.code : null, 'result_not_found');
   });
 
   it('returns null when query has no callback', async () => {
@@ -1406,35 +1453,6 @@ describe('aero-integration: ERP movements mirror', () => {
     if (result.status !== 'ok') return;
     assert.equal(result.skipped, 2);
     assert.deepEqual(result.movements.map((movement) => movement.entLan), [10542]);
-  });
-
-  it('turns the seats into the snapshot the backend stores', () => {
-    const result = readAeroMovements(answer);
-    if (result.status !== 'ok') return assert.fail('expected the seats to be read');
-
-    assert.deepEqual(buildAeroMovementsSnapshot('2026-10-28', result.movements), {
-      date: '2026-10-28',
-      movements: [
-        {
-          ent_lan: 10542,
-          product_code: '001192',
-          product_desc: 'MASSA TRADICIONAL 500G',
-          quantity: 90,
-          entry_date: '2026-10-28',
-          operator_name: 'WILKIN',
-          movement_type: 'E',
-        },
-        {
-          ent_lan: 10543,
-          product_code: '005000',
-          product_desc: 'MASSA ROLO 1KG',
-          quantity: 45,
-          entry_date: '2026-10-28',
-          operator_name: 'MARCOS',
-          movement_type: 'E',
-        },
-      ],
-    });
   });
 
   it('marks a seat reconciled only when Trindade also has that launch', () => {

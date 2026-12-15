@@ -27,8 +27,10 @@ function movementsAnswer(success: boolean, day: string) {
 function movementsCallbackUrl(success: boolean, day: string) {
   const params = new URLSearchParams({
     date: day,
+    aero_attempt: 'e2e-movimentos-attempt',
     aero_action: 'movimentos',
     aero_data: movementsAnswer(success, day),
+    aero_bridge: '2.3.0',
   });
   return `/massas-history?${params}`;
 }
@@ -50,6 +52,25 @@ test.describe('result dialogs on a phone screen', () => {
     const identities = await getE2EIdentities(page);
     const { token } = await loginViaApi(page, identities.worker);
     const day = await serverDay(page, token);
+
+    // Fase 2: el callback nombra el attempt guardado y el espejo se confirma desde el ticket;
+    // el servidor (interceptado aquí) devuelve los conteos que la ventana muestra.
+    await page.addInitScript((date) => {
+      localStorage.setItem(
+        'trindade.aero.pending-attempt.v1',
+        JSON.stringify({ action: 'movimentos', attemptId: 'e2e-movimentos-attempt', startedAt: Date.now(), date }),
+      );
+    }, day);
+    await page.route('**/api/integration/aero/movements/from-ticket', async (route) => {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          saved: 11, skipped: 0, massas: 11, insumos: 0, snapshotId: 1,
+          sourceKind: 'bridge_ticket', attemptId: 'e2e-movimentos-attempt', date: day, sides: ['E'],
+        }),
+      });
+    });
 
     await page.goto(movementsCallbackUrl(true, day));
 
@@ -101,7 +122,7 @@ test.describe('result dialogs on a phone screen', () => {
     // The panel is the page in its own tab, so the fields are already there: no accordion to open first.
     const urlField = page.locator('[data-testid="aero-ws-url"]');
     await expect(urlField).toBeVisible();
-    await urlField.fill('http://127.0.0.1:9/usuarios/');
+    await urlField.fill('http://192.168.25.250:1453/api');
     await page.locator('[data-testid="aero-ws-user"]').fill('wilkin');
     await page.locator('[data-testid="aero-ws-pass"]').fill('segredo');
     await page.locator('[data-testid="aero-save"]').click();

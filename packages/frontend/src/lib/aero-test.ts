@@ -28,12 +28,16 @@ export interface AeroTestOutcome {
   verdict: AeroTestVerdict;
   raw: string;
   destinationUrl: string;
+  attemptId?: string;
+  bridgeVersion?: string;
 }
 
 export interface AeroPendingTest {
   destinationUrl: string;
   startedAt: string;
   reason: AeroTestBlockReason;
+  /** Server attemptId of the test trip, saved before leaving for Scriptable. */
+  attemptId?: string;
 }
 
 /**
@@ -105,11 +109,18 @@ export function loadAeroPendingTest(
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
-    const { destinationUrl, startedAt, reason } = parsed as Record<string, unknown>;
+    const { destinationUrl, startedAt, reason, attemptId } = parsed as Record<string, unknown>;
     if (typeof destinationUrl !== 'string' || !destinationUrl) return null;
     if (typeof startedAt !== 'string' || !startedAt) return null;
     if (reason !== 'mixed_content' && reason !== 'insecure_target') return null;
-    return { destinationUrl, startedAt, reason };
+    return {
+      destinationUrl,
+      startedAt,
+      reason,
+      ...(typeof attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(attemptId)
+        ? { attemptId }
+        : {}),
+    };
   } catch {
     return null;
   }
@@ -204,6 +215,8 @@ export function loadAeroTestOutcome(): AeroTestOutcome | null {
       verdict: parsed.verdict,
       raw: String(parsed.raw ?? ''),
       destinationUrl: String(parsed.destinationUrl ?? ''),
+      ...(typeof parsed.attemptId === 'string' ? { attemptId: parsed.attemptId } : {}),
+      ...(typeof parsed.bridgeVersion === 'string' ? { bridgeVersion: parsed.bridgeVersion } : {}),
     };
   } catch {
     return null;

@@ -185,7 +185,10 @@ export function salidaTotalUnits(items: readonly { quantity: number }[]): number
 export const SALIDA_OBSERVATION = 'Saida de insumos via Trindade';
 
 /**
- * One ERP payload per product, exactly S7.
+ * One ERP payload per product, exactly S7 -- documentation/fixture shape only.
+ *
+ * Fase 2: pages never send this as authority. They declare movement item ids and the server
+ * builds the certified body from the stored movement.
  *
  * A code the catalogue does not carry is dropped instead of sent: the ERP resolves `PRO_COD` against its own
  * table, and a guessed description would create an entry nobody can find. A repeated code keeps its first
@@ -222,24 +225,80 @@ export function buildSalidaPayloads(
 
 // ---- Ticket chunking (S9) ----
 
-/** One trip to the Atajos app: the action the server arms and the payloads it carries. */
+/** One trip to Scriptable: the action the server arms and the movement items it carries. */
 export interface SalidaTrip {
   action: 'saida';
-  payloads: Record<string, unknown>[];
+  /** Movement item ids, 1-8. Empty only on an unmigrated legacy trip (see legacyProductCodes). */
+  itemIds: number[];
+  /**
+   * Product codes recovered from a pre-Fase-2 outbox trip. They are not authority: before
+   * sending they must resolve to item ids of this exact movement, or the trip is refused.
+   */
+  legacyProductCodes?: string[];
 }
 
-/** Groups of eight, in order: the ceiling a Shortcut deep link has been certified with. */
+/** Groups of eight, in order: the ceiling a trip has been certified with. */
 export const SALIDA_TRIP_MAX = AERO_BATCH_MAX;
 
-export function buildSalidaTrips(payloads: readonly AeroSaidaPayload[]): SalidaTrip[] {
+export function buildSalidaTrips(
+  items: readonly { id: number }[],
+): SalidaTrip[] {
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const item of items) {
+    if (Number.isInteger(item.id) && item.id > 0 && !seen.has(item.id)) {
+      seen.add(item.id);
+      ids.push(item.id);
+    }
+  }
   const trips: SalidaTrip[] = [];
-  for (let start = 0; start < payloads.length; start += SALIDA_TRIP_MAX) {
-    trips.push({
-      action: 'saida',
-      payloads: payloads.slice(start, start + SALIDA_TRIP_MAX).map((payload) => ({ ...payload })),
-    });
+  for (let start = 0; start < ids.length; start += SALIDA_TRIP_MAX) {
+    trips.push({ action: 'saida', itemIds: ids.slice(start, start + SALIDA_TRIP_MAX) });
   }
   return trips;
+}
+
+function normalizeSalidaCode(code: string): string {
+  return code.trim().replace(/^0+/, '') || '0';
+}
+
+/**
+ * Item ids a trip may declare for this movement, or null when it cannot be trusted.
+ *
+ * A current trip must name only items of the movement. A legacy trip names product codes
+ * recovered from stored payloads; each code must match exactly one movement item and the
+ * counts must line up, otherwise nothing is sent and the movement stays pending for a fresh
+ * resend built from its own items.
+ */
+export function resolveSalidaTripItemIds(
+  trip: SalidaTrip,
+  movementItems: readonly SalidaMovementItem[],
+): number[] | null {
+  const byId = new Set(movementItems.map((item) => item.id));
+  if (trip.itemIds.length > 0) {
+    if (trip.itemIds.length > SALIDA_TRIP_MAX) return null;
+    if (new Set(trip.itemIds).size !== trip.itemIds.length) return null;
+    return trip.itemIds.every((id) => byId.has(id)) ? [...trip.itemIds] : null;
+  }
+  const codes = trip.legacyProductCodes ?? [];
+  if (codes.length === 0 || codes.length > SALIDA_TRIP_MAX) return null;
+  const byCode = new Map<string, number[]>();
+  for (const item of movementItems) {
+    const key = normalizeSalidaCode(item.product_code);
+    byCode.set(key, [...(byCode.get(key) ?? []), item.id]);
+  }
+  const ids: number[] = [];
+  for (const code of codes) {
+    const matches = byCode.get(normalizeSalidaCode(code)) ?? [];
+    if (matches.length !== 1) return null;
+    ids.push(matches[0]!);
+  }
+  return new Set(ids).size === ids.length ? ids : null;
+}
+
+/** How many ERP bodies one trip declares, for labels/counts only. */
+export function salidaTripCount(trip: SalidaTrip): number {
+  return trip.itemIds.length || (trip.legacyProductCodes?.length ?? 0);
 }
 
 // ---- Movement shape the backend serves ----
@@ -444,6 +503,8 @@ export function salidaBatchToErpStatus(
 export interface SalidaErpResultBody {
   status: SalidaErpTransmissionStatus;
   message?: string | null;
+  /** Attempt del claim/ticket que probó el viaje; el servidor lo exige y lo verifica. */
+  attemptId: string;
 }
 
 /** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
@@ -486,7 +547,9 @@ export function salidaErpResultRefusal(error: unknown): SalidaErpResultRefusal {
 }
 
 /**
- * Posts the ERP verdict to `POST /api/salida/:id/erp-result` (best effort).
+ * Posts the ERP verdict to `POST /api/salida/:id/erp-result` (best effort), con el
+ * `attemptId` del ticket/claim en el cuerpo: el servidor solo registra el veredicto del
+ * viaje que él mismo reclamó, así que registrar va antes de liberar el claim.
  *
  * Devuelve el rechazo en vez de tragárselo: la negativa por fecha es un hecho que el operario tiene que leer,
  * porque el veredicto no quedó guardado y reenviarlo no lo va a guardar. La auditoría se escribe igual, y es la
@@ -1102,23 +1165,25 @@ function attemptFields(attempt?: SalidaAttemptRef | null): Pick<AeroAuditEvent, 
  * code and no attempt, because nothing left the page and nothing is owed.
  */
 export function salidaSyncRequestedEvent(args: {
-  payloads: readonly unknown[];
+  movementId?: number;
+  itemIds?: readonly number[];
   trip: SalidaTripRef;
   attempt?: SalidaAttemptRef | null;
   destinationUrl?: string;
   error?: string | null;
   note?: string | null;
 }): AeroAuditEvent {
-  const payloads = [...args.payloads];
+  const itemIds = [...(args.itemIds ?? [])];
   const note =
     args.note ??
-    `trip ${args.trip.index}/${args.trip.total} · batch ${payloads.length}${args.error ? ' not sent' : ''} · via=bridge`;
+    `trip ${args.trip.index}/${args.trip.total} · batch ${itemIds.length}${args.error ? ' not sent' : ''} · via=bridge`;
 
   return salidaAuditEvent({
     phase: 'requested',
     destinationUrl: args.destinationUrl ?? SALIDA_AUDIT_DESTINATION,
     client: 'web',
-    payload: payloads.length === 1 ? payloads[0] : payloads,
+    // Intention only: the server builds ERP bodies from these ids; no payload is authority.
+    payload: { action: 'saida', movementId: args.movementId ?? null, itemIds },
     note,
     error: args.error ?? null,
     ...attemptFields(args.attempt),
@@ -1174,7 +1239,7 @@ export function salidaReadRequestedEvent(args: {
       phase: 'requested',
       destinationUrl: args.destinationUrl ?? SALIDA_AUDIT_DESTINATION,
       client: 'web',
-      payload: args.payload ?? { date: args.date, entrySaida: 'S' },
+      payload: args.payload ?? { action: 'movimentos', date: args.date, sides: ['E', 'S'] },
       note: `date=${args.date} · entrySaida=S${args.error ? ' not sent' : ''} · via=bridge`,
       error: args.error ?? null,
       ...attemptFields(args.attempt),
@@ -1229,8 +1294,13 @@ export interface SalidaOutbox {
   date: string;
   trips: SalidaTrip[];
   startedAt: string;
+  /** Bodies declared by the trip in flight; name kept for stored-state compatibility. */
   currentTripPayloads?: number;
   retryState?: 'ready' | 'review';
+  /** Server attemptId of the last trip armed for this movement. */
+  attemptId?: string;
+  /** Item ids already claimed by completed disjoint trips; the next trip renews with attemptId. */
+  claimedItemIds?: number[];
 }
 
 function safeStorage(): StorageLike | null {
@@ -1241,10 +1311,70 @@ function safeStorage(): StorageLike | null {
   }
 }
 
-function isTrip(value: unknown): value is SalidaTrip {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+function validIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<number>();
+  for (const id of value) {
+    if (typeof id === 'number' && Number.isInteger(id) && id > 0) seen.add(id);
+  }
+  return [...seen];
+}
+
+/**
+ * One stored trip, rebuilt from known fields.
+ *
+ * Fase 2 migration: a legacy trip's stored ERP payloads are reduced to their product codes
+ * and then discarded -- never resent. The codes only identify which movement items the trip
+ * meant; resolveSalidaTripItemIds refuses the trip if they do not map exactly.
+ */
+function readTrip(value: unknown): SalidaTrip | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  return record.action === 'saida' && Array.isArray(record.payloads) && record.payloads.length > 0;
+  if (record.action !== 'saida') return null;
+  const itemIds = validIds(record.itemIds);
+  if (itemIds.length > 0) {
+    return itemIds.length <= SALIDA_TRIP_MAX ? { action: 'saida', itemIds } : null;
+  }
+  const legacyCodes = Array.isArray(record.legacyProductCodes)
+    ? record.legacyProductCodes.filter(
+        (code): code is string => typeof code === 'string' && /^\d{1,6}$/.test(code.trim()),
+      )
+    : [];
+  if (legacyCodes.length > 0 && legacyCodes.length <= SALIDA_TRIP_MAX) {
+    return { action: 'saida', itemIds: [], legacyProductCodes: legacyCodes.map((code) => code.trim()) };
+  }
+  if (Array.isArray(record.payloads) && record.payloads.length > 0 && record.payloads.length <= SALIDA_TRIP_MAX) {
+    const codes: string[] = [];
+    for (const payload of record.payloads) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+      const code = (payload as Record<string, unknown>).PRO_COD;
+      if (typeof code !== 'string' || !/^\d{1,6}$/.test(code.trim())) return null;
+      codes.push(code.trim());
+    }
+    return { action: 'saida', itemIds: [], legacyProductCodes: codes };
+  }
+  return null;
+}
+
+function normalizeSalidaOutbox(outbox: SalidaOutbox): SalidaOutbox | null {
+  const trips = outbox.trips.flatMap((trip) => {
+    const read = readTrip(trip);
+    return read ? [read] : [];
+  });
+  if (trips.length === 0) return null;
+  const claimedItemIds = validIds(outbox.claimedItemIds);
+  return {
+    movementId: outbox.movementId,
+    date: outbox.date,
+    trips,
+    startedAt: outbox.startedAt,
+    ...(outbox.currentTripPayloads !== undefined ? { currentTripPayloads: outbox.currentTripPayloads } : {}),
+    ...(outbox.retryState ? { retryState: outbox.retryState } : {}),
+    ...(outbox.attemptId && /^[A-Za-z0-9_-]{1,128}$/.test(outbox.attemptId)
+      ? { attemptId: outbox.attemptId }
+      : {}),
+    ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
+  };
 }
 
 /** Accept the legacy single movement as well as the collection used when movements coexist. */
@@ -1282,7 +1412,10 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   if (!Array.isArray(trips)) return null;
 
-  const kept = trips.filter(isTrip);
+  const kept = trips.flatMap((trip: unknown) => {
+    const read = readTrip(trip);
+    return read ? [read] : [];
+  });
   if (kept.length === 0) return null;
 
   const currentTripPayloads =
@@ -1292,6 +1425,7 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
       ? record.currentTripPayloads
       : undefined;
 
+  const claimedItemIds = validIds(record.claimedItemIds);
   return {
     movementId,
     date,
@@ -1299,6 +1433,10 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
     startedAt: typeof record.startedAt === 'string' ? record.startedAt : new Date().toISOString(),
     ...(currentTripPayloads !== undefined ? { currentTripPayloads } : {}),
     ...(record.retryState === 'ready' || record.retryState === 'review' ? { retryState: record.retryState } : {}),
+    ...(typeof record.attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(record.attemptId)
+      ? { attemptId: record.attemptId }
+      : {}),
+    ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
   };
 }
 
@@ -1308,10 +1446,12 @@ export function writeSalidaOutbox(
 ): void {
   if (!storage) return;
   try {
+    const normalized = normalizeSalidaOutbox(outbox);
+    if (!normalized) return;
     const entries = readSalidaOutboxes(storage);
-    const index = entries.findIndex((entry) => entry.movementId === outbox.movementId);
-    if (index < 0) entries.push(outbox);
-    else entries[index] = outbox;
+    const index = entries.findIndex((entry) => entry.movementId === normalized.movementId);
+    if (index < 0) entries.push(normalized);
+    else entries[index] = normalized;
     persistSalidaOutboxes(storage, entries);
   } catch {
     /* a phone in private mode cannot keep the queue; the movement is already in Trindade */

@@ -21,14 +21,13 @@ import {
   buildAeroBridgeTriggerUrl,
 } from '../../lib/aero-integration';
 import { markAeroBridgePending } from '../../lib/aero-watchdog';
-import { clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt } from '../../lib/aero-pending-attempt';
+import { clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt, saveAeroPendingAttempt } from '../../lib/aero-pending-attempt';
 import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
-import { requestAeroBridgeTicket } from '../../lib/aero-vault';
+import { AeroBridgeTicketValidationError, releaseAeroSalidaClaim, requestAeroBridgeTicket } from '../../lib/aero-vault';
 import {
   SALIDA_BLOCKS,
   SALIDA_FALLBACK_PRODUCTS,
   SALIDA_TICKET_REFUSED,
-  buildSalidaPayloads,
   buildSalidaTrips,
   clearSalidaOutbox,
   readSalidaOutbox,
@@ -39,7 +38,9 @@ import {
   salidaDateLine,
   salidaItemsFromQuantities,
   salidaProductsByBlock,
+  resolveSalidaTripItemIds,
   salidaSyncRequestedEvent,
+  salidaTripCount,
   salidaTotalUnits,
   submitSalida,
   takeSalidaTrip,
@@ -182,35 +183,53 @@ export function SalidaLaunchPage() {
     const queued = readSalidaOutbox(undefined, movement.id);
     if (!salidaOutboxIsOwed(queued, [movement])) return false;
     const { trip } = takeSalidaTrip(queued);
-    if (!trip) {
+    if (!trip) return false;
+
+    const tripRef = { index: 1, total: queued?.trips.length ?? 1 };
+    const itemIds = resolveSalidaTripItemIds(trip, movement.items);
+    if (!itemIds) {
+      // Legacy trip whose codes do not map to this movement: refuse safely, send nothing.
+      setNotice({
+        type: 'error',
+        message: aeroTicketErrorMessage(
+          new Error('AERO_BRIDGE_INVALID_PAYLOADS'),
+          t,
+          movement.items.map((item) => `${item.product_name} · ${item.quantity} un`).join('; '),
+        ),
+      });
       return false;
     }
 
-    // Which of the trips this one is, for the log: the head of what is still owed.
-    const tripRef = { index: 1, total: queued?.trips.length ?? 1 };
-
-    const attempt = newAeroAttempt();
+    // Local placeholder reserves the slot and rides callbackPath as saida_attempt; the
+    // server attemptId replaces it as the pending identity once the ticket validates.
+    const placeholder = newAeroAttempt();
     const tripDate = queued?.date ?? date;
-    if (!await reserveSalidaAttempt({ action: 'saida', ...attempt, date: tripDate })) return false;
-    let ticket: { ticket: string; ticketUrl: string };
+    if (!await reserveSalidaAttempt({ action: 'saida', ...placeholder, date: tripDate })) return false;
+    const claimed = queued?.claimedItemIds ?? [];
+    const disjointNext =
+      claimed.length > 0 && itemIds.every((id) => !claimed.includes(id)) && queued?.attemptId;
+    let ticket;
     try {
       ticket = await requestAeroBridgeTicket({
         action: 'saida',
-        payloads: trip.payloads,
-        movementIds: [movement.id],
-        callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?saida_attempt=${encodeURIComponent(attempt.attemptId)}`),
+        movementId: movement.id,
+        itemIds,
+        callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?saida_attempt=${encodeURIComponent(placeholder.attemptId)}`),
+        ...(disjointNext ? { previousAttemptId: queued!.attemptId } : {}),
       });
     } catch (err) {
-      if (loadAeroPendingAttempt('saida')?.attemptId === attempt.attemptId) clearAeroPendingAttempt(undefined, 'saida');
-      // Nothing left the page: the movement stays pending, the queue stays where it was, and the log says the
-      // vault refused to arm the trip instead of leaving a silence where a launch should be.
+      if (loadAeroPendingAttempt('saida')?.attemptId === placeholder.attemptId) clearAeroPendingAttempt(undefined, 'saida');
+      if (err instanceof AeroBridgeTicketValidationError && err.attemptId) {
+        void releaseAeroSalidaClaim(movement.id, err.attemptId);
+      }
       setOutbox(readSalidaOutbox());
       void postAeroAuditEvent(
         salidaSyncRequestedEvent({
-          payloads: trip.payloads,
+          movementId: movement.id,
+          itemIds,
           trip: tripRef,
           error: SALIDA_TICKET_REFUSED,
-          note: `trip ${tripRef.index}/${tripRef.total} · batch ${trip.payloads.length} not sent`,
+          note: `trip ${tripRef.index}/${tripRef.total} · batch ${itemIds.length} not sent`,
         }),
       );
       setNotice({
@@ -224,29 +243,36 @@ export function SalidaLaunchPage() {
       return false;
     }
 
-    if (loadAeroPendingAttempt('saida')?.attemptId !== attempt.attemptId) return false;
-    // Record how many payloads this trip carries so the batch verdict can verify the exact batch size on return.
-    // The outbox is NOT cleared before leaving; it clears only on complete.
+    if (loadAeroPendingAttempt('saida')?.attemptId !== placeholder.attemptId) return false;
+    const attempt = { attemptId: ticket.attemptId, startedAt: placeholder.startedAt };
+    saveAeroPendingAttempt({
+      action: 'saida',
+      ...attempt,
+      clientAttemptId: placeholder.attemptId,
+      date: tripDate,
+    });
     if (queued) {
       writeSalidaOutbox({
         ...queued,
-        currentTripPayloads: trip.payloads.length,
+        trips: [{ action: 'saida', itemIds }, ...queued.trips.slice(1)],
+        currentTripPayloads: itemIds.length,
+        attemptId: ticket.attemptId,
       });
     }
 
-    // The attempt is written down before leaving: the shortcut comes back to a fresh document, and the
-    // identifier that pairs this line with the answer has to survive the trip.
-    writeSalidaLastMovement({ ...movement, expectedPayloads: trip.payloads.length });
-    void postAeroAuditEvent(salidaSyncRequestedEvent({ payloads: trip.payloads, trip: tripRef, attempt }));
+    writeSalidaLastMovement({ ...movement, expectedPayloads: itemIds.length });
+    void postAeroAuditEvent(
+      salidaSyncRequestedEvent({ movementId: movement.id, itemIds, trip: tripRef, attempt }),
+    );
 
-    markAeroBridgePending({ action: 'saida', date: tripDate });
+    markAeroBridgePending({ action: 'saida', date: tripDate, attemptId: ticket.attemptId });
     window.location.href = buildAeroBridgeTriggerUrl({ ticket: ticket.ticket, ticketUrl: ticket.ticketUrl });
     return true;
   }, [date, t]);
 
   const sendToErp = useCallback(
-    async (movement: SalidaMovement, payloads: ReturnType<typeof buildSalidaPayloads>): Promise<boolean> => {
-      const trips = buildSalidaTrips(payloads);
+    async (movement: SalidaMovement): Promise<boolean> => {
+      const trips = buildSalidaTrips(movement.items);
       if (trips.length === 0) return false;
       writeSalidaOutbox({ movementId: movement.id, date, trips, startedAt: new Date().toISOString() });
       setOutbox(readSalidaOutbox());
@@ -291,18 +317,12 @@ export function SalidaLaunchPage() {
     setConfirmOpen(false);
     setSubmitting(true);
     setNotice(null);
-    const payloads = buildSalidaPayloads(items, {
-      date,
-      username: user?.username ?? '',
-      products: catalog ?? [],
-    });
-
     const outcome = await submitSalida(items, {
       create: async (list) => {
         const body = await api.post<{ movement: SalidaMovement }>('/salida', { items: list });
         return body.movement;
       },
-      sendToErp: (movement) => sendToErp(movement, payloads),
+      sendToErp: (movement) => sendToErp(movement),
     });
 
     setSubmitting(false);

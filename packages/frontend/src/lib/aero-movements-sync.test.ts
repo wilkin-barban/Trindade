@@ -46,9 +46,10 @@ function vaultClient(answer: AeroBridgeTicket | Error): {
 }
 
 const ticket: AeroBridgeTicket = {
-  ticket: 'token',
+  ticket: 'A'.repeat(43),
   ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
   expiresAt: '2026-10-30T12:02:00.000Z',
+  attemptId: 'attempt-1',
 };
 
 describe('triggering the ERP movements sync', () => {
@@ -66,28 +67,19 @@ describe('triggering the ERP movements sync', () => {
     assert.equal(fired, true);
     assert.equal(launched.length, 1);
 
-    // What the server was asked for: one action, one payload, and the path the phone must come back to.
+    // Fase 2 intention: date + sides, no ERP payload as authority.
     assert.equal(posts.length, 1);
     assert.deepEqual(posts[0]!.body, {
       action: 'movimentos',
-      payloads: [
-        {
-          _method: 'PATCH',
-          CODFOR: null,
-          NOMUSU: null,
-          CODPRO: null,
-          DTINI: '2026-10-30',
-          DTFIM: '2026-10-30',
-          ENTSAI: 'E',
-        },
-      ],
+      date: '2026-10-30',
+      sides: ['E'],
       callbackPath: '/reports?aero_action=movimentos&aero_data=',
     });
 
     // Lo que recibe el teléfono: el ticket y la URL del canje, en los dos parámetros del deep link.
     assert.ok(launched[0]!.startsWith('scriptable:///run/Aero32Bridge?'), launched[0]);
     const query = new URLSearchParams(launched[0]!.slice(launched[0]!.indexOf('?') + 1));
-    assert.equal(query.get('ticket'), 'token');
+    assert.equal(query.get('ticket'), 'A'.repeat(43));
     assert.equal(query.get('ticketUrl'), ticket.ticketUrl);
     assert.equal(launched[0]!.includes('Authorization'), false, 'no credential travels in the deep link');
     assert.equal(launched[0]!.includes('shortcuts://'), false);

@@ -1,4 +1,4 @@
-// Puente Aero32 · Trindade Massas · v2.2.0
+// Puente Aero32 · Trindade Massas · v2.3.0
 //
 // La web no puede hablar con el ERP desde HTTPS: el navegador bloquea el contenido mixto y la red de
 // la fábrica es HTTP dentro de la LAN. Por eso la página pide un ticket de un solo uso al backend y
@@ -6,20 +6,36 @@
 //
 //   scriptable:///run/Aero32Bridge?ticket=<ticket>&ticketUrl=<url-encoded>
 //
-// El ticket viaja en la URL del deep link, no en este archivo. Acá sólo se canjea: el servidor
-// responde el sobre { url, headers, body, bodies?, callback, steps? } y el script lo reenvía tal cual.
-// Si el sobre trae `steps`, ejecuta cada paso en orden en el mismo viaje (lanzamiento y lectura del día)
-// y devuelve un resultado compuesto { launch, read }. Si no trae `steps`, ejecuta el sobre simple legacy.
+// v2.3.0 fija los destinos: el ticket sólo se canjea en la URL exacta de Trindade, el sobre se
+// valida entero antes del primer POST (callback de lista blanca con aero_attempt, resultUrl exacto,
+// endpoint ERP de la planta según la acción, headers exactos, cuerpos certificados y steps espejo
+// + lectura del lado correcto) y cualquier desvío se rechaza sin llamar al ERP. Un puente viejo
+// sigue recibiendo el ticketUrl y un sobre compatible, pero no fija destinos: hay que recopiarlo.
 //
-// Desde v2.1.0 el Relatório pide los dos lados del día en un solo ticket: `bodies` trae el pedido de
-// entradas y el de salidas por separado, porque Aero32 no sabe leer un `ENTSAI` abierto. Cuando llegan dos
-// cuerpos de movimientos, el script une las dos listas y guarda un único resultado `{ success, data, skipped }`
-// que la página lee como el día entero. Un guion viejo que ignore `bodies` completa sólo las entradas y no rompe.
-//
-// v2.2.0 dice la verdad de cada fallo sin filtrar secretos: código estable, destino seguro
-// (esquema/host/puerto/ruta), HTTP status si Scriptable lo expone, índice del cuerpo, lado E/S en
-// movimientos y si una escritura quedó incierta. Nunca viajan ticket, encabezados ni credenciales
-// en el callback ni en el resultado guardado.
+// Mensajes PR11: código estable, destino seguro, HTTP status, índice del cuerpo, lado E/S y si una
+// escritura quedó incierta. Nunca viajan ticket, encabezados ni credenciales en callbacks/resultados.
+
+const VERSION_PUENTE = '2.3.0';
+const ORIGEN_TRINDADE = 'https://trindademasas.duckdns.org';
+const URL_CANJE = ORIGEN_TRINDADE + '/api/integration/aero/bridge-tickets/redeem';
+const URL_RESULTADO = ORIGEN_TRINDADE + '/api/integration/aero/bridge-tickets/result';
+const BASE_ERP = 'http://192.168.25.250:1453/api';
+const ENDPOINTS_ERP = {
+  entrada: BASE_ERP + '/entradasitem',
+  entrada_lote: BASE_ERP + '/entradasitem',
+  saida: BASE_ERP + '/saidasitem',
+  movimentos: BASE_ERP + '/movimentoitem?_method=PATCH',
+  test: BASE_ERP + '/usuarios',
+};
+const RUTAS_CALLBACK = [
+  '/massas-launch',
+  '/massas-history',
+  '/salida',
+  '/salida-history',
+  '/reports',
+  '/estoque',
+  '/admin',
+];
 
 const TITULO = 'Trindade';
 const TIEMPO_LIMITE = 10;
@@ -94,6 +110,7 @@ function abrirCallbackError(callbackUrl, datos) {
   if (typeof error.bodyIndex === 'number') url += '&aero_body_index=' + error.bodyIndex;
   if (error.side) url += '&aero_side=' + error.side;
   if (error.uncertain) url += '&aero_uncertain=1';
+  url += '&aero_bridge=' + VERSION_PUENTE;
   Safari.open(url);
 }
 
@@ -110,13 +127,272 @@ function esEscritura(url) {
   return /entradasitem|saidasitem/i.test(String(url || ''));
 }
 
+// ---- Validación v2.3.0: nada de esto hace red; todo rechazo es antes del primer POST al ERP ----
+
+function esObjetoPlano(valor) {
+  return Boolean(valor) && typeof valor === 'object' && !Array.isArray(valor);
+}
+
+function clavesExactas(objeto, obligatorias, opcionales) {
+  const claves = Object.keys(objeto);
+  for (let i = 0; i < obligatorias.length; i += 1) {
+    if (claves.indexOf(obligatorias[i]) === -1) return false;
+  }
+  const permitidas = obligatorias.concat(opcionales || []);
+  for (let i = 0; i < claves.length; i += 1) {
+    if (permitidas.indexOf(claves[i]) === -1) return false;
+  }
+  return true;
+}
+
+function fechaValida(texto) {
+  if (typeof texto !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+  const partes = texto.split('-');
+  const anio = Number(partes[0]);
+  const mes = Number(partes[1]);
+  const dia = Number(partes[2]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+function decodificar(texto) {
+  try {
+    return decodeURIComponent(String(texto).replace(/\+/g, ' '));
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * Callback válido: origen exacto, ruta de lista blanca, query sin duplicados, claves propias
+ * acotadas y los tres parámetros del servidor al final en orden aero_attempt, aero_action y aero_data
+ * con aero_data vacío. Devuelve { accion, attemptId } o null.
+ */
+function validarCallback(callback) {
+  if (typeof callback !== 'string' || callback.indexOf('#') !== -1) return null;
+  if (callback.indexOf(ORIGEN_TRINDADE + '/') !== 0) return null;
+  const resto = callback.slice(ORIGEN_TRINDADE.length);
+  const corte = resto.indexOf('?');
+  if (corte === -1) return null;
+  const ruta = resto.slice(0, corte);
+  if (RUTAS_CALLBACK.indexOf(ruta) === -1 && !/^\/reports\/\d+(\/edit)?$/.test(ruta)) return null;
+  const pares = resto.slice(corte + 1).split('&');
+  if (pares.length < 3) return null;
+  const vistos = {};
+  const valores = {};
+  const orden = [];
+  for (let i = 0; i < pares.length; i += 1) {
+    const igual = pares[i].indexOf('=');
+    if (igual <= 0) return null;
+    const clave = decodificar(pares[i].slice(0, igual));
+    const valor = decodificar(pares[i].slice(igual + 1));
+    if (clave === null || valor === null || vistos[clave]) return null;
+    vistos[clave] = true;
+    valores[clave] = valor;
+    orden.push(clave);
+  }
+  const ultimas = orden.slice(-3);
+  if (ultimas[0] !== 'aero_attempt' || ultimas[1] !== 'aero_action' || ultimas[2] !== 'aero_data') return null;
+  if (valores.aero_data !== '') return null;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(valores.aero_attempt)) return null;
+  if (!Object.prototype.hasOwnProperty.call(ENDPOINTS_ERP, valores.aero_action)) return null;
+  for (let i = 0; i < orden.length - 3; i += 1) {
+    const clave = orden[i];
+    const valor = valores[clave];
+    if (clave === 'date') {
+      if (!fechaValida(valor)) return null;
+    } else if (clave === 'tab') {
+      if (valor !== 'integration') return null;
+    } else if (clave === 'saida_attempt' || clave === 'movimentos_attempt') {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(valor)) return null;
+    } else {
+      return null;
+    }
+  }
+  return { accion: valores.aero_action, attemptId: valores.aero_attempt };
+}
+
+function headersValidos(headers) {
+  if (!esObjetoPlano(headers)) return false;
+  if (!clavesExactas(headers, ['Authorization', 'Content-Type', 'Accept'])) return false;
+  if (headers['Content-Type'] !== 'application/json' || headers.Accept !== 'application/json') return false;
+  const auth = headers.Authorization;
+  return typeof auth === 'string' && /^Basic [A-Za-z0-9+/]+={0,2}$/.test(auth) && auth.length <= 4096;
+}
+
+function cuerpoObjeto(cuerpo) {
+  if (typeof cuerpo !== 'string' || cuerpo.length === 0 || cuerpo.length > 65536) return null;
+  try {
+    const parsed = JSON.parse(cuerpo);
+    return esObjetoPlano(parsed) ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function cantidadValida(valor) {
+  return typeof valor === 'number' && isFinite(valor) && Math.floor(valor) === valor && valor > 0 && valor <= 100000000;
+}
+
+function cuerpoMasasValido(cuerpo) {
+  const o = cuerpoObjeto(cuerpo);
+  if (!o) return null;
+  if (!clavesExactas(o, ['PRO_COD', 'PRO_DES', 'PRO_QTD', 'PRO_CST', 'ENT_DTA', 'ENT_USU', 'ENT_SER', 'ENT_DTANOT', 'ENT_DTMOVI', 'ENT_OBS', 'LOTES'])) return null;
+  if (!/^\d{6}$/.test(o.PRO_COD)) return null;
+  if (typeof o.PRO_DES !== 'string' || !o.PRO_DES.trim() || o.PRO_DES.length > 200) return null;
+  if (!cantidadValida(o.PRO_QTD) || o.PRO_CST !== '000') return null;
+  if (!fechaValida(o.ENT_DTA) || o.ENT_DTANOT !== o.ENT_DTA || o.ENT_DTMOVI !== o.ENT_DTA) return null;
+  if (typeof o.ENT_USU !== 'string' || !o.ENT_USU.trim() || o.ENT_USU !== o.ENT_USU.toUpperCase() || o.ENT_USU.length > 100) return null;
+  if (o.ENT_SER !== 'APL') return null;
+  if (typeof o.ENT_OBS !== 'string' || !/^Trindade #\d+(, #\d+)*$/.test(o.ENT_OBS)) return null;
+  if (!Array.isArray(o.LOTES) || o.LOTES.length !== 0) return null;
+  return o;
+}
+
+function cuerpoSalidaValido(cuerpo) {
+  const o = cuerpoObjeto(cuerpo);
+  if (!o) return null;
+  if (!clavesExactas(o, ['PRO_COD', 'PRO_DES', 'PRO_QTD', 'PED_DTA', 'PED_USU', 'PED_SER', 'PED_DTANOT', 'PED_OBS', 'LOTES'])) return null;
+  if (!/^\d{6}$/.test(o.PRO_COD)) return null;
+  if (typeof o.PRO_DES !== 'string' || !o.PRO_DES.trim() || o.PRO_DES.length > 200) return null;
+  if (!cantidadValida(o.PRO_QTD)) return null;
+  if (!fechaValida(o.PED_DTA) || o.PED_DTANOT !== o.PED_DTA) return null;
+  if (typeof o.PED_USU !== 'string' || !o.PED_USU.trim() || o.PED_USU !== o.PED_USU.toUpperCase() || o.PED_USU.length > 100) return null;
+  if (o.PED_SER !== 'APL' || o.PED_OBS !== 'Saida de insumos via Trindade') return null;
+  if (!Array.isArray(o.LOTES) || o.LOTES.length !== 0) return null;
+  return o;
+}
+
+function cuerpoMovimientosValido(cuerpo) {
+  const o = cuerpoObjeto(cuerpo);
+  if (!o) return null;
+  if (!clavesExactas(o, ['_method', 'CODFOR', 'NOMUSU', 'CODPRO', 'DTINI', 'DTFIM', 'ENTSAI'])) return null;
+  if (o._method !== 'PATCH' || o.CODFOR !== null || o.NOMUSU !== null || o.CODPRO !== null) return null;
+  if (!fechaValida(o.DTINI) || o.DTFIM !== o.DTINI) return null;
+  if (o.ENTSAI !== 'E' && o.ENTSAI !== 'S') return null;
+  return o;
+}
+
+function cuerposDe(nivel) {
+  return Array.isArray(nivel.bodies) ? nivel.bodies : null;
+}
+
+/** Cuerpos de escritura/lectura según la acción, con conteos exactos del contrato certificado. */
+function cuerposValidos(accion, nivel) {
+  const bodies = cuerposDe(nivel);
+  if (accion === 'test') {
+    if (bodies !== null) return null;
+    const o = cuerpoObjeto(nivel.body);
+    return o && Object.keys(o).length === 0 ? [nivel.body] : null;
+  }
+  if (accion === 'entrada') {
+    if (bodies !== null) return null;
+    return cuerpoMasasValido(nivel.body) ? [nivel.body] : null;
+  }
+  if (accion === 'entrada_lote') {
+    if (!bodies || bodies.length < 2 || bodies.length > 8 || bodies[0] !== nivel.body) return null;
+    let fecha = null;
+    for (let i = 0; i < bodies.length; i += 1) {
+      const o = cuerpoMasasValido(bodies[i]);
+      if (!o) return null;
+      if (fecha === null) fecha = o.ENT_DTA;
+      else if (o.ENT_DTA !== fecha) return null;
+    }
+    return bodies;
+  }
+  if (accion === 'saida') {
+    const lista = bodies === null ? [nivel.body] : bodies;
+    if (lista.length < 1 || lista.length > 8) return null;
+    if (bodies !== null && (bodies.length < 2 || bodies[0] !== nivel.body)) return null;
+    let fecha = null;
+    for (let i = 0; i < lista.length; i += 1) {
+      const o = cuerpoSalidaValido(lista[i]);
+      if (!o) return null;
+      if (fecha === null) fecha = o.PED_DTA;
+      else if (o.PED_DTA !== fecha) return null;
+    }
+    return lista;
+  }
+  if (accion === 'movimentos') {
+    const lista = bodies === null ? [nivel.body] : bodies;
+    if (lista.length < 1 || lista.length > 2) return null;
+    if (bodies !== null && (bodies.length !== 2 || bodies[0] !== nivel.body)) return null;
+    const lados = {};
+    let fecha = null;
+    for (let i = 0; i < lista.length; i += 1) {
+      const o = cuerpoMovimientosValido(lista[i]);
+      if (!o || lados[o.ENTSAI]) return null;
+      lados[o.ENTSAI] = true;
+      if (fecha === null) fecha = o.DTINI;
+      else if (o.DTINI !== fecha) return null;
+    }
+    return lista;
+  }
+  return null;
+}
+
+function fechaEscritura(accion, cuerpos) {
+  const o = cuerpoObjeto(cuerpos[0]);
+  if (!o) return null;
+  return accion === 'saida' ? o.PED_DTA : o.ENT_DTA;
+}
+
+/**
+ * Sobre completo válido o null. La acción sale del callback validado; url, resultUrl, headers,
+ * cuerpos y steps tienen que coincidir con esa acción y con los destinos fijados.
+ */
+function validarSobre(sobre) {
+  if (!esObjetoPlano(sobre)) return null;
+  if (!clavesExactas(sobre, ['attemptId', 'url', 'method', 'headers', 'body', 'callback', 'resultUrl'], ['bodies', 'steps'])) return null;
+  if (typeof sobre.attemptId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sobre.attemptId)) return null;
+  const callback = validarCallback(sobre.callback);
+  if (!callback || callback.attemptId !== sobre.attemptId) return null;
+  const accion = callback.accion;
+  if (sobre.resultUrl !== URL_RESULTADO) return null;
+  if (sobre.url !== ENDPOINTS_ERP[accion] || sobre.method !== 'POST') return null;
+  if (!headersValidos(sobre.headers)) return null;
+  const cuerpos = cuerposValidos(accion, sobre);
+  if (!cuerpos) return null;
+  let total = 0;
+  for (let i = 0; i < cuerpos.length; i += 1) total += cuerpos[i].length;
+  if (total > 262144) return null;
+
+  const esEscrituraAccion = accion === 'entrada' || accion === 'entrada_lote' || accion === 'saida';
+  if (!esEscrituraAccion) {
+    if (sobre.steps !== undefined) return null;
+    return { accion: accion };
+  }
+  if (!Array.isArray(sobre.steps) || sobre.steps.length !== 2) return null;
+  const paso1 = sobre.steps[0];
+  const paso2 = sobre.steps[1];
+  if (!esObjetoPlano(paso1) || !esObjetoPlano(paso2)) return null;
+  if (!clavesExactas(paso1, ['url', 'method', 'headers', 'body'], ['bodies'])) return null;
+  if (!clavesExactas(paso2, ['url', 'method', 'headers', 'body'], ['bodies'])) return null;
+  if (paso1.url !== sobre.url || paso1.method !== 'POST' || paso1.body !== sobre.body) return null;
+  if (JSON.stringify(paso1.headers) !== JSON.stringify(sobre.headers)) return null;
+  if (JSON.stringify(paso1.bodies || null) !== JSON.stringify(sobre.bodies || null)) return null;
+  if (paso2.url !== ENDPOINTS_ERP.movimentos || paso2.method !== 'POST' || paso2.bodies !== undefined) return null;
+  if (JSON.stringify(paso2.headers) !== JSON.stringify(sobre.headers)) return null;
+  const lectura = cuerpoMovimientosValido(paso2.body);
+  if (!lectura) return null;
+  const ladoEsperado = accion === 'saida' ? 'S' : 'E';
+  if (lectura.ENTSAI !== ladoEsperado) return null;
+  if (lectura.DTINI !== fechaEscritura(accion, cuerpos)) return null;
+  return { accion: accion };
+}
+
 const parametros = (args && args.queryParameters) || {};
 const ticket = parametros.ticket;
 const ticketUrl = parametros.ticketUrl;
 
-if (!ticket || !ticketUrl) {
+if (
+  typeof ticket !== 'string' ||
+  !/^[A-Za-z0-9_-]{43}$/.test(ticket) ||
+  ticketUrl !== URL_CANJE
+) {
   await avisar(
-    'Falta el ticket del puente (ticket_missing). Volvé a la página de Trindade e iniciá la acción de nuevo; no se llamó al ERP.',
+    'El puente rechazó el ticket porque su dirección de canje no es la fijada de Trindade (bridge_untrusted_ticket_url). No se llamó al ERP ni se abrió ninguna página. Recopiá Aero32Bridge v2.3.0 e iniciá la acción de nuevo.',
   );
   Script.complete();
   return;
@@ -129,7 +405,7 @@ try {
   const canje = new Request(ticketUrl);
   canje.method = 'POST';
   canje.headers = { 'X-Trindade-Ticket': ticket, Accept: 'application/json' };
-  canje.allowInsecureRequest = true;
+  canje.allowInsecureRequest = false;
   canje.timeoutInterval = TIEMPO_LIMITE;
   const textoCanje = await canje.loadString();
   estadoCanje = estadoHttp(canje);
@@ -144,12 +420,12 @@ try {
   errorCanje = error && error.message ? String(error.message) : 'Error al canjear el ticket';
 }
 
-if (!sobre || !sobre.url || !sobre.callback || (estadoCanje && estadoCanje >= 400)) {
+if (!sobre || (estadoCanje && estadoCanje >= 400)) {
   const mensaje =
     (sobre && typeof sobre.message === 'string' && sobre.message) ||
     errorCanje ||
     'La Trindade no entregó un sobre válido para llamar al ERP.';
-  if (sobre && sobre.callback) {
+  if (sobre && validarCallback(sobre.callback)) {
     abrirCallbackError(sobre.callback, {
       code: 'ticket_redeem_failed',
       message: mensaje,
@@ -162,6 +438,22 @@ if (!sobre || !sobre.url || !sobre.callback || (estadoCanje && estadoCanje >= 40
         (estadoCanje ? ', HTTP ' + estadoCanje : '') +
         '). No se llamó al ERP. Volvé a la página e iniciá la acción de nuevo.',
     );
+  }
+  Script.complete();
+  return;
+}
+
+const sobreValidado = validarSobre(sobre);
+if (!sobreValidado) {
+  const datosRechazo = {
+    code: 'bridge_envelope_rejected',
+    message:
+      'El puente rechazó el sobre del servidor porque no coincidía con el destino fijado, así que no llamó al ERP. Recopiá Aero32Bridge v2.3.0 e iniciá la acción otra vez.',
+  };
+  if (validarCallback(sobre.callback)) {
+    abrirCallbackError(sobre.callback, datosRechazo);
+  } else {
+    await avisar(datosRechazo.message + ' (bridge_envelope_rejected)');
   }
   Script.complete();
   return;
@@ -360,11 +652,7 @@ if (Array.isArray(sobre.steps) && sobre.steps.length > 0) {
 }
 
 if (sobre.resultUrl) {
-  let urlResultado = sobre.resultUrl;
-  if (!/^https?:\/\//i.test(urlResultado)) {
-    const origen = (ticketUrl.match(/^(https?:\/\/[^\/]+)/) || [])[1] || '';
-    urlResultado = origen + (urlResultado.startsWith('/') ? '' : '/') + urlResultado;
-  }
+  const urlResultado = URL_RESULTADO;
 
   let estadoGuardado = null;
   let errorGuardado = null;
@@ -377,7 +665,7 @@ if (sobre.resultUrl) {
       Accept: 'application/json',
     };
     envioResultado.body = JSON.stringify({ data: datoResultado });
-    envioResultado.allowInsecureRequest = true;
+    envioResultado.allowInsecureRequest = false;
     envioResultado.timeoutInterval = TIEMPO_LIMITE;
     const textoGuardado = await envioResultado.loadString();
     estadoGuardado = estadoHttp(envioResultado);
@@ -398,10 +686,10 @@ if (sobre.resultUrl) {
       uncertain: accion === 'entrada' || accion === 'entrada_lote' || accion === 'saida',
     });
   } else {
-    Safari.open(sobre.callback + '&aero_result=stored');
+    Safari.open(sobre.callback + '&aero_result=stored&aero_bridge=' + VERSION_PUENTE);
   }
 } else {
   const resultadoTexto = typeof datoResultado === 'string' ? datoResultado : JSON.stringify(datoResultado);
-  Safari.open(sobre.callback + encodeURIComponent(resultadoTexto));
+  Safari.open(sobre.callback + encodeURIComponent(resultadoTexto) + '&aero_bridge=' + VERSION_PUENTE);
 }
 Script.complete();

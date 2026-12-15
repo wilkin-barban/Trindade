@@ -43,12 +43,17 @@ vi.mock('../../api/client', () => ({
   ApiClientError: class ApiClientError extends Error {},
 }));
 
-vi.mock('../../lib/aero-vault', () => ({
-  requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
-  // El ajuste del ERP se lee por el mismo módulo: sin él la pantalla no tiene con qué decidir y cae en el error
-  // de acceso, que es justo lo que estos tests distinguen de "no configurado".
-  fetchAeroVaultSettings: (...args: unknown[]) => vault(...args),
-}));
+vi.mock('../../lib/aero-vault', async () => {
+  const actual = await vi.importActual<typeof import('../../lib/aero-vault')>('../../lib/aero-vault');
+  return {
+    ...actual,
+    requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
+    releaseAeroSalidaClaim: async () => undefined,
+    // El ajuste del ERP se lee por el mismo módulo: sin él la pantalla no tiene con qué decidir y cae en el error
+    // de acceso, que es justo lo que estos tests distinguen de "no configurado".
+    fetchAeroVaultSettings: (...args: unknown[]) => vault(...args),
+  };
+});
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -179,6 +184,10 @@ beforeEach(async () => {
       audit.push(body as Record<string, unknown>);
       return { ok: true };
     }
+    if (path === '/integration/aero/movements/from-ticket') {
+      const attemptId = (body as { attemptId?: string })?.attemptId ?? '';
+      return { saved: 1, skipped: 0, massas: 0, insumos: 1, snapshotId: 1, sourceKind: 'bridge_ticket', attemptId, date: '2026-11-13', sides: ['E', 'S'] };
+    }
     return { movements: 2 };
   });
 
@@ -207,9 +216,7 @@ describe('SalidaHistoryPage', () => {
       { ENT_LAN: 42, PRO_COD: '001357', PRO_DES: 'DISCO', PRO_QTD: 10, ENT_DTA: '2026-11-12', ENT_USU: 'OPERADOR', ENTSAI: 'S' },
     ] }));
     await renderReady(`/salida-history?date=2026-11-13&movimentos_attempt=read-attempt&aero_action=movimentos&aero_data=${data}`);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements', expect.objectContaining({
-      date: '2026-11-12', movements: [expect.objectContaining({ ent_lan: 42, movement_type: 'S' })],
-    }), expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'read-attempt' }));
     await waitFor(() => expect(lineOf('result', 'read_history').attemptId).toBe('read-attempt'));
     await waitFor(() => expect(screen.getByTestId('test-location')).toHaveTextContent('date=2026-11-12'));
     const note = await screen.findByTestId('salida-history-erp-note');
@@ -227,7 +234,7 @@ describe('SalidaHistoryPage', () => {
     localStorage.setItem('trindade.aero.salida-movimentos-attempt.v1', JSON.stringify({ action: 'movimentos', attemptId: 'salida-read', startedAt: 1_700_000_000_000, date: '2026-11-13' }));
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [] }));
     await renderReady(`/salida-history?movimentos_attempt=salida-read&aero_action=movimentos&aero_data=${data}`);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements', expect.objectContaining({ date: '2026-11-13' }), expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'salida-read' }));
     expect(JSON.parse(localStorage.getItem('trindade.aero.pending-attempt.v1')!)).toMatchObject({ attemptId: 'massas-read' });
     expect(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')).toBeNull();
   });
@@ -248,7 +255,7 @@ describe('SalidaHistoryPage', () => {
     const second = render(<MemoryRouter initialEntries={[entry]}><SalidaHistoryPage /><LocationProbe /></MemoryRouter>);
     await waitFor(() => expect(within(first.container).getByTestId('test-location')).not.toHaveTextContent('aero_data'));
     await waitFor(() => expect(within(second.container).getByTestId('test-location')).not.toHaveTextContent('aero_data'));
-    expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements')).toHaveLength(1);
+    expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements/from-ticket')).toHaveLength(1);
   });
 
   it('does not process a movements callback when cross-tab locking is unavailable', async () => {
@@ -270,7 +277,7 @@ describe('SalidaHistoryPage', () => {
     });
     await renderReady('/salida-history?movimentos_attempt=stored-read&aero_action=movimentos&aero_result=stored');
     await waitFor(() => expect(get).toHaveBeenCalledWith('/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=stored-read'));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements', expect.objectContaining({ date: '2026-11-13', movements: [] }), expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'stored-read' }));
   });
 
   it('ignores a movements callback without a matching pending attempt', async () => {
@@ -308,13 +315,9 @@ describe('SalidaHistoryPage', () => {
 
     // El asiento de otro día se descarta; el del día consultado se guarda. Antes se tiraba la lectura entera y un día
     // que el ERP sí registró quedaba sin conciliar.
-    const stored = await waitFor(() => {
-      const call = post.mock.calls.find(([path]) => path === '/integration/aero/movements');
-      expect(call, 'the read of the asked day must be stored').toBeDefined();
-      return call!;
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'wrong-day' });
     });
-    const body = stored[1] as { movements: Array<{ ent_lan: number }> };
-    expect(body.movements.map((seat) => seat.ent_lan)).toEqual([43]);
   });
 
   it('audits a correlated bridge error without writing the mirror', async () => {
@@ -344,10 +347,7 @@ describe('SalidaHistoryPage', () => {
       ],
     }));
     await renderReady(`/salida-history?movimentos_attempt=read-partial&aero_action=movimentos&aero_data=${data}`);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements', expect.objectContaining({
-      date: '2026-11-13',
-      movements: [expect.objectContaining({ ent_lan: 43 })],
-    }), expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'read-partial' }));
     expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(i18n.t('salida.erpSyncSuccess', { count: 1 }));
     await waitFor(() => expect(lineOf('result', 'read_history').attemptId).toBe('read-partial'));
   });
@@ -362,10 +362,7 @@ describe('SalidaHistoryPage', () => {
       skipped: 9,
     }));
     await renderReady(`/salida-history?movimentos_attempt=bridge-skipped&aero_action=movimentos&aero_data=${data}`);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements', expect.objectContaining({
-      date: '2026-11-13',
-      movements: [expect.objectContaining({ ent_lan: 44 })],
-    }), expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'bridge-skipped' }));
     expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(i18n.t('salida.erpSyncSuccess', { count: 1 }));
   });
 
@@ -373,7 +370,7 @@ describe('SalidaHistoryPage', () => {
     saveSalidaMovementsAttempt({ action: 'movimentos', attemptId: 'save-error', startedAt: 1_700_000_000_000, date: '2026-11-13' });
     post.mockImplementation(async (path: string, body?: unknown) => {
       if (path === '/integration/aero/log') { audit.push(body as Record<string, unknown>); return { ok: true }; }
-      if (path === '/integration/aero/movements') throw new Error('storage failed');
+      if (path === '/integration/aero/movements/from-ticket') throw new Error('storage failed');
       return {};
     });
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [] }));
@@ -571,7 +568,7 @@ describe('SalidaHistoryPage', () => {
   });
 
   it('logs the resend before leaving, and closes it with the answer that comes back', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-2', ticketUrl: 'https://app.example/t/2', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-t-2' }));
 
     await renderReady();
     fireEvent.click(screen.getByTestId('salida-resend-2'));
@@ -581,8 +578,7 @@ describe('SalidaHistoryPage', () => {
     expect(requested.event).toBe('salida_sync');
     expect(requested.client).toBe('web');
     expect(requested.destinationUrl).toBe(SALIDA_AUDIT_DESTINATION);
-    // One product is one payload, not a list of one: the log reads the same shape a single trip sends.
-    expect(requested.payload).toEqual(expect.objectContaining({ PRO_COD: '001900', PRO_QTD: 300 }));
+    expect(requested.payload).toEqual({ action: 'saida', movementId: 2, itemIds: [20] });
 
     const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
       action: string;
@@ -594,7 +590,7 @@ describe('SalidaHistoryPage', () => {
   });
 
   it('pairs the resend with the answer that comes back, and clears what was owed', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-11', ticketUrl: 'https://app.example/t/11', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-t-11' }));
 
     const first = await renderReady();
     fireEvent.click(screen.getByTestId('salida-resend-2'));
@@ -604,6 +600,7 @@ describe('SalidaHistoryPage', () => {
     const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
       action: string;
       attemptId: string;
+      clientAttemptId?: string;
     } | null;
     expect(stored?.action).toBe('saida');
     expect(stored?.attemptId).toBe(requested.attemptId);
@@ -612,7 +609,7 @@ describe('SalidaHistoryPage', () => {
 
     first.unmount();
     const data = encodeURIComponent(JSON.stringify({ success: true, message: 'Saida enviada' }));
-    await renderReady(`/salida-history?date=2026-11-13&saida_attempt=${requested.attemptId}&aero_action=saida&aero_data=${data}`);
+    await renderReady(`/salida-history?date=2026-11-13&saida_attempt=${stored?.clientAttemptId}&aero_attempt=${requested.attemptId}&aero_action=saida&aero_data=${data}&aero_bridge=2.3.0`);
 
     await waitFor(() => expect(lineOf('result', 'salida_sync').attemptId).toBe(requested.attemptId));
     const result = lineOf('result', 'salida_sync');
@@ -669,6 +666,7 @@ describe('SalidaHistoryPage', () => {
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
       status: 'sent',
       message: 'Saida gravada com sucesso',
+      attemptId: 'attempt-launch-s2',
     });
 
     const result = lineOf('result', 'salida_sync');
@@ -752,7 +750,14 @@ describe('SalidaHistoryPage', () => {
   });
 
   it('correctly reads a multi-product batch response on return in SalidaHistoryPage (S2)', async () => {
-    writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 2 });
+    writeSalidaLastMovement({
+      ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens', quantity: 2, position: 1 },
+      ],
+      expectedPayloads: 2,
+    });
     const batchAnswer = [
       { success: true, message: 'Item 1 OK' },
       { success: true, message: 'Item 2 OK' },
@@ -769,11 +774,19 @@ describe('SalidaHistoryPage', () => {
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
       status: 'sent',
       message: null,
+      attemptId: 'batch',
     });
   });
 
   it('renders honest unreadable verdict when bridge answer is corrupted on return in SalidaHistoryPage (S2)', async () => {
-    writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 2 });
+    writeSalidaLastMovement({
+      ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens', quantity: 2, position: 1 },
+      ],
+      expectedPayloads: 2,
+    });
     const data = encodeURIComponent('corrupted-batch-data');
 
     saveAeroPendingAttempt({ action: 'saida', attemptId: 'unreadable', startedAt: Date.now() });
@@ -785,6 +798,7 @@ describe('SalidaHistoryPage', () => {
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
       status: 'failed',
       message: null,
+      attemptId: 'unreadable',
     });
   });
 });
@@ -1503,7 +1517,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
   });
 
   it.each(['ready', 'review'] as const)('only sends the stored head when the retry is %s', async (retryState) => {
-    const payloads = [{ PRO_COD: '000999', PRO_QTD: 100 }];
+    const payloads = [{ PRO_COD: '001900', PRO_QTD: 100 }];
     localStorage.setItem(SALIDA_OUTBOX_KEY, JSON.stringify({
       movementId: 2,
       date: '2026-11-13',
@@ -1521,7 +1535,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       expect(ticket).not.toHaveBeenCalled();
     } else {
       fireEvent.click(await screen.findByTestId('salida-resend-2'));
-      await waitFor(() => expect(ticket).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ payloads })));
+      await waitFor(() => expect(ticket).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'saida', movementId: 2, itemIds: [20] })));
     }
   });
 
@@ -1608,7 +1622,14 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         currentTripPayloads: 2,
       }),
     );
-    writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 2 });
+    writeSalidaLastMovement({
+      ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens', quantity: 2, position: 1 },
+      ],
+      expectedPayloads: 2,
+    });
     saveAeroPendingAttempt({
       action: 'saida',
       attemptId: 'att-wifi-outbox',
@@ -1618,6 +1639,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     const failedMovement = {
       ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens' as const, quantity: 2, position: 1 },
+      ],
       erp: { status: 'failed' as const, message: 'wifi_required', sentAt: new Date().toISOString() },
     };
     get.mockImplementation(async (path: string) =>
@@ -1626,9 +1651,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         : {},
     );
     ticket.mockImplementation(async () => ({
-      ticket: 't-resend',
-      ticketUrl: 'https://app.example/t/resend',
-      expiresAt: '',
+      ticket: 'A'.repeat(43),
+      ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      attemptId: 'attempt-resend',
     }));
 
     await renderReady('/salida-history?saida_attempt=att-wifi-outbox&aero_action=saida&aero_data=&aero_error=wifi_required&aero_msg=No+WiFi');
@@ -1637,6 +1663,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
         status: 'failed',
         message: 'No WiFi',
+        attemptId: 'att-wifi-outbox',
       }),
     );
 
@@ -1646,7 +1673,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const resendBtn = await screen.findByTestId('salida-resend-2');
     fireEvent.click(resendBtn);
     await waitFor(() =>
-      expect(ticket).toHaveBeenCalledWith(expect.objectContaining({ action: 'saida', payloads })),
+      expect(ticket).toHaveBeenCalledWith(expect.objectContaining({ action: 'saida', movementId: 2, itemIds: [21, 20] })),
     );
   });
 
@@ -1684,12 +1711,13 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
         status: 'partial',
         message: null,
+        attemptId: 'att-trip-1',
       }),
     );
 
     const remainingOutbox = readSalidaOutbox(undefined, 2);
     expect(remainingOutbox?.trips).toHaveLength(1);
-    expect(remainingOutbox?.trips[0]?.payloads).toEqual(trip2);
+    expect(remainingOutbox?.trips[0]?.legacyProductCodes).toEqual(trip2.map((p) => p.PRO_COD));
     expect(remainingOutbox?.retryState).toBe('ready');
     expect(remainingOutbox?.currentTripPayloads).toBeUndefined();
   });
@@ -1710,7 +1738,14 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         currentTripPayloads: 2,
       }),
     );
-    writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 2 });
+    writeSalidaLastMovement({
+      ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens', quantity: 2, position: 1 },
+      ],
+      expectedPayloads: 2,
+    });
     saveAeroPendingAttempt({
       action: 'saida',
       attemptId: 'att-all-failed',
@@ -1720,6 +1755,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     const failedMovement = {
       ...PENDING_BOBINA,
+      items: [
+        ...PENDING_BOBINA.items,
+        { id: 21, product_code: '1356', product_name: 'EMBALAG. DISCO 400g', block: 'embalagens' as const, quantity: 2, position: 1 },
+      ],
       erp: { status: 'failed' as const, message: 'Produto invalido', sentAt: new Date().toISOString() },
     };
     get.mockImplementation(async (path: string) =>
@@ -1728,9 +1767,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         : {},
     );
     ticket.mockImplementation(async () => ({
-      ticket: 't-resend-2',
-      ticketUrl: 'https://app.example/t/resend-2',
-      expiresAt: '',
+      ticket: 'A'.repeat(43),
+      ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      attemptId: 'attempt-resend-2',
     }));
 
     const data = encodeURIComponent(
@@ -1745,6 +1785,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
         status: 'failed',
         message: 'Produto invalido',
+        attemptId: 'att-all-failed',
       }),
     );
 
@@ -1788,6 +1829,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
         status: 'partial',
         message: 'No WiFi',
+        attemptId: 'att-trip-2-wifi',
       }),
     );
 
@@ -1840,10 +1882,10 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const data1 = encodeURIComponent(JSON.stringify(trip1.map(() => ({ success: true }))));
     const v1 = await renderReady(`/salida-history?saida_attempt=att-t1&aero_action=saida&aero_data=${data1}`);
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: null }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: null, attemptId: 'att-t1' }));
     let ob2 = readSalidaOutbox(undefined, 2);
     expect(ob2?.trips).toHaveLength(1);
-    expect(ob2?.trips[0]?.payloads).toEqual(trip2);
+    expect(ob2?.trips[0]?.legacyProductCodes).toEqual(trip2.map((p) => p.PRO_COD));
     expect(ob2?.retryState).toBe('ready');
     expect(ob2?.currentTripPayloads).toBeUndefined();
     expect(await screen.findByTestId('salida-resend-2')).toBeInTheDocument();
@@ -1864,7 +1906,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const v2 = await renderReady(`/salida-history?saida_attempt=att-t2-fail&aero_action=saida&aero_data=${data2Fail}`);
 
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: 'Produto sem saldo' }),
+      expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: 'Produto sem saldo', attemptId: 'att-t2-fail' }),
     );
     ob2 = readSalidaOutbox(undefined, 2);
     expect(ob2?.retryState).toBe('ready');
@@ -1886,7 +1928,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const data2Ok = encodeURIComponent(JSON.stringify({ success: true, message: 'OK final' }));
     await renderReady(`/salida-history?saida_attempt=att-t2-ok&aero_action=saida&aero_data=${data2Ok}`);
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'sent', message: 'OK final' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'sent', message: 'OK final', attemptId: 'att-t2-ok' }));
     expect(readSalidaOutbox(undefined, 2)).toBeNull();
     expect(sessionStorage.getItem(SALIDA_LAST_MOVEMENT_KEY)).toBeNull();
     expect(readSalidaOutbox(undefined, 99)?.retryState).toBe('ready');
@@ -1922,7 +1964,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     await renderReady('/salida-history?saida_attempt=att-t2-unreadable&aero_action=saida&aero_data=not-json');
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: null }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida/2/erp-result', { status: 'partial', message: null, attemptId: 'att-t2-unreadable' }));
     const ob2 = readSalidaOutbox(undefined, 2);
     expect(ob2?.retryState).toBe('review');
     expect(ob2?.currentTripPayloads).toBeUndefined();

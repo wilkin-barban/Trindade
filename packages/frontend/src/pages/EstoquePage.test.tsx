@@ -110,7 +110,10 @@ describe('EstoquePage', () => {
       hasPassword: true,
     });
     audit.mockResolvedValue({ ok: true, status: 200, code: null });
-    triggerSync.mockResolvedValue(true);
+    triggerSync.mockImplementation(async (_settings: unknown, options: { onAttempt?: (id: string) => void }) => {
+      options.onAttempt?.('attempt-estoque-1');
+      return true;
+    });
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) {
         return stockDay;
@@ -429,26 +432,21 @@ describe('EstoquePage', () => {
       }
       return null;
     });
-    post.mockResolvedValue({ ok: true });
+    post.mockResolvedValue({
+      saved: 1, skipped: 0, massas: 1, insumos: 0, snapshotId: 1,
+      sourceKind: 'bridge_ticket', attemptId: 'attempt-estoque-1', date: '2026-11-13', sides: ['E'],
+    });
+    localStorage.setItem(
+      'trindade.aero.estoque-movimentos-attempt.v1',
+      JSON.stringify({ action: 'movimentos', attemptId: 'attempt-estoque-1', startedAt: 1, date: '2026-11-13' }),
+    );
 
-    renderComponent('/estoque?aero_action=movimentos&aero_result=stored');
+    renderComponent('/estoque?aero_attempt=attempt-estoque-1&aero_action=movimentos&aero_data=&aero_result=stored&aero_bridge=2.3.0');
 
     await waitFor(() => {
-      expect(post).toHaveBeenCalledWith(
-        '/integration/aero/movements',
-        expect.objectContaining({
-          date: '2026-11-13',
-          movements: expect.arrayContaining([
-            expect.objectContaining({
-              ent_lan: 10,
-              product_code: '001001',
-              quantity: 30,
-              movement_type: 'E',
-            }),
-          ]),
-        }),
-        expect.anything(),
-      );
+      expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', {
+        attemptId: 'attempt-estoque-1',
+      });
     });
 
     await waitFor(() => {
