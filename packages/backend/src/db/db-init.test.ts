@@ -56,6 +56,8 @@ describe('Database Initialization', () => {
       'vehicles',
       // Revisión 16: el despacho de un lanzamiento al ERP se reclama una vez.
       'massa_launch_dispatches',
+      'aero_movement_snapshots',
+      'aero_movement_read_attempts',
     ];
 
     for (const table of expected) {

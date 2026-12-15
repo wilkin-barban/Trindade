@@ -11,6 +11,7 @@ import {
   REVISION_ELEVEN_TABLES,
   REVISION_FIFTEEN_TABLES,
   REVISION_SEVENTEEN_TABLES,
+  REVISION_TWENTY_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -104,6 +105,7 @@ describe('schema revision', () => {
         ...REVISION_ELEVEN_TABLES,
         ...REVISION_SIXTEEN_TABLES,
         ...REVISION_SEVENTEEN_TABLES,
+        ...REVISION_TWENTY_TABLES,
       ].sort(),
     );
   });
@@ -123,6 +125,8 @@ describe('schema revision', () => {
       [...requiredTablesFor(11), 'massa_tablet_acks'].sort(),
     );
     assert.deepEqual([...SCHEMA_TABLES].sort(), [...requiredTablesFor(SCHEMA_VERSION)].sort());
+    assert.equal(requiredTablesFor(19).includes('aero_movement_snapshots'), false);
+    assert.equal(requiredTablesFor(20).includes('aero_movement_snapshots'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {

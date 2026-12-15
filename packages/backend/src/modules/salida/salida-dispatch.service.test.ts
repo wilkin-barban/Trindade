@@ -59,53 +59,51 @@ describe('salida dispatch claim', () => {
 
   it('grants the claim once and refuses the second caller while it is alive', () => {
     const clock = () => new Date('2026-12-10T12:00:00.000Z');
-    const first = claimSalidaMovement(db, movementId, userId, clock);
+    const first = claimSalidaMovement(db, movementId, userId, { attemptId: 'attempt-1', itemIds: [1], clock });
     assert.equal(first.claimed, true);
 
     // El segundo llamador puede ser otro dispositivo o un administrador: no puede saber si el primero llegó al ERP.
-    const second = claimSalidaMovement(db, movementId, otherUserId, clock);
+    const second = claimSalidaMovement(db, movementId, otherUserId, { attemptId: 'attempt-other', itemIds: [2], clock });
     assert.equal(second.claimed, false);
     assert.equal(second.claimed === false && second.reason, 'in-flight');
     assert.equal(salidaDispatchClaimActive(db, movementId, clock), true);
 
-    releaseSalidaMovement(db, movementId, userId);
+    releaseSalidaMovement(db, movementId, { userId, attemptId: 'attempt-1' });
   });
 
   it('lets the claim expire on its own without anyone cleaning it', () => {
     const start = new Date('2026-12-10T12:00:00.000Z');
-    assert.equal(claimSalidaMovement(db, movementId, userId, () => start).claimed, true);
+    assert.equal(claimSalidaMovement(db, movementId, userId, { attemptId: 'attempt-1', itemIds: [1], clock: () => start }).claimed, true);
 
     const alive = new Date(start.getTime() + SALIDA_DISPATCH_TTL_MS - 1000);
-    assert.equal(claimSalidaMovement(db, movementId, otherUserId, () => alive).claimed, false);
+    assert.equal(claimSalidaMovement(db, movementId, otherUserId, { attemptId: 'attempt-other', itemIds: [2], clock: () => alive }).claimed, false);
 
     const expired = new Date(start.getTime() + SALIDA_DISPATCH_TTL_MS + 1000);
-    assert.equal(claimSalidaMovement(db, movementId, otherUserId, () => expired).claimed, true);
+    assert.equal(claimSalidaMovement(db, movementId, otherUserId, { attemptId: 'attempt-expired', itemIds: [2], clock: () => expired }).claimed, true);
 
     // El reclamo vigente lo tiene la otra cuenta: se suelta con su titular, no con el dueño del movimiento.
-    releaseSalidaMovement(db, movementId, otherUserId);
+    releaseSalidaMovement(db, movementId, { userId: otherUserId, attemptId: 'attempt-expired' });
     assert.equal(salidaDispatchClaimActive(db, movementId, () => expired), false);
   });
 
   it('does not let another account release the claim that is in flight', () => {
     const clock = () => new Date('2026-12-10T12:00:00.000Z');
-    assert.equal(claimSalidaMovement(db, movementId, userId, clock).claimed, true);
+    assert.equal(claimSalidaMovement(db, movementId, userId, { attemptId: 'attempt-1', itemIds: [1], clock }).claimed, true);
 
-    // Un administrador mirando la misma fila, o un intento viejo, no puede borrar el reclamo de un viaje ajeno.
-    releaseSalidaMovement(db, movementId, otherUserId);
+    // Sin attempt exacto nadie libera; con attempt exacto, titular o Administrador sí.
+    assert.equal(releaseSalidaMovement(db, movementId, { userId: otherUserId, attemptId: 'wrong' }), false);
     assert.equal(salidaDispatchClaimActive(db, movementId, clock), true);
-
-    releaseSalidaMovement(db, movementId, userId);
+    assert.equal(releaseSalidaMovement(db, movementId, { userId: otherUserId, isAdmin: true, attemptId: 'attempt-1' }), true);
     assert.equal(salidaDispatchClaimActive(db, movementId, clock), false);
   });
 
   it('hands the movement back as soon as the failed trip releases it', () => {
     const clock = () => new Date('2026-12-10T12:00:00.000Z');
-    assert.equal(claimSalidaMovement(db, movementId, userId, clock).claimed, true);
+    assert.equal(claimSalidaMovement(db, movementId, userId, { attemptId: 'attempt-1', itemIds: [1], clock }).claimed, true);
 
-    releaseSalidaMovement(db, movementId, userId);
+    releaseSalidaMovement(db, movementId, { userId, attemptId: 'attempt-1' });
     assert.equal(salidaDispatchClaimActive(db, movementId, clock), false);
-    assert.equal(claimSalidaMovement(db, movementId, otherUserId, clock).claimed, true);
-
-    releaseSalidaMovement(db, movementId, userId);
+    assert.equal(claimSalidaMovement(db, movementId, otherUserId, { attemptId: 'attempt-other', itemIds: [2], clock }).claimed, true);
+    releaseSalidaMovement(db, movementId, { userId: otherUserId, attemptId: 'attempt-other' });
   });
 });

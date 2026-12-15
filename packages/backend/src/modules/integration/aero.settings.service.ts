@@ -6,6 +6,7 @@ import {
   type AeroVaultSettingsBody,
 } from './aero.vault.schema.js';
 import type { AeroVaultSettingsResponse } from './aero.vault.contract.js';
+import { normalizePinnedWsUrl } from './aero.bridge-security.js';
 
 /**
  * The ERP vault: one row per operator, holding the WebService URL, the ERP user and the password encrypted at rest.
@@ -25,6 +26,7 @@ export interface AeroVaultSettingsRow {
   password_iv: string;
   password_tag: string;
   key_version: number;
+  vault_version: number;
   created_at: string;
   updated_at: string;
 }
@@ -40,23 +42,15 @@ const TABLE = 'aero_integration_settings';
 
 /** The answer for an operator who never configured the vault. A fresh object each time: callers serialise it. */
 function emptySettings(): AeroVaultSettingsResponse {
-  return { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null };
+  return { configured: false, wsUrl: null, username: null, hasPassword: false, vaultVersion: null, updatedAt: null };
 }
 
 /**
- * An ERP address is an absolute HTTP(S) URL with a host.
- *
- * `new URL` accepts far more than the plant's WebService does (`ftp:` reaches a different port, `file:` reaches
- * the disk), so the protocol is checked as well. A missing host (`http://`) throws, which is the same refusal.
+ * La única dirección ERP aceptada es la canónica de planta, normalizada sin barras
+ * finales. Fuera de producción AERO_DEV_WS_URL puede declarar otro valor exacto.
  */
 export function isErpWebServiceUrl(value: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return false;
-  }
-  return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '';
+  return normalizePinnedWsUrl(value) !== null;
 }
 
 /** The stored row of one operator, or `null` when that operator has not configured the vault yet. */
@@ -73,6 +67,7 @@ export function aeroVaultSettingsResponse(row: AeroVaultSettingsRow | null): Aer
     wsUrl: row.ws_url,
     username: row.erp_username,
     hasPassword: row.password_ciphertext.length > 0,
+    vaultVersion: row.vault_version,
     updatedAt: row.updated_at,
   };
 }
@@ -116,9 +111,9 @@ export function saveAeroVaultSettings(
   const parsed = AeroVaultSettingsBodySchema.safeParse(rawBody);
   if (!parsed.success) return { ok: false, code: AERO_VAULT_ERROR_CODES.INVALID_SETTINGS };
 
-  const wsUrl = parsed.data.wsUrl.trim();
+  const wsUrl = normalizePinnedWsUrl(parsed.data.wsUrl);
   const username = parsed.data.username.trim();
-  if (!isErpWebServiceUrl(wsUrl) || username === '') {
+  if (wsUrl === null || username === '') {
     return { ok: false, code: AERO_VAULT_ERROR_CODES.INVALID_SETTINGS };
   }
 
@@ -130,7 +125,7 @@ export function saveAeroVaultSettings(
 
   const timestamp = now.toISOString();
   if (password === null) {
-    db.prepare(`UPDATE ${TABLE} SET ws_url = ?, erp_username = ?, updated_at = ? WHERE user_id = ?`).run(
+    db.prepare(`UPDATE ${TABLE} SET ws_url = ?, erp_username = ?, vault_version = vault_version + 1, updated_at = ? WHERE user_id = ?`).run(
       wsUrl,
       username,
       timestamp,
@@ -140,8 +135,8 @@ export function saveAeroVaultSettings(
     const secret = encryptSecret(password, key);
     db.prepare(
       `INSERT INTO ${TABLE}
-        (user_id, ws_url, erp_username, password_ciphertext, password_iv, password_tag, key_version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (user_id, ws_url, erp_username, password_ciphertext, password_iv, password_tag, key_version, vault_version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          ws_url = excluded.ws_url,
          erp_username = excluded.erp_username,
@@ -149,6 +144,7 @@ export function saveAeroVaultSettings(
          password_iv = excluded.password_iv,
          password_tag = excluded.password_tag,
          key_version = excluded.key_version,
+         vault_version = aero_integration_settings.vault_version + 1,
          updated_at = excluded.updated_at`,
     ).run(
       userId,

@@ -23,6 +23,7 @@ export const SALIDA_ERROR_CODES = {
   INVALID_ERP_RESULT: 'SALIDA_INVALID_ERP_RESULT',
   ERP_CONFIRMED: 'SALIDA_ERP_CONFIRMED',
   DISPATCH_IN_FLIGHT: 'SALIDA_DISPATCH_IN_FLIGHT',
+  ERP_RESULT_ATTEMPT_MISMATCH: 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH',
   DELETE_FAILED: 'SALIDA_DELETE_FAILED',
   HISTORY_FROZEN: 'SALIDA_HISTORY_FROZEN',
   OUTSIDE_TODAY: 'SALIDA_OUTSIDE_TODAY',
@@ -136,15 +137,21 @@ export const SalidaMovementSchema = z
 
 export const SalidaCreateResponseSchema = z.object({ movement: SalidaMovementSchema }).strict();
 
+const SalidaAttemptIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+
 /**
- * Body of `POST /api/salida/:id/erp-result`: what the ERP sync reported.
+ * Body of `POST /api/salida/:id/erp-result`: what the ERP sync reported, atado al plan.
  *
- * Strict schema: no extra fields allowed; message max 512 characters.
+ * Strict schema: no extra fields allowed; message max 512 characters. `attemptId` es
+ * obligatorio y debe ser el attempt vigente del claim de este movimiento (titular o
+ * Administrador): sin plan del servidor no hay veredicto que registrar, así un autenticado
+ * no puede fabricar un `sent` sin haber reclamado el viaje.
  */
 export const SalidaErpResultBodySchema = z
   .object({
     status: SalidaErpStatusSchema,
     message: z.string().max(512).nullable().optional(),
+    attemptId: SalidaAttemptIdSchema,
   })
   .strict();
 
@@ -157,22 +164,39 @@ export const SalidaListResponseSchema = z
   })
   .strict();
 
-/** La respuesta de reclamar el reenvío: hasta cuándo vale el reclamo que se acaba de tomar. */
-export const SalidaDispatchClaimSchema = z
-  .object({
-    movement_id: z.number().int(),
-    claimed_at: z.string(),
-    expires_at: z.string(),
-  })
-  .strict();
+/** Intención del claim Android Salida: items exactos del viaje y attempt anterior si renueva. */
+export const SalidaDispatchClaimBodySchema = z.object({
+  itemIds: z.array(z.number().int().positive()).min(1).max(8),
+  previousAttemptId: SalidaAttemptIdSchema.optional(),
+}).strict();
+
+/** Claim concedido con payloads construidos por el servidor y read-attempt de auto-lectura. */
+export const SalidaDispatchClaimSchema = z.object({
+  movement_id: z.number().int(),
+  attemptId: SalidaAttemptIdSchema,
+  claimed_at: z.string(),
+  expires_at: z.string(),
+  renewed: z.boolean(),
+  claimedItemIds: z.array(z.number().int()),
+  itemIds: z.array(z.number().int()).min(1).max(8),
+  endpoint: z.literal('saidasitem'),
+  payloadBodies: z.array(z.string()).min(1).max(8),
+  date: z.string(),
+  readAttemptId: SalidaAttemptIdSchema,
+  readEndpoint: z.literal('movimentoitem?_method=PATCH'),
+  readBody: z.string(),
+  readExpiresAt: z.string(),
+}).strict();
+
+export const SalidaDispatchReleaseBodySchema = z.object({
+  attemptId: SalidaAttemptIdSchema,
+}).strict();
 
 /** La respuesta de soltar el reclamo, para que el cliente sepa que su viaje no quedó prendido. */
-export const SalidaDispatchReleaseSchema = z
-  .object({
-    movement_id: z.number().int(),
-    released: z.boolean(),
-  })
-  .strict();
+export const SalidaDispatchReleaseSchema = z.object({
+  movement_id: z.number().int(),
+  released: z.boolean(),
+}).strict();
 
 /** One day of the history: what it moved, and the movements themselves in launch order. */
 export const SalidaHistoryDaySchema = z

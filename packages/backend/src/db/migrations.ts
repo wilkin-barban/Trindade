@@ -11,6 +11,7 @@ import { migrateAeroVault } from './aero-vault-migration.js';
 import { migrateMassaLaunchSeats } from './massa-launches-seat-migration.js';
 import { migrateSalida } from './salida-migration.js';
 import { migratePasswordChangeAndGuestRemoval } from './password-change-guest-removal-migration.js';
+import { applyAeroTrustMigration } from './aero-trust-migration.js';
 import { SCHEMA_VERSION, readSchemaReport, stampSchemaVersion, type SchemaReport } from './schema-version.js';
 
 export type MigrateResult =
@@ -294,6 +295,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 17, apply: () => migrateSalidaMovementDispatches(db) },
     { to: 18, apply: () => migrateDropMassasTabletAcks(db) },
     { to: 19, apply: () => migratePasswordChangeAndGuestRemoval(db) },
+    { to: 20, apply: () => applyAeroTrustMigration(db) },
   ];
 
   for (const step of steps) {

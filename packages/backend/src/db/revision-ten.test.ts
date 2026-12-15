@@ -133,6 +133,7 @@ describe('schema revision 10', () => {
       'password_iv',
       'password_tag',
       'key_version',
+      'vault_version',
       'created_at',
       'updated_at',
     ]);
@@ -150,6 +151,13 @@ describe('schema revision 10', () => {
       'created_at',
       'result',
       'result_at',
+      'attempt_id',
+      'vault_version',
+      'movement_date',
+      'movement_sides',
+      'launch_groups',
+      'movement_id',
+      'item_ids',
     ]);
 
     // One vault row per owner, one ticket per token hash: both are enforced by the database, not by the service.

@@ -7,10 +7,13 @@ import { z } from 'zod';
 import { apiError } from '../../utils/api-error.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { SALIDA_PRODUCTS, findSalidaProduct } from './salida.catalog.js';
-import { CreateSalidaBodySchema, SALIDA_ERROR_CODES, SalidaErpResultBodySchema } from './salida.schema.js';
+import { CreateSalidaBodySchema, SALIDA_ERROR_CODES, SalidaDispatchClaimBodySchema, SalidaDispatchReleaseBodySchema, SalidaErpResultBodySchema } from './salida.schema.js';
 import * as service from './salida.service.js';
-import { claimSalidaMovement, releaseSalidaMovement } from './salida-dispatch.service.js';
+import { checkSalidaErpResultVerdict, claimSalidaMovement, releaseSalidaMovement } from './salida-dispatch.service.js';
 import { appendLocalAeroLog } from '../integration/aero.log.service.js';
+import { AeroPayloadError, buildAutoReadBody, buildSalidaPayloadPlan } from '../integration/aero.payloads.service.js';
+import { issueAeroReadAttempt } from '../integration/aero.movements.service.js';
+import { newAeroAttemptId } from '../integration/aero.tickets.service.js';
 
 /**
  * The salida (baixa) endpoints, mounted at /api/salida.
@@ -206,12 +209,18 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
   /**
    * POST /:id/erp-result
    *
-   * Records the outcome of sending this movement to the ERP.
+   * Records the outcome of sending this movement to the ERP, atado al plan del servidor.
    *
    * The trip to the ERP is its own state, separate from whether the ERP seat has been mirrored yet.
-   * Persists erp_status, erp_message, and erp_sent_at. Idempotent: relaunching overwrites with the newer verdict.
-   * Only a movement of the plant's today accepts the verdict: the same `hoy` that freezes a movement's photos,
-   * so a trip that comes back days later cannot rewrite a day that has already been read.
+   * Persists erp_status, erp_message, and erp_sent_at. El cuerpo exige el `attemptId` del claim
+   * vigente (titular o Administrador): sin plan no hay veredicto, un claim liberado o reemplazado
+   * no prueba el viaje, el veredicto no retrocede (`sent` terminal, `partial` no vuelve a
+   * `failed`) y `sent` exige que la cadena reclamada cubra todos los items salvo completar tras
+   * un `partial`/`sent` previo. Registrar no consume el claim: el viaje siguiente de una baja
+   * multi-viaje renueva con este mismo attempt como `previousAttemptId`, y quien libera lo hace
+   * después de registrar. Only a movement of the plant's today accepts the verdict: the same
+   * `hoy` that freezes a movement's photos, so a trip that comes back days later cannot rewrite
+   * a day that has already been read.
    */
   fastify.post('/:id/erp-result', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
     const movementId = parseId((request.params as { id: string }).id);
@@ -263,26 +272,49 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         );
     }
 
-    // El veredicto no retrocede: un documento que la empresa ya registró no vuelve a «falló» porque alguien lo
-    // reintente. Ese retroceso era la puerta para borrar después un movimiento con asiento en el ERP.
-    const previous = service.salidaMovementErpStatus(fastify.db, movementId);
-    if (previous === 'sent' && parsed.data.status !== 'sent') {
+    // Verificación y escritura en una transacción inmediata: entre comprobar el attempt y
+    // guardar no puede colarse un claim nuevo que reemplace al que prueba este viaje.
+    const outcome = fastify.db.transaction(() => {
+      const check = checkSalidaErpResultVerdict(fastify.db, movementId, {
+        attemptId: parsed.data.attemptId,
+        userId: request.user!.sub,
+        isAdmin,
+        status: parsed.data.status,
+      });
+      if (!check.ok) return { check, movement: null };
+      const movement = service.recordSalidaErpResult(fastify.db, {
+        movementId,
+        status: parsed.data.status,
+        message: parsed.data.message,
+        publicBaseUrl,
+      });
+      return { check, movement };
+    }).immediate();
+
+    if (!outcome.check.ok) {
+      if (outcome.check.reason === 'regression') {
+        return reply
+          .status(409)
+          .send(
+            apiError(
+              'Este movimento já foi registrado no ERP e o resultado não pode ser alterado.',
+              SALIDA_ERROR_CODES.ERP_CONFIRMED,
+            ),
+          );
+      }
       return reply
         .status(409)
         .send(
           apiError(
-            'Este movimento já foi registrado no ERP e o resultado não pode ser alterado.',
-            SALIDA_ERROR_CODES.ERP_CONFIRMED,
+            outcome.check.reason === 'sent-not-covered'
+              ? 'O envio reclamado não cobre todos os itens deste movimento; não pode ser registrado como enviado.'
+              : 'O resultado não corresponde ao envio reclamado deste movimento. Reclame o envio antes de registrar o resultado.',
+            SALIDA_ERROR_CODES.ERP_RESULT_ATTEMPT_MISMATCH,
           ),
         );
     }
 
-    const movement = service.recordSalidaErpResult(fastify.db, {
-      movementId,
-      status: parsed.data.status,
-      message: parsed.data.message,
-      publicBaseUrl,
-    });
+    const movement = outcome.movement;
 
     if (!movement) {
       return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
@@ -311,55 +343,67 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     if (!service.salidaMovementExists(fastify.db, movementId)) {
       return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
     }
-
-    const owner = service.salidaMovementOwnerId(fastify.db, movementId);
-    const isAdmin = request.user!.role === 'Administrador';
-    if (!isAdmin && (owner === null || owner !== request.user!.sub)) {
-      return reply
-        .status(403)
-        .send(
-          apiError(
-            'Somente quem lançou o movimento ou um administrador pode reenviá-lo ao ERP.',
-            SALIDA_ERROR_CODES.NOT_OWNER,
-          ),
-        );
+    const parsed = SalidaDispatchClaimBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(apiError('Informe de 1 a 8 itemIds válidos', SALIDA_ERROR_CODES.INVALID_ITEMS, parsed.error.flatten()));
     }
-
+    const isAdmin = request.user!.role === 'Administrador';
     const movementDate = service.salidaMovementDate(fastify.db, movementId);
     if (movementDate !== null && movementDate !== getSaoPauloDateString()) {
-      return reply
-        .status(409)
-        .send(
-          apiError(
-            'Movimento de outro dia: o reenvio ao ERP só vale para hoje.',
-            SALIDA_ERROR_CODES.OUTSIDE_TODAY,
-          ),
-        );
+      return reply.status(409).send(apiError('Movimento de outro dia: o reenvio ao ERP só vale para hoje.', SALIDA_ERROR_CODES.OUTSIDE_TODAY));
     }
-
-    const outcome = claimSalidaMovement(fastify.db, movementId, request.user!.sub);
-    if (!outcome.claimed) {
-      return reply
-        .status(409)
-        .send(
-          apiError(
-            'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
-            SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
-          ),
-        );
+    let plan;
+    try {
+      plan = buildSalidaPayloadPlan(fastify.db, movementId, parsed.data.itemIds, { userId: request.user!.sub, isAdmin });
+    } catch (error) {
+      if (error instanceof AeroPayloadError) {
+        const code = error.status === 403 ? SALIDA_ERROR_CODES.NOT_OWNER : error.status === 404 ? SALIDA_ERROR_CODES.NOT_FOUND : SALIDA_ERROR_CODES.INVALID_ITEMS;
+        return reply.status(error.status).send(apiError(error.message, code));
+      }
+      throw error;
     }
-
+    const attemptId = newAeroAttemptId();
+    const outcome = fastify.db.transaction(() => {
+      const claim = claimSalidaMovement(fastify.db, movementId, request.user!.sub, {
+        attemptId,
+        itemIds: plan.itemIds,
+        previousAttemptId: parsed.data.previousAttemptId,
+        isAdmin,
+      });
+      if (!claim.claimed) return { claim, readAttempt: null };
+      const readAttempt = issueAeroReadAttempt(fastify.db, { userId: request.user!.sub, date: plan.date!, sides: ['S'] });
+      return { claim, readAttempt };
+    }).immediate();
+    if (!outcome.claim.claimed || !outcome.readAttempt) {
+      return reply.status(409).send(apiError(
+        outcome.claim.claimed === false && outcome.claim.reason === 'items-overlap'
+          ? 'Um dos itens já viajou no intento anterior desta baixa.'
+          : 'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
+        SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
+      ));
+    }
     return reply.status(200).send({
       movement_id: movementId,
-      claimed_at: outcome.claimedAt,
-      expires_at: outcome.expiresAt,
+      attemptId,
+      claimed_at: outcome.claim.claimedAt,
+      expires_at: outcome.claim.expiresAt,
+      renewed: outcome.claim.renewed,
+      claimedItemIds: outcome.claim.claimedItemIds,
+      itemIds: plan.itemIds,
+      endpoint: 'saidasitem',
+      payloadBodies: plan.payloadBodies,
+      date: plan.date,
+      readAttemptId: outcome.readAttempt.attemptId,
+      readEndpoint: outcome.readAttempt.endpoint,
+      readBody: buildAutoReadBody(plan.date!, 'S'),
+      readExpiresAt: outcome.readAttempt.expiresAt,
     });
   });
 
   /**
    * POST /:id/dispatch-release
    *
-   * Suelta el reclamo porque ese viaje no escribió nada en la empresa.
+   * Suelta el reclamo sólo si quien pide es titular del attempt o Administrador.
    */
   fastify.post('/:id/dispatch-release', { preHandler: signedIn }, async (request: FastifyRequest, reply: FastifyReply) => {
     const movementId = parseId((request.params as { id: string }).id);
@@ -367,22 +411,24 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     if (!service.salidaMovementExists(fastify.db, movementId)) {
       return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
     }
-
-    const owner = service.salidaMovementOwnerId(fastify.db, movementId);
-    const isAdmin = request.user!.role === 'Administrador';
-    if (!isAdmin && (owner === null || owner !== request.user!.sub)) {
-      return reply
-        .status(403)
-        .send(
-          apiError(
-            'Somente quem lançou o movimento ou um administrador pode liberar o reenvio.',
-            SALIDA_ERROR_CODES.NOT_OWNER,
-          ),
-        );
+    const parsed = SalidaDispatchReleaseBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(apiError('Informe attemptId', SALIDA_ERROR_CODES.INVALID_ITEMS, parsed.error.flatten()));
     }
-
-    releaseSalidaMovement(fastify.db, movementId, request.user!.sub);
-    return reply.status(200).send({ movement_id: movementId, released: true });
+    const isAdmin = request.user!.role === 'Administrador';
+    const current = fastify.db.prepare('SELECT user_id, attempt_id FROM salida_movement_dispatches WHERE movement_id = ?').get(movementId) as
+      | { user_id: number; attempt_id: string | null }
+      | undefined;
+    if (current && (current.attempt_id !== parsed.data.attemptId || (current.user_id !== request.user!.sub && !isAdmin))) {
+      return reply.status(409).send(apiError(
+        'Só o titular do intento ou um administrador pode liberar este reclamo.',
+        SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
+      ));
+    }
+    const released = current
+      ? releaseSalidaMovement(fastify.db, movementId, { userId: request.user!.sub, isAdmin, attemptId: parsed.data.attemptId })
+      : false;
+    return reply.status(200).send({ movement_id: movementId, released });
   });
 
   // ---- Photos ----

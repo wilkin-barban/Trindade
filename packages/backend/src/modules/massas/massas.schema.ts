@@ -47,13 +47,17 @@ export const MassasLaunchDayViewSchema = z
 
 export const MassasLaunchCreateItemSchema = z
   .object({
-    product_code: z.string().min(1),
-    boxes: z.number().int().min(1),
+    // Con ent_lan pueden omitirse: se derivan del asiento exacto del espejo y, si vienen, deben coincidir.
+    product_code: z.string().min(1).optional(),
+    boxes: z.number().int().min(1).optional(),
     /** The ERP seat this line came from, when the launch is an import rather than a typed one. */
     ent_lan: z.number().int().positive().optional(),
     operator_name: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine((item) => item.ent_lan !== undefined || (item.product_code !== undefined && item.boxes !== undefined), {
+    message: 'product_code and boxes are required without ent_lan',
+  });
 
 export const MassasLaunchCreateBodySchema = z
   .object({

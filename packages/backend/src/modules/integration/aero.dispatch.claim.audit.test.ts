@@ -94,22 +94,20 @@ describe('auditoría del reclamo de despacho', () => {
         'x-trindade-client': 'android',
         'x-trindade-attempt': attemptId,
       },
-      payload: { launchIds },
+      payload: { launchGroups: [launchIds] },
     });
   }
 
   it('deja la causa y el attemptId cuando la respuesta no nombra el lanzamiento en `claimed`', async () => {
     const mine = launch();
-    // El id que no existe no se reclama ni se rechaza: la respuesta sale 201 con el lanzamiento propio y sin
-    // mencionar al otro. El teléfono la lee como concedida y viaja al ERP con una fila que nunca se reclamó.
+    // El id que no existe rechaza todo el claim (todo-o-nada) y deja auditoría.
     const unknown = 987_654;
     const before = auditLines().length;
 
     const res = await claim([mine, unknown], 'attempt-a2-partial');
 
-    // La respuesta no cambia: el endpoint sigue contestando lo mismo que antes de instrumentar.
-    assert.equal(res.statusCode, 201, res.body);
-    assert.deepEqual(JSON.parse(res.body), { claimed: [mine] });
+    assert.equal(res.statusCode, 404, res.body);
+    assert.equal(JSON.parse(res.body).code, 'AERO_BRIDGE_NOT_FOUND');
 
     const lines = auditLines();
     assert.equal(lines.length, before + 1, 'un reclamo que no concede deja exactamente una línea');
@@ -117,13 +115,13 @@ describe('auditoría del reclamo de despacho', () => {
     assert.equal(line.event, 'launch_sync');
     assert.equal(line.phase, 'result');
     assert.equal(line.destinationUrl, DESTINATION);
-    assert.equal(line.httpStatus, 201);
-    assert.equal(line.error, 'AERO_DISPATCH_NOT_CLAIMED');
+    assert.equal(line.httpStatus, 404);
+    assert.equal(line.error, 'AERO_BRIDGE_NOT_FOUND');
     assert.equal(line.attemptId, 'attempt-a2-partial');
     assert.equal(line.client, 'android');
     assert.equal(line.user, fixtures.admin.username);
     assert.match(String(line.note), /cause=not-claimed/);
-    assert.deepEqual(line.payload, { launchIds: [mine, unknown], claimed: [mine], refused: [] });
+    assert.deepEqual(line.payload, { launchIds: [mine, unknown], claimed: [], refused: [] });
   });
 
   it('deja la causa y el attemptId cuando la respuesta no trae `claimed` para nada', async () => {
@@ -132,15 +130,14 @@ describe('auditoría del reclamo de despacho', () => {
 
     const res = await claim([unknown], 'attempt-a2-empty');
 
-    // Un 409 que no dice por qué: es la respuesta que el teléfono no reconoce y resume como `NO_ANSWER`.
-    assert.equal(res.statusCode, 409, res.body);
-    assert.equal(JSON.parse(res.body).code, 'AERO_BRIDGE_ALREADY_SENT');
+    assert.equal(res.statusCode, 404, res.body);
+    assert.equal(JSON.parse(res.body).code, 'AERO_BRIDGE_NOT_FOUND');
 
     const lines = auditLines();
     assert.equal(lines.length, before + 1);
     const line = lines[lines.length - 1];
-    assert.equal(line.httpStatus, 409);
-    assert.equal(line.error, 'AERO_DISPATCH_NOT_CLAIMED');
+    assert.equal(line.httpStatus, 404);
+    assert.equal(line.error, 'AERO_BRIDGE_NOT_FOUND');
     assert.equal(line.attemptId, 'attempt-a2-empty');
     assert.match(String(line.note), /cause=not-claimed/);
     assert.deepEqual(line.payload, { launchIds: [unknown], claimed: [], refused: [] });
@@ -212,7 +209,9 @@ describe('auditoría del reclamo de despacho', () => {
     const res = await claim([mine], 'attempt-a2-happy');
 
     assert.equal(res.statusCode, 201, res.body);
-    assert.deepEqual(JSON.parse(res.body), { claimed: [mine] });
+    assert.deepEqual(JSON.parse(res.body).claimed, [mine]);
+    assert.ok(JSON.parse(res.body).attemptId);
+    assert.equal(JSON.parse(res.body).payloadBodies.length, 1);
     assert.equal(auditLines().length, before, 'el camino feliz no ensucia la auditoría');
   });
 
