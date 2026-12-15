@@ -68,6 +68,16 @@ class ContractCoverageTest {
     }
 
     @Test
+    fun `every massas interface method is documented in the contract`() {
+        assertEveryMethodIsDocumented(MassasApi::class.java)
+    }
+
+    @Test
+    fun `every salida interface method is documented in the contract`() {
+        assertEveryMethodIsDocumented(SalidaApi::class.java)
+    }
+
+    @Test
     fun `every audit interface method is documented in the contract`() {
         assertEveryMethodIsDocumented(AuditApi::class.java)
     }

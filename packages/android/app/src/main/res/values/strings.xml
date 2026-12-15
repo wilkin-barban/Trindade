@@ -1201,6 +1201,7 @@
     <string name="aero_failure_no_route">Não há caminho até o endereço do ERP. Confira a rede da fábrica.</string>
     <string name="aero_failure_refused_connection">O endereço do ERP recusou a conexão.</string>
     <string name="aero_failure_no_answer">Sem resposta do ERP. Verifique a rede e tente de novo.</string>
+    <string name="aero_failure_claim_unknown">O servidor não confirmou o envio; nada foi escrito no ERP. Tente de novo.</string>
     <string name="aero_failure_erp_refused">O ERP recusou: %1$s</string>
     <string name="aero_failure_snapshot_refused">O ERP respondeu, mas o servidor não guardou o dia. Tente de novo.</string>
     <string name="aero_failure_snapshot_backend_unreachable">O ERP respondeu, mas não conseguimos chegar ao servidor para guardar o dia. Verifique a conexão e tente de novo.</string>

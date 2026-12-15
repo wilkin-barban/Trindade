@@ -3,7 +3,6 @@ package com.trindade.app.salida
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.aero.AeroDiagnosis
 import com.trindade.app.aero.AeroDispatcher
-import com.trindade.app.aero.AeroEntryPayload
 import com.trindade.app.aero.AeroErpPort
 import com.trindade.app.aero.AeroErpClient
 import com.trindade.app.aero.AeroMirrorPort
@@ -248,7 +247,7 @@ class SalidaVerifySeatFoundTest {
         photoFiles: com.trindade.app.reports.ReportPhotoFiles? = null,
     ): SalidaViewModel {
         val settings = AeroSettings(
-            wsUrl = "http://plant.invalid/api", // sigue siendo 'ready': la prueba no abre red
+            wsUrl = "http://192.168.25.250:1453/api", // planta fijada; la prueba no abre red
             username = "wilkin",
             password = "test-only",
         )
@@ -382,16 +381,16 @@ class SalidaVerifySeatFoundTest {
 
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
 
-        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
-            Response.success(
-                com.trindade.app.contract.models.SalidaDispatchClaim(
-                    movementId = id,
-                    claimedAt = "2026-12-10T12:00:00Z",
-                    expiresAt = "2026-12-10T12:10:00Z",
-                ),
-            )
+        override suspend fun claimDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+            Response.success(salidaTestPlan(id, SalidaViewModel.saoPauloDate(), body.itemIds))
 
-        override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
+        override suspend fun releaseDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
             Response.success(com.trindade.app.contract.models.SalidaDispatchRelease(movementId = id, released = true))
 
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
@@ -432,7 +431,7 @@ class SalidaVerifySeatFoundTest {
         }
 
         override fun advance(outbox: SalidaOutbox): SalidaOutbox? {
-            val next = outbox.copy(done = outbox.done + 1)
+            val next = outbox.copy(itemIds = outbox.itemIds.drop(8))
             return if (next.isComplete) {
                 clearFor(outbox.movementId)
                 null
@@ -446,11 +445,25 @@ class SalidaVerifySeatFoundTest {
     private companion object {
         /** El día se lee del ERP; esta prueba nunca escribe ahí: si algo intenta enviar, se cae acá. */
         val ReadOnlyErp: AeroErpPort = object : AeroErpPort {
-            override suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult =
-                error("verificar no escribe en el ERP")
+            override suspend fun postVerbatim(
+                settings: AeroSettings,
+                endpoint: String,
+                body: String,
+            ): AeroWriteResult = error("verificar no escribe en el ERP")
 
-            override suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult =
-                AeroMovementsResult.Ok(movements = emptyList(), skipped = 0)
+            override suspend fun readVerbatim(
+                settings: AeroSettings,
+                endpoint: String,
+                body: String,
+            ): com.trindade.app.aero.AeroRawMovementsResult =
+                com.trindade.app.aero.AeroRawMovementsResult.Ok(
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("success", kotlinx.serialization.json.JsonPrimitive(true))
+                        put("data", kotlinx.serialization.json.JsonArray(emptyList()))
+                    },
+                    movements = emptyList(),
+                    skipped = 0,
+                )
         }
 
         /** Fuera de la red de planta: el diagnóstico clasifica el fallo antes de tocar el ERP. */
@@ -472,7 +485,19 @@ class SalidaVerifySeatFoundTest {
 
         /** La auditoría no es lo que esta prueba mide. */
         val QuietMirror: AeroMirrorPort = object : AeroMirrorPort {
-            override suspend fun saveMovements(date: String, movements: List<com.trindade.app.aero.AeroErpMovement>): AeroSnapshotSave =
+            override suspend fun issueReadAttempt(
+                date: String,
+                sides: List<String>,
+            ): com.trindade.app.aero.AeroReadAttemptOutcome =
+                com.trindade.app.aero.AeroReadAttemptOutcome.Granted(
+                    attemptId = "read-1",
+                    endpoint = "movimentoitem?_method=PATCH",
+                    payloadBodies = sides.map { side -> """{"date":"$date","side":"$side"}""" },
+                    date = date,
+                    sides = sides,
+                )
+
+            override suspend fun saveRawMovements(attemptId: String, rawResult: kotlinx.serialization.json.JsonElement): AeroSnapshotSave =
                 AeroSnapshotSave.Saved(AeroMovementsSaved())
 
             override suspend fun log(request: AeroAuditLogRequest) = Unit

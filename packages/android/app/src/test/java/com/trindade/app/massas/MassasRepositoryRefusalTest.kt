@@ -57,6 +57,23 @@ class MassasRepositoryRefusalTest {
     }
 
     @Test
+    fun importSendsOnlySeatIdentity() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"created":[]}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"date":"2026-10-21","products":[],"launches":[],"totalUnits":0,"totalBoxes":0}"""),
+        )
+
+        repository.createLaunch("2026-10-21", emptyList(), entLan = 35937)
+
+        val sent = server.takeRequest().body.readUtf8()
+        assertEquals("""{"date":"2026-10-21","ent_lan":35937}""", sent)
+    }
+
+    @Test
     fun aRefusalWithoutACodeStillKeepsTheSentence() = runBlocking {
         refuses(403, """{"error":"Este lançamento pertence a outro operário"}""")
 

@@ -18,7 +18,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
- * The mirror adapter's only job is to say what the backend did with a snapshot.
+ * The mirror adapter's only job is to say what the backend did with a raw read.
  *
  * The backend's refusals carry a stable code, and the day a plant closes is the one that matters most: a 409
  * `MASSAS_HISTORY_FROZEN` used to arrive as the same `null` as a dead socket, so the screen offered a retry
@@ -48,7 +48,7 @@ class AeroAdaptersTest {
     }
 
     @Test
-    fun `keeps the status and code of a refused snapshot`() = runBlocking {
+    fun `keeps the status and code of a refused raw ingest`() = runBlocking {
         server.enqueue(
             MockResponse()
                 .setResponseCode(409)
@@ -56,31 +56,52 @@ class AeroAdaptersTest {
                 .setBody("""{"error":"dia fechado","code":"MASSAS_HISTORY_FROZEN"}"""),
         )
 
-        val result = adapter.saveMovements("2026-10-30", emptyList())
+        val result = adapter.saveRawMovements("read-1", rawEnvelope())
 
         assertEquals(AeroSnapshotSave.Refused(409, "MASSAS_HISTORY_FROZEN"), result)
     }
 
     @Test
-    fun `reports the stored counts when the backend accepts the snapshot`() = runBlocking {
+    fun `reports the stored counts when the backend accepts the raw ingest`() = runBlocking {
         server.enqueue(
             MockResponse()
                 .setResponseCode(201)
                 .setHeader("Content-Type", "application/json")
-                .setBody("""{"saved":12,"massas":12,"insumos":0}"""),
+                .setBody(
+                    """{"saved":12,"skipped":2,"massas":12,"insumos":0,"snapshotId":9,""" +
+                        """"sourceKind":"android_read_attempt","attemptId":"read-1","date":"2026-10-30","sides":["E"]}""",
+                ),
         )
 
-        val result = adapter.saveMovements("2026-10-30", emptyList())
+        val result = adapter.saveRawMovements("read-1", rawEnvelope())
 
-        assertEquals(AeroSnapshotSave.Saved(AeroMovementsSaved(saved = 12, massas = 12, insumos = 0)), result)
-        assertEquals("android", server.takeRequest().headers["X-Trindade-Client"])
+        assertEquals(
+            AeroSnapshotSave.Saved(
+                AeroMovementsSaved(
+                    saved = 12,
+                    massas = 12,
+                    insumos = 0,
+                    skipped = 2,
+                    snapshotId = 9,
+                    sourceKind = "android_read_attempt",
+                    attemptId = "read-1",
+                    date = "2026-10-30",
+                    sides = listOf("E"),
+                ),
+            ),
+            result,
+        )
+        val recorded = server.takeRequest()
+        assertEquals("/api/integration/aero/movements/from-read-attempt", recorded.path)
+        assertEquals("android", recorded.headers["X-Trindade-Client"])
+        assertTrue(recorded.body.readUtf8().contains("\"attemptId\":\"read-1\""))
     }
 
     @Test
     fun `says unreachable only when no answer arrived`() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
 
-        val result = adapter.saveMovements("2026-10-30", emptyList())
+        val result = adapter.saveRawMovements("read-1", rawEnvelope())
 
         assertEquals(AeroSnapshotSave.Unreachable, result)
     }
@@ -110,6 +131,46 @@ class AeroAdaptersTest {
         adapter.log(auditLine())
 
         assertTrue(outbox.pending().isEmpty())
+    }
+
+    @Test
+    fun `issues a read attempt and keeps a refusal apart from no answer`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"attemptId":"read-1","date":"2026-10-30","sides":["E","S"],""" +
+                        """"endpoint":"movimentoitem?_method=PATCH","payloadBodies":["{\"ENTSAI\":\"E\"}","{\"ENTSAI\":\"S\"}"],""" +
+                        """"expiresAt":"2026-10-30T12:00:00Z"}""",
+                ),
+        )
+
+        val granted = adapter.issueReadAttempt("2026-10-30", listOf("E", "S"))
+
+        assertTrue(granted is AeroReadAttemptOutcome.Granted)
+        granted as AeroReadAttemptOutcome.Granted
+        assertEquals("read-1", granted.attemptId)
+        assertEquals(2, granted.payloadBodies.size)
+        val recorded = server.takeRequest()
+        assertEquals("/api/integration/aero/movements/read-attempts", recorded.path)
+        assertTrue(recorded.body.readUtf8().contains("\"sides\":[\"E\",\"S\"]"))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(409)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"error":"dia fechado","code":"MASSAS_HISTORY_FROZEN"}"""),
+        )
+        assertEquals(
+            AeroReadAttemptOutcome.Refused(409, "MASSAS_HISTORY_FROZEN"),
+            adapter.issueReadAttempt("2026-10-30", listOf("E")),
+        )
+    }
+
+    private fun rawEnvelope() = kotlinx.serialization.json.buildJsonObject {
+        put("success", kotlinx.serialization.json.JsonPrimitive(true))
+        put("data", kotlinx.serialization.json.JsonArray(emptyList()))
     }
 
     private fun auditLine() = AeroAuditLogRequest(

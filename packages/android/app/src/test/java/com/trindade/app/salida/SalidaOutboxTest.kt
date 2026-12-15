@@ -8,66 +8,65 @@ import org.junit.Test
 /**
  * La cola de la baja que todavía no llegó al ERP.
  *
- * Lo que se guarda y lo que se lee tiene que ser lo mismo: los documentos viajan con la fecha del día en que
- * salieron, y una baja de ayer no puede viajar con la fecha de hoy solo porque el teléfono se reinició.
+ * Fase 2: guarda itemIds y attempts, nunca payloads. Una cola legacy con payloads se decodifica
+ * solo por códigos de producto; los cuerpos se descartan y jamás se reenvían.
  */
 class SalidaOutboxTest {
 
-    private fun payload(code: String, quantity: Int, date: String = "2026-11-18") =
-        SalidaErpPayload.payload(SalidaLine(code, quantity), date, "wilkin")!!
-
     @Test
-    fun `the queue survives a round trip with its documents and its date`() {
+    fun `the queue survives a round trip with item ids, attempts and date`() {
         val outbox = SalidaOutbox(
             movementId = 42,
             date = "2026-11-18",
-            trips = listOf(
-                listOf(payload("1357", 20), payload("1900", 3)),
-                listOf(payload("1673", 5)),
-            ),
+            itemIds = listOf(10, 11, 12),
+            attemptId = "attempt-1",
+            readAttemptId = "read-1",
         )
 
         val decoded = SalidaOutboxStore.decode(SalidaOutboxStore.encode(outbox))
 
         assertEquals(outbox, decoded)
-        assertEquals("2026-11-18", decoded?.date)
-        assertEquals(2000, decoded?.trips?.first()?.first()?.PRO_QTD)
+        assertEquals(3, decoded?.pendingCount)
     }
 
     @Test
-    fun `text with quotes and accents comes back untouched`() {
-        val outbox = SalidaOutbox(
-            movementId = 7,
-            date = "2026-11-18",
-            trips = listOf(listOf(payload("1074", 6).copy(PED_OBS = "Saida \"especial\" de AÇÚCAR"))),
-        )
+    fun `a legacy payload queue decodes only product codes of unconfirmed trips`() {
+        val legacy = """
+            {"movementId":7,"date":"2026-11-18","done":1,"trips":[
+              [{"PRO_COD":"001357","PRO_QTD":2000}],
+              [{"PRO_COD":"001900","PRO_QTD":300},{"PRO_COD":"001673","PRO_QTD":500}]
+            ]}
+        """.trimIndent()
 
-        val decoded = SalidaOutboxStore.decode(SalidaOutboxStore.encode(outbox))
+        val decoded = SalidaOutboxStore.decode(legacy)
 
-        assertEquals("Saida \"especial\" de AÇÚCAR", decoded?.trips?.first()?.first()?.PED_OBS)
+        assertEquals(listOf("001900", "001673"), decoded?.legacyProductCodes)
+        assertEquals(emptyList<Int>(), decoded?.itemIds)
+        assertEquals(2, decoded?.pendingCount)
+        // Al re-guardar, ningún payload legacy vuelve al disco.
+        val encoded = SalidaOutboxStore.encode(decoded!!)
+        assertTrue(!encoded.contains("PRO_QTD"))
+        assertTrue(encoded.contains("legacyProductCodes"))
     }
 
     @Test
     fun `a corrupt queue reads as nothing pending instead of breaking the launch`() {
         assertNull(SalidaOutboxStore.decode("{not json"))
         assertNull(SalidaOutboxStore.decode(""))
-        assertNull(SalidaOutboxStore.decode("{\"movementId\": null}"))
+        assertNull(SalidaOutboxStore.decode("""{"movementId": null}"""))
     }
 
     @Test
-    fun `advancing a trip leaves the rest queued and empties the queue at the end`() {
+    fun `dropping a confirmed trip leaves the rest queued`() {
         val first = SalidaOutbox(
             movementId = 9,
             date = "2026-11-18",
-            trips = listOf(listOf(payload("1357", 1)), listOf(payload("1900", 1))),
+            itemIds = (1..10).toList(),
         )
 
-        val second = first.copy(done = first.done + 1)
-        assertEquals(1, second.pendingTrips.size)
+        val second = first.copy(itemIds = first.itemIds.drop(8))
+        assertEquals(listOf(9, 10), second.itemIds)
         assertTrue(!second.isComplete)
-
-        val third = second.copy(done = second.done + 1)
-        assertTrue(third.isComplete)
-        assertEquals(0, third.pendingTrips.size)
+        assertTrue(second.copy(itemIds = emptyList()).isComplete)
     }
 }

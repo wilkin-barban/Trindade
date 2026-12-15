@@ -8,8 +8,14 @@ import okhttp3.MultipartBody
 
 import com.trindade.app.aero.AeroAudit
 import com.trindade.app.aero.AeroAuditAttempt
+import com.trindade.app.aero.AeroAutoReadOutcome
+import com.trindade.app.aero.AeroFailure
 import com.trindade.app.aero.AeroFailureCode
 import com.trindade.app.aero.AeroMirrorPort
+import com.trindade.app.aero.AeroRawMovementsResult
+import com.trindade.app.aero.AeroSnapshotSave
+import com.trindade.app.aero.aeroEndpointAllowed
+import com.trindade.app.aero.aeroServerBodyAllowed
 import com.trindade.app.aero.aeroEndpoint
 import com.trindade.app.aero.auditCode
 import com.trindade.app.aero.AeroErpClient
@@ -20,6 +26,9 @@ import com.trindade.app.aero.failure
 import com.trindade.app.contract.models.SalidaCreateResponseMovement
 import com.trindade.app.contract.models.SalidaHistoryResponseDaysInner
 import com.trindade.app.contract.models.SalidaErpResultRequest
+import com.trindade.app.contract.models.SalidaDispatchClaim
+import com.trindade.app.contract.models.SalidaDispatchClaimRequest
+import com.trindade.app.contract.models.SalidaDispatchReleaseRequest
 import com.trindade.app.contract.models.SalidaMovementErp
 import com.trindade.app.network.SalidaApi
 import com.trindade.app.network.toCreateRequest
@@ -88,6 +97,10 @@ sealed interface SalidaErpOutcome {
     data class Complete(
         val documents: Int,
         override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+        /** Auto-lectura con el read-attempt del plan; NotAttempted solo en fakes/legacy. */
+        val autoRead: AeroAutoReadOutcome = AeroAutoReadOutcome.NotAttempted,
+        val attemptId: String? = null,
+        val readAttemptId: String? = null,
     ) : SalidaErpOutcome
 
     data class Partial(
@@ -95,11 +108,15 @@ sealed interface SalidaErpOutcome {
         val failed: Int,
         val message: String?,
         override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+        val attemptId: String? = null,
+        val readAttemptId: String? = null,
     ) : SalidaErpOutcome
 
     data class Failed(
         val message: String?,
         override val verdictRefusal: SalidaErpVerdictRefusal? = null,
+        val attemptId: String? = null,
+        val readAttemptId: String? = null,
     ) : SalidaErpOutcome
 
     data object NotConfigured : SalidaErpOutcome
@@ -169,223 +186,387 @@ open class SalidaRepository @Inject constructor(
         }
 
     open fun hasPendingOutbox(movementId: Int): Boolean =
-        outbox.loadFor(movementId)?.pendingTrips?.flatten()?.isNotEmpty() == true
+        outbox.loadFor(movementId)?.pendingCount?.let { it > 0 } == true
 
     open fun pendingItemCount(movement: SalidaCreateResponseMovement?): Int {
         val fromOutbox = if (movement != null) outbox.loadFor(movement.id) else outbox.load()
-        val queuedCount = fromOutbox?.pendingTrips?.sumOf { it.size } ?: 0
+        val queuedCount = fromOutbox?.pendingCount ?: 0
         return if (queuedCount > 0) queuedCount else (movement?.items?.size ?: 1).coerceAtLeast(1)
     }
 
     /**
-     * Manda al ERP lo que la baja tiene para mandar, y deja en la cola lo que no salió.
-     *
-     * Persiste la cola antes del primer POST y descuenta cada payload confirmado conforme el ERP
-     * responde, para que un corte por timeout o red nunca duplique ítems ni pierda el veredicto.
+     * La baja recién creada sale como intención: `itemIds` del movimiento, un claim por viaje de
+     * hasta ocho y los `payloadBodies` del servidor verbatim. Sin plan válido no se escribe al ERP
+     * ni se declara enviado. El operador lo nombra el payload del servidor desde el dueño local.
      */
     open suspend fun sendToErp(movement: SalidaCreateResponseMovement, username: String?): SalidaErpOutcome =
         withContext(Dispatchers.IO) {
-            val lines = movement.items.map { SalidaLine(it.productCode, it.quantity) }
-            val payloads = SalidaErpPayload.payloads(SalidaSelection(lines), movement.movementDate, username)
-            if (payloads.isEmpty()) return@withContext SalidaErpOutcome.Skipped
-
+            val itemIds = movement.items.map { it.id }
+            if (itemIds.isEmpty()) return@withContext SalidaErpOutcome.Skipped
             val credentials = credentials()
             if (credentials == null) {
-                outbox.save(SalidaOutbox(movement.id, movement.movementDate, SalidaErpPayload.trips(payloads)))
+                outbox.save(SalidaOutbox(movement.id, movement.movementDate, itemIds))
                 return@withContext finish(movement, SalidaErpOutcome.NotConfigured)
             }
-
-            dispatchPayloads(
-                movementId = movement.id,
-                date = movement.movementDate,
-                initialPayloads = payloads,
-                credentials = credentials,
-                priorPartial = false,
-            )
+            dispatchItems(movement.id, movement.movementDate, itemIds, credentials, priorPartial = false)
         }
 
     /**
      * Retoma lo que quedó pendiente, si hay algo.
      *
-     * La cola es la fuente principal, porque guarda los documentos armados con la fecha del día en que salieron.
-     * Pero una cola puede faltar -- el teléfono se reinstaló, el archivo se perdió, el operario limpió los datos --
-     * y el movimiento en Trindade queda clavado en `failed` sin nada que reintentar. Para ese caso el llamador
-     * pasa el movimiento: si el servidor lo tiene en fallo, sus ítems alcanzan para rearmar los documentos, con
-     * la fecha del movimiento y no la de hoy.
+     * La cola guarda itemIds y attempts, nunca payloads: al reintentar se reclama de nuevo y el
+     * servidor reconstruye los cuerpos. Una cola legacy con payloads se mapea por código de
+     * producto a itemIds del movimiento; si no mapea exactamente, no se envía nada. Sin cola, la
+     * intención se reconstruye desde los items de un movimiento en fallo.
      */
     open suspend fun retryPending(
         movement: SalidaCreateResponseMovement? = null,
         username: String? = null,
     ): SalidaErpOutcome = withContext(Dispatchers.IO) {
         val pending = if (movement != null) {
-            outbox.loadFor(movement.id) ?: rebuild(movement, username)
+            outbox.loadFor(movement.id) ?: rebuild(movement)
         } else {
             outbox.load()
         } ?: return@withContext SalidaErpOutcome.Skipped
         val credentials = credentials() ?: return@withContext SalidaErpOutcome.NotConfigured
+        val itemIds = resolvePendingItemIds(pending, movement)
+            ?: return@withContext SalidaErpOutcome.Failed(
+                "La cola pendiente no se pudo mapear a los items del movimiento; no se envió nada al ERP.",
+            )
+        if (itemIds.isEmpty()) {
+            outbox.clearFor(pending.movementId)
+            return@withContext SalidaErpOutcome.Skipped
+        }
         val priorPartial = movement?.erp?.status == SalidaMovementErp.Status.partial
-
-        dispatchPayloads(
-            movementId = pending.movementId,
-            date = pending.date,
-            initialPayloads = pending.pendingTrips.flatten(),
-            credentials = credentials,
-            priorPartial = priorPartial,
-        )
+        dispatchItems(pending.movementId, pending.date, itemIds, credentials, priorPartial)
     }
 
     /**
-     * Reenvía lo que una verificación confirmó que el ERP no tiene, después de una transmisión «enviada».
-     *
-     * Las credenciales se preguntan **antes** de tocar la cola: un dispositivo sin integración no debe dejar filas
-     * pendientes por un viaje que nunca se intentó. Sólo viajan los ítems que la conciliación no matcheó, así que un
-     * movimiento parcialmente conciliado no repite los asientos que la empresa ya tiene.
+     * Reenvía lo que una verificación confirmó que el ERP no tiene, después de una transmisión
+     * «enviada». Solo viajan los itemIds no conciliados.
      */
-    suspend fun retryVerifiedMissing(movement: SalidaCreateResponseMovement): SalidaErpOutcome = withContext(Dispatchers.IO) {
-        val credentials = credentials() ?: return@withContext SalidaErpOutcome.NotConfigured
-        val pending = rebuild(movement, movement.username, allowSent = true) ?: return@withContext SalidaErpOutcome.Skipped
-        dispatchPayloads(pending.movementId, pending.date, pending.pendingTrips.flatten(), credentials, priorPartial = false)
+    suspend fun retryVerifiedMissing(movement: SalidaCreateResponseMovement): SalidaErpOutcome =
+        withContext(Dispatchers.IO) {
+            val credentials = credentials() ?: return@withContext SalidaErpOutcome.NotConfigured
+            val pending = rebuild(movement, allowSent = true)
+                ?: return@withContext SalidaErpOutcome.Skipped
+            dispatchItems(pending.movementId, pending.date, pending.itemIds, credentials, priorPartial = false)
+        }
+
+    /**
+     * ItemIds pendientes de una cola: los guardados, o los de la cola legacy mapeados por código.
+     * El mapeo exige un item único por código; cualquier duda devuelve null y no viaja nada.
+     */
+    private fun resolvePendingItemIds(
+        pending: SalidaOutbox,
+        movement: SalidaCreateResponseMovement?,
+    ): List<Int>? {
+        if (pending.legacyProductCodes.isEmpty()) return pending.itemIds
+        if (movement == null || movement.id != pending.movementId) return null
+        val byCode = movement.items.groupBy { normalizeProductCode(it.productCode) }
+        val mapped = pending.legacyProductCodes.map { code ->
+            val matches = byCode[normalizeProductCode(code)].orEmpty()
+            if (matches.size != 1) return null
+            matches.single().id
+        }
+        return (pending.itemIds + mapped).distinct()
     }
 
-    private suspend fun dispatchPayloads(
+    private fun normalizeProductCode(code: String): String =
+        code.trim().trimStart('0').ifBlank { "0" }
+
+    /**
+     * Los viajes del plan, fail-safe: claim/plan fallido, desconocido, timeout, 403, 409 o 5xx no
+     * escribe al ERP. Release solo con rechazo definitivo sin ningún item enviado ni incertidumbre,
+     * presentando el attempt vigente y después de registrar el veredicto: `erp-result` lleva el
+     * `attemptId` del último plan y el servidor solo lo acepta contra el claim vigente de su
+     * titular, así que sin plan no se registra veredicto alguno (nada viajó en este intento) y
+     * liberar antes de registrar dejaría el veredicto sin prueba. `sent` exige plan y todos sus
+     * cuerpos aceptados.
+     */
+    private suspend fun dispatchItems(
         movementId: Int,
         date: String,
-        initialPayloads: List<SaidaItemPayload>,
+        initialItemIds: List<Int>,
         credentials: AeroSettings,
         priorPartial: Boolean,
     ): SalidaErpOutcome {
-        // El reclamo va antes de cualquier otra cosa: es lo único que el servidor puede hacer para que dos clientes
-        // no crean a la vez que les toca. Si el servidor no contesta o contesta otra cosa, el viaje sigue: un candado
-        // que no se puede consultar no puede dejar al operario sin reenviar su baja.
-        if (!claimDispatch(movementId)) return SalidaErpOutcome.InFlight
-
-        if (initialPayloads.isEmpty()) {
-            // Nada que mandar: la baja no viajó, así que el reclamo se devuelve enseguida. Se suelta después de
-            // tomarlo, nunca antes: un viaje ajeno no puede perder su reclamo por esto.
-            outbox.clearFor(movementId)
-            releaseDispatch(movementId)
-            return SalidaErpOutcome.Skipped
-        }
-
-        val stillOwed = initialPayloads.toMutableList()
+        val total = initialItemIds.size
         var sent = 0
         var failed = 0
         var message: String? = null
-        var completedNormally = false
+        var owed = initialItemIds
+        var previousAttemptId: String? = null
+        var lastPlan: SalidaDispatchClaim? = null
+        var uncertain = false
+        var definitiveOnly = true
+        var claimBlocked = false
+        var inFlight = false
+        // Plan inválido: su claim se libera recién después de registrar el veredicto de los
+        // viajes anteriores; liberarlo en el acto borraría la prueba de ese veredicto.
+        var releaseAfterRecordAttempt: String? = null
+
+        fun persist() {
+            if (owed.isEmpty()) {
+                outbox.clearFor(movementId)
+            } else {
+                outbox.save(
+                    SalidaOutbox(
+                        movementId = movementId,
+                        date = date,
+                        itemIds = owed,
+                        attemptId = lastPlan?.attemptId,
+                        readAttemptId = lastPlan?.readAttemptId,
+                    ),
+                )
+            }
+        }
 
         try {
-            // Save the full pending payload list before the first HTTP call so any timeout or crash leaves unsent
-            // rows recoverable. Dentro del `try`: si el guardado falla, el reclamo se devuelve en el `finally`.
-            outbox.save(SalidaOutbox(movementId, date, SalidaErpPayload.trips(stillOwed)))
-            val snapshot = stillOwed.toList()
-            for ((index, payload) in snapshot.withIndex()) {
-                val result = audit.recordWrite(movementId, credentials.wsUrl) {
-                    erpClient.postExit(credentials.wsUrl, credentials.username, credentials.password, payload)
-                }
-                when (result) {
-                    is AeroWriteResult.Ok -> {
-                        sent += 1
-                        stillOwed.remove(payload)
-                        persistRemainingOutbox(movementId, date, stillOwed)
+            persist()
+            for (trip in SalidaErpPayload.trips(initialItemIds)) {
+                val claimResponse = runCatching { api.claimDispatch(
+                    movementId,
+                    SalidaDispatchClaimRequest(itemIds = trip, previousAttemptId = previousAttemptId),
+                ) }.getOrNull()
+                if (claimResponse == null) {
+                    // Sin respuesta no se sabe si el servidor reclamó: no se escribe ni se libera.
+                    claimBlocked = true
+                    definitiveOnly = false
+                    failed += trip.size
+                    if (message == null) {
+                        message = "Sin respuesta del servidor al reclamar el envío; no se escribió al ERP."
                     }
-                    is AeroWriteResult.Failed -> {
-                        if (message == null) message = result.message ?: "HTTP ${result.httpStatus}"
-                        if (result.failure.code != AeroFailureCode.ERP_REFUSED) {
-                            failed += snapshot.size - index
-                            break
+                    break
+                }
+                if (!claimResponse.isSuccessful) {
+                    val code = salidaErrorCode(
+                        runCatching { claimResponse.errorBody()?.string() }.getOrNull(),
+                    )
+                    claimBlocked = true
+                    if (claimResponse.code() == 409 && code == SALIDA_DISPATCH_IN_FLIGHT && sent == 0 && failed == 0) {
+                        inFlight = true
+                    } else {
+                        failed += trip.size
+                        if (message == null) {
+                            message = when {
+                                claimResponse.code() == 403 ->
+                                    "Sin permiso para despachar esta salida; no se escribió al ERP."
+                                code == SALIDA_DISPATCH_IN_FLIGHT ->
+                                    "Otro envío de esta salida está en curso; no se escribió al ERP."
+                                else ->
+                                    "El servidor rechazó el reclamo del envío (${claimResponse.code()}); no se escribió al ERP."
+                            }
                         }
-                        failed += 1
+                    }
+                    break
+                }
+                val plan = claimResponse.body()
+                if (plan == null || !salidaPlanValid(plan, movementId, date, trip)) {
+                    // Plan inválido antes de enviar: no se escribe y su claim se libera tras
+                    // registrar (releaseAfterRecordAttempt), no en el acto.
+                    if (plan != null && plan.attemptId.isNotBlank()) {
+                        releaseAfterRecordAttempt = plan.attemptId
+                    }
+                    claimBlocked = true
+                    failed += trip.size
+                    if (message == null) {
+                        message = "El servidor devolvió un plan de envío inválido; no se escribió al ERP."
+                    }
+                    break
+                }
+                lastPlan = plan
+                previousAttemptId = plan.attemptId
+                persist()
+
+                var stop = false
+                for ((itemId, body) in plan.itemIds.zip(plan.payloadBodies)) {
+                    val result = audit.recordWrite(movementId, credentials.wsUrl, plan.attemptId) {
+                        erpClient.postVerbatim(
+                            credentials.wsUrl,
+                            credentials.username,
+                            credentials.password,
+                            plan.endpoint.value,
+                            body,
+                        )
+                    }
+                    when (result) {
+                        is AeroWriteResult.Ok -> {
+                            sent++
+                            owed = owed - itemId
+                            persist()
+                        }
+                        is AeroWriteResult.Failed -> {
+                            failed++
+                            if (message == null) message = result.message ?: "HTTP ${result.httpStatus}"
+                            if (result.httpStatus == null) {
+                                uncertain = true
+                                definitiveOnly = false
+                                failed += owed.size - 1
+                                stop = true
+                                break
+                            }
+                        }
                     }
                 }
+                if (stop) break
             }
-            completedNormally = true
-        } finally {
-            if (!completedNormally) {
-                withContext(NonCancellable) {
-                    // El reclamo se suelta primero: si el resto falla, la baja no puede quedar bloqueada por un viaje
-                    // que ya sabemos que no escribió nada.
-                    if (sent == 0) releaseDispatch(movementId)
-                    persistRemainingOutbox(movementId, date, stillOwed)
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                persist()
+                // Primero el veredicto atado al plan vigente (si hubo plan); sin plan no viajó
+                // nada en este intento y no hay veredicto que registrar.
+                if (lastPlan != null) {
                     val interruptedStatus =
                         if (sent > 0 || priorPartial) SalidaErpResultRequest.Status.partial
                         else SalidaErpResultRequest.Status.failed
-                    recordStatus(movementId, interruptedStatus)
+                    recordStatus(movementId, interruptedStatus, lastPlan!!.attemptId)
+                }
+                // Cancelación antes de cualquier escritura: release con attempt, después de
+                // registrar. Con escritura en vuelo o ya enviada, el claim no se libera.
+                if (sent == 0 && !uncertain && lastPlan != null && owed.size == total) {
+                    runCatching {
+                        api.releaseDispatch(movementId, SalidaDispatchReleaseRequest(lastPlan!!.attemptId))
+                    }
+                }
+                releaseAfterRecordAttempt?.let { attempt ->
+                    runCatching {
+                        api.releaseDispatch(movementId, SalidaDispatchReleaseRequest(attempt))
+                    }
                 }
             }
+            throw error
         }
 
+        if (inFlight) {
+            persist()
+            return SalidaErpOutcome.InFlight
+        }
+
+        persist()
+
+        val attemptId = lastPlan?.attemptId
+        val readAttemptId = lastPlan?.readAttemptId
         val outcome = when {
-            failed == 0 -> SalidaErpOutcome.Complete(sent)
-            sent == 0 -> SalidaErpOutcome.Failed(message)
-            else -> SalidaErpOutcome.Partial(sent, failed, message)
+            sent == total && failed == 0 -> {
+                val autoRead = lastPlan?.let { autoReadSalida(movementId, credentials, it) }
+                    ?: AeroAutoReadOutcome.NotAttempted
+                SalidaErpOutcome.Complete(sent, autoRead = autoRead, attemptId = attemptId, readAttemptId = readAttemptId)
+            }
+            sent > 0 -> SalidaErpOutcome.Partial(sent, failed, message, attemptId = attemptId, readAttemptId = readAttemptId)
+            else -> SalidaErpOutcome.Failed(message, attemptId = attemptId, readAttemptId = readAttemptId)
         }
         val status = when {
-            failed == 0 -> SalidaErpResultRequest.Status.sent
+            sent == total && failed == 0 -> SalidaErpResultRequest.Status.sent
             sent > 0 || priorPartial -> SalidaErpResultRequest.Status.partial
             else -> SalidaErpResultRequest.Status.failed
         }
-        // Un viaje que no escribió nada no puede quedarse con el reclamo: el siguiente intento tiene que poder
-        // tomarlo enseguida, sin esperar los diez minutos del vencimiento.
-        if (sent == 0) releaseDispatch(movementId)
-        return outcome.withVerdictRefusal(recordStatus(movementId, status))
-    }
-
-    /**
-     * Toma el reclamo del reenvío. `false` sólo cuando otra cuenta lo tiene ahora mismo.
-     *
-     * Un error de red o una respuesta que este cliente no entiende dejan pasar el viaje a propósito: el reclamo
-     * evita duplicados, y perderlo no puede convertirse en una baja que el operario no puede reenviar.
-     */
-    private suspend fun claimDispatch(movementId: Int): Boolean = withContext(Dispatchers.IO) {
-        val response = runCatching { api.claimDispatch(movementId) }.getOrNull() ?: return@withContext true
-        if (response.isSuccessful) return@withContext true
-        val inFlight = response.code() == 409 &&
-            salidaErrorCode(runCatching { response.errorBody()?.string() }.getOrNull()) == SALIDA_DISPATCH_IN_FLIGHT
-        !inFlight
-    }
-
-    /** Suelta el reclamo cuando el viaje no escribió nada en la empresa. */
-    private suspend fun releaseDispatch(movementId: Int) {
-        withContext(NonCancellable + Dispatchers.IO) {
-            runCatching { api.releaseDispatch(movementId) }
+        // Sin plan válido no viajó nada en este intento: no se registra veredicto (el servidor
+        // lo rechazaría sin attempt vigente y un `failed` ajeno pisaría el estado real). Con
+        // plan, el veredicto va atado a su attempt y antes de cualquier release.
+        val refusal = lastPlan?.let { recordStatus(movementId, status, it.attemptId) }
+        // Release solo si nada se envió, no hubo incertidumbre y todo fallo fue definitivo;
+        // el claim de un plan inválido se libera acá, ya registrado el veredicto anterior.
+        if (sent == 0 && failed > 0 && definitiveOnly && !uncertain && !claimBlocked && lastPlan != null) {
+            runCatching {
+                api.releaseDispatch(movementId, SalidaDispatchReleaseRequest(lastPlan!!.attemptId))
+            }
         }
+        releaseAfterRecordAttempt?.let { attempt ->
+            runCatching {
+                api.releaseDispatch(movementId, SalidaDispatchReleaseRequest(attempt))
+            }
+        }
+        return outcome.withVerdictRefusal(refusal)
     }
 
-    private fun persistRemainingOutbox(
+    /** El plan se valida entero antes de la primera escritura del viaje. */
+    private fun salidaPlanValid(
+        plan: SalidaDispatchClaim,
         movementId: Int,
         date: String,
-        remaining: List<SaidaItemPayload>,
-    ) {
-        if (remaining.isEmpty()) {
-            outbox.clearFor(movementId)
-        } else {
-            outbox.save(SalidaOutbox(movementId, date, SalidaErpPayload.trips(remaining)))
+        trip: List<Int>,
+    ): Boolean =
+        plan.movementId == movementId &&
+            plan.attemptId.isNotBlank() &&
+            plan.readAttemptId.isNotBlank() &&
+            plan.date == date &&
+            aeroEndpointAllowed(plan.endpoint.value, "saidasitem") &&
+            aeroEndpointAllowed(plan.readEndpoint.value, "movimentoitem?_method=PATCH") &&
+            aeroServerBodyAllowed(plan.readBody) &&
+            plan.itemIds.toSet() == trip.toSet() &&
+            plan.itemIds.size == trip.size &&
+            plan.claimedItemIds.containsAll(trip) &&
+            plan.payloadBodies.size == trip.size &&
+            plan.payloadBodies.all { aeroServerBodyAllowed(it) }
+
+    /**
+     * Auto-lectura lado S con el read-attempt del plan: el raw del ERP viaja crudo a
+     * from-read-attempt. No cambia el veredicto de escritura; viaja en el outcome.
+     */
+    private suspend fun autoReadSalida(
+        movementId: Int,
+        credentials: AeroSettings,
+        plan: SalidaDispatchClaim,
+    ): AeroAutoReadOutcome {
+        val attempt = AeroAuditAttempt(
+            AeroAudit.Event.SYNC,
+            aeroEndpoint(credentials.wsUrl, plan.readEndpoint.value),
+        )
+        audit.mirror.log(attempt.requested(detail = "movement=$movementId · readAttempt=${plan.readAttemptId}"))
+        val start = System.nanoTime()
+        val read = erpClient.readVerbatim(
+            credentials.wsUrl,
+            credentials.username,
+            credentials.password,
+            plan.readEndpoint.value,
+            plan.readBody,
+        )
+        val outcome = when (read) {
+            is AeroRawMovementsResult.Failed -> AeroAutoReadOutcome.Failed(read.failure)
+            is AeroRawMovementsResult.Ok -> when (val saved = audit.mirror.saveRawMovements(plan.readAttemptId, read.raw)) {
+                is AeroSnapshotSave.Saved -> AeroAutoReadOutcome.Done(saved.counts)
+                is AeroSnapshotSave.Refused -> AeroAutoReadOutcome.Failed(
+                    AeroFailure(AeroFailureCode.SNAPSHOT_REFUSED, serverStatus = saved.status, serverCode = saved.code),
+                )
+                AeroSnapshotSave.Unreachable -> AeroAutoReadOutcome.Failed(
+                    AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE),
+                )
+            }
         }
+        val failure = (outcome as? AeroAutoReadOutcome.Failed)?.failure
+        audit.mirror.log(
+            attempt.result(
+                detail = "movement=$movementId · readAttempt=${plan.readAttemptId}",
+                httpStatus = failure?.serverStatus,
+                durationMs = (System.nanoTime() - start) / 1_000_000L,
+                error = failure?.code?.auditCode,
+            ),
+        )
+        return outcome
     }
 
     /**
-     * Rearma la cola desde los ítems del movimiento cuando no hay nada guardado.
+     * Rearma la cola desde los itemIds del movimiento cuando no hay nada guardado.
      *
-     * Solo para un movimiento que el servidor tiene sin confirmar o en fallo: rearmar uno conciliado o parcial
-     * inventaría un segundo envío de algo que el ERP ya recibió.
+     * Solo para un movimiento que el servidor tiene en fallo: rearmar uno conciliado o parcial
+     * inventaría un segundo envío de algo que el ERP ya recibió. Con allowSent, solo los items que
+     * la conciliación no matcheó.
      */
     private fun rebuild(
         movement: SalidaCreateResponseMovement?,
-        username: String?,
         allowSent: Boolean = false,
     ): SalidaOutbox? {
         if (movement == null) return null
         val erpStatus = movement.erp?.status
-        if (erpStatus != null && erpStatus != SalidaMovementErp.Status.failed && !(allowSent && erpStatus == SalidaMovementErp.Status.sent)) return null
-        val lines = movement.items.filter { !allowSent || it.id !in movement.reconciliation.matchedItemIds }
-            .map { SalidaLine(it.productCode, it.quantity) }
-        val payloads = SalidaErpPayload.payloads(
-            SalidaSelection(lines),
-            movement.movementDate,
-            username ?: movement.username,
-        )
-        if (payloads.isEmpty()) return null
-        val rebuilt = SalidaOutbox(movement.id, movement.movementDate, SalidaErpPayload.trips(payloads))
+        if (erpStatus != null && erpStatus != SalidaMovementErp.Status.failed &&
+            !(allowSent && erpStatus == SalidaMovementErp.Status.sent)
+        ) return null
+        val itemIds = movement.items
+            .filter { !allowSent || it.id !in movement.reconciliation.matchedItemIds }
+            .map { it.id }
+        if (itemIds.isEmpty()) return null
+        val rebuilt = SalidaOutbox(movement.id, movement.movementDate, itemIds)
         outbox.save(rebuilt)
         return rebuilt
     }
@@ -504,7 +685,13 @@ open class SalidaRepository @Inject constructor(
             is SalidaErpOutcome.Failed -> SalidaErpResultRequest.Status.failed
             else -> return outcome
         }
-        return outcome.withVerdictRefusal(recordStatus(movementId, status))
+        val attemptId = when (outcome) {
+            is SalidaErpOutcome.Complete -> outcome.attemptId
+            is SalidaErpOutcome.Partial -> outcome.attemptId
+            is SalidaErpOutcome.Failed -> outcome.attemptId
+            else -> null
+        }
+        return outcome.withVerdictRefusal(recordStatus(movementId, status, attemptId))
     }
 
     /**
@@ -518,8 +705,13 @@ open class SalidaRepository @Inject constructor(
     private suspend fun recordStatus(
         movementId: Int,
         status: SalidaErpResultRequest.Status,
+        attemptId: String?,
     ): SalidaErpVerdictRefusal? {
-        val response = runCatching { api.recordErpResult(movementId, SalidaErpResultRequest(status = status)) }
+        // Sin attempt del plan el servidor rechaza el veredicto: ni se intenta fabricarlo.
+        if (attemptId.isNullOrBlank()) return SalidaErpVerdictRefusal.RECORD_FAILED
+        val response = runCatching {
+            api.recordErpResult(movementId, SalidaErpResultRequest(status = status, attemptId = attemptId))
+        }
             .getOrNull() ?: return SalidaErpVerdictRefusal.RECORD_FAILED
         if (response.isSuccessful) return null
         val code = salidaErrorCode(runCatching { response.errorBody()?.string() }.getOrNull())
@@ -533,16 +725,22 @@ open class SalidaRepository @Inject constructor(
 
     private suspend fun credentials(): AeroSettings? {
         val current = settings.load()
-        return current.takeIf { it.ready }
+        val pinned = current.normalizedWsUrl ?: return null
+        return if (current.ready) current.copy(wsUrl = pinned) else null
     }
 }
 
 /** La auditoría de la baja, con el mismo nombre de evento que la web. */
 @Singleton
-class SalidaAudit @Inject constructor(private val mirror: AeroMirrorPort) {
-    suspend fun recordWrite(movementId: Int, wsUrl: String, write: suspend () -> AeroWriteResult): AeroWriteResult {
+class SalidaAudit @Inject constructor(val mirror: AeroMirrorPort) {
+    suspend fun recordWrite(
+        movementId: Int,
+        wsUrl: String,
+        serverAttemptId: String? = null,
+        write: suspend () -> AeroWriteResult,
+    ): AeroWriteResult {
         val attempt = AeroAuditAttempt(AeroAudit.Event.SALIDA_SYNC, aeroEndpoint(wsUrl, "saidasitem"))
-        val detail = "movement=$movementId"
+        val detail = if (serverAttemptId == null) "movement=$movementId" else "movement=$movementId attempt=$serverAttemptId"
         mirror.log(attempt.requested(detail = detail))
         val start = System.nanoTime()
         val result = write()

@@ -46,7 +46,7 @@ class SalidaCatalogTest {
     }
 
     @Test
-    fun `one document per product, with the certified fields`() {
+    fun `a selection totals its units without building erp documents`() {
         val selection = SalidaSelection(
             listOf(
                 SalidaLine("1357", 20),
@@ -55,43 +55,14 @@ class SalidaCatalogTest {
             ),
         )
 
-        val payloads = SalidaErpPayload.payloads(selection, "2026-11-18", "wilkin")
-
-        assertEquals(3, payloads.size)
-        val first = payloads.first()
-        assertEquals("001357", first.PRO_COD)
-        assertEquals("EMBALAG. DISCO 200g", first.PRO_DES)
-        assertEquals(2000, first.PRO_QTD)
-        assertEquals("2026-11-18", first.PED_DTA)
-        assertEquals("WILKIN", first.PED_USU)
-        assertEquals("APL", first.PED_SER)
-        assertEquals("2026-11-18", first.PED_DTANOT)
-        assertEquals("Saida de massas via Trindade", first.PED_OBS)
-        assertTrue(first.LOTES.isEmpty())
+        assertEquals(3, selection.lines.size)
         assertEquals(28, selection.totalUnits)
     }
 
     @Test
-    fun `a code the catalogue does not have never becomes a document`() {
-        val payload = SalidaErpPayload.payload(SalidaLine("9999", 3), "2026-11-18", "wilkin")
-        assertNull(payload)
-        // Y una cantidad que no es una cantidad tampoco.
-        assertNull(SalidaErpPayload.payload(SalidaLine("1357", 0), "2026-11-18", "wilkin"))
-    }
+    fun `a trip carries eight item ids at most`() {
+        val trips = SalidaErpPayload.trips((1..19).toList())
 
-    @Test
-    fun `the operator falls back to the code the ERP knows`() {
-        assertEquals("1", SalidaErpPayload.payload(SalidaLine("1357", 1), "2026-11-18", null)?.PED_USU)
-        assertEquals("1", SalidaErpPayload.payload(SalidaLine("1357", 1), "2026-11-18", "  ")?.PED_USU)
-    }
-
-    @Test
-    fun `a trip carries eight documents at most`() {
-        val selection = SalidaSelection(SalidaCatalog.products.map { SalidaLine(it.code, 1) })
-        val payloads = SalidaErpPayload.payloads(selection, "2026-11-18", "wilkin")
-
-        assertEquals(19, payloads.size)
-        val trips = SalidaErpPayload.trips(payloads)
         assertEquals(3, trips.size)
         assertEquals(listOf(8, 8, 3), trips.map { it.size })
     }

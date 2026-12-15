@@ -188,8 +188,18 @@ class AeroAuditAttempt(
  * table, in the report and in the admin panel.
  */
 sealed interface AeroDispatchOutcome {
-    data object Sent : AeroDispatchOutcome
-    data class Failed(val failure: AeroFailure) : AeroDispatchOutcome
+    /** Escrito en el ERP con el plan del servidor; [autoRead] dice si el espejo ya lo confirmó. */
+    data class Sent(
+        val autoRead: AeroAutoReadOutcome = AeroAutoReadOutcome.NotAttempted,
+        val attemptId: String? = null,
+        val readAttemptId: String? = null,
+    ) : AeroDispatchOutcome
+
+    data class Failed(
+        val failure: AeroFailure,
+        val attemptId: String? = null,
+        val readAttemptId: String? = null,
+    ) : AeroDispatchOutcome
 }
 
 /** The User-Agent this app sends, so the plant's log can attribute a request to the APK that made it. */

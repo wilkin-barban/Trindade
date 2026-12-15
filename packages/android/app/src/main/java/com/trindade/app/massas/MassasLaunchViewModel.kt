@@ -15,6 +15,7 @@ import com.trindade.app.aero.AeroQueueRejection
 import com.trindade.app.aero.AeroDispatchOutcome
 import com.trindade.app.aero.AeroFailure
 import com.trindade.app.aero.AeroFailureCode
+import com.trindade.app.aero.AeroAutoReadOutcome
 import com.trindade.app.aero.AeroDispatchRequest
 import com.trindade.app.aero.AeroDispatcher
 import com.trindade.app.aero.AeroErpMovement
@@ -643,6 +644,7 @@ class MassasLaunchViewModel @Inject constructor(
                 // created. Without this the whole batch leaves as the phone's configured user, and the plant
                 // credits one person for everybody's work.
                 operatorName = launch.displayName.ifBlank { launch.username },
+                ownerUserId = launch.userId,
             )
         }
         // Persist the entire batch before starting HTTP calls so any timeout or crash keeps unsent rows queued.
@@ -652,25 +654,49 @@ class MassasLaunchViewModel @Inject constructor(
         aeroQueueStore.write(queueSnapshot)
         refreshQueuedCount()
 
+        // Un solo viaje agrupado: launchGroups por producto/fecha/dueño, viajes de hasta 8 grupos
+        // con previousAttemptId encadenado y payloads del servidor verbatim. Sin plan no se escribe.
+        readInFlight = true
+        val batch = try {
+            aeroDispatcher.dispatchBatch(settings, requests) { sentIds, refusedIds ->
+                queueSnapshot = queueSnapshot.settle(sentIds + refusedIds)
+                aeroQueueStore.write(queueSnapshot)
+            }
+        } finally {
+            readInFlight = false
+        }
         for (request in requests) {
-            when (val outcome = aeroDispatcher.dispatch(settings, request)) {
+            when (val outcome = batch.results[request.launchId]) {
                 is AeroDispatchOutcome.Sent -> {
                     sent++
                     dispatchedLaunchIds += request.launchId
-                    _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
                     queueSnapshot = queueSnapshot.settle(listOf(request.launchId))
-                    aeroQueueStore.write(queueSnapshot)
                 }
                 is AeroDispatchOutcome.Failed -> {
                     if (firstFailure == null) firstFailure = outcome.failure
                     if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
                         queueSnapshot = queueSnapshot.settle(listOf(request.launchId))
-                        aeroQueueStore.write(queueSnapshot)
+                    } else {
+                        // El pendiente recuerda el attempt/read-attempt del plan que lo intentó.
+                        queueSnapshot = queueSnapshot.copy(
+                            items = queueSnapshot.items.map { item ->
+                                if (request.launchId in item.launchIds) {
+                                    item.copy(
+                                        attemptId = outcome.attemptId ?: item.attemptId,
+                                        readAttemptId = outcome.readAttemptId ?: item.readAttemptId,
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                        )
                     }
-                    if (outcome.failure.code != AeroFailureCode.ERP_REFUSED) break
                 }
+                null -> Unit
             }
         }
+        _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
+        aeroQueueStore.write(queueSnapshot)
         // Lo que quedó en la cola después del lote es lo que el botón de reintento tiene para ofrecer.
         refreshQueuedCount()
 
@@ -694,11 +720,18 @@ class MassasLaunchViewModel @Inject constructor(
         val refreshed = repository.day(state.value.date)
         if (refreshed != null) _state.value = _state.value.copy(dayView = refreshed)
 
-        // El envío ya está contestado: una sola lectura del día deja el asiento conciliado sin otro toque.
-        // Un fallo de lectura no cambia el veredicto; se dice aparte y la fila queda pendiente con su motivo.
-        if (sent > 0) {
-            val failure = readAeroDayAfterLaunch(state.value.date)
-            if (failure != null) _state.value = _state.value.copy(noticeMessage = failure.describe())
+        // La auto-lectura ya viajó con el read-attempt del plan; no hay segunda lectura. Un fallo
+        // de lectura no cambia el veredicto de escritura: se dice aparte y queda Verificar.
+        when (val autoRead = batch.autoRead) {
+            is AeroAutoReadOutcome.Done -> {
+                aeroSettingsStore.markSynced(state.value.date, nowLabel())
+                refreshMirror(state.value.date)
+                val day = repository.day(state.value.date)
+                if (day != null) _state.value = _state.value.copy(dayView = day)
+            }
+            is AeroAutoReadOutcome.Failed ->
+                _state.value = _state.value.copy(noticeMessage = autoRead.failure.describe())
+            AeroAutoReadOutcome.NotAttempted -> Unit
         }
     }
 
@@ -727,29 +760,6 @@ class MassasLaunchViewModel @Inject constructor(
             outcome
         } finally {
             readInFlight = false
-        }
-    }
-
-    /**
-     * The one read after a launch, for the day on screen and only when it is today.
-     *
-     * Never writes the verdict: the batch already answered, and a second sentence over it would leave the
-     * operator reading whichever arrived last. Returns the failure so each caller says it in its own place.
-     */
-    private suspend fun readAeroDayAfterLaunch(date: String): AeroFailure? {
-        if (date != saopauloToday() || state.value.date != date) return null
-        return when (val outcome = readAeroDay(date)) {
-            is AeroSyncOutcome.Synced -> {
-                // El espejo cambió: el día se relee para que la tabla tenga las dos mitades frescas.
-                val refreshed = repository.day(date)
-                if (refreshed != null && state.value.date == date) {
-                    _state.value = _state.value.copy(dayView = refreshed)
-                }
-                null
-            }
-            is AeroSyncOutcome.Failed -> outcome.failure
-            // Otra lectura está en vuelo: esa va a dejar el espejo al día y no hay error que mostrar.
-            null -> null
         }
     }
 
@@ -942,14 +952,25 @@ class MassasLaunchViewModel @Inject constructor(
         queue = queue.enqueue(queueItemFor(request))
         aeroQueueStore.write(queue)
 
-        when (val outcome = aeroDispatcher.dispatch(settings, request)) {
+        readInFlight = true
+        val outcome = try {
+            aeroDispatcher.dispatch(settings, request)
+        } finally {
+            readInFlight = false
+        }
+        when (outcome) {
             is AeroDispatchOutcome.Sent -> {
                 dispatchedLaunchIds += request.launchId
                 _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet(), verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds - request.launchId)
                 aeroQueueStore.write(queue.settle(listOf(request.launchId)))
-                // El asiento recién enviado se busca en el mismo viaje que el lote: una lectura, y la
-                // fila deja de estar pendiente sin que el operario toque «Sincronizar con ERP».
-                val failure = readAeroDayAfterLaunch(state.value.date)
+                // La auto-lectura del plan ya buscó el asiento; sin segunda lectura.
+                val failure = (outcome.autoRead as? AeroAutoReadOutcome.Failed)?.failure
+                if (outcome.autoRead is AeroAutoReadOutcome.Done) {
+                    aeroSettingsStore.markSynced(state.value.date, nowLabel())
+                    refreshMirror(state.value.date)
+                    val day = repository.day(state.value.date)
+                    if (day != null) _state.value = _state.value.copy(dayView = day)
+                }
                 _state.value = _state.value.copy(
                     resultDialogMessage = failure?.describe() ?: UiText.of(R.string.massas_aero_sent),
                     resultDialogIsSuccess = failure == null,
@@ -958,6 +979,21 @@ class MassasLaunchViewModel @Inject constructor(
             is AeroDispatchOutcome.Failed -> {
                 if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
                     aeroQueueStore.write(queue.settle(listOf(request.launchId)))
+                } else {
+                    aeroQueueStore.write(
+                        queue.copy(
+                            items = queue.items.map { item ->
+                                if (request.launchId in item.launchIds) {
+                                    item.copy(
+                                        attemptId = outcome.attemptId ?: item.attemptId,
+                                        readAttemptId = outcome.readAttemptId ?: item.readAttemptId,
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                        ),
+                    )
                 }
                 _state.value = _state.value.copy(
                     resultDialogMessage = if (outcome.failure.detail == "not-owner" && outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED)
@@ -1080,48 +1116,72 @@ class MassasLaunchViewModel @Inject constructor(
         }
 
         var sent = 0
-        // Toda la cola, en tandas de ocho. Antes se mandaba una sola tanda y el resto esperaba a la próxima
-        // apertura: veinte cajas pendientes eran tres turnos para lo que la planta hace en un minuto. Se corta
-        // en el primer fallo porque los siguientes viajarían al mismo ERP que acaba de no contestar.
-        for (batch in queue.drainBatches()) {
-            var failed = false
-            for (item in batch) {
-                // La cola no pasa por la pantalla: acá se repite el permiso. Un item de otra cuenta se queda
-                // esperando a su dueño en vez de despacharse solo, y uno sin dueño tampoco viaja.
-                if (!mayDrain(item)) continue
-                val request = AeroDispatchRequest(
-                    launchId = item.launchIds.first(),
+        // Toda la cola elegible en un batch agrupado: el dispatcher corta viajes de hasta 8 grupos
+        // con previousAttemptId y se detiene ante incertidumbre. Un item de otra cuenta se queda
+        // esperando a su dueño en vez de despacharse solo.
+        val eligible = queue.items.filter { mayDrain(it) }
+        val requests = eligible.flatMap { item ->
+            item.launchIds.map { launchId ->
+                AeroDispatchRequest(
+                    launchId = launchId,
                     productCode = item.productCode,
                     productName = item.productName,
                     units = item.quantity,
                     date = item.date,
                     operatorName = item.operatorName,
+                    ownerUserId = item.ownerUserId,
                 )
-                when (val outcome = aeroDispatcher.dispatch(settings, request)) {
-                    is AeroDispatchOutcome.Sent -> {
-                        sent++
+            }
+        }
+        readInFlight = true
+        val batch = try {
+            if (requests.isEmpty()) null else aeroDispatcher.dispatchBatch(settings, requests)
+        } finally {
+            readInFlight = false
+        }
+        if (batch != null) {
+            for (item in eligible) {
+                val outcomes = item.launchIds.mapNotNull { batch.results[it] }
+                when {
+                    outcomes.isNotEmpty() && outcomes.all { it is AeroDispatchOutcome.Sent } -> {
+                        sent += item.launchIds.size
                         dispatchedLaunchIds += item.launchIds
-                        _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
                         queue = queue.settle(item.launchIds)
                     }
-                    is AeroDispatchOutcome.Failed -> {
-                        if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
-                            queue = queue.settle(item.launchIds)
-                        } else {
-                            failed = true
+                    outcomes.any {
+                        it is AeroDispatchOutcome.Failed &&
+                            it.failure.code == AeroFailureCode.DISPATCH_REFUSED
+                    } -> queue = queue.settle(item.launchIds)
+                    else -> {
+                        val failed = outcomes.filterIsInstance<AeroDispatchOutcome.Failed>().firstOrNull()
+                        if (failed != null) {
+                            queue = queue.copy(
+                                items = queue.items.map { queued ->
+                                    if (queued.launchIds == item.launchIds) {
+                                        queued.copy(
+                                            attemptId = failed.attemptId ?: queued.attemptId,
+                                            readAttemptId = failed.readAttemptId ?: queued.readAttemptId,
+                                        )
+                                    } else {
+                                        queued
+                                    }
+                                },
+                            )
                         }
                     }
                 }
-                if (failed) break
             }
-            if (failed) break
+            _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
         }
         aeroQueueStore.write(queue)
 
-        if (sent > 0) {
-            // Una lectura de confirmación después de la tanda: el asiento puede haberse publicado mientras
-            // viajaba. Lo que la planta ya tiene se saca de la cola aquí, no en la próxima apertura.
-            val failure = readAeroDayAfterLaunch(today)
+        if (sent > 0 && batch != null) {
+            // La auto-lectura del plan ya confirmó el espejo; sin segunda lectura.
+            val failure = (batch.autoRead as? AeroAutoReadOutcome.Failed)?.failure
+            if (batch.autoRead is AeroAutoReadOutcome.Done) {
+                aeroSettingsStore.markSynced(today, nowLabel())
+                refreshMirror(today)
+            }
             val settled = queue.settle(settledLaunchIds())
             if (settled.isEmpty) aeroQueueStore.clear() else aeroQueueStore.write(settled)
             _state.value = _state.value.copy(
@@ -1196,13 +1256,12 @@ class MassasLaunchViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
+            // Solo identidad del asiento: el servidor deriva producto/cajas/operador del espejo
+            // con procedencia y rechaza cualquier dato que lo contradiga.
             val result = repository.createLaunch(
                 date = state.value.date,
-                items = listOf(CreateMassasLaunchItem(plan.productCode, plan.boxes)),
-                // El asiento y el operario de la tableta viajan con las cajas: sin ellos el lanzamiento queda
-                // a nombre de quien apretó el botón y sólo se puede emparejar por nombre.
+                items = emptyList(),
                 entLan = seat.entLan,
-                operatorName = seat.operatorName,
             )
             // The seat and the boxes travel to the log with the same values the request carried: an import
             // that failed is the row an operator will retry, and without the line nobody knows it was tried.

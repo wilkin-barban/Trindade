@@ -128,14 +128,7 @@ class ReportGeneratorViewModelTest {
             totalUnits = 0,
             movementCount = 0,
         )
-        val mirror = object : com.trindade.app.aero.AeroMirrorPort {
-            val snapshots = mutableListOf<String>()
-            override suspend fun saveMovements(date: String, movements: List<com.trindade.app.aero.AeroErpMovement>) =
-                com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved(0, 0))
-                    .also { snapshots.add(date) }
-
-            override suspend fun log(request: com.trindade.app.network.AeroAuditLogRequest) = Unit
-        }
+        val mirror = com.trindade.app.massas.FakeMirrorPort()
         val model = ReportGeneratorViewModel(
             repository = ReportsRepository(api),
             aeroDispatcher = aeroDispatcher(
@@ -181,28 +174,16 @@ class ReportGeneratorViewModelTest {
 
     private fun aeroDispatcher(
         movements: com.trindade.app.aero.AeroMovementsResult,
-        mirror: com.trindade.app.aero.AeroMirrorPort = object : com.trindade.app.aero.AeroMirrorPort {
-            override suspend fun saveMovements(date: String, movements: List<com.trindade.app.aero.AeroErpMovement>) =
-                com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved(0, 0))
-
-            override suspend fun log(request: com.trindade.app.network.AeroAuditLogRequest) = Unit
-        },
+        mirror: com.trindade.app.aero.AeroMirrorPort = com.trindade.app.massas.FakeMirrorPort(),
     ) = com.trindade.app.aero.AeroDispatcher(
-        erp = object : com.trindade.app.aero.AeroErpPort {
-            override suspend fun postEntry(
-                settings: com.trindade.app.aero.AeroSettings,
-                payload: com.trindade.app.aero.AeroEntryPayload,
-            ) = com.trindade.app.aero.AeroWriteResult.Ok(null)
-
-            override suspend fun readMovements(settings: com.trindade.app.aero.AeroSettings, date: String) = movements
-        },
+        erp = com.trindade.app.massas.FakeErpPort().also { it.movementsResult = movements },
         mirror = mirror,
         reachability = com.trindade.app.massas.FakeReachability(),
     )
 
     private fun settingsPort(ready: Boolean) = object : com.trindade.app.aero.AeroSettingsPort {
         private val settings = com.trindade.app.aero.AeroSettings(
-            wsUrl = if (ready) "http://plant.lan/ws" else "",
+            wsUrl = if (ready) "http://192.168.25.250:1453/api" else "",
             username = if (ready) "trindade" else "",
             password = if (ready) "secret" else "",
         )
@@ -750,7 +731,7 @@ class ReportGeneratorViewModelTest {
             massasDaySource = source,
             aeroDispatcher = com.trindade.app.aero.AeroDispatcher(
                 erp = SyncedReportErpPort(),
-                mirror = SyncedReportMirrorPort(),
+                mirror = com.trindade.app.massas.FakeMirrorPort(),
                 reachability = com.trindade.app.massas.FakeReachability(),
             ),
             aeroSettingsStore = ReadyAeroSettingsPort(),
@@ -892,7 +873,7 @@ private fun reportDayOf(
 private class ReadyAeroSettingsPort : com.trindade.app.aero.AeroSettingsPort {
     override fun load(): com.trindade.app.aero.AeroSettings =
         com.trindade.app.aero.AeroSettings(
-            wsUrl = "http://plant.lan/ws",
+            wsUrl = "http://192.168.25.250:1453/api",
             username = "trindade",
             password = "secret",
         )
@@ -904,29 +885,10 @@ private class ReadyAeroSettingsPort : com.trindade.app.aero.AeroSettingsPort {
 }
 
 /** An ERP port whose read of the day succeeds without a network. */
-private class SyncedReportErpPort : com.trindade.app.aero.AeroErpPort {
-    override suspend fun postEntry(
-        settings: com.trindade.app.aero.AeroSettings,
-        payload: com.trindade.app.aero.AeroEntryPayload,
-    ): com.trindade.app.aero.AeroWriteResult = com.trindade.app.aero.AeroWriteResult.Ok(null)
-
-    override suspend fun readMovements(
-        settings: com.trindade.app.aero.AeroSettings,
-        date: String,
-    ): com.trindade.app.aero.AeroMovementsResult =
-        com.trindade.app.aero.AeroMovementsResult.Ok(emptyList(), skipped = 0)
-}
+private class SyncedReportErpPort :
+    com.trindade.app.aero.AeroErpPort by com.trindade.app.massas.FakeErpPort()
 
 /** The backend that keeps the day's snapshot, accepting everything. */
-private class SyncedReportMirrorPort : com.trindade.app.aero.AeroMirrorPort {
-    override suspend fun saveMovements(
-        date: String,
-        movements: List<com.trindade.app.aero.AeroErpMovement>,
-    ): com.trindade.app.aero.AeroSnapshotSave =
-        com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved(0, 0))
-
-    override suspend fun log(request: com.trindade.app.network.AeroAuditLogRequest) = Unit
-}
 
 /**
  * The envelope a refusal arrives in, with the same sentence in `error` and `message` as the server sends it.

@@ -63,7 +63,7 @@ class MassasLaunchViewModelTest {
     private lateinit var erpPort: FakeErpPort
     private lateinit var mirrorPort: FakeMirrorPort
     private lateinit var reachability: FakeReachability
-    private var dispatchClaim: DispatchClaim = DispatchClaim.Claimed
+    private var dispatchClaim: DispatchClaim? = null
     private val dispatchClaimIds = mutableListOf<List<Int>>()
 
     private class FakeTokenStore : TokenStore {
@@ -114,7 +114,16 @@ class MassasLaunchViewModelTest {
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse =
                 if (request.path?.contains("dispatch-claims") == true) {
-                    okhttp3.mockwebserver.MockResponse().setResponseCode(201).setBody("""{"claimed":[]}""")
+                    val ids = Regex("[0-9]+").findAll(request.body.readUtf8())
+                        .map { it.value.toInt() }.toList()
+                    val today = MassasLaunchViewModel.saopauloToday()
+                    okhttp3.mockwebserver.MockResponse().setResponseCode(201).setBody(
+                        """{"attemptId":"attempt-1","claimed":$ids,"renewed":[],"expiresAt":"","""" +
+                            """"endpoint":"entradasitem","payloadBodies":["{\"launchIds\":$ids}"],"""" +
+                            """"date":"$today","readAttemptId":"read-1","""" +
+                            """"readEndpoint":"movimentoitem?_method=PATCH","readBody":"{\"_method\":\"PATCH\"}","""" +
+                            """"readExpiresAt":""}""",
+                    )
                 } else {
                     queued.dispatch(request)
                 }
@@ -129,7 +138,7 @@ class MassasLaunchViewModelTest {
         erpPort = FakeErpPort()
         mirrorPort = FakeMirrorPort()
         reachability = FakeReachability()
-        dispatchClaim = DispatchClaim.Claimed
+        dispatchClaim = null
         dispatchClaimIds.clear()
 
         viewModel = newViewModel(massasRepository)
@@ -306,9 +315,8 @@ class MassasLaunchViewModelTest {
         val sent = repo.lastCreate
         assertTrue("La importación no salió", sent != null)
         assertEquals(35937, sent!!.entLan)
-        assertEquals("VICTOR", sent.operatorName)
-        assertEquals(listOf(3), sent.items.map { it.boxes })
-        assertEquals(listOf("1045"), sent.items.map { it.productCode })
+        // Solo identidad: producto/cajas/operador los deriva el servidor del asiento.
+        assertEquals(null, sent.items)
     }
 
     /**
@@ -358,9 +366,15 @@ class MassasLaunchViewModelTest {
         aeroSettingsStore = settingsPort,
         aeroQueueStore = queuePort,
         aeroDispatcher = AeroDispatcher(erpPort, mirrorPort, reachability, object : com.trindade.app.aero.AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): DispatchClaim {
-                dispatchClaimIds += launchIds
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): DispatchClaim {
+                dispatchClaimIds += launchGroups.flatten()
                 return dispatchClaim
+                    ?: com.trindade.app.aero.AeroDispatchClaimPort.AlwaysClaimed
+                        .claim(launchGroups, previousAttemptId, date)
             }
         }),
         usersRepository = usersRepository,
@@ -494,18 +508,14 @@ class MassasLaunchViewModelTest {
         var throwOnCreate = false
         var lastCreatedItems: List<com.trindade.app.network.CreateMassasLaunchItem>? = null
         var lastCreatedEntLan: Int? = null
-        var lastCreatedOperatorName: String? = null
-
         override suspend fun createLaunch(
             date: String,
             items: List<com.trindade.app.network.CreateMassasLaunchItem>,
             entLan: Int?,
-            operatorName: String?,
         ): MassasWriteResult {
             if (throwOnCreate) throw IllegalStateException("unexpected create failure")
             lastCreatedItems = items
             lastCreatedEntLan = entLan
-            lastCreatedOperatorName = operatorName
             return createLaunchResult
         }
     }
@@ -1178,7 +1188,7 @@ class MassasLaunchViewModelTest {
 
     @Test
     fun `unanswered claim leaves the launch queued without writing to ERP`() = runTest {
-        dispatchClaim = DispatchClaim.Unknown
+        dispatchClaim = DispatchClaim.Unknown()
         val repo = DayRepository(massasApi, dayWith(launch(703)))
         val testVm = newViewModel(repo)
         testVm.refresh()
@@ -1197,9 +1207,12 @@ class MassasLaunchViewModelTest {
     ) : MassasRepository(api) {
         /** El reclamo no viaja en estos casos: la prueba mide el envío, no el contrato del endpoint. */
         var claimCalls = 0
-        override suspend fun claimDispatch(launchIds: List<Int>, attemptId: String?): DispatchClaim {
+        override suspend fun claimDispatch(
+            launchGroups: List<List<Int>>,
+            previousAttemptId: String?,
+        ): DispatchClaim {
             claimCalls++
-            return DispatchClaim.Claimed
+            return DispatchClaim.Unknown()
         }
 
         var created: List<MassaIndividualLaunch> = emptyList()
@@ -1223,12 +1236,10 @@ class MassasLaunchViewModelTest {
             date: String,
             items: List<com.trindade.app.network.CreateMassasLaunchItem>,
             entLan: Int?,
-            operatorName: String?,
         ): MassasWriteResult = com.trindade.app.network.CreateMassasLaunchRequest(
             date = date,
             entLan = entLan,
-            operatorName = operatorName,
-            items = items,
+            items = if (entLan != null) null else items,
         ).also { lastCreate = it }.let { sent ->
             createResult ?: MassasWriteResult.Saved(
                 view = view ?: MassasLaunchDayView(date = date),
@@ -1245,6 +1256,7 @@ class MassasLaunchViewModelTest {
         displayName: String = "Wilkin",
         productCode: String = "1045",
         productName: String = "MASSA CASEIRA",
+        userId: Int = 1,
     ) = MassaIndividualLaunch(
         id = id,
         launchDate = MassasLaunchViewModel.saopauloToday(),
@@ -1252,7 +1264,7 @@ class MassasLaunchViewModelTest {
         productName = productName,
         boxes = boxes,
         units = units,
-        userId = 1,
+        userId = userId,
         username = username,
         displayName = displayName,
         createdAt = "2025-05-18T10:00:00Z",
@@ -1306,12 +1318,10 @@ class MassasLaunchViewModelTest {
         testVm.confirmLaunch()
         testScheduler.runCurrent()
 
-        // One POST, for the row the backend just created: units, not the boxes the operator typed.
+        // One server body, for the row the backend just created.
         assertEquals(1, erpPort.payloads.size)
-        assertEquals("001045", erpPort.payloads.single().productCode)
-        // Scaled by one hundred, as Firebird reads it: 30 units leave as 3000.
-        assertEquals(3000, erpPort.payloads.single().quantity)
-        assertTrue(erpPort.payloads.single().observation.contains("#7"))
+        assertEquals("entradasitem", erpPort.payloads.single().endpoint)
+        assertEquals(listOf(7), erpPort.payloads.single().launchIds)
         assertTrue(testVm.state.value.resultDialogIsSuccess)
     }
 
@@ -1490,8 +1500,7 @@ class MassasLaunchViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, erpPort.payloads.size)
-        // La cola guarda unidades humanas y el ERP las recibe escaladas por cien, como todo asiento.
-        assertEquals(3000, erpPort.payloads.single().quantity)
+        assertEquals(listOf(3010), erpPort.payloads.single().launchIds)
         assertEquals("el pendiente ya viajó", null, queuePort.stored)
         assertTrue(testVm.state.value.noticeMessage != null)
     }
@@ -1596,9 +1605,7 @@ class MassasLaunchViewModelTest {
         testScheduler.runCurrent()
 
         assertEquals(1, erpPort.payloads.size)
-        assertEquals(JsonPrimitive("JAIME"), erpPort.payloads.single().userCode)
-        // The launch travelled, not the phone's configured user code.
-        assertTrue(erpPort.payloads.single().observation.contains("#89"))
+        assertEquals(listOf(89), erpPort.payloads.single().launchIds)
     }
 
     /**
@@ -1688,7 +1695,7 @@ class MassasLaunchViewModelTest {
         val repo = DayRepository(massasApi, dayWith(launch(89, boxes = 3, units = 30)))
         val gate = CompletableDeferred<Unit>()
         erpPort.entryGate = gate
-        erpPort.writeResults.addAll(listOf(AeroWriteResult.Failed("sin saldo"), AeroWriteResult.Ok(null)))
+        erpPort.writeResults.addAll(listOf(AeroWriteResult.Failed("sin saldo", httpStatus = 200), AeroWriteResult.Ok(null)))
         val testVm = newViewModel(repo)
         testVm.loadDay(MassasLaunchViewModel.saopauloToday())
         testScheduler.runCurrent()
@@ -1721,16 +1728,16 @@ class MassasLaunchViewModelTest {
         val repo = DayRepository(
             massasApi,
             dayWith(
-                launch(7, username = "jonas", displayName = "Jonas"),
-                launch(8, username = "jaime", displayName = "Jaime"),
+                launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+                launch(8, username = "jaime", displayName = "Jaime", userId = 8),
                 // A worker with no display name is still that worker: the username is what is left to sign with.
-                launch(9, username = "viviane", displayName = ""),
+                launch(9, username = "viviane", displayName = "", userId = 9),
             ),
         )
         repo.created = listOf(
-            launch(7, username = "jonas", displayName = "Jonas"),
-            launch(8, username = "jaime", displayName = "Jaime"),
-            launch(9, username = "viviane", displayName = ""),
+            launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+            launch(8, username = "jaime", displayName = "Jaime", userId = 8),
+            launch(9, username = "viviane", displayName = "", userId = 9),
         )
         val testVm = newViewModel(repo)
 
@@ -1740,9 +1747,10 @@ class MassasLaunchViewModelTest {
         testScheduler.runCurrent()
 
         assertEquals(3, erpPort.payloads.size)
+        // Dueños distintos, grupos distintos: ningún cuerpo mezcla operadores.
         assertEquals(
-            listOf(JsonPrimitive("JONAS"), JsonPrimitive("JAIME"), JsonPrimitive("VIVIANE")),
-            erpPort.payloads.map { it.userCode },
+            listOf(listOf(7), listOf(8), listOf(9)),
+            erpPort.payloads.map { it.launchIds },
         )
         // And the whole batch is reported as one outcome, in the dialog the operator is already reading.
         assertEquals(R.string.massas_aero_batch_sent, testVm.state.value.resultDialogMessage?.resId)
@@ -1762,21 +1770,21 @@ class MassasLaunchViewModelTest {
         val repo = DayRepository(
             massasApi,
             dayWith(
-                launch(7, username = "jonas", displayName = "Jonas"),
-                launch(8, username = "jaime", displayName = "Jaime"),
-                launch(9, username = "viviane", displayName = "Viviane"),
+                launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+                launch(8, username = "jaime", displayName = "Jaime", userId = 8),
+                launch(9, username = "viviane", displayName = "Viviane", userId = 9),
             ),
         )
         repo.created = listOf(
-            launch(7, username = "jonas", displayName = "Jonas"),
-            launch(8, username = "jaime", displayName = "Jaime"),
-            launch(9, username = "viviane", displayName = "Viviane"),
+            launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+            launch(8, username = "jaime", displayName = "Jaime", userId = 8),
+            launch(9, username = "viviane", displayName = "Viviane", userId = 9),
         )
         erpPort.writeResults.addAll(
             listOf(
                 AeroWriteResult.Ok(null),
-                AeroWriteResult.Failed("saldo insuficiente"),
-                AeroWriteResult.Failed("sem permissão"),
+                AeroWriteResult.Failed("saldo insuficiente", httpStatus = 200),
+                AeroWriteResult.Failed("sem permissão", httpStatus = 200),
             ),
         )
         val testVm = newViewModel(repo)
@@ -1798,7 +1806,7 @@ class MassasLaunchViewModelTest {
     fun confirmLaunch_whenErpRefuses_keepsTheLaunchAndPromisesAPendingRow() = runTest {
         val repo = DayRepository(massasApi, dayWith())
         repo.created = listOf(launch(7))
-        erpPort.writeResult = AeroWriteResult.Failed("saldo insuficiente")
+        erpPort.writeResult = AeroWriteResult.Failed("saldo insuficiente", httpStatus = 200)
         val testVm = newViewModel(repo)
 
         testVm.onQuantityChange("1045", "3")
@@ -1866,12 +1874,12 @@ class MassasLaunchViewModelTest {
         val testVm = newViewModel(repo)
         advanceUntilIdle()
 
-        // Diez pendientes de un turno anterior: nueve caben en la primera tanda de ocho y dos esperarían al
-        // próximo arranque. El reintento manual los manda todos porque el operario ya está en el Wi-Fi.
+        // Diez pendientes del mismo producto y dueño: un solo grupo, un solo cuerpo del servidor.
         testVm.retryPendingLaunches()
         advanceUntilIdle()
 
-        assertEquals(10, erpPort.payloads.size)
+        assertEquals(1, erpPort.payloads.size)
+        assertEquals((3011..3020).toList(), erpPort.payloads.single().launchIds)
         assertEquals(null, queuePort.stored)
         assertEquals(0, testVm.state.value.queuedLaunches)
     }
@@ -1880,9 +1888,24 @@ class MassasLaunchViewModelTest {
     @Test
     fun `el drenaje se corta en el primer fallo y deja el resto guardado`() = runTest {
         val today = MassasLaunchViewModel.saopauloToday()
-        queuePort = FakeQueuePort(queueWith((3031..3040).toList(), today))
-        // El ERP acepta el primero y rechaza el segundo: lo que sigue no viaja a un servidor que ya dijo que no.
-        erpPort.writeResults.addAll(listOf(AeroWriteResult.Ok(null), AeroWriteResult.Failed("sin saldo")))
+        queuePort = FakeQueuePort(
+            AeroQueue(
+                createdAt = System.currentTimeMillis(),
+                date = today,
+                items = (3031..3040).map { id ->
+                    AeroQueueItem(
+                        productCode = "10$id",
+                        productName = "MASSA $id",
+                        quantity = 30.0,
+                        operatorName = "JAIME",
+                        launchIds = listOf(id),
+                        date = today,
+                    )
+                },
+            ),
+        )
+        // El ERP acepta el primero y no contesta el segundo: lo que sigue no viaja a ciegas.
+        erpPort.writeResults.addAll(listOf(AeroWriteResult.Ok(null), AeroWriteResult.Failed(null)))
         val repo = DayRepository(massasApi, dayWith())
         val testVm = newViewModel(repo)
         testVm.setViewer(adminViewer)
@@ -2146,15 +2169,15 @@ class MassasLaunchViewModelTest {
         val repo = DayRepository(
             massasApi,
             dayWith(
-                launch(7, username = "jonas", displayName = "Jonas"),
-                launch(8, username = "jaime", displayName = "Jaime"),
-                launch(9, username = "viviane", displayName = "Viviane"),
+                launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+                launch(8, username = "jaime", displayName = "Jaime", userId = 8),
+                launch(9, username = "viviane", displayName = "Viviane", userId = 9),
             ),
         )
         repo.created = listOf(
-            launch(7, username = "jonas", displayName = "Jonas"),
-            launch(8, username = "jaime", displayName = "Jaime"),
-            launch(9, username = "viviane", displayName = "Viviane"),
+            launch(7, username = "jonas", displayName = "Jonas", userId = 7),
+            launch(8, username = "jaime", displayName = "Jaime", userId = 8),
+            launch(9, username = "viviane", displayName = "Viviane", userId = 9),
         )
         erpPort.movementsResult =
             com.trindade.app.aero.AeroMovementsResult.Ok(listOf(seat(500)), skipped = 0)
@@ -2166,9 +2189,10 @@ class MassasLaunchViewModelTest {
         advanceUntilIdle()
 
         assertEquals(3, erpPort.payloads.size)
-        assertEquals(listOf(MassasLaunchViewModel.saopauloToday()), erpPort.readDates)
+        // Una sola auto-lectura con el read-attempt del plan, sin segunda lectura del día.
+        assertEquals(listOf("E"), erpPort.readDates)
         assertEquals(1, mirrorPort.snapshots.size)
-        assertEquals(MassasLaunchViewModel.saopauloToday(), mirrorPort.snapshots.single().first)
+        assertTrue(mirrorPort.snapshots.single().first.startsWith("always-read-"))
         assertNotNull(settingsPort.syncedAt(MassasLaunchViewModel.saopauloToday()))
     }
 
@@ -2262,7 +2286,8 @@ class MassasLaunchViewModelTest {
         testVm.syncAeroDay()
         testScheduler.runCurrent()
         assertEquals(1, erpPort.readDates.size)
-        assertEquals(R.string.massas_aero_batch_sent, testVm.state.value.resultDialogMessage?.resId)
+        // El veredicto del lote llega con la auto-lectura; mientras tanto el diálogo dice que viaja.
+        assertEquals(R.string.massas_saved_sending_to_erp, testVm.state.value.resultDialogMessage?.resId)
 
         gate.complete(Unit)
         advanceUntilIdle()
@@ -2321,10 +2346,11 @@ class MassasLaunchViewModelTest {
         erpPort.movementsResult =
             com.trindade.app.aero.AeroMovementsResult.Ok(listOf(seat(500)), skipped = 0)
         // El backend guarda el día que la lectura trajo, y la relectura del espejo devuelve eso mismo.
-        mirrorPort.onSave = { date, movements ->
+        mirrorPort.onSave = { _, _ ->
+            val movement = seat(500)
             repo.stored = com.trindade.app.network.AeroMovementsStoredDay(
-                date = date,
-                movements = movements.map { movement ->
+                date = today,
+                movements = listOf(
                     com.trindade.app.network.AeroStoredMovement(
                         entLan = movement.entLan,
                         productCode = movement.productCode,
@@ -2334,9 +2360,9 @@ class MassasLaunchViewModelTest {
                         operatorName = movement.operatorName,
                         movementType = movement.movementType,
                         ownerStatus = movement.ownerStatus,
-                    )
-                },
-                syncedAt = "$date 09:00",
+                    ),
+                ),
+                syncedAt = "$today 09:00",
             )
         }
         val testVm = newViewModel(repo)
@@ -2513,9 +2539,10 @@ class MassasLaunchViewModelTest {
         val gate = CompletableDeferred<Unit>()
         var callCount = 0
         val scriptedErp = object : com.trindade.app.aero.AeroErpPort {
-            override suspend fun postEntry(
+            override suspend fun postVerbatim(
                 settings: AeroSettings,
-                payload: com.trindade.app.aero.AeroEntryPayload,
+                endpoint: String,
+                body: String,
             ): AeroWriteResult {
                 val idx = callCount++
                 return if (idx == 0) {
@@ -2526,11 +2553,18 @@ class MassasLaunchViewModelTest {
                 }
             }
 
-            override suspend fun readMovements(
+            override suspend fun readVerbatim(
                 settings: AeroSettings,
-                date: String,
-            ): com.trindade.app.aero.AeroMovementsResult =
-                com.trindade.app.aero.AeroMovementsResult.Ok(emptyList(), skipped = 0)
+                endpoint: String,
+                body: String,
+            ): com.trindade.app.aero.AeroRawMovementsResult =
+                com.trindade.app.aero.AeroRawMovementsResult.Ok(
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("success", kotlinx.serialization.json.JsonPrimitive(true))
+                    },
+                    emptyList(),
+                    skipped = 0,
+                )
         }
         val localQueue = FakeQueuePort()
         val repo = DayRepository(massasApi, dayWith(*rows.toTypedArray())).apply { created = rows }
@@ -2572,25 +2606,33 @@ class MassasLaunchViewModelTest {
         )
         val sentObservations = mutableListOf<String>()
         val scriptedErp = object : com.trindade.app.aero.AeroErpPort {
-            override suspend fun postEntry(
+            override suspend fun postVerbatim(
                 settings: AeroSettings,
-                payload: com.trindade.app.aero.AeroEntryPayload,
+                endpoint: String,
+                body: String,
             ): AeroWriteResult {
-                sentObservations += payload.observation
+                sentObservations += body
                 return when {
-                    payload.observation.contains("#99") -> AeroWriteResult.Failed(null)
-                    payload.observation.contains("#7") -> AeroWriteResult.Failed("Saldo insuficiente")
-                    payload.observation.contains("#8") -> AeroWriteResult.Ok(null)
-                    payload.observation.contains("#9") -> AeroWriteResult.Failed(null)
+                    body.contains("[99]") -> AeroWriteResult.Failed(null)
+                    body.contains("[7]") -> AeroWriteResult.Failed("Saldo insuficiente", httpStatus = 200)
+                    body.contains("[8]") -> AeroWriteResult.Ok(null)
+                    body.contains("[9]") -> AeroWriteResult.Failed(null)
                     else -> AeroWriteResult.Ok(null)
                 }
             }
 
-            override suspend fun readMovements(
+            override suspend fun readVerbatim(
                 settings: AeroSettings,
-                date: String,
-            ): com.trindade.app.aero.AeroMovementsResult =
-                com.trindade.app.aero.AeroMovementsResult.Ok(emptyList(), skipped = 0)
+                endpoint: String,
+                body: String,
+            ): com.trindade.app.aero.AeroRawMovementsResult =
+                com.trindade.app.aero.AeroRawMovementsResult.Ok(
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("success", kotlinx.serialization.json.JsonPrimitive(true))
+                    },
+                    emptyList(),
+                    skipped = 0,
+                )
         }
         val localQueue = FakeQueuePort(
             AeroQueue(
@@ -2629,7 +2671,7 @@ class MassasLaunchViewModelTest {
         advanceUntilIdle()
 
         assertEquals(3, sentObservations.size)
-        assertTrue(sentObservations.none { it.contains("#10") })
+        assertTrue(sentObservations.none { it.contains("[10]") })
         assertEquals(listOf(99, 7, 9, 10), localQueue.stored?.items?.flatMap { it.launchIds })
         assertEquals(4, testVm.state.value.queuedLaunches)
         assertEquals(R.string.massas_aero_batch_partial, testVm.state.value.resultDialogMessage?.resId)

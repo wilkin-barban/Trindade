@@ -575,8 +575,10 @@ class SalidaViewModel @Inject constructor(
     }
 
     /**
-     * Auto-lectura Android: tras una escritura completa, lee el día S/E y deja que el espejo concilie.
-     * Si la lectura falla, no se afirma conciliación y queda Verificar no ERP.
+     * Auto-lectura Android: la escritura completa ya leyó el lado S con el read-attempt del plan y
+     * el espejo concilia desde ese raw; acá solo se relee el histórico. Si la auto-lectura falló,
+     * no se afirma conciliación y queda Verificar no ERP. Sin auto-lectura (fake/legacy) se cae a
+     * la lectura E+S por read-attempts.
      */
     private suspend fun autoReadSalida(
         movement: SalidaCreateResponseMovement,
@@ -585,9 +587,7 @@ class SalidaViewModel @Inject constructor(
         if (outcome !is SalidaErpOutcome.Complete || outcome.verdictRefusal != null) {
             return salidaErpNotice(outcome, movement)
         }
-        val settings = aeroSettingsStore?.load()
-        val dispatcher = aeroDispatcher
-        if (settings == null || dispatcher == null) {
+        if (outcome.autoRead is com.trindade.app.aero.AeroAutoReadOutcome.Failed) {
             return SalidaNotice(
                 message = "",
                 isError = true,
@@ -599,8 +599,12 @@ class SalidaViewModel @Inject constructor(
                 ),
             )
         }
-        return when (dispatcher.syncDay(settings, movement.movementDate, includeExits = true)) {
-            is com.trindade.app.aero.AeroSyncOutcome.Failed -> SalidaNotice(
+        val settings = aeroSettingsStore?.load()
+        val dispatcher = aeroDispatcher
+        if (outcome.autoRead is com.trindade.app.aero.AeroAutoReadOutcome.NotAttempted &&
+            (settings == null || dispatcher == null)
+        ) {
+            return SalidaNotice(
                 message = "",
                 isError = true,
                 localizedMessage = com.trindade.app.ui.UiText.of(
@@ -610,7 +614,22 @@ class SalidaViewModel @Inject constructor(
                     movement.movementDate,
                 ),
             )
-            is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
+        }
+        val syncFailed = outcome.autoRead is com.trindade.app.aero.AeroAutoReadOutcome.NotAttempted &&
+            dispatcher!!.syncDay(settings!!, movement.movementDate, includeExits = true) is
+            com.trindade.app.aero.AeroSyncOutcome.Failed
+        return when {
+            syncFailed -> SalidaNotice(
+                message = "",
+                isError = true,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    com.trindade.app.R.string.salida_erp_auto_failed,
+                    salidaProductsLabel(movement),
+                    movement.displayName.ifBlank { movement.username },
+                    movement.movementDate,
+                ),
+            )
+            else -> {
                 val history = runCatching { repository.history() }.getOrNull()
                 val refreshed = history
                     ?.firstOrNull { it.date == movement.movementDate }

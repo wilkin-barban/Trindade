@@ -91,28 +91,25 @@ class SalidaRetryPendingTest {
     fun `a successful retry records the verdict in trindade so the history stops showing it as failed`() =
         runBlocking {
             server.enqueue(MockResponse().setBody("""{"success":true}"""))
-            outbox.save(
-                SalidaOutbox(
-                    movementId = 29,
-                    date = "2026-11-24",
-                    trips = listOf(listOf(payload("1357", 20, "2026-11-24"))),
-                ),
-            )
+            server.enqueue(MockResponse().setBody("""{"success":true,"data":[]}"""))
+            api.planDate = "2026-11-24"
+            outbox.save(SalidaOutbox(movementId = 29, date = "2026-11-24", itemIds = listOf(290)))
 
             val outcome = repository.retryPending()
 
             assertTrue(outcome is SalidaErpOutcome.Complete)
-            assertEquals(listOf(29 to SalidaErpResultRequest.Status.sent), api.recorded)
+            assertEquals(listOf(Triple(29, SalidaErpResultRequest.Status.sent, "salida-attempt-29-290")), api.recorded)
         }
 
     @Test
     fun `an empty outbox rebuilds the trip from the failed movement items and records sent`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        server.enqueue(MockResponse().setBody("""{"success":true,"data":[]}"""))
 
         val outcome = repository.retryPending(movement(id = 29, status = SalidaMovementErp.Status.failed))
 
         assertTrue(outcome is SalidaErpOutcome.Complete)
-        assertEquals(listOf(29 to SalidaErpResultRequest.Status.sent), api.recorded)
+        assertEquals(listOf(Triple(29, SalidaErpResultRequest.Status.sent, "salida-attempt-29-290")), api.recorded)
         // El documento se rearmó con la fecha del movimiento, no con la del teléfono.
         val sent = body(server.takeRequest())
         assertTrue("the rebuilt body must carry the movement date", sent.contains("\"PED_DTA\":\"2026-11-22\""))
@@ -140,29 +137,24 @@ class SalidaRetryPendingTest {
     @Test
     fun `a failed retry records failed instead of pretending the document travelled`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"success":false}"""))
-        outbox.save(
-            SalidaOutbox(
-                movementId = 31,
-                date = "2026-11-24",
-                trips = listOf(listOf(payload("1357", 20, "2026-11-24"))),
-            ),
-        )
+        api.planDate = "2026-11-24"
+        outbox.save(SalidaOutbox(movementId = 31, date = "2026-11-24", itemIds = listOf(310)))
 
         val outcome = repository.retryPending()
 
         assertTrue(outcome is SalidaErpOutcome.Failed)
-        assertEquals(listOf(31 to SalidaErpResultRequest.Status.failed), api.recorded)
+        assertEquals(listOf(Triple(31, SalidaErpResultRequest.Status.failed, "salida-attempt-31-310")), api.recorded)
         // La cola sigue ahí para el próximo intento.
         assertEquals(31, outbox.load()?.movementId)
     }
 
     @Test
     fun `sendToErp persists outbox before first call and removes only confirmed payloads individually`() = runBlocking {
-        val snapshotsAtRequest = mutableListOf<List<String>>()
+        val snapshotsAtRequest = mutableListOf<List<Int>>()
         server.dispatcher = object : Dispatcher() {
             private var callIndex = 0
             override fun dispatch(request: RecordedRequest): MockResponse {
-                snapshotsAtRequest.add(outbox.loadFor(41)?.pendingTrips?.flatten()?.map { it.PRO_COD }.orEmpty())
+                snapshotsAtRequest.add(outbox.loadFor(41)?.itemIds.orEmpty())
                 return when (callIndex++) {
                     0, 1 -> MockResponse().setBody("""{"success":true}""")
                     2 -> MockResponse().setResponseCode(500).setBody("""{"success":false,"message":"saldo"}""")
@@ -177,15 +169,15 @@ class SalidaRetryPendingTest {
         assertTrue(outcome is SalidaErpOutcome.Partial)
         assertEquals(
             listOf(
-                listOf("001357", "001356", "001355", "001358"),
-                listOf("001356", "001355", "001358"),
-                listOf("001355", "001358"),
-                listOf("001355", "001358"),
+                listOf(4100, 4101, 4102, 4103),
+                listOf(4101, 4102, 4103),
+                listOf(4102, 4103),
+                listOf(4102, 4103),
             ),
             snapshotsAtRequest,
         )
-        assertEquals(listOf("001355"), outbox.loadFor(41)?.pendingTrips?.flatten()?.map { it.PRO_COD })
-        assertEquals(listOf(41 to SalidaErpResultRequest.Status.partial), api.recorded)
+        assertEquals(listOf(4102), outbox.loadFor(41)?.itemIds)
+        assertEquals(listOf(Triple(41, SalidaErpResultRequest.Status.partial, "salida-attempt-41-4100")), api.recorded)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
@@ -194,7 +186,7 @@ class SalidaRetryPendingTest {
         val retryOutcome = repository.retryPending(fourItems, "wilkin")
         assertTrue(retryOutcome is SalidaErpOutcome.Complete)
         assertNull(outbox.loadFor(41))
-        assertEquals(5, server.requestCount)
+        assertEquals(6, server.requestCount)
     }
 
     @Test
@@ -207,11 +199,8 @@ class SalidaRetryPendingTest {
 
         assertTrue(outcome is SalidaErpOutcome.Partial)
         assertEquals(2, server.requestCount)
-        assertEquals(
-            listOf("001356", "001355", "001358"),
-            outbox.loadFor(42)?.pendingTrips?.flatten()?.map { it.PRO_COD },
-        )
-        assertEquals(listOf(42 to SalidaErpResultRequest.Status.partial), api.recorded)
+        assertEquals(listOf(4201, 4202, 4203), outbox.loadFor(42)?.itemIds)
+        assertEquals(listOf(Triple(42, SalidaErpResultRequest.Status.partial, "salida-attempt-42-4200")), api.recorded)
     }
 
     @Test
@@ -224,11 +213,8 @@ class SalidaRetryPendingTest {
             val trip = withErpTimeout(250L) { repository.sendToErp(threeItems, "wilkin") }
 
             assertEquals(ErpTrip.TimedOut, trip)
-            assertEquals(
-                listOf("001356", "001355"),
-                outbox.loadFor(43)?.pendingTrips?.flatten()?.map { it.PRO_COD },
-            )
-            assertEquals(listOf(43 to SalidaErpResultRequest.Status.partial), api.recorded)
+            assertEquals(listOf(4301, 4302), outbox.loadFor(43)?.itemIds)
+            assertEquals(listOf(Triple(43, SalidaErpResultRequest.Status.partial, "salida-attempt-43-4300")), api.recorded)
         }
 
     @Test
@@ -240,32 +226,91 @@ class SalidaRetryPendingTest {
             val trip = withErpTimeout(250L) { repository.sendToErp(threeItems, "wilkin") }
 
             assertEquals(ErpTrip.TimedOut, trip)
-            assertEquals(
-                listOf("001357", "001356", "001355"),
-                outbox.loadFor(44)?.pendingTrips?.flatten()?.map { it.PRO_COD },
-            )
-            assertEquals(listOf(44 to SalidaErpResultRequest.Status.failed), api.recorded)
+            assertEquals(listOf(4400, 4401, 4402), outbox.loadFor(44)?.itemIds)
+            assertEquals(listOf(Triple(44, SalidaErpResultRequest.Status.failed, "salida-attempt-44-4400")), api.recorded)
         }
 
     @Test
     fun `retryPending preserves partial backend verdict when prior partial movement fails remaining items`() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(500).setBody("""{"success":false}"""))
-            outbox.save(
-                SalidaOutbox(
-                    movementId = 45,
-                    date = "2026-11-24",
-                    trips = listOf(listOf(payload("1356", 20, "2026-11-24"))),
-                ),
-            )
+            api.planDate = "2026-11-24"
+            outbox.save(SalidaOutbox(movementId = 45, date = "2026-11-24", itemIds = listOf(450)))
             val partialMovement = movement(id = 45, status = SalidaMovementErp.Status.partial)
 
             val outcome = repository.retryPending(partialMovement, "wilkin")
 
             assertTrue(outcome is SalidaErpOutcome.Failed)
-            assertEquals(listOf(45 to SalidaErpResultRequest.Status.partial), api.recorded)
-            assertEquals(listOf("001356"), outbox.loadFor(45)?.pendingTrips?.flatten()?.map { it.PRO_COD })
+            assertEquals(listOf(Triple(45, SalidaErpResultRequest.Status.partial, "salida-attempt-45-450")), api.recorded)
+            assertEquals(listOf(450), outbox.loadFor(45)?.itemIds)
         }
+
+    @Test
+    fun `claim refusal 403 and 5xx never write to the erp nor declare sent`() = runBlocking {
+        for (status in listOf(403, 500)) {
+            api.claimStatus = status
+            val movement = multiItemMovement(106, null, listOf("1673"))
+
+            val outcome = repository.sendToErp(movement, "wilkin")
+
+            assertTrue("claim $status no escribe", outcome is SalidaErpOutcome.Failed)
+            assertEquals(0, server.requestCount)
+        }
+        // Sin plan no viajó nada en este intento: no se registra veredicto que el servidor
+        // rechazaría sin attempt vigente (y que pisaría el estado real del movimiento).
+        assertTrue("sin plan no hay veredicto que registrar", api.recorded.isEmpty())
+    }
+
+    @Test
+    fun `definitive erp refusal of every item releases the claim with its attempt`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"success":false,"message":"saldo"}"""))
+        val movement = multiItemMovement(107, null, listOf("1673"))
+
+        val outcome = repository.sendToErp(movement, "wilkin")
+
+        assertTrue(outcome is SalidaErpOutcome.Failed)
+        assertEquals(1, api.releases.size)
+        assertEquals(107, api.releases.single().first)
+        assertTrue(api.releases.single().second.isNotBlank())
+    }
+
+    @Test
+    fun `a legacy payload queue maps by product code and never resends the stored body`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        server.enqueue(MockResponse().setBody("""{"success":true,"data":[]}"""))
+        outbox.save(
+            SalidaOutbox(
+                movementId = 108,
+                date = "2026-11-22",
+                legacyProductCodes = listOf("001356"),
+            ),
+        )
+        val movement = multiItemMovement(108, SalidaMovementErp.Status.failed, listOf("1357", "1356"))
+
+        val outcome = repository.retryPending(movement, "wilkin")
+
+        assertTrue(outcome is SalidaErpOutcome.Complete)
+        val sent = body(server.takeRequest())
+        assertTrue("viaja el cuerpo del servidor para el item mapeado", sent.contains("\"itemId\":10801"))
+    }
+
+    @Test
+    fun `a legacy queue that does not map exactly sends nothing`() = runBlocking {
+        outbox.save(
+            SalidaOutbox(
+                movementId = 109,
+                date = "2026-11-22",
+                legacyProductCodes = listOf("009999"),
+            ),
+        )
+        val movement = multiItemMovement(109, SalidaMovementErp.Status.failed, listOf("1357"))
+
+        val outcome = repository.retryPending(movement, "wilkin")
+
+        assertTrue(outcome is SalidaErpOutcome.Failed)
+        assertEquals(0, server.requestCount)
+        assertTrue(api.recorded.isEmpty())
+    }
 
     // ---- fixtures ----
 
@@ -299,9 +344,6 @@ class SalidaRetryPendingTest {
         ),
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-22T11:00:00.000Z") },
     )
-
-    private fun payload(code: String, quantity: Int, date: String): SaidaItemPayload =
-        SalidaErpPayload.payload(SalidaLine(code, quantity), date, "wilkin")!!
 
     private fun movement(id: Int, status: SalidaMovementErp.Status): SalidaCreateResponseMovement =
         SalidaCreateResponseMovement(
@@ -344,8 +386,8 @@ class SalidaRetryPendingTest {
         val outcome = repository.sendToErp(tenItems, "wilkin")
 
         assertTrue(outcome is SalidaErpOutcome.Partial)
-        assertEquals(listOf("001354"), outbox.loadFor(101)?.pendingTrips?.flatten()?.map { it.PRO_COD })
-        assertEquals(listOf(101 to SalidaErpResultRequest.Status.partial), api.recorded)
+        assertEquals(listOf(10108), outbox.loadFor(101)?.itemIds)
+        assertEquals(listOf(Triple(101, SalidaErpResultRequest.Status.partial, "salida-attempt-101-10108")), api.recorded)
         assertEquals(10, server.requestCount)
 
         server.dispatcher = object : Dispatcher() {
@@ -354,9 +396,12 @@ class SalidaRetryPendingTest {
         val retryOutcome = repository.retryPending(movement(101, SalidaMovementErp.Status.partial), "wilkin")
         assertTrue(retryOutcome is SalidaErpOutcome.Complete)
         assertNull(outbox.loadFor(101))
-        assertEquals(11, server.requestCount)
+        assertEquals(12, server.requestCount)
         assertEquals(
-            listOf(101 to SalidaErpResultRequest.Status.partial, 101 to SalidaErpResultRequest.Status.sent),
+            listOf(
+                Triple(101, SalidaErpResultRequest.Status.partial, "salida-attempt-101-10108"),
+                Triple(101, SalidaErpResultRequest.Status.sent, "salida-attempt-101-10108"),
+            ),
             api.recorded,
         )
     }
@@ -364,16 +409,15 @@ class SalidaRetryPendingTest {
     @Test
     fun `retryPending on prior partial movement keeps partial status inside NonCancellable even when timeout hits first item`() = runBlocking {
         server.enqueue(MockResponse().setBodyDelay(5, TimeUnit.SECONDS).setBody("""{"success":true}"""))
-        val p1 = payload("1354", 2, "2026-11-26")
-        val p2 = payload("1528", 2, "2026-11-26")
-        outbox.save(SalidaOutbox(movementId = 102, date = "2026-11-26", trips = listOf(listOf(p1, p2))))
+        api.planDate = "2026-11-26"
+        outbox.save(SalidaOutbox(movementId = 102, date = "2026-11-26", itemIds = listOf(10201, 10202)))
         val partialMov = multiItemMovement(102, SalidaMovementErp.Status.partial, listOf("1357", "1354", "1528"))
 
         val trip = withErpTimeout(200L) { repository.retryPending(partialMov, "wilkin") }
 
         assertEquals(ErpTrip.TimedOut, trip)
-        assertEquals(listOf("001354", "001528"), outbox.loadFor(102)?.pendingTrips?.flatten()?.map { it.PRO_COD })
-        assertEquals(listOf(102 to SalidaErpResultRequest.Status.partial), api.recorded)
+        assertEquals(listOf(10201, 10202), outbox.loadFor(102)?.itemIds)
+        assertEquals(listOf(Triple(102, SalidaErpResultRequest.Status.partial, "salida-attempt-102-10201")), api.recorded)
     }
 
     @Test
@@ -408,7 +452,7 @@ class SalidaRetryPendingTest {
     }
 
     @Test
-    fun `a trip that never reached the erp releases the claim so the next attempt can take it`() = runBlocking {
+    fun `a trip lost in transport keeps the claim, because the erp may have written it`() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
@@ -419,41 +463,56 @@ class SalidaRetryPendingTest {
 
         assertTrue(outcome is SalidaErpOutcome.Failed)
         assertEquals(listOf(105), api.claims)
-        assertEquals("el reclamo se suelta cuando el viaje no escribió nada", listOf(105), api.releases)
+        assertTrue("sin respuesta no se libera: la escritura es incierta", api.releases.isEmpty())
     }
 }
 
 /** Lo único que este test le pide a la API de Trindade: que anote el veredicto que recibió. */
 private class RecordingSalidaApi : SalidaApi {
-    val recorded = mutableListOf<Pair<Int, SalidaErpResultRequest.Status>>()
+    /** Veredictos registrados: movimiento, estado y attempt del plan que los prueba. */
+    val recorded = mutableListOf<Triple<Int, SalidaErpResultRequest.Status, String>>()
 
     /** Lo que el servidor contesta al reclamo del reenvío; null es un reclamo concedido. */
     var claimRefusal: String? = null
+    var claimStatus: Int? = null
+    var planDate: String = "2026-11-22"
     val claims = mutableListOf<Int>()
-    val releases = mutableListOf<Int>()
+    val claimRequests = mutableListOf<Pair<List<Int>, String?>>()
+    val releases = mutableListOf<Pair<Int, String>>()
+    private val claimedByMovement = mutableMapOf<Int, List<Int>>()
 
-    override suspend fun claimDispatch(id: Int): Response<SalidaDispatchClaim> {
+    override suspend fun claimDispatch(
+        id: Int,
+        body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+    ): Response<SalidaDispatchClaim> {
         claims += id
+        claimRequests += body.itemIds to body.previousAttemptId
+        claimStatus?.let { status ->
+            return Response.error(status, """{"code":"CLAIM_REFUSED"}""".toResponseBody("application/json".toMediaType()))
+        }
         val refusal = claimRefusal
         if (refusal != null) {
             return Response.error(409, refusal.toResponseBody("application/json".toMediaType()))
         }
-        return Response.success(
-            SalidaDispatchClaim(
-                movementId = id,
-                claimedAt = "2026-12-10T12:00:00Z",
-                expiresAt = "2026-12-10T12:10:00Z",
-            ),
-        )
+        val claimed = if (body.previousAttemptId == null) {
+            body.itemIds
+        } else {
+            (claimedByMovement[id].orEmpty() + body.itemIds).distinct()
+        }
+        claimedByMovement[id] = claimed
+        return Response.success(salidaTestPlan(id, planDate, body.itemIds, claimed))
     }
 
-    override suspend fun releaseDispatch(id: Int): Response<SalidaDispatchRelease> {
-        releases += id
+    override suspend fun releaseDispatch(
+        id: Int,
+        body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+    ): Response<SalidaDispatchRelease> {
+        releases += id to body.attemptId
         return Response.success(SalidaDispatchRelease(movementId = id, released = true))
     }
 
     override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> {
-        recorded += id to body.status
+        recorded += Triple(id, body.status, body.attemptId)
         return Response.success<SalidaErpResultResponse>(null)
     }
 
@@ -490,7 +549,7 @@ private class InMemoryOutbox : SalidaOutboxPort {
     }
 
     override fun advance(outbox: SalidaOutbox): SalidaOutbox? {
-        val next = outbox.copy(done = outbox.done + 1)
+        val next = outbox.copy(itemIds = outbox.itemIds.drop(8))
         return if (next.isComplete) {
             clearFor(outbox.movementId)
             null
@@ -511,9 +570,9 @@ private class FixedSettings(private val current: AeroSettings) : AeroSettingsPor
 
 /** La auditoría no es lo que este test mide: el viaje al ERP y el veredicto sí. */
 private object NoopMirror : AeroMirrorPort {
-    override suspend fun saveMovements(
-        date: String,
-        movements: List<com.trindade.app.aero.AeroErpMovement>,
+    override suspend fun saveRawMovements(
+        attemptId: String,
+        rawResult: kotlinx.serialization.json.JsonElement,
     ): com.trindade.app.aero.AeroSnapshotSave =
         com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 

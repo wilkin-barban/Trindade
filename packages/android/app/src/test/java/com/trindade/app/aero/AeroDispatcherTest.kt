@@ -1,7 +1,9 @@
 package com.trindade.app.aero
 
 import com.trindade.app.network.AeroAuditLogRequest
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import com.trindade.app.network.AeroMovementsSaved
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -38,8 +40,8 @@ class AeroDispatcherTest {
     private class Recorder {
         val calls = mutableListOf<String>()
         val logs = mutableListOf<AeroAuditLogRequest>()
-        /** Every payload the app would have written, so `ENT_USU` can be read where the ERP reads it. */
-        val payloads = mutableListOf<AeroEntryPayload>()
+        /** Every server body written verbatim, as (endpoint, body). */
+        val payloads = mutableListOf<Pair<String, String>>()
     }
 
     private class FakeErp(
@@ -47,15 +49,34 @@ class AeroDispatcherTest {
         private val entry: AeroWriteResult,
         private val movements: AeroMovementsResult,
     ) : AeroErpPort {
-        override suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult {
-            recorder.calls += "erp:entry:${payload.productCode}:${payload.quantity}:${payload.observation}"
-            recorder.payloads += payload
+        override suspend fun postVerbatim(
+            settings: AeroSettings,
+            endpoint: String,
+            body: String,
+        ): AeroWriteResult {
+            recorder.calls += "erp:entry:$endpoint:$body"
+            recorder.payloads += endpoint to body
             return entry
         }
 
-        override suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult {
-            recorder.calls += "erp:movements:$date"
-            return movements
+        override suspend fun readVerbatim(
+            settings: AeroSettings,
+            endpoint: String,
+            body: String,
+        ): AeroRawMovementsResult {
+            recorder.calls += "erp:movements:$body"
+            return when (val result = movements) {
+                is AeroMovementsResult.Ok -> AeroRawMovementsResult.Ok(
+                    raw = buildJsonObject {
+                        put("success", true)
+                        putJsonArray("data") {}
+                    },
+                    movements = result.movements,
+                    skipped = result.skipped,
+                )
+                is AeroMovementsResult.Failed ->
+                    AeroRawMovementsResult.Failed(result.message, result.httpStatus, result.code)
+            }
         }
     }
 
@@ -64,8 +85,25 @@ class AeroDispatcherTest {
         private val saved: AeroMovementsSaved?,
         private val refusal: AeroSnapshotSave.Refused? = null,
     ) : AeroMirrorPort {
-        override suspend fun saveMovements(date: String, movements: List<AeroErpMovement>): AeroSnapshotSave {
-            recorder.calls += "mirror:save:$date:${movements.size}"
+        override suspend fun issueReadAttempt(
+            date: String,
+            sides: List<String>,
+        ): AeroReadAttemptOutcome {
+            recorder.calls += "mirror:read-attempt:$date:${sides.joinToString(",")}"
+            return AeroReadAttemptOutcome.Granted(
+                attemptId = "read-attempt-1",
+                endpoint = "movimentoitem?_method=PATCH",
+                payloadBodies = sides.map { side -> """{"date":"$date","side":"$side"}""" },
+                date = date,
+                sides = sides,
+            )
+        }
+
+        override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
+        ): AeroSnapshotSave {
+            recorder.calls += "mirror:save:$attemptId"
             refusal?.let { return it }
             return saved?.let { AeroSnapshotSave.Saved(it) } ?: AeroSnapshotSave.Unreachable
         }
@@ -98,8 +136,11 @@ class AeroDispatcherTest {
         val recorder = Recorder()
         val calls = mutableListOf<String>()
         val claims = object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>) = com.trindade.app.massas.DispatchClaim.Claimed
-            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+            override suspend fun claim(launchGroups: List<List<Int>>, previousAttemptId: String?, date: String) =
+                AeroDispatchClaimPort.AlwaysClaimed.claim(launchGroups, previousAttemptId, date)
+            override suspend fun release(launchIds: List<Int>, attemptId: String) {
+                calls += "release:$launchIds:$attemptId"
+            }
         }
         val result = dispatcher(
             recorder,
@@ -107,7 +148,8 @@ class AeroDispatcherTest {
             claims = claims,
         ).dispatch(settings, request)
         assertTrue(result is AeroDispatchOutcome.Failed)
-        assertEquals(listOf("release:[42]"), calls)
+        assertEquals(1, calls.size)
+        assertTrue(calls.single().startsWith("release:[42]:always-claimed-"))
     }
 
     @Test
@@ -115,17 +157,23 @@ class AeroDispatcherTest {
         val recorder = Recorder()
         val calls = mutableListOf<String>()
         val claims = object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): com.trindade.app.massas.DispatchClaim {
-                calls += "claim:$launchIds"
-                return com.trindade.app.massas.DispatchClaim.Claimed
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): com.trindade.app.massas.DispatchClaim {
+                calls += "claim:$launchGroups"
+                return AeroDispatchClaimPort.AlwaysClaimed.claim(launchGroups, previousAttemptId, date)
             }
-            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+            override suspend fun release(launchIds: List<Int>, attemptId: String) {
+                calls += "release:$launchIds"
+            }
         }
         val result = dispatcher(recorder, entry = AeroWriteResult.Failed(null), claims = claims)
             .dispatch(settings, request)
         assertTrue(result is AeroDispatchOutcome.Failed)
         // Sin código HTTP la escritura pudo ocurrir: el reclamo se deja vencer en vez de habilitar un reenvío.
-        assertEquals(listOf("claim:[42]"), calls)
+        assertEquals(listOf("claim:[[42]]"), calls)
     }
 
     /**
@@ -166,17 +214,15 @@ class AeroDispatcherTest {
     }
 
     @Test
-    fun `a dispatch sends the units with the launch named in the observation`() = runTest {
+    fun `a dispatch writes the server body verbatim and auto-reads with the plan`() = runTest {
         val recorder = Recorder()
 
         val outcome = dispatcher(recorder).dispatch(settings, request)
 
-        assertEquals(AeroDispatchOutcome.Sent, outcome)
-        assertTrue(recorder.calls.contains("erp:entry:001192:1500:Trindade #42"))
-        assertEquals(
-            listOf("mirror:log:launch_sync:requested", "mirror:log:launch_sync:result"),
-            recorder.calls.filter { it.startsWith("mirror:log") },
-        )
+        assertTrue(outcome is AeroDispatchOutcome.Sent)
+        assertTrue((outcome as AeroDispatchOutcome.Sent).autoRead is AeroAutoReadOutcome.Done)
+        assertEquals(listOf("entradasitem" to """{"launchIds":[42]}"""), recorder.payloads)
+        assertTrue(recorder.calls.any { it.startsWith("mirror:save:always-read-") })
         val pair = recorder.logs.filter { it.event == AeroAudit.Event.DISPATCH }
         assertEquals(2, pair.size)
         assertEquals("requested", pair[0].phase)
@@ -188,24 +234,25 @@ class AeroDispatcherTest {
     }
 
     @Test
-    fun `the seat is signed with the launch's operator, not with the phone's configured user`() = runTest {
+    fun `launches of different owners never share a server payload`() = runTest {
         val recorder = Recorder()
 
-        // The phone belongs to Wilkin and the launch belongs to Jaime: the company records who typed the
-        // boxes, in the uppercase the Delphi binary sends and the ERP accepts.
-        dispatcher(recorder).dispatch(settings, request.copy(operatorName = "Jaime"))
+        // El operador lo nombra el payload del servidor desde el dueño local; el cliente solo
+        // garantiza que dueños distintos no se mezclan en un grupo.
+        val batch = dispatcher(recorder).dispatchBatch(
+            settings,
+            listOf(
+                request.copy(operatorName = "Jaime"),
+                request.copy(launchId = 43, operatorName = "Wilkin"),
+                request.copy(launchId = 44, operatorName = "jaime"),
+            ),
+        )
 
-        assertEquals(JsonPrimitive("JAIME"), recorder.payloads.single().userCode)
-    }
-
-    @Test
-    fun `a launch with no operator keeps signing with the configured user`() = runTest {
-        val recorder = Recorder()
-
-        dispatcher(recorder).dispatch(settings, request.copy(operatorName = null))
-
-        // `7` is the configured code, and it stays numeric: an old row must not invent a name.
-        assertEquals(JsonPrimitive(7), recorder.payloads.single().userCode)
+        assertEquals(3, batch.sentLaunchIds.size)
+        assertEquals(
+            listOf("""{"launchIds":[42,44]}""", """{"launchIds":[43]}"""),
+            recorder.payloads.map { it.second },
+        )
     }
 
     @Test
@@ -214,13 +261,16 @@ class AeroDispatcherTest {
 
         val outcome = dispatcher(recorder, entry = AeroWriteResult.Failed(null)).dispatch(settings, request)
 
-        assertEquals(AeroDispatchOutcome.Failed(AeroFailure(AeroFailureCode.NO_ANSWER)), outcome)
-        val log = recorder.logs.last()
+        assertEquals(
+            AeroFailure(AeroFailureCode.NO_ANSWER),
+            (outcome as AeroDispatchOutcome.Failed).failure,
+        )
+        val log = recorder.logs.last { it.event == AeroAudit.Event.DISPATCH }
         assertEquals(AeroAudit.Event.DISPATCH, log.event)
         assertEquals("result", log.phase)
         assertNull("A transport failure has no status to report", log.httpStatus)
         assertTrue(log.note!!.startsWith(AeroAudit.PREFIX))
-        assertTrue(log.note!!.contains("launch #42"))
+        assertTrue(log.note!!.contains("#42"))
     }
 
     @Test
@@ -237,16 +287,10 @@ class AeroDispatcherTest {
         ).dispatch(settings, request)
 
         assertEquals(
-            AeroDispatchOutcome.Failed(
-                AeroFailure(
-                    AeroFailureCode.ERP_REFUSED,
-                    "produto inexistente",
-                    serverStatus = 200,
-                ),
-            ),
-            outcome,
+            AeroFailure(AeroFailureCode.ERP_REFUSED, "produto inexistente", serverStatus = 200),
+            (outcome as AeroDispatchOutcome.Failed).failure,
         )
-        assertEquals(200, recorder.logs.last().httpStatus)
+        assertEquals(200, recorder.logs.last { it.event == AeroAudit.Event.DISPATCH }.httpStatus)
     }
 
     @Test
@@ -257,7 +301,7 @@ class AeroDispatcherTest {
 
         assertEquals(AeroDispatchOutcome.Failed(AeroFailure.notConfigured), outcome)
         // The ERP is never touched, and that is the point: no entry payload, no read, nothing against the plant.
-        assertEquals(emptyList<String>(), recorder.payloads.map { it.productCode })
+        assertTrue(recorder.payloads.isEmpty())
         // And it is no longer silent: the log keeps the attempt, the launch it was about and the reason.
         val line = recorder.logs.last()
         assertEquals(AeroAudit.Event.DISPATCH, line.event)
@@ -337,8 +381,9 @@ class AeroDispatcherTest {
         assertEquals(
             listOf(
                 "mirror:log:read_history:requested",
-                "erp:movements:2026-10-30",
-                "mirror:save:2026-10-30:1",
+                "mirror:read-attempt:2026-10-30:E",
+                """erp:movements:{"date":"2026-10-30","side":"E"}""",
+                "mirror:save:read-attempt-1",
                 "mirror:log:read_history:result",
             ),
             recorder.calls,
@@ -388,25 +433,29 @@ class AeroDispatcherTest {
     }
 
     @Test
-    fun `a phone without the plant network releases the claim, because nothing was written`() = runTest {
-        // A7: el reclamo se toma antes del preflight y, si el aparato ni siquiera está en la red de la planta, la
-        // fila quedaba bloqueada diez minutos con el mensaje «outro dispositivo». El viaje no escribió nada, así que
-        // el reclamo se suelta.
+    fun `a phone without the plant network never claims, because nothing will be written`() = runTest {
+        // El preflight va antes del reclamo: sin red de planta no se bloquea la fila diez minutos.
         val recorder = Recorder()
         val calls = mutableListOf<String>()
         val claims = object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): com.trindade.app.massas.DispatchClaim {
-                calls += "claim:$launchIds"
-                return com.trindade.app.massas.DispatchClaim.Claimed
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): com.trindade.app.massas.DispatchClaim {
+                calls += "claim:$launchGroups"
+                return AeroDispatchClaimPort.AlwaysClaimed.claim(launchGroups, previousAttemptId, date)
             }
-            override suspend fun release(launchIds: List<Int>) { calls += "release:$launchIds" }
+            override suspend fun release(launchIds: List<Int>, attemptId: String) {
+                calls += "release:$launchIds"
+            }
         }
 
         val outcome = dispatcher(recorder, reachability = AeroDiagnosis(wifiConnected = false, hostReachable = null), claims = claims)
             .dispatch(settings, request)
 
         assertTrue(outcome is AeroDispatchOutcome.Failed)
-        assertEquals(listOf("claim:[42]", "release:[42]"), calls)
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test
@@ -440,6 +489,101 @@ class AeroDispatcherTest {
         assertEquals("SNAPSHOT_WRITE_FAILED", failure.serverCode)
         assertEquals("SNAPSHOT_WRITE_FAILED", recorder.logs.last().error)
     }
+    @Test
+    fun `claim unknown 403 and 409 never write to the ERP`() = runTest {
+        val refusals = listOf(
+            com.trindade.app.massas.DispatchClaim.Unknown(null),
+            com.trindade.app.massas.DispatchClaim.Unknown(500),
+            com.trindade.app.massas.DispatchClaim.NotOwner,
+            com.trindade.app.massas.DispatchClaim.InFlight,
+            com.trindade.app.massas.DispatchClaim.AlreadySent,
+        )
+        for (refusal in refusals) {
+            val recorder = Recorder()
+            val claims = object : AeroDispatchClaimPort {
+                override suspend fun claim(
+                    launchGroups: List<List<Int>>,
+                    previousAttemptId: String?,
+                    date: String,
+                ) = refusal
+            }
+            val outcome = dispatcher(recorder, claims = claims).dispatch(settings, request)
+            assertTrue("$refusal no escribe", outcome is AeroDispatchOutcome.Failed)
+            assertTrue("$refusal no toca el ERP", recorder.payloads.isEmpty())
+        }
+    }
+
+    @Test
+    fun `more than eight groups travel in chained trips`() = runTest {
+        val recorder = Recorder()
+        val seen = mutableListOf<Pair<List<List<Int>>, String?>>()
+        val claims = object : AeroDispatchClaimPort {
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): com.trindade.app.massas.DispatchClaim {
+                seen += launchGroups to previousAttemptId
+                return AeroDispatchClaimPort.AlwaysClaimed.claim(launchGroups, previousAttemptId, date)
+            }
+        }
+        val requests = (1..10).map { index ->
+            request.copy(launchId = index, productCode = "10$index")
+        }
+        val batch = dispatcher(recorder, claims = claims).dispatchBatch(settings, requests)
+
+        assertEquals(10, batch.sentLaunchIds.size)
+        assertEquals(2, seen.size)
+        assertEquals(8, seen[0].first.size)
+        assertEquals(null, seen[0].second)
+        assertEquals(2, seen[1].first.size)
+        assertTrue(seen[1].second!!.startsWith("always-claimed-"))
+        assertEquals(10, recorder.payloads.size)
+    }
+
+    @Test
+    fun `an invalid plan is released before any write`() = runTest {
+        val recorder = Recorder()
+        val calls = mutableListOf<String>()
+        val claims = object : AeroDispatchClaimPort {
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): com.trindade.app.massas.DispatchClaim {
+                val granted = AeroDispatchClaimPort.AlwaysClaimed
+                    .claim(launchGroups, previousAttemptId, date)
+                    as com.trindade.app.massas.DispatchClaim.Granted
+                return granted.copy(plan = granted.plan.copy(payloadBodies = emptyList()))
+            }
+
+            override suspend fun release(launchIds: List<Int>, attemptId: String) {
+                calls += "release:$launchIds:$attemptId"
+            }
+        }
+        val outcome = dispatcher(recorder, claims = claims).dispatch(settings, request)
+
+        assertTrue(outcome is AeroDispatchOutcome.Failed)
+        assertTrue(recorder.payloads.isEmpty())
+        assertEquals(1, calls.size)
+        assertTrue(calls.single().startsWith("release:[42]:always-claimed-"))
+    }
+
+    @Test
+    fun `sync with exits sends both raw envelopes in side order`() = runTest {
+        val recorder = Recorder()
+        val outcome = dispatcher(recorder).syncDay(settings, "2026-10-30", includeExits = true)
+
+        assertTrue(outcome is AeroSyncOutcome.Synced)
+        assertTrue(
+            recorder.calls.contains("mirror:read-attempt:2026-10-30:E,S"),
+        )
+        assertEquals(
+            2,
+            recorder.calls.count { it.startsWith("erp:movements:") },
+        )
+    }
+
 }
 
 /**
