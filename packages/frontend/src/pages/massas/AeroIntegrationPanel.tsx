@@ -8,7 +8,8 @@ import {
   AERO_SCRIPTABLE_CODE_PATH,
   aeroBridgeCallbackFor,
   aeroEndpoint,
-  aeroMissingSetup,
+  aeroMissingSetupField,
+  aeroSafeEndpointLabel,
   aeroSettingsReady,
   buildAeroBridgeTriggerUrl,
   clearAeroSettings,
@@ -27,6 +28,7 @@ import {
   type AeroVaultSettings,
 } from '../../lib/aero-vault';
 import { connectionVerdictTone, type AeroResultTone } from '../../lib/aero-feedback';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../../lib/aero-truthful-feedback';
 import { AeroResultDialog } from './AeroResultDialog';
 import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
 import {
@@ -152,7 +154,7 @@ export function AeroIntegrationPanel({
   const vaultLoading = vault.status === 'loading';
   const vaultFailed = vault.status === 'error';
   const ready = vault.status === 'ready' && aeroSettingsReady(effective);
-  const missing = aeroMissingSetup(effective);
+  const missing = aeroMissingSetupField(effective);
   const hasPassword = vault.status === 'ready' && vault.settings.hasPassword;
 
   const normalizedUrl = useMemo(() => normalizeAeroWsUrl(draft.wsUrl), [draft.wsUrl]);
@@ -260,7 +262,14 @@ export function AeroIntegrationPanel({
         ...aeroTestRequestedEvent({ destinationUrl: draft.wsUrl.trim(), reason: null }),
         note: 'via=ticket reason=invalid_config',
       });
-      setNotice({ tone: 'error', text: t('massas.aero.testInvalid') });
+      setNotice({
+        tone: 'error',
+        text:
+          aeroMissingSetupMessage(
+            { wsUrl: draft.wsUrl, username: draft.username, hasPassword },
+            t,
+          ) ?? t('massas.aero.testInvalid'),
+      });
       return;
     }
 
@@ -289,7 +298,7 @@ export function AeroIntegrationPanel({
         ticketUrl: ticket.ticketUrl,
       });
       return;
-    } catch {
+    } catch (error) {
       // The ticket was refused: nothing left the page, and the line says which step stopped.
       await postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: destination, reason: null }),
@@ -297,7 +306,7 @@ export function AeroIntegrationPanel({
         error: 'AERO_TICKET_REFUSED',
         ...attempt,
       });
-      setNotice({ tone: 'error', text: t('massas.aero.vaultTicketError') });
+      setNotice({ tone: 'error', text: aeroTicketErrorMessage(error, t, destination) });
       setBusy(null);
     }
   };
@@ -325,8 +334,11 @@ export function AeroIntegrationPanel({
         clearAeroPendingTest();
         clearAeroBridgePending();
         setBusy(null);
-        const text = parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError');
-        const title = t('massas.aero.wifiRequiredTitle');
+        const text = aeroBridgeErrorMessage(parsed, t, {
+          endpoint: aeroSafeEndpointLabel(destination),
+        });
+        const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
+        const title = unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle');
         setNotice({ tone: 'error', text });
         setTestResult({ tone: 'error', message: text, title });
         scrollToNotice.current = true;
@@ -424,7 +436,11 @@ export function AeroIntegrationPanel({
             text:
               missing === 'password'
                 ? t('massas.aero.passwordPending')
-                : t('massas.aero.notConfigured'),
+                : missing === 'url'
+                  ? t('aeroFeedback.missingUrl')
+                  : missing === 'username'
+                    ? t('aeroFeedback.missingUsername')
+                    : t('massas.aero.notConfigured'),
             tone: 'bg-gray-100 text-gray-500',
             ready: false,
           };

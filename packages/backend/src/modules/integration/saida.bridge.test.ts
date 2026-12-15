@@ -127,10 +127,31 @@ describe('the saida bridge action', () => {
 
       const redeemed = await redeem((issued.json() as { ticket: string }).ticket);
       assert.equal(redeemed.statusCode, 200, redeemed.body);
-      const envelope = redeemed.json() as { url: string; body: string; bodies?: string[] };
+      const envelope = redeemed.json() as {
+        url: string;
+        body: string;
+        bodies?: string[];
+        steps?: { url: string; body: string; bodies?: string[] }[];
+      };
       assert.equal(envelope.url, 'http://192.168.25.250:1453/api/saidasitem');
       assert.deepEqual(JSON.parse(envelope.body), payload);
       assert.equal(envelope.bodies, undefined);
+      // La auto-lectura viaja en el mismo sobre: escritura a `saidasitem` y lectura del día del lado `S`,
+      // con la fecha derivada del `PED_DTA` del payload. El sobre legacy de arriba no cambia.
+      assert.equal(envelope.steps?.length, 2);
+      assert.equal(envelope.steps?.[0].url, 'http://192.168.25.250:1453/api/saidasitem');
+      assert.deepEqual(JSON.parse(envelope.steps![0].body), payload);
+      assert.equal(envelope.steps?.[0].bodies, undefined);
+      assert.equal(envelope.steps?.[1].url, 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH');
+      assert.deepEqual(JSON.parse(envelope.steps![1].body), {
+        CODFOR: null,
+        NOMUSU: null,
+        CODPRO: null,
+        DTINI: '2026-11-13',
+        DTFIM: '2026-11-13',
+        ENTSAI: 'S',
+        _method: 'PATCH',
+      });
       assert.equal(
         envelope.body.includes('PRO_CST'),
         false,
@@ -139,7 +160,11 @@ describe('the saida bridge action', () => {
     });
 
     it('stores every body of a batch and answers them in order', async () => {
-      const payloads = Array.from({ length: 3 }, (_, index) => ({ PRO_COD: `00147${index}`, PRO_QTD: 100 * index }));
+      const payloads = Array.from({ length: 3 }, (_, index) => ({
+        PRO_COD: `00147${index}`,
+        PRO_QTD: 100 * index,
+        PED_DTA: '2026-11-13',
+      }));
 
       const issued = await issue(wilkinToken, 'saida', payloads);
       assert.equal(issued.statusCode, 201, issued.body);
@@ -149,10 +174,27 @@ describe('the saida bridge action', () => {
 
       const envelope = (await redeem((issued.json() as { ticket: string }).ticket)).json() as {
         url: string;
+        body: string;
         bodies: string[];
+        steps?: { url: string; body: string; bodies?: string[] }[];
       };
       assert.equal(envelope.url, 'http://192.168.25.250:1453/api/saidasitem');
+      assert.deepEqual(JSON.parse(envelope.body), payloads[0]);
       assert.deepEqual(envelope.bodies.map((entry) => JSON.parse(entry)), payloads);
+      // Con varios payloads, el paso 1 lleva los mismos `bodies` del sobre legacy y el paso 2 lee el día `S`.
+      assert.equal(envelope.steps?.length, 2);
+      assert.equal(envelope.steps?.[0].url, 'http://192.168.25.250:1453/api/saidasitem');
+      assert.deepEqual(envelope.steps?.[0].bodies?.map((entry) => JSON.parse(entry)), payloads);
+      assert.equal(envelope.steps?.[1].url, 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH');
+      assert.deepEqual(JSON.parse(envelope.steps![1].body), {
+        CODFOR: null,
+        NOMUSU: null,
+        CODPRO: null,
+        DTINI: '2026-11-13',
+        DTFIM: '2026-11-13',
+        ENTSAI: 'S',
+        _method: 'PATCH',
+      });
     });
 
     it('accepts the whole batch and refuses one over it', async () => {

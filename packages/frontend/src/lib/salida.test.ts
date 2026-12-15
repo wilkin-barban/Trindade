@@ -787,20 +787,23 @@ describe('connectivity error classification (T4)', () => {
     assert.equal(salidaClassifyError('blocked_mixed_content'), 'mixed_content');
     assert.equal(salidaClassifyError('AERO_BLOCKED_MIXED_CONTENT'), 'mixed_content');
     assert.equal(salidaClassifyError('ticket_expired'), 'expired_ticket');
-    assert.equal(salidaClassifyError('SALIDA_TICKET_REFUSED'), 'expired_ticket');
+    assert.equal(salidaClassifyError('SALIDA_TICKET_REFUSED'), 'generic');
+    assert.equal(salidaClassifyError('AERO_BRIDGE_IN_FLIGHT', 'ticket in flight'), 'generic');
     assert.equal(salidaClassifyError('bridge_unreadable'), 'unreadable');
     assert.equal(salidaClassifyError('AERO_BRIDGE_UNREADABLE'), 'unreadable');
     assert.equal(salidaClassifyError('other_error'), 'generic');
   });
 
   it('returns actionable sentences via i18n lookup', () => {
-    const mockT = (key: string) => `key:${key}`;
-    assert.equal(salidaActionableErrorMessage('wifi_required', null, mockT), 'key:salida.errorWifi');
-    assert.equal(salidaActionableErrorMessage('timeout', null, mockT), 'key:salida.errorTimeout');
-    assert.equal(salidaActionableErrorMessage('blocked_mixed_content', null, mockT), 'key:salida.errorMixedContent');
-    assert.equal(salidaActionableErrorMessage('ticket_expired', null, mockT), 'key:salida.errorExpiredTicket');
-    assert.equal(salidaActionableErrorMessage('bridge_unreadable', null, mockT), 'key:salida.errorUnreadable');
-    assert.equal(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), 'Erro desconhecido');
+    const mockT = (key: string, options?: Record<string, unknown>) => `key:${key}${options?.detail ? `:${String(options.detail)}` : ''}`;
+    assert.equal(salidaActionableErrorMessage('wifi_required', null, mockT), 'key:aeroFeedback.bridge.unreachable');
+    assert.equal(salidaActionableErrorMessage('timeout', null, mockT), 'key:aeroFeedback.bridge.timeout');
+    assert.equal(salidaActionableErrorMessage('blocked_mixed_content', null, mockT), 'key:aeroFeedback.bridge.mixedContent');
+    assert.equal(salidaActionableErrorMessage('ticket_expired', null, mockT), 'key:aeroFeedback.bridge.expiredTicket');
+    assert.equal(salidaActionableErrorMessage('bridge_unreadable', null, mockT), 'key:aeroFeedback.bridge.unreadable');
+    assert.match(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), /aeroFeedback\.bridge\.unknown/);
+    assert.match(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), /Erro desconhecido/);
+    assert.equal(salidaActionableErrorMessage('AERO_BRIDGE_IN_FLIGHT', 'ticket', mockT), 'key:aeroFeedback.ticket.inFlight');
   });
 });
 
@@ -1075,7 +1078,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
     }
   });
 
-  it('does not confuse a network failure with the plant-day refusal', async () => {
+  it('names a network record failure without confusing it with the plant-day refusal', async () => {
     const restoreStorage = stubLocalStorage();
     const stub = stubFetch((url) =>
       url === '/api/salida/12/erp-result' ? new TypeError('Failed to fetch') : jsonResponse(200, { ok: true }),
@@ -1084,7 +1087,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
       const recorded = await recordSalidaErpResult(12, { status: 'failed' });
 
       assert.equal(recorded.movement, null);
-      assert.equal(recorded.refusal, null);
+      assert.equal(recorded.refusal, 'record_failed');
 
       const line = await auditLineOf(stub);
       assert.match(String(line.body?.error), /AERO_ERP_RESULT_RECORD_FAILED/);

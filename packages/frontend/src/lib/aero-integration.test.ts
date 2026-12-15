@@ -1099,7 +1099,7 @@ describe('aero-integration: resolveAeroCallback', () => {
     });
   });
 
-  it('produces the unreadable outcome on 404 or network failure without throwing', async () => {
+  it('names a stored-result read failure instead of pretending the ERP answer was unreadable', async () => {
     const mockClient = {
       get: async <T>(_path: string): Promise<T> => {
         throw new Error('404 Not Found');
@@ -1108,17 +1108,20 @@ describe('aero-integration: resolveAeroCallback', () => {
 
     const result = await resolveAeroCallback('?aero_action=saida&aero_result=stored', mockClient);
     assert.deepEqual(result, {
-      kind: 'bridge',
+      kind: 'error',
       action: 'saida',
-      data: null,
-      raw: '',
+      code: 'result_read_failed',
+      message: '404 Not Found',
+      uncertain: true,
     });
 
     const testResult = await resolveAeroCallback('?aero_action=test&aero_result=stored', mockClient);
     assert.deepEqual(testResult, {
-      kind: 'test',
-      verdict: 'error',
-      raw: '',
+      kind: 'error',
+      action: 'test',
+      code: 'result_read_failed',
+      message: '404 Not Found',
+      uncertain: false,
     });
   });
 
@@ -1180,13 +1183,14 @@ describe('aero-integration: bridge error callbacks', () => {
       `?aero_action=entrada&aero_data=&aero_error=wifi_required&aero_msg=${encodeURIComponent(erpMessage)}`,
     );
 
-    assert.deepEqual(parsed, { kind: 'error', code: 'wifi_required', message: erpMessage });
+    assert.deepEqual(parsed, { kind: 'error', action: 'entrada', code: 'wifi_required', message: erpMessage });
     assert.equal(parsed?.kind, 'error');
   });
 
   it('keeps the message optional, because the code is what the page translates', () => {
     assert.deepEqual(parseAeroCallback('?aero_action=entrada&aero_data=&aero_error=wifi_required'), {
       kind: 'error',
+      action: 'entrada',
       code: 'wifi_required',
       message: null,
     });
@@ -1237,7 +1241,7 @@ describe('aero-integration: reading the bridge result', () => {
 
   it('never reports success for an answer it could not read', () => {
     assert.deepEqual(readAeroBridgeResult(null), { status: 'error', message: null });
-    assert.deepEqual(readAeroBridgeResult('not json'), { status: 'error', message: null });
+    assert.deepEqual(readAeroBridgeResult('not json'), { status: 'error', message: null, code: 'bridge_unreadable', detail: 'not json' });
     assert.deepEqual(readAeroBridgeResult({ data: [] }), { status: 'error', message: null });
     // Un mensaje que no es texto no se inventa como texto.
     assert.deepEqual(readAeroBridgeResult({ success: false, message: 42 }), { status: 'error', message: null });

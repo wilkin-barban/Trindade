@@ -51,10 +51,13 @@ Contratos del servidor:
 Scriptable, que no tiene sesión. Exigir JWT rompería el caso que el diseño resuelve. El token se lee del header
 `X-Trindade-Ticket`, nunca de la URL, y la respuesta lleva `Cache-Control: no-store`.
 
-Para `entrada` y `entrada_lote` (Lanzamiento de Masas), el sobre canjeado agrega `steps` con dos pasos en orden:
-1. Paso 1 (lanzamiento): `url` = `${base}/${ticket.endpoint}`, `method: 'POST'`, `body`/`bodies` del ticket.
+Para `entrada`, `entrada_lote` (Lanzamiento de Masas) y `saida` (Salida / Baixa), el sobre canjeado agrega
+`steps` con dos pasos en orden:
+1. Paso 1 (escritura): `url` = `${base}/${ticket.endpoint}` (`entradasitem` o `saidasitem`),
+   `method: 'POST'`, `body`/`bodies` del ticket.
 2. Paso 2 (lectura del día): `url` = `${base}/movimentoitem?_method=PATCH`, `method: 'POST'`, `body` con `CODFOR: null`,
-   `NOMUSU: null`, `CODPRO: null`, `DTINI`/`DTFIM` desde `ENT_DTA` del primer payload, `ENTSAI: 'E'`, `_method: 'PATCH'`.
+   `NOMUSU: null`, `CODPRO: null`, `DTINI`/`DTFIM` desde la fecha del primer payload (`ENT_DTA` en entradas,
+   `PED_DTA` en salidas), `ENTSAI: 'E'` en entradas y `ENTSAI: 'S'` en salidas, `_method: 'PATCH'`.
 Ambos pasos llevan los mismos encabezados Basic. Se conservan `url`, `method`, `body`/`bodies` legacy en el sobre
 para que un script viejo que ignore `steps` siga lanzando normalmente.
 
@@ -109,25 +112,30 @@ Qué hace el script en cada ejecución:
 2. Canjea el ticket con `POST` a `ticketUrl`, header `X-Trindade-Ticket`, `Accept: application/json`, sin cuerpo,
    `allowInsecureRequest = true` y `timeoutInterval` explícito (8–10 s). Si el canje no llega (sin internet), muestra
    un `Alert` corto y termina sin callback. La respuesta es el sobre `{ url, method, headers, body, bodies?, callback, resultUrl?, steps? }`.
-3. Si el sobre incluye `steps` (sobre multi-paso de masas), ejecuta en orden cada paso en el mismo viaje:
+3. Si el sobre incluye `steps` (`entrada`, `entrada_lote` o `saida`), ejecuta en orden cada paso en el mismo viaje:
    - Paso 1 (lanzamiento): envía a la URL del paso con su método y encabezados cada cuerpo (`bodies` o `body`). Si el
-     primer intento falla por timeout/red, corta y vuelve por `aero_error=wifi_required`.
+     primer intento falla, corta y vuelve con código estructurado (`erp_timeout` o `erp_unreachable`), destino seguro, índice del cuerpo e incertidumbre si era escritura.
    - Paso 2 (lectura del día): consulta `movimentoitem?_method=PATCH`. Si falla la lectura, no anula el lanzamiento
      previo y registra el error.
-   - Empaqueta el resultado compuesto `{ launch, read }`. Si supera la guarda de 2 MB del cofre, descarta `read`
-     para asegurar el reporte de `launch` y permitir el fallback de auto-read.
+   - Empaqueta el resultado compuesto `{ launch, read }`. Si supera la guarda de 2 MB del cofre, reemplaza `read` por `read_omitted_too_large`
+     para asegurar el reporte de `launch` y decir que la lectura se omitió por tamaño.
    Si el sobre no incluye `steps`, ejecuta el comportamiento legacy de un solo paso enviando `bodies` o `body`.
-4. Envía el resultado a `resultUrl` vía `POST` (con `X-Trindade-Ticket`), regresando con `&aero_result=stored`. Si
+4. Envía el resultado a `resultUrl` vía `POST` (con `X-Trindade-Ticket`). Solo regresa con `&aero_result=stored`
+   si Trindade aceptó guardarlo; si el guardado falla o responde HTTP de error, vuelve con
+   `aero_error=result_not_stored`, HTTP status si Scriptable lo expone e incertidumbre en escrituras. Si
    `resultUrl` no está presente, vuelve con el resultado codificado en la query string. Termina con `Script.complete()`.
-5. Al volver al frontend (`MassasHistoryPage`), si `read` está presente y válido, concilia el espejo directamente
-   sin armar ni consumir auto-read (un solo viaje). Si falta o falló la lectura, cae al auto-read como fallback.
+5. Al volver al frontend, si `read` está presente y válido, guarda el snapshot y responde por la fila/movimiento
+   concreto: conciliado con `ENT_LAN`, parcial con productos, o aceptado pero sin asiento coincidente. Si falta o
+   falló la lectura, lo dice y deja **Verificar no ERP**; no afirma conciliación sin asiento.
 
 Diagnóstico de red: **el SSID no se puede leer**. iOS entrega el nombre de la red Wi-Fi solo a apps nativas con
 permiso de ubicación precisa y el entitlement correspondiente; Safari y Scriptable no exponen esa API. Lo que el
 script mide es si **el host del ERP responde**: un error de red o un timeout en el primer `POST` corta el lote y
-devuelve `…&aero_error=wifi_required&aero_msg=<mensaje codificado>` sobre `callback`, porque no tiene sentido esperar
-los demás payloads. Una respuesta HTTP del ERP (incluido `4xx`/`5xx`) **no** es un error de red: vuelve tal cual como
-antes. El código `wifi_required` es estable y la web lo traduce a la frase de Wi-Fi/ERP; el `aero_msg` es respaldo.
+devuelve un callback estructurado sobre `callback` (`erp_timeout`/`erp_unreachable`, `aero_endpoint` seguro,
+`aero_body_index`, `aero_side` en movimientos, `aero_http_status` si existe y `aero_uncertain=1` en escrituras),
+porque no tiene sentido esperar los demás payloads. Una respuesta HTTP del ERP (incluido `4xx`/`5xx`) **no** es un
+error de red: vuelve como `erp_http_error` con status. `wifi_required` solo se acepta como código legacy de puentes
+viejos; el puente v2.2.0 ya no lo emite para todo fallo.
 
 Límites del script: no registra ni muestra `Authorization`, el ticket ni contraseñas, y no guarda estado. En
 consecuencia, lo que se retira es la receta numerada de 23 acciones, los botones para copiar valores y el enlace de

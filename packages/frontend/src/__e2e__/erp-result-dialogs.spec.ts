@@ -58,7 +58,7 @@ test.describe('result dialogs on a phone screen', () => {
     // Eleven seats, all of them dough: the window counts the masses lens, not the raw answer.
     await expect(dialog).toContainText('Massas Sincronizadas');
     await expect(page.locator('[data-testid="aero-result-message"]')).toHaveText(
-      /11 massas sincronizadas do ERP para \d{2}\/\d{2}\/\d{4}\./,
+      /11 linhas de massa lidas do ERP para \d{2}\/\d{2}\/\d{4}\./,
     );
 
     const close = page.locator('[data-testid="aero-result-close"]');

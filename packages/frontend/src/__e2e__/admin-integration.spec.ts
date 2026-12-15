@@ -99,7 +99,7 @@ test.describe('integration tab in the admin panel', () => {
     await expect(page.locator('[data-testid="aero-pass-notice"]')).toContainText(
       /No hay contraseña guardada|Não há senha guardada/,
     );
-    await expect(page.locator('[data-testid="aero-state"]')).toContainText(/Sin configurar|Sem configurar/);
+    await expect(page.locator('[data-testid="aero-state"]')).toContainText(/Falta la URL|Falta a URL/);
 
     // A fresh profile carries no user either: the save needs the address and the user, and the secret is
     // what it deliberately does not keep on disk.
@@ -150,7 +150,7 @@ test.describe('integration tab in the admin panel', () => {
     // Clearing the configuration is what empties the vault, and only then does the screen stop saying so.
     page.on('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: /Borrar|Apagar/ }).click();
-    await expect(page.locator('[data-testid="aero-state"]')).toContainText(/Sin configurar|Sem configurar/);
+    await expect(page.locator('[data-testid="aero-state"]')).toContainText(/Falta la URL|Falta a URL/);
     await expect(page.locator('[data-testid="aero-pass-notice"]')).toContainText(
       /No hay contraseña guardada|Não há senha guardada/,
     );

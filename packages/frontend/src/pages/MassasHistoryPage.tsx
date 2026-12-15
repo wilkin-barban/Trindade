@@ -36,9 +36,10 @@ import { MassasWhatsAppShare } from './massas/MassasWhatsAppShare';
 import { formatDateLabel, saoPauloDaysAgo, saoPauloToday } from '../lib/date';
 import {
   aeroBridgeCallbackFor,
-  aeroMissingSetup,
   aeroSettingsReady,
   aeroEndpoint,
+  aeroSafeEndpointLabel,
+  reconcileAeroMovements,
   buildAeroBridgeTriggerUrl,
   buildAeroMovementsSnapshot,
   buildEntradaItemPayload,
@@ -52,6 +53,12 @@ import {
   type AeroSettings,
 } from '../lib/aero-integration';
 import { fetchAeroVaultSettings, requestAeroBridgeTicket } from '../lib/aero-vault';
+import {
+  aeroBatchDetailLines,
+  aeroBridgeErrorMessage,
+  aeroMissingSetupMessage,
+  aeroTicketErrorMessage,
+} from '../lib/aero-truthful-feedback';
 import { aeroAttemptHeaders, aeroImportAuditEvent, newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
 import {
   aeroBridgeMarkExpired,
@@ -108,9 +115,62 @@ function erpNotReadyMessage(
   t: (key: string, options?: Record<string, unknown>) => string,
   settings: Pick<AeroSettings, 'wsUrl' | 'username' | 'hasPassword'> | null | undefined,
 ): string {
-  return aeroMissingSetup(settings) === 'password'
-    ? t('massas.aero.passwordNeeded')
-    : t('massas.aero.syncNeedsSetup');
+  return aeroMissingSetupMessage(settings, t) ?? t('massas.aero.syncNeedsSetup');
+}
+
+const MASSAS_VERIFY_KEY = 'trindade.aero.massas-verify.v1';
+
+interface MassasVerifyMarker {
+  attemptId: string;
+  date: string;
+  launchIds: number[];
+  productCode: string;
+  productName: string;
+  units: number;
+  operatorName: string;
+}
+
+function saveMassasVerifyMarker(marker: MassasVerifyMarker): void {
+  try {
+    localStorage.setItem(MASSAS_VERIFY_KEY, JSON.stringify(marker));
+  } catch {
+    // The read still runs; only the row-specific verdict is lost.
+  }
+}
+
+function readMassasVerifyMarker(attemptId?: string): MassasVerifyMarker | null {
+  try {
+    const raw = localStorage.getItem(MASSAS_VERIFY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MassasVerifyMarker>;
+    if (
+      typeof parsed.attemptId !== 'string' ||
+      typeof parsed.date !== 'string' ||
+      !Array.isArray(parsed.launchIds) ||
+      typeof parsed.productCode !== 'string' ||
+      typeof parsed.productName !== 'string' ||
+      typeof parsed.units !== 'number' ||
+      typeof parsed.operatorName !== 'string'
+    ) {
+      return null;
+    }
+    if (attemptId && parsed.attemptId !== attemptId) return null;
+    return parsed as MassasVerifyMarker;
+  } catch {
+    return null;
+  }
+}
+
+function clearMassasVerifyMarker(attemptId?: string): void {
+  try {
+    if (!attemptId || readMassasVerifyMarker(attemptId)) localStorage.removeItem(MASSAS_VERIFY_KEY);
+  } catch {
+    // idem
+  }
+}
+
+function queueItemLabel(item: { productName: string; quantity: number; operatorName?: string }): string {
+  return `${item.productName} · ${item.quantity} un${item.operatorName ? ` · ${item.operatorName}` : ''}`;
 }
 
 function useOptionalAuth() {
@@ -203,6 +263,8 @@ export function MassasHistoryPage() {
   const [syncResult, setSyncResult] = useState<{
     feedback: AeroSyncFeedback;
     detail: string | null;
+    message?: string;
+    dateLabel?: string;
   } | null>(null);
 
   const [resultModal, setResultModal] = useState<{
@@ -264,12 +326,21 @@ export function MassasHistoryPage() {
       setError('');
       try {
         const loaded = await api.get<MassasLaunchDayView>(`/massas-launch?date=${targetDate}`);
-        if (readToken.current !== token) return;
+        if (readToken.current !== token) return null;
         setDayView(loaded);
+        return loaded;
       } catch (err) {
-        if (readToken.current !== token) return;
+        if (readToken.current !== token) return null;
         setDayView(null);
-        setError(err instanceof Error ? err.message : t('massas.loadError'));
+        const known =
+          err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
+        setError(
+          t('massas.loadErrorDetail', {
+            date: formatDateLabel(targetDate),
+            detail: known ? t(known) : t('massas.loadError'),
+          }),
+        );
+        return null;
       } finally {
         if (readToken.current === token) {
           setLoading(false);
@@ -287,15 +358,18 @@ export function MassasHistoryPage() {
     setMirror((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const body = await api.get<unknown>(`/integration/aero/movements?date=${targetDate}`);
-      if (mirrorToken.current !== token) return;
+      if (mirrorToken.current !== token) return null;
+      const snapshot = readAeroMovementsSnapshot(body);
       setMirror({
         loading: false,
         error: null,
-        snapshot: readAeroMovementsSnapshot(body),
+        snapshot,
       });
+      return snapshot;
     } catch {
-      if (mirrorToken.current !== token) return;
+      if (mirrorToken.current !== token) return null;
       setMirror((prev) => ({ ...prev, loading: false }));
+      return null;
     }
   }, []);
 
@@ -367,21 +441,10 @@ export function MassasHistoryPage() {
           callbackPath: trip.callbackPath,
         });
       } catch (error) {
-        // El servidor reclama el despacho una sola vez. Sus dos rechazos no son «no se pudo»: son «ya está en el
-        // ERP» y «otro dispositivo lo está enviando». Decirlo con la frase genérica dejaba al operario sin saber
-        // si debía reintentar, que es justo lo que produjo el asiento duplicado del 30/11.
-        const code = error instanceof ApiClientError ? error.code : undefined;
-        if (code === 'AERO_BRIDGE_ALREADY_SENT' || code === 'AERO_BRIDGE_IN_FLIGHT') {
-          setNotice({
-            type: 'error',
-            message:
-              code === 'AERO_BRIDGE_ALREADY_SENT'
-                ? t('massas.aero.alreadySent')
-                : t('massas.aero.inFlight'),
-          });
-          return;
-        }
-        setNotice({ type: 'error', message: t('massas.aero.vaultTicketError') });
+        // El servidor reclama el despacho una sola vez. Cada rechazo tiene una causa y una acción distinta:
+        // ya enviado, otro dispositivo enviando, permiso, cofre o datos inválidos no son la misma frase.
+        const subject = taken.batch.map(queueItemLabel).join('; ');
+        setNotice({ type: 'error', message: aeroTicketErrorMessage(error, t, subject) });
         void postAeroAuditEvent({
           event: 'launch_sync',
           phase: 'requested',
@@ -474,7 +537,7 @@ export function MassasHistoryPage() {
   /**
    * Sincronizar com ERP — reads movements for the date into the mirror.
    */
-  const handleSyncFromErp = async () => {
+  const handleSyncFromErp = async (row?: MassasUnifiedRow) => {
     if (!aeroSettingsReady(aeroSettings)) {
       setNotice({ type: 'error', message: erpNotReadyMessage(t, aeroSettings) });
       return;
@@ -483,6 +546,7 @@ export function MassasHistoryPage() {
 
     const payload = aeroMovementsPayload({ date, userName: null });
 
+    const attempt = newAeroAttempt();
     let ticket: { ticket: string; ticketUrl: string };
     try {
       ticket = await requestAeroBridgeTicket({
@@ -490,12 +554,27 @@ export function MassasHistoryPage() {
         payloads: [payload],
         callbackPath: aeroBridgeCallbackFor('movimentos', `/massas-history?date=${date}`),
       });
-    } catch {
-      setNotice({ type: 'error', message: t('massas.aero.vaultTicketError') });
+    } catch (error) {
+      const subject = row
+        ? `${row.productName} · ${row.units} un · ${row.operatorName} · ${formatDateLabel(date)}`
+        : formatDateLabel(date);
+      setNotice({ type: 'error', message: aeroTicketErrorMessage(error, t, subject) });
       return;
     }
 
-    const attempt = newAeroAttempt();
+    if (row) {
+      saveMassasVerifyMarker({
+        attemptId: attempt.attemptId,
+        date,
+        launchIds: row.launchIds,
+        productCode: row.productCode,
+        productName: row.productName,
+        units: row.units,
+        operatorName: row.operatorName,
+      });
+    } else {
+      clearMassasVerifyMarker();
+    }
     saveAeroPendingAttempt({ action: 'movimentos', ...attempt, date });
 
     void postAeroAuditEvent({
@@ -523,21 +602,45 @@ export function MassasHistoryPage() {
       const pairing = attempt
         ? { attemptId: attempt.attemptId, startedAt: attempt.startedAt, client: 'web' as const }
         : { client: 'web' as const };
+      const marker = attempt ? readMassasVerifyMarker(attempt.attemptId) : null;
+      const subject = marker
+        ? `${marker.productName} · ${marker.units} un · ${marker.operatorName} · ${formatDateLabel(marker.date)}`
+        : formatDateLabel(answeredDate);
 
       const read = readAeroMovements(data);
       if (read.status === 'error') {
-        setSyncResult({ feedback: movementsSyncFeedback({ status: 'error', count: 0 }), detail: read.message });
+        clearMassasVerifyMarker(attempt?.attemptId);
+        const detail = aeroBridgeErrorMessage(
+          {
+            code: read.code ?? 'movements_unreadable',
+            message: read.message ?? read.detail ?? null,
+            endpoint: read.endpoint,
+            httpStatus: read.httpStatus,
+            side: read.side,
+          },
+          t,
+          {
+            subject,
+            endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'movimentoitem'),
+          },
+        );
+        setSyncResult({
+          feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
+          detail,
+          message: t('massas.erp.readFailedDetail', { date: formatDateLabel(answeredDate) }),
+          dateLabel: formatDateLabel(answeredDate),
+        });
         void postAeroAuditEvent({
           event: 'read_history',
           phase: 'result',
           destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'movimentoitem'),
-          error: read.message ?? 'movements_unreadable',
+          error: read.code ?? read.message ?? 'movements_unreadable',
           note: 'via=bridge',
           ...pairing,
         });
         setMirror({
           loading: false,
-          error: read.message ?? t('massas.erp.error'),
+          error: detail,
           snapshot: null,
         });
         return;
@@ -547,6 +650,10 @@ export function MassasHistoryPage() {
       // mezclaría dos jornadas en el espejo: se conservan sólo los del día que se pidió, igual que en Salida.
       const sameDayMovements = read.movements.filter((movement) => movement.entryDate === answeredDate);
       const foreignDaySeats = read.movements.length - sameDayMovements.length;
+      const discarded =
+        read.skipped > 0 || foreignDaySeats > 0
+          ? t('massas.erp.verifyDiscarded', { skipped: read.skipped, otherDay: foreignDaySeats })
+          : null;
 
       void postAeroAuditEvent({
         event: 'read_history',
@@ -562,23 +669,83 @@ export function MassasHistoryPage() {
           buildAeroMovementsSnapshot(answeredDate, sameDayMovements),
           { headers: aeroAttemptHeaders(attempt) },
         );
-        await loadMirror(answeredDate);
+        const [snapshot, loadedDay] = await Promise.all([
+          loadMirror(answeredDate),
+          marker ? loadDay(answeredDate) : Promise.resolve(null),
+        ]);
+        let message: string | undefined;
+        let tone: AeroSyncFeedback['tone'] | undefined;
+        if (marker && loadedDay) {
+          const rows = massasUnifiedRows({
+            launches: loadedDay.launches,
+            movements: snapshot?.movements ?? sameDayMovements,
+            products: loadedDay.products,
+          });
+          const row = rows.find((candidate) =>
+            candidate.launchIds.some((id) => marker.launchIds.includes(id)),
+          );
+          if (row?.state === 'reconciled') {
+            const reconciliation = reconcileAeroMovements(
+              snapshot?.movements ?? sameDayMovements,
+              loadedDay.launches,
+            );
+            const candidates = sameDayMovements.filter(
+              (movement) =>
+                movement.movementType === 'E' &&
+                reconciliation.reconciled.includes(movement.entLan) &&
+                (movement.productCode.replace(/^0+/, '') || '0') ===
+                  (marker.productCode.replace(/^0+/, '') || '0') &&
+                Math.round(movement.quantity * 1000) === Math.round(marker.units * 1000),
+            );
+            message =
+              candidates.length === 1
+                ? t('massas.erp.verifyReconciled', {
+                    product: marker.productName,
+                    units: marker.units,
+                    operator: marker.operatorName,
+                    date: formatDateLabel(marker.date),
+                    entLan: candidates[0]!.entLan,
+                  })
+                : t('massas.erp.verifyReconciledNoSeat', {
+                    product: marker.productName,
+                    units: marker.units,
+                    operator: marker.operatorName,
+                    date: formatDateLabel(marker.date),
+                  });
+            tone = 'ok';
+          } else {
+            message = t('massas.erp.verifyPending', {
+              product: marker.productName,
+              units: marker.units,
+              operator: marker.operatorName,
+              date: formatDateLabel(marker.date),
+              count: stored?.massas ?? 0,
+            });
+            tone = 'warn';
+          }
+        }
+        clearMassasVerifyMarker(attempt?.attemptId);
+        const feedback = movementsSyncFeedback({ status: 'ok', count: stored?.massas ?? 0 });
         setSyncResult({
-          feedback: movementsSyncFeedback({ status: 'ok', count: stored?.massas ?? 0 }),
-          detail: null,
+          feedback: tone ? { ...feedback, tone } : feedback,
+          detail: discarded,
+          ...(message ? { message } : {}),
+          dateLabel: formatDateLabel(answeredDate),
         });
       } catch {
-        // El servidor rechazó el día: la pantalla no puede decir que salió bien ni pintar un espejo que no
-        // existe. Se muestra el error y el espejo queda donde estaba, que es lo que el operario va a volver a
-        // leer cuando recargue.
-        setMirror((prev) => ({ ...prev, loading: false, error: t('massas.erp.storeFailed') }));
+        clearMassasVerifyMarker(attempt?.attemptId);
+        // La lectura llegó; lo que falló fue guardarla. Decir «no se pudo leer» sería la frase contraria.
+        const detail = t('massas.erp.storeFailedDetail', { count: sameDayMovements.length });
+        setMirror((prev) => ({ ...prev, loading: false, error: detail }));
         setSyncResult({
           feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
-          detail: t('massas.erp.storeFailed'),
+          detail: discarded,
+          message: detail,
+          dateLabel: formatDateLabel(answeredDate),
         });
       }
     },
-    [aeroSettings.wsUrl, date, loadMirror, t],
+    [aeroSettings.wsUrl, date, loadDay, loadMirror, t],
   );
 
   const handleImportErpSeat = async (request: {
@@ -605,14 +772,30 @@ export function MassasHistoryPage() {
         ),
       );
       void postAeroAuditEvent(aeroImportAuditEvent(audit));
-      setNotice({ type: 'success', message: t('massas.erp.imported') });
+      setNotice({
+        type: 'success',
+        message: t('massas.erp.importedDetail', {
+          entLan: request.entLan,
+          product: request.productCode,
+          boxes: request.boxes,
+          operator: request.operatorName,
+          date: formatDateLabel(request.date),
+        }),
+      });
       await Promise.all([loadDay(date), loadMirror(date)]);
     } catch (err) {
       void postAeroAuditEvent(aeroImportAuditEvent({ ...audit, error: 'AERO_IMPORT_REFUSED' }));
       const known = err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setNotice({
         type: 'error',
-        message: known ? t(known) : t('massas.erp.importError'),
+        message: t('massas.erp.importErrorDetail', {
+          entLan: request.entLan,
+          product: request.productCode,
+          boxes: request.boxes,
+          operator: request.operatorName,
+          date: formatDateLabel(request.date),
+          detail: known ? t(known) : t('massas.erp.importError'),
+        }),
       });
     } finally {
       setImportingEntLan(null);
@@ -622,9 +805,9 @@ export function MassasHistoryPage() {
   const handleCreateOperator = async (row: MassasUnifiedRow) => {
     const entLan = row.entLans[0];
     setCreatingOperatorEntLan(entLan);
+    const username = deriveUsername(row.operatorName);
+    const display_name = deriveDisplayName(row.operatorName);
     try {
-      const username = deriveUsername(row.operatorName);
-      const display_name = deriveDisplayName(row.operatorName);
       const password = quickWorkerPassword(username);
 
       await api.post('/admin/users', {
@@ -636,15 +819,26 @@ export function MassasHistoryPage() {
 
       setNotice({
         type: 'success',
-        message: t('massas.unified.operatorCreated', 'Operário cadastrado com sucesso!'),
+        message: t('massas.unified.operatorCreatedDetail', {
+          name: display_name,
+          username,
+          entLan,
+        }),
       });
       await Promise.all([loadDay(date), loadMirror(date)]);
     } catch (err) {
-      const message =
+      const detail =
         err instanceof ApiClientError && (err.status === 409 || err.message.includes('userAlreadyExists'))
           ? t('admin.workers.userAlreadyExists')
           : t('share.createServerError');
-      setNotice({ type: 'error', message });
+      setNotice({
+        type: 'error',
+        message: t('massas.unified.operatorCreateErrorDetail', {
+          name: display_name,
+          username,
+          detail,
+        }),
+      });
     } finally {
       setCreatingOperatorEntLan(null);
     }
@@ -668,14 +862,29 @@ export function MassasHistoryPage() {
     if (!Number.isInteger(boxesNum) || boxesNum <= 0 || editingBusy) return;
     setEditingBusy(true);
     setNotice(null);
+    const launch = dayView?.launches.find((candidate) => candidate.id === launchId);
+    const product = launch?.product_name ?? `#${launchId}`;
+    const operator = launch?.display_name || launch?.username || '';
     try {
       await api.put(`/massas-launch/${launchId}`, { boxes: boxesNum });
       setEditingLaunchId(null);
       setEditingBoxes('');
-      setNotice({ type: 'success', message: t('massas.updateSuccess') });
+      setNotice({
+        type: 'success',
+        message: t('massas.updateSuccessDetail', { product, boxes: boxesNum, operator }),
+      });
       await loadDay(date);
     } catch (err) {
-      setNotice({ type: 'error', message: err instanceof Error ? err.message : t('massas.updateError') });
+      const known =
+        err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
+      setNotice({
+        type: 'error',
+        message: t('massas.updateErrorDetail', {
+          product,
+          operator,
+          detail: known ? t(known) : t('massas.updateError'),
+        }),
+      });
     } finally {
       setEditingBusy(false);
     }
@@ -699,12 +908,20 @@ export function MassasHistoryPage() {
     setDeletingLaunchId(target.id);
     try {
       await api.del(`/massas-launch/${target.id}`);
-      setDeleteResult({ tone: 'success', message: t('massas.deleteSuccess') });
+      setDeleteResult({
+        tone: 'success',
+        message: t('massas.deleteSuccessDetail', { label: target.label }),
+      });
       await loadDay(date);
     } catch (err) {
+      const known =
+        err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setDeleteResult({
         tone: 'error',
-        message: err instanceof Error ? err.message : t('massas.deleteError'),
+        message: t('massas.deleteErrorDetail', {
+          label: target.label,
+          detail: known ? t(known) : t('massas.deleteError'),
+        }),
       });
     } finally {
       setDeletingLaunchId(null);
@@ -712,14 +929,43 @@ export function MassasHistoryPage() {
   };
 
   // WhatsApp handlers
-  const handleOpenWhatsApp = () => {
+  const handleOpenWhatsApp = async () => {
     if (!previewMessage) return;
+    const products = unifiedRows
+      .map((row) => `${row.productName} · ${row.units} un · ${row.operatorName}`)
+      .join('; ');
     const formattedNumber = toWhatsAppNumber(phone);
     if (formattedNumber) {
       const link = waMeLink(formattedNumber, previewMessage);
-      if (link) window.open(link, '_blank', 'noopener,noreferrer');
+      const opened = link ? window.open(link, '_blank', 'noopener,noreferrer') : null;
+      setNotice({
+        type: opened ? 'success' : 'error',
+        message: t(opened ? 'massas.shareOpenedDetail' : 'massas.shareFailedDetail', {
+          date: formatDateLabel(date),
+          products,
+        }),
+      });
+      return;
+    }
+    const outcome = await shareOrCopy(previewMessage);
+    if (outcome === 'cancelled') {
+      setNotice({
+        type: 'error',
+        message: t('massas.shareCancelledDetail', { date: formatDateLabel(date) }),
+      });
+    } else if (outcome === 'failed' || outcome === 'photos-failed') {
+      setNotice({
+        type: 'error',
+        message: t('massas.shareFailedDetail', { date: formatDateLabel(date), products }),
+      });
     } else {
-      void shareOrCopy(previewMessage);
+      setNotice({
+        type: 'success',
+        message: t(outcome === 'copied' ? 'massas.shareCopiedDetail' : 'massas.shareOpenedDetail', {
+          date: formatDateLabel(date),
+          products,
+        }),
+      });
     }
   };
 
@@ -805,10 +1051,23 @@ export function MassasHistoryPage() {
           ...(attempt ? { attemptId: attempt.attemptId, startedAt: attempt.startedAt } : {}),
           client: 'web',
         });
+        const queue = readAeroQueue();
+        const subject =
+          attempt?.action === 'movimentos'
+            ? formatDateLabel(aeroAttemptDate(attempt, date))
+            : queue?.inFlight.map(queueItemLabel).join('; ') || formatDateLabel(date);
+        const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
         setResultModal({
           type: 'error',
-          title: t('massas.aero.wifiRequiredTitle'),
-          message: parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError'),
+          title: unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle'),
+          message: aeroBridgeErrorMessage(parsed, t, {
+            subject,
+            endpoint: aeroSafeEndpointLabel(
+              aeroSettings.wsUrl,
+              attempt?.action === 'movimentos' ? 'movimentoitem' : 'entradasitem',
+            ),
+            write: attempt?.action !== 'movimentos',
+          }),
         });
         return;
       }
@@ -844,8 +1103,22 @@ export function MassasHistoryPage() {
           ? (parsed.data as { launch: unknown; read?: unknown }).read
           : undefined;
 
-        const hasValidRead =
-          readData !== undefined && readAeroMovements(readData).status === 'ok';
+        const readOutcome = readData !== undefined ? readAeroMovements(readData) : null;
+        const hasValidRead = readOutcome?.status === 'ok';
+        const readFailure =
+          readOutcome?.status === 'error'
+            ? aeroBridgeErrorMessage(
+                {
+                  code: readOutcome.code ?? 'movements_unreadable',
+                  message: readOutcome.message ?? readOutcome.detail ?? null,
+                  endpoint: readOutcome.endpoint,
+                  httpStatus: readOutcome.httpStatus,
+                  side: readOutcome.side,
+                },
+                t,
+                { endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'movimentoitem') },
+              )
+            : null;
 
         if (hasValidRead) {
           clearAeroAutoRead();
@@ -892,10 +1165,18 @@ export function MassasHistoryPage() {
             }
             clearAeroQueue();
             if (batch.ok === 1 && !hasValidRead) armAeroAutoRead(date);
+            const label = sent[0] ? queueItemLabel(sent[0]) : formatDateLabel(date);
             setResultModal(
               batch.ok === 1
-                ? { type: 'success', message: t('massas.aero.syncConfirmYes'), sentToErp: true }
-                : { type: 'error', message: batch.message ?? t('massas.aero.syncConfirmNo') },
+                ? {
+                    type: 'success',
+                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmYes')}${readFailure ? `\n${readFailure}` : ''}`,
+                    sentToErp: true,
+                  }
+                : {
+                    type: 'error',
+                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmNo')}${readFailure ? `\n${readFailure}` : ''}`,
+                  },
             );
             return;
           }
@@ -904,21 +1185,30 @@ export function MassasHistoryPage() {
             .map((index) => sent[index])
             .filter((item): item is NonNullable<typeof item> => item !== undefined);
           const retryItems =
-            batch.state === 'complete' ? [] : batch.state === 'partial' ? failedItems : sent;
+            batch.state === 'complete'
+              ? []
+              : batch.state === 'partial' || batch.legacyIncomplete
+                ? failedItems
+                : sent;
           const rest = queue ? { ...queue, items: [...retryItems, ...queue.items], inFlight: [] } : null;
           if (rest) writeAeroQueue(rest);
           else clearAeroQueue();
 
           if (batch.ok > 0 && !rest?.items.length && !hasValidRead) armAeroAutoRead(date);
+          const headline = t(feedback.messageKey, {
+            ...feedback.params,
+            count: feedback.count,
+            date: queue?.date ? formatDateLabel(queue.date) : '',
+            detail: batch.message ?? t('massas.erp.batchNoDetail'),
+          });
           setResultModal({
             type: feedback.tone === 'ok' ? 'success' : feedback.tone === 'warn' ? 'warn' : 'error',
             title: t(feedback.titleKey),
-            message: t(feedback.messageKey, {
-              ...feedback.params,
-              count: feedback.count,
-              date: queue?.date ?? '',
-              detail: batch.message ?? t('massas.erp.batchNoDetail'),
-            }),
+            message: [
+              headline,
+              ...aeroBatchDetailLines(batch, sent.map(queueItemLabel), t),
+              ...(readFailure ? [readFailure] : []),
+            ].join('\n'),
             sentToErp: batch.ok > 0,
             retryCount: batch.state === 'complete' ? undefined : batch.failed,
           });
@@ -965,10 +1255,21 @@ export function MassasHistoryPage() {
         }
 
         if (outcome.status === 'ok' && !hasValidRead) armAeroAutoRead(date);
+        const label = queue?.inFlight[0] ? queueItemLabel(queue.inFlight[0]) : formatDateLabel(date);
+        const outcomeMessage =
+          outcome.status === 'ok'
+            ? `${label}: ${outcome.message || t('massas.aero.syncConfirmYes')}`
+            : outcome.code || outcome.detail || outcome.httpStatus
+              ? aeroBridgeErrorMessage(outcome, t, {
+                  subject: label,
+                  endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'entradasitem'),
+                  write: true,
+                })
+              : `${label}: ${outcome.message || t('massas.aero.syncConfirmNo')}`;
         setResultModal({
           type: outcome.status === 'ok' ? 'success' : 'error',
           title: outcome.status === 'ok' ? t('massas.successTitle') : t('massas.errorTitle'),
-          message: outcome.message || (outcome.status === 'ok' ? t('massas.aero.syncConfirmYes') : t('massas.aero.syncConfirmNo')),
+          message: readFailure ? `${outcomeMessage}\n${readFailure}` : outcomeMessage,
           sentToErp: outcome.status === 'ok',
           retryCount: outcome.status === 'ok' ? undefined : 1,
         });
@@ -1147,7 +1448,7 @@ export function MassasHistoryPage() {
           canSync={aeroAllowed && aeroSettingsReady(aeroSettings)}
           deviceLimited={deviceLimited}
           onSendToErp={isToday ? handleSendPendingLaunch : undefined}
-          onVerifyErp={isToday ? () => void handleSyncFromErp() : undefined}
+          onVerifyErp={isToday ? (row) => void handleSyncFromErp(row) : undefined}
           onImport={isToday ? ((request) => void handleImportErpSeat(request)) : undefined}
           importingEntLan={isToday ? importingEntLan : null}
           onCreateOperator={isToday ? ((row) => void handleCreateOperator(row)) : undefined}
@@ -1170,10 +1471,13 @@ export function MassasHistoryPage() {
         open={syncResult !== null}
         tone={syncResult?.feedback.tone ?? 'ok'}
         title={t(syncResult?.feedback.titleKey ?? 'massas.erp.syncOkTitle')}
-        message={t(syncResult?.feedback.messageKey ?? 'massas.erp.syncError', {
-          count: syncResult?.feedback.count ?? 0,
-          date: formatDateLabel(date),
-        })}
+        message={
+          syncResult?.message ??
+          t(syncResult?.feedback.messageKey ?? 'massas.erp.syncError', {
+            count: syncResult?.feedback.count ?? 0,
+            date: syncResult?.dateLabel ?? formatDateLabel(date),
+          })
+        }
         hint={syncResult?.detail ?? null}
         onClose={() => setSyncResult(null)}
         testId="aero-sync-result-modal"
@@ -1198,7 +1502,7 @@ export function MassasHistoryPage() {
                   ? t('massas.successTitle', 'Lançamento Concluído')
                   : t('massas.errorTitle', 'Erro no Lançamento'))}
             </h2>
-            <p className="text-sm text-gray-600" data-testid="massa-result-message">
+            <p className="whitespace-pre-line text-sm text-gray-600" data-testid="massa-result-message">
               {resultModal.message}
             </p>
             {launchMirrorHint(resultModal) && (

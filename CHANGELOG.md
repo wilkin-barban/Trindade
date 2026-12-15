@@ -35,6 +35,22 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Mensajes ERP veraces y auto-lectura de Salida
+
+- **Salida se concilia en el mismo viaje cuando el asiento aparece**: el ticket web `saida` ahora escribe en
+  `saidasitem` y lee el día lado `S` en `movimentoitem`; Android hace la lectura directa equivalente tras una
+  escritura completa. Si la lectura falta, falla o no encuentra asiento coincidente, se dice y queda
+  **Verificar no ERP**. No se creó un estado «Confirmado por ERP» sin asiento.
+- **Verificar responde por fila/movimiento**, no por conteos del día: Masas conserva la fila y Salida nombra
+  productos, cantidades, operador, fecha y `ENT_LAN` cuando concilia; parciales nombran aceptados y fallidos.
+- **Puente Scriptable v2.2.0**: errores estructurados con código, destino seguro, HTTP status si existe, índice
+  de cuerpo, lado E/S e incertidumbre de escritura; canje de ticket y resultado no guardado ya no se disfrazan
+  de Wi-Fi ni de guardado correcto. Hay que volver a copiar el código en Scriptable para recibir el detalle nuevo;
+  el puente viejo sigue escribiendo en modo legacy.
+- Un puente viejo que responde un solo objeto cuando se esperaban varios productos ya no marca la salida/masa
+  como completa ni limpia la cola. Los códigos reales de ticket no se muestran como «expirado» salvo el caso
+  que realmente es ticket vencido/usado, y la configuración faltante nombra URL, usuario o contraseña.
+
 ### Compartir con fotos: si la imagen no llega, no salta a WhatsApp
 
 - Cuando el mensaje llevaba fotos y alguna no se podía leer, el flujo caía al «compartir sólo texto» y abría WhatsApp

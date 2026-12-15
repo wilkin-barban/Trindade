@@ -247,12 +247,19 @@ function buildBridgeEnvelope(
     envelope.bodies = JSON.parse(ticket.bodies) as string[];
   }
 
-  if (ticket.action === 'entrada' || ticket.action === 'entrada_lote') {
-    let entDta: string | null = null;
+  // `entrada`/`entrada_lote` and `saida` share the two-step envelope: write first, then read the day back
+  // from `/movimentoitem` so the caller can reconcile against the ERP seat in the same trip instead of
+  // trusting the write alone. The sides differ only in the payload's date field (`ENT_DTA` for entries,
+  // `PED_DTA` for exits) and in the `ENTSAI` side the read asks for. The legacy `url`/`body`/`bodies`
+  // above stay untouched, so a bridge script that ignores `steps` still performs the write exactly as
+  // before -- it just does not get the confirming read.
+  if (ticket.action === 'entrada' || ticket.action === 'entrada_lote' || ticket.action === 'saida') {
+    const dateField = ticket.action === 'saida' ? 'PED_DTA' : 'ENT_DTA';
+    let movementDate: string | null = null;
     try {
       const first = JSON.parse(ticket.body) as Record<string, unknown>;
-      if (typeof first.ENT_DTA === 'string') {
-        entDta = first.ENT_DTA;
+      if (typeof first[dateField] === 'string') {
+        movementDate = first[dateField];
       }
     } catch {
       // ignore
@@ -270,9 +277,9 @@ function buildBridgeEnvelope(
       CODFOR: null,
       NOMUSU: null,
       CODPRO: null,
-      DTINI: entDta,
-      DTFIM: entDta,
-      ENTSAI: 'E',
+      DTINI: movementDate,
+      DTFIM: movementDate,
+      ENTSAI: ticket.action === 'saida' ? 'S' : 'E',
       _method: 'PATCH',
     });
 

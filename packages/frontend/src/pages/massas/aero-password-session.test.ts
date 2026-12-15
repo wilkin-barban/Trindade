@@ -22,7 +22,7 @@ function blockAfter(source: string, marker: string, size = 400): string {
 
 describe('an integration whose vault has no password', () => {
   it('tells the operator instead of returning without a word from the day sync', () => {
-    const guard = blockAfter(history, 'const handleSyncFromErp = async () => {');
+    const guard = blockAfter(history, 'const handleSyncFromErp = async (row?: MassasUnifiedRow) => {');
 
     assert.match(guard, /setNotice\(\{ type: 'error', message: erpNotReadyMessage/);
   });
@@ -36,16 +36,16 @@ describe('an integration whose vault has no password', () => {
   it('separates a missing password in the vault from a missing setup in the sentence it speaks', () => {
     const helper = blockAfter(launch, 'function erpNotReadyMessage(', 480);
 
-    assert.match(helper, /aeroMissingSetup\(settings\) === 'password'/);
-    assert.match(helper, /massas\.aero\.passwordNeeded/);
+    assert.match(helper, /aeroMissingSetupMessage\(settings, t\)/);
+    assert.doesNotMatch(helper, /aeroMissingSetup\(settings\)/);
     assert.match(helper, /massas\.aero\.syncNeedsSetup/);
   });
 
   it('says the same thing under the configuration notice on launch, which is where the launch is decided', () => {
     const hint = blockAfter(launch, 'data-testid="massas-erp-not-configured"', 900);
 
-    assert.match(hint, /aeroMissingSetup\(aeroSettings\) === 'password'/);
-    assert.match(hint, /massas\.aero\.passwordNeeded/);
+    assert.match(hint, /erpNotReadyMessage\(t, aeroSettings\)/);
+    assert.doesNotMatch(hint, /aeroMissingSetup\(aeroSettings\)/);
   });
 
   it('never keeps or reads a password, and asks the server for a ticket instead', () => {

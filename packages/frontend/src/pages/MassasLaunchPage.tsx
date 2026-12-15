@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, ApiClientError } from '../api/client';
+import { resolveApiErrorKey } from '../lib/api-error-normalizer';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { MessageDialog } from '../components/ui/message-dialog';
@@ -10,11 +11,11 @@ import { Dialog } from '../components/ui/dialog';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { DaySessionHeader } from '../components/DaySessionHeader';
 import { MassasLaunchGrid } from './massas/MassasLaunchGrid';
-import { saoPauloToday } from '../lib/date';
+import { formatDateLabel, saoPauloToday } from '../lib/date';
 import { isClosedDay } from '../lib/massas-day';
 import {
   aeroBridgeCallbackFor,
-  aeroMissingSetup,
+  aeroSafeEndpointLabel,
   aeroSettingsReady,
   aeroEndpoint,
   buildAeroBridgeTriggerUrl,
@@ -27,6 +28,7 @@ import {
   type AeroSettings,
 } from '../lib/aero-integration';
 import { fetchAeroVaultSettings, requestAeroBridgeTicket } from '../lib/aero-vault';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../lib/aero-truthful-feedback';
 import { newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
 import {
   clearAeroBridgePending,
@@ -67,9 +69,7 @@ function erpNotReadyMessage(
   t: (key: string, options?: Record<string, unknown>) => string,
   settings: Pick<AeroSettings, 'wsUrl' | 'username' | 'hasPassword'> | null | undefined,
 ): string {
-  return aeroMissingSetup(settings) === 'password'
-    ? t('massas.aero.passwordNeeded')
-    : t('massas.aero.syncNeedsSetup');
+  return aeroMissingSetupMessage(settings, t) ?? t('massas.aero.syncNeedsSetup');
 }
 
 /**
@@ -242,8 +242,15 @@ export function MassasLaunchPage() {
           payloads: trip.payloads,
           callbackPath: trip.callbackPath,
         });
-      } catch {
-        setNotice({ type: 'error', message: t('massas.aero.vaultTicketError') });
+      } catch (error) {
+        setNotice({
+          type: 'error',
+          message: aeroTicketErrorMessage(
+            error,
+            t,
+            taken.batch.map((item) => `${item.productName} · ${item.quantity} un`).join('; '),
+          ),
+        });
         void postAeroAuditEvent({
           event: 'launch_sync',
           phase: 'requested',
@@ -311,9 +318,12 @@ export function MassasLaunchPage() {
       // La ventana se abre ANTES de armar el viaje: con la integración lista, la cola se despacha y la función
       // retornaba sin decir nada -- el formulario se vaciaba y el operario no sabía si su lanzamiento existía.
       // Lo que se afirma es lo único seguro: quedó registrado en Trindade.
+      const products = itemsToConfirm
+        .map((item) => `${item.name} · ${item.boxes} cx (${item.units} un)`)
+        .join('; ');
       setResultModal({
         type: 'success',
-        message: t('massas.launchSuccess', 'Lançamento registrado com sucesso!'),
+        message: t('massas.launchSuccessDetail', { products, date: formatDateLabel(date) }),
       });
 
       if (syncable) {
@@ -327,7 +337,11 @@ export function MassasLaunchPage() {
         // Guardado, pero la planta no lo recibió: se dice en la misma ventana, sin prometer que el ERP lo tiene.
         setResultModal({
           type: 'warn',
-          message: erpNotReadyMessage(t, aeroSettings),
+          message: t('massas.launchSavedErpPendingDetail', {
+            products,
+            date: formatDateLabel(date),
+            detail: erpNotReadyMessage(t, aeroSettings),
+          }),
         });
         void postAeroAuditEvent({
           event: 'launch_sync',
@@ -339,9 +353,17 @@ export function MassasLaunchPage() {
         });
       }
     } catch (err) {
+      const known =
+        err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setResultModal({
         type: 'error',
-        message: err instanceof Error ? err.message : t('massas.launchError', 'Erro ao registrar lançamento.'),
+        message: t('massas.launchErrorDetail', {
+          products: itemsToConfirm
+            .map((item) => `${item.name} · ${item.boxes} cx (${item.units} un)`)
+            .join('; '),
+          date: formatDateLabel(date),
+          detail: known ? t(known) : t('massas.launchError'),
+        }),
       });
     } finally {
       setSubmitting(false);
@@ -360,10 +382,15 @@ export function MassasLaunchPage() {
 
       if (parsed.kind === 'error') {
         clearAeroPendingAttempt();
+        const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
         setResultModal({
           type: 'error',
-          title: t('massas.aero.wifiRequiredTitle'),
-          message: parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError'),
+          title: unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle'),
+          message: aeroBridgeErrorMessage(parsed, t, {
+            subject: formatDateLabel(date),
+            endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'entradasitem'),
+            write: parsed.action !== 'movimentos' && parsed.action !== 'test',
+          }),
         });
         return;
       }
@@ -379,7 +406,7 @@ export function MassasLaunchPage() {
         saveAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
       }
     })();
-  }, [aeroDestination, aeroSettings.wsUrl, t]);
+  }, [aeroDestination, aeroSettings.wsUrl, date, t]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -445,9 +472,7 @@ export function MassasLaunchPage() {
           data-testid="massas-erp-not-configured"
         >
           <span>
-            {aeroMissingSetup(aeroSettings) === 'password'
-              ? t('massas.aero.passwordNeeded')
-              : t('massas.aero.syncNeedsSetup')}
+            {erpNotReadyMessage(t, aeroSettings)}
           </span>
           <Link
             to="/admin?tab=integration"
@@ -544,7 +569,7 @@ export function MassasLaunchPage() {
                   ? t('massas.successTitle', 'Lançamento Concluído')
                   : t('massas.errorTitle', 'Erro no Lançamento'))}
             </h2>
-            <p className="text-sm text-gray-600" data-testid="massa-result-message">
+            <p className="whitespace-pre-line text-sm text-gray-600" data-testid="massa-result-message">
               {resultModal.message}
             </p>
             <div className="space-y-2 pt-2">

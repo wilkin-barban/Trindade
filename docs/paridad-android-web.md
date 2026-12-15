@@ -6,7 +6,7 @@ para iPhone / Safari) en los módulos de **Salida/Baja**, **Lanzamiento de Masas
 **Sesiones** y **Auditoría**.
 
 Cada sección identifica el archivo web que implementa o fija la regla de referencia para facilitar la comparación
-directa de código, pruebas y comportamiento. **Última actualización: 2026-12-11**; la sección final consolida las
+directa de código, pruebas y comportamiento. **Última actualización: 2026-12-15**; la sección final consolida las
 remediaciones de esa etapa y el checklist que Android debe cumplir.
 
 ---
@@ -645,3 +645,19 @@ Antes de dar una pantalla por terminada, verificar:
    sesión real de planta para la comprobación manual.
 7. **Higiene de i18n**: no volver a borrar claves compartidas al limpiar un módulo; el E2E del botón de copiar del
    Relatório es la guarda.
+
+
+## Auto-lectura de Salida y mensajes veraces (2026-12-15)
+
+- Web: el ticket `saida` lleva `steps` escritura `saidasitem` + lectura `movimentoitem` lado `S`; el callback
+  compuesto guarda el snapshot y responde por movimiento (conciliado con `ENT_LAN`, parcial por productos o
+  aceptado sin asiento coincidente). Un puente viejo que ignore `steps` sigue escribiendo, pero la web dice que
+  falta la lectura y deja Verificar no ERP. Una respuesta legacy de un solo objeto cuando se esperaban varios
+  productos ya no completa el movimiento.
+- Android: tras una escritura completa de Salida, el ViewModel lee el día incluyendo salidas con el dispatcher
+  directo y responde con el mismo veredicto por movimiento; si la lectura falla, no afirma conciliación.
+  Verificar también responde por movimiento y el registro fallido del veredicto en Trindade se nombra aparte
+  de la negativa por fecha.
+- Mensajes: verificar Masas conserva la fila; verificar Salida nombra productos/operador/fecha; los parciales
+  nombran aceptados/fallidos; los códigos de ticket reales no se colapsan a «expirado»; falta de URL/usuario/
+  contraseña se distingue; el puente Scriptable v2.2.0 emite errores estructurados sin credenciales.

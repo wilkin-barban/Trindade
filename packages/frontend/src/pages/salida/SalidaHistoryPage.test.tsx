@@ -378,7 +378,7 @@ describe('SalidaHistoryPage', () => {
     });
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [] }));
     await renderReady(`/salida-history?movimentos_attempt=save-error&aero_action=movimentos&aero_data=${data}`);
-    expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(i18n.t('salida.erpSyncSaveFailed'));
+    expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(/llegó con 0 asiento.*no pudo guardarla/i);
     await waitFor(() => expect(lineOf('result', 'read_history').attemptId).toBe('save-error'));
     expect(lineOf('result', 'read_history').error).toBeTruthy();
     expect(localStorage.getItem(SALIDA_MOVEMENTS_ATTEMPT_KEY)).toBeNull();
@@ -644,7 +644,7 @@ describe('SalidaHistoryPage', () => {
 
     // The operator reads the same dialog the launch screen shows, and the day is read again.
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
-    expect(screen.getByTestId('salida-erp-answer').textContent).toContain('Saida enviada');
+    expect(screen.getByTestId('salida-erp-answer').textContent).toContain('Aceptados por el ERP');
     expect(get).toHaveBeenCalledWith('/salida/history?days=30');
     expectNoCredential(audit);
   });
@@ -662,7 +662,8 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?saida_attempt=attempt-launch-s2&aero_action=saida&aero_data=${data}`);
 
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
-    expect(screen.getByTestId('salida-erp-answer').textContent).toContain('Saida gravada com sucesso');
+    expect(screen.getByTestId('salida-erp-answer').textContent).toContain('BOBINA ROLO');
+    expect(screen.getByTestId('salida-erp-answer').textContent).toContain('no trajo la lectura automática');
     expect(screen.getByTestId('salida-success-dialog')).toBeInTheDocument();
 
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
@@ -762,7 +763,8 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?saida_attempt=batch&aero_action=saida&aero_data=${data}`);
 
     const answer = await screen.findByTestId('salida-erp-answer');
-    expect(answer.textContent).toContain(i18n.t('salida.erpAccepted'));
+    expect(answer.textContent).toContain('Aceptados por el ERP');
+    expect(answer.textContent).toContain('no trajo la lectura automática');
 
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
       status: 'sent',
@@ -778,7 +780,7 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?saida_attempt=unreadable&aero_action=saida&aero_data=${data}`);
 
     const answer = await screen.findByTestId('salida-erp-answer');
-    expect(answer.textContent).toContain(i18n.t('salida.erpUnreadable'));
+    expect(answer.textContent).toContain('Sin respuesta del puente');
 
     expect(post).toHaveBeenCalledWith('/salida/2/erp-result', {
       status: 'failed',
@@ -1340,7 +1342,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/2'));
     const result = await screen.findByTestId('salida-delete-result');
-    expect(within(result).getByText('Movimiento excluido.')).toBeTruthy();
+    expect(within(result).getByText(/Movimiento excluido: BOBINA ROLO/i)).toBeTruthy();
     // Y no hay franja inline con el mismo mensaje.
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -1354,7 +1356,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
 
     const result = await screen.findByTestId('salida-delete-result');
-    expect(within(result).getByText('Esta saída já foi confirmada pelo ERP e não pode ser excluída')).toBeTruthy();
+    expect(within(result).getByText(/No se pudo excluir BOBINA ROLO/i)).toBeTruthy();
   });
 
   /**
