@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getE2EIdentities, goToProtected } from './auth-helpers';
+import { getE2EIdentities, goToProtected, seedAeroMirror } from './auth-helpers';
 
 /**
  * The two ERP lenses on screen: massas on one side, insumos on the other.
@@ -71,10 +71,7 @@ async function seedDay(page: Page): Promise<void> {
       movement_type: 'E',
     },
   ];
-  const res = await page.request.post(`${API}/integration/aero/movements`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { date, movements },
-  });
+  const res = await seedAeroMirror(page, token, { date, movements });
   expect(res.ok()).toBeTruthy();
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { getE2EIdentities, loginViaApi } from './auth-helpers';
+import { getE2EIdentities, loginViaApi, seedAeroMirror } from './auth-helpers';
 
 const API = 'http://localhost:3099/api';
 
@@ -38,9 +38,52 @@ function daySeats(today: string) {
   ];
 }
 
-function callbackUrl(path: string, seats: unknown[]) {
+function callbackUrl(path: string, seats: unknown[], attemptId: string) {
   const answer = JSON.stringify({ success: true, data: seats });
-  return `${path}?aero_action=movimentos&aero_data=${encodeURIComponent(answer)}`;
+  return `${path}?aero_action=movimentos&aero_attempt=${attemptId}&aero_bridge=2.3.0&aero_data=${encodeURIComponent(answer)}`;
+}
+
+/**
+ * Fase 2: el callback nombra el attempt guardado y la web confirma el espejo desde el
+ * ticket. La interceptación siembra el espejo por read-attempt (procedencia real) y
+ * devuelve los conteos de esa ingesta como respuesta de from-ticket.
+ */
+async function armMovementsCallback(
+  page: import('@playwright/test').Page,
+  token: string,
+  today: string,
+  attemptId: string,
+  storageKey: string,
+) {
+  await page.addInitScript(
+    ({ key, attempt, date }) => {
+      localStorage.setItem(
+        key,
+        JSON.stringify({ action: 'movimentos', attemptId: attempt, startedAt: Date.now(), date }),
+      );
+    },
+    { key: storageKey, attempt: attemptId, date: today },
+  );
+  await page.route('**/api/integration/aero/movements/from-ticket', async (route) => {
+    const seeded = await seedAeroMirror(page, token, {
+      date: today,
+      movements: daySeats(today).map((seat) => ({
+        ent_lan: seat.ENT_LAN,
+        product_code: seat.PRO_COD,
+        product_desc: seat.PRO_DES,
+        quantity: seat.PRO_QTD,
+        entry_date: seat.ENT_DTA,
+        operator_name: seat.ENT_USU,
+        movement_type: 'E' as const,
+      })),
+    });
+    const counts = (await seeded.json()) as Record<string, unknown>;
+    await route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...counts, sourceKind: 'bridge_ticket', attemptId }),
+    });
+  });
 }
 
 /** The day the server answers for, so the test never disagrees with São Paulo's calendar at midnight. */
@@ -59,10 +102,11 @@ test.use({ viewport: { width: 375, height: 667 } });
 test.describe('the ERP sync, read through each module lens', () => {
   test('the masses window counts ten massas and never mentions the box', async ({ page }) => {
     const identities = await getE2EIdentities(page);
-    await loginViaApi(page, identities.worker);
+    const { token } = await loginViaApi(page, identities.worker);
     const today = await serverToday(page);
+    await armMovementsCallback(page, token, today, 'e2e-lenses-massas', 'trindade.aero.pending-attempt.v1');
 
-    await page.goto(callbackUrl('/massas-history', daySeats(today)));
+    await page.goto(callbackUrl('/massas-history', daySeats(today), 'e2e-lenses-massas'));
 
     const dialog = page.locator('[data-testid="aero-sync-result-modal"]');
     await expect(dialog).toBeVisible();
@@ -81,11 +125,14 @@ test.describe('the ERP sync, read through each module lens', () => {
 
   test('the report window counts the one supply and lists it', async ({ page }) => {
     const identities = await getE2EIdentities(page);
-    await loginViaApi(page, identities.worker);
+    const { token } = await loginViaApi(page, identities.worker);
     const today = await serverToday(page);
+    await armMovementsCallback(
+      page, token, today, 'e2e-lenses-reports', 'trindade.aero.reports-movimentos-attempt.v1',
+    );
 
     // The shortcut came back to the report page it left from, which is what receives the answer.
-    await page.goto(callbackUrl('/reports', daySeats(today)));
+    await page.goto(callbackUrl('/reports', daySeats(today), 'e2e-lenses-reports'));
 
     const dialog = page.locator('[data-testid="receipts-sync-result-modal"]');
     await expect(dialog).toBeVisible();

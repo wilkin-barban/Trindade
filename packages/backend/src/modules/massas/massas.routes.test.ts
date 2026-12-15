@@ -347,6 +347,21 @@ describe('massas routes', () => {
     assert.equal(createdGustavo.ent_lan, 35939);
     assert.equal(createdGustavo.username, 'gustavo');
 
+    // Forma identidad de Fase 2 (la que manda la web): ent_lan superior y un único item
+    // que solo nombra el producto; cajas y operador se derivan del asiento exacto.
+    seedSeat(35940, '5000', 30, 'VICTOR');
+    const resIdentity = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenAlice}` },
+      payload: { date: dateStr, ent_lan: 35940, items: [{ product_code: '5000' }] },
+    });
+    assert.equal(resIdentity.statusCode, 201, resIdentity.body);
+    const createdIdentity = (JSON.parse(resIdentity.body) as { created: MassaIndividualLaunch[] }).created[0];
+    assert.equal(createdIdentity.ent_lan, 35940);
+    assert.equal(createdIdentity.boxes, 3);
+    assert.equal(createdIdentity.username, 'victor');
+
     // The day view is where the screens read the seat from.
     const day = await app.inject({
       method: 'GET',
@@ -355,7 +370,7 @@ describe('massas routes', () => {
     });
     const view = JSON.parse(day.body) as MassasLaunchDayView;
     const seats = view.launches.filter((launch) => launch.ent_lan !== null).map((launch) => launch.ent_lan);
-    assert.deepEqual(seats, [35937, 35939]);
+    assert.deepEqual(seats, [35937, 35939, 35940]);
   });
 
   /**

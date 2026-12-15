@@ -55,9 +55,18 @@ export const MassasLaunchCreateItemSchema = z
     operator_name: z.string().min(1).optional(),
   })
   .strict()
-  .refine((item) => item.ent_lan !== undefined || (item.product_code !== undefined && item.boxes !== undefined), {
-    message: 'product_code and boxes are required without ent_lan',
-  });
+  .refine(
+    (body) =>
+      (body.items ?? []).every(
+        (item) =>
+          item.ent_lan !== undefined ||
+          (item.product_code !== undefined && item.boxes !== undefined) ||
+          // Importación identidad: el ent_lan superior nombra el asiento del único item;
+          // producto puede venir como guarda y cajas/operador se derivan del espejo.
+          (body.ent_lan !== undefined && (body.items ?? []).length === 1),
+      ),
+    { message: 'product_code and boxes are required without ent_lan' },
+  );
 
 export const MassasLaunchCreateBodySchema = z
   .object({
