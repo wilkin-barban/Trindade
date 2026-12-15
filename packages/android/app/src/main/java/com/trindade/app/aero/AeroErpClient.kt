@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
@@ -91,7 +92,9 @@ class AeroErpClient @Inject constructor(
         // with a 301 to `/usuarios`, OkHttp follows that redirect, and a POST that arrives after it arrives
         // as a GET -- which the route refuses with 405. The web has always called it without the slash, so
         // the two clients were asking two different URLs and only one of them worked.
-        val url = aeroEndpoint(wsUrl, "usuarios")
+        val base = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
+            ?: return Probe.Unreachable(ProbeFailure.CLEARTEXT)
+        val url = aeroEndpoint(base, "usuarios")
         return runCatching {
             api.postLogin(url, basicAuthHeader(username, password))
         }.fold(
@@ -112,33 +115,44 @@ class AeroErpClient @Inject constructor(
     }
 
     /**
-     * `POST /entradasitem` with one entry.
+     * One server-built body, verbatim, to the endpoint the server declared.
      *
-     * A transport failure and a refusal are different answers: the first leaves the launch pending and
-     * resendable, the second is the ERP saying no to this payload. Both come back as a value, never as a
-     * throw, because the caller has a row to update either way.
+     * The plan is validated before any socket opens: pinned plant base, allow-listed endpoint and a
+     * JSON-object body. Anything else is refused here as a last line, because credentials must never
+     * travel to an address or path nobody pinned. A transport failure and a refusal are different
+     * answers: the first may have written (uncertain), the second is the ERP saying no.
      */
-    suspend fun postEntry(
+    suspend fun postVerbatim(
         wsUrl: String,
         username: String,
         password: String,
-        payload: AeroEntryPayload,
+        endpoint: String,
+        body: String,
     ): AeroWriteResult {
-        val url = aeroEndpoint(wsUrl, "entradasitem")
+        val base = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
+        if (base == null || endpoint !in WRITE_ENDPOINTS || !aeroServerBodyAllowed(body)) {
+            return AeroWriteResult.Failed(
+                "plan del servidor no válido",
+                httpStatus = null,
+                code = AeroFailureCode.CLEARTEXT_BLOCKED,
+            )
+        }
+        val url = aeroEndpoint(base, endpoint)
         return runCatching {
-            api.postEntry(url, basicAuthHeader(username, password), payload)
+            api.postVerbatim(
+                url,
+                basicAuthHeader(username, password),
+                body.toRequestBody("application/json".toMediaType()),
+            )
         }.fold(
             onSuccess = { response ->
                 if (!response.isSuccessful) {
-                    // The ERP answered the HTTP frame and refused the request: keep the status instead of
-                    // folding it into the transport answer.
                     AeroWriteResult.Failed(
                         "HTTP ${response.code()}",
                         httpStatus = response.code(),
                         code = AeroFailureCode.ERP_REFUSED,
                     )
                 } else {
-                    // A 2xx without a success envelope does not confirm the write.
                     val parsed = readAeroWriteResult(response.body())
                     if (parsed is AeroWriteResult.Failed) {
                         parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
@@ -154,121 +168,63 @@ class AeroErpClient @Inject constructor(
     }
 
     /**
-     * `POST /saidasitem`: one stock exit, with the certified exit payload.
+     * `POST /movimentoitem?_method=PATCH` with the server-built read body, verbatim.
      *
-     * A rejection keeps its status instead of folding into a transport answer, the same rule as an entry: the
-     * difference between "the ERP refused this document" and "the phone never reached the plant" is what the
-     * launch screen tells the operator.
+     * The raw envelope is kept exactly as answered: it is what returns to Trindade in
+     * `from-read-attempt`, where the server parses and hashes it. The seats parsed here only feed
+     * local verdicts and counts; they are never posted back as a transformed snapshot.
      */
-    suspend fun postExit(
+    suspend fun readVerbatim(
         wsUrl: String,
         username: String,
         password: String,
-        payload: com.trindade.app.salida.SaidaItemPayload,
-    ): AeroWriteResult {
-        val url = aeroEndpoint(wsUrl, "saidasitem")
-        return runCatching {
-            api.postExit(url, basicAuthHeader(username, password), payload)
-        }.fold(
-            onSuccess = { response ->
-                if (!response.isSuccessful) {
-                    AeroWriteResult.Failed(
-                        "HTTP ${response.code()}",
-                        httpStatus = response.code(),
-                        code = AeroFailureCode.ERP_REFUSED,
-                    )
-                } else {
-                    // A 2xx without a success envelope does not confirm the write.
-                    val parsed = readAeroWriteResult(response.body())
-                    if (parsed is AeroWriteResult.Failed) {
-                        parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
-                    } else {
-                        parsed
-                    }
-                }
-            },
-            onFailure = { error -> AeroWriteResult.Failed(null, code = error.toAeroFailureCode()) },
-        )
-    }
-
-    /**
-     * `POST /movimentoitem?_method=PATCH`: the whole day, every operator.
-     *
-     * `includeExits` is the report's own request: it needs both sides of the day. The ERP Delphi/PHP router
-     * fails with HTTP 500 if ENTSAI is null, so when `includeExits` is true we query "E" and "S" separately
-     * and combine them. Every other caller keeps the entries-only default ("E").
-     */
-    suspend fun readMovements(
-        wsUrl: String,
-        username: String,
-        password: String,
-        date: String,
-        includeExits: Boolean = false,
-    ): AeroMovementsResult {
-        if (!includeExits) {
-            return readMovementsSingle(wsUrl, username, password, date, "E")
+        endpoint: String,
+        body: String,
+    ): AeroRawMovementsResult {
+        val base = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
+        if (base == null || !aeroEndpointAllowed(endpoint, READ_ENDPOINT) || !aeroServerBodyAllowed(body)) {
+            return AeroRawMovementsResult.Failed(
+                "plan del servidor no válido",
+                code = AeroFailureCode.CLEARTEXT_BLOCKED,
+            )
         }
-        val entries = readMovementsSingle(wsUrl, username, password, date, "E")
-        if (entries is AeroMovementsResult.Failed) return entries
-        val exits = readMovementsSingle(wsUrl, username, password, date, "S")
-        if (exits is AeroMovementsResult.Failed) return exits
-
-        val entriesOk = entries as AeroMovementsResult.Ok
-        val exitsOk = exits as AeroMovementsResult.Ok
-        return AeroMovementsResult.Ok(
-            movements = entriesOk.movements + exitsOk.movements,
-            skipped = entriesOk.skipped + exitsOk.skipped,
-        )
-    }
-
-    private suspend fun readMovementsSingle(
-        wsUrl: String,
-        username: String,
-        password: String,
-        date: String,
-        movementType: String,
-    ): AeroMovementsResult {
-        val url = aeroMovementsUrl(wsUrl)
+        val url = aeroEndpoint(base, endpoint)
         return runCatching {
-            api.postMovements(
-                url = url,
-                authorization = basicAuthHeader(username, password),
-                // The mirror is the entries side of Aero32, exactly like the certified web bridge: E or S,
-                // not null, and `_method` in the body so the Delphi router selects PATCH.
-                body = buildMovimentoItemPayload(
-                    userName = null,
-                    startDate = date,
-                    movementType = movementType,
-                ),
+            api.postVerbatim(
+                url,
+                basicAuthHeader(username, password),
+                body.toRequestBody("application/json".toMediaType()),
             )
         }.fold(
             onSuccess = { response ->
                 if (!response.isSuccessful) {
-                    AeroMovementsResult.Failed(
+                    AeroRawMovementsResult.Failed(
                         "HTTP ${response.code()}",
                         httpStatus = response.code(),
                         code = AeroFailureCode.ERP_REFUSED,
                     )
                 } else {
-                    val body: JsonElement? = response.body()
-                    if (body != null) {
-                        val parsed = readAeroMovements(body)
-                        if (parsed is AeroMovementsResult.Failed) {
-                            parsed.copy(httpStatus = response.code(), code = parsed.code ?: AeroFailureCode.ERP_REFUSED)
-                        } else {
-                            parsed
-                        }
-                    } else {
-                        AeroMovementsResult.Failed(
+                    val raw: JsonElement? = response.body()
+                    if (raw == null) {
+                        AeroRawMovementsResult.Failed(
                             "HTTP ${response.code()}",
                             httpStatus = response.code(),
                             code = AeroFailureCode.ERP_REFUSED,
                         )
+                    } else {
+                        when (val parsed = readAeroMovements(raw)) {
+                            is AeroMovementsResult.Ok -> AeroRawMovementsResult.Ok(raw, parsed.movements, parsed.skipped)
+                            is AeroMovementsResult.Failed -> AeroRawMovementsResult.Failed(
+                                parsed.message,
+                                httpStatus = response.code(),
+                                code = parsed.code ?: AeroFailureCode.ERP_REFUSED,
+                            )
+                        }
                     }
                 }
             },
             onFailure = { error ->
-                AeroMovementsResult.Failed(null, code = error.toAeroFailureCode())
+                AeroRawMovementsResult.Failed(null, code = error.toAeroFailureCode())
             },
         )
     }
@@ -297,6 +253,12 @@ class AeroErpClient @Inject constructor(
         // Above connect + read, so a server that keeps trickling bytes is still ended, and by the tighter,
         // more specific bound when it goes quiet.
         const val CALL_TIMEOUT_SECONDS = 15L
+
+        /** The only write endpoints a server plan may name. */
+        val WRITE_ENDPOINTS = setOf("entradasitem", "saidasitem")
+
+        /** The only read endpoint a server plan may name, query included. */
+        const val READ_ENDPOINT = "movimentoitem?_method=PATCH"
 
         /** Who this is, for the plant's log. The version comes from the build, never from a literal. */
         val USER_AGENT: String = "Trindade-Android/${BuildConfig.APP_VERSION_NAME}"

@@ -34,6 +34,7 @@ import kotlinx.serialization.Contextual
  * @param ticket 
  * @param ticketUrl 
  * @param expiresAt 
+ * @param attemptId 
  */
 @Serializable
 
@@ -46,7 +47,10 @@ data class AeroBridgeTicketResponse (
     val ticketUrl: kotlin.String,
 
     @SerialName(value = "expiresAt")
-    val expiresAt: kotlin.String
+    val expiresAt: kotlin.String,
+
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String
 
 ) {
 

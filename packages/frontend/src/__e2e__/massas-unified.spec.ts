@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { IPHONE_UA, getE2EIdentities, loginViaApi } from './auth-helpers';
+import { IPHONE_UA, getE2EIdentities, loginViaApi, seedAeroMirror } from './auth-helpers';
 
 /**
  * The plant's day, as one table, on the phone the operator actually holds.
@@ -50,9 +50,7 @@ test.describe('unified massas day on a phone screen', () => {
     expect(overflow).toBeLessThanOrEqual(0);
 
     // What the plant actually sends through the one endpoint: two massas and one box of packaging.
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -83,7 +81,6 @@ test.describe('unified massas day on a phone screen', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 
@@ -201,9 +198,7 @@ test.describe('the day balance on a phone screen', () => {
     const localBody = await local.text();
     expect(local.status(), localBody).toBe(201);
     const ownLaunchId = (JSON.parse(localBody).created as Array<{ id: number }>)[0].id;
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -216,7 +211,6 @@ test.describe('the day balance on a phone screen', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 

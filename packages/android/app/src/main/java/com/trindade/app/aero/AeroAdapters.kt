@@ -1,47 +1,53 @@
 package com.trindade.app.aero
 
 import android.util.Log
+import com.trindade.app.contract.models.AeroMovementsReadAttemptRequest
 import com.trindade.app.massas.repairErpEncoding
 import com.trindade.app.network.AeroAuditLogRequest
-import com.trindade.app.network.AeroMovementsSaved
-import com.trindade.app.network.AeroMovementsSnapshotRequest
+import com.trindade.app.network.AeroMovementsFromReadAttemptBody
 import com.trindade.app.network.AeroStoredMovement
 import com.trindade.app.network.MassasApi
 import com.trindade.app.network.runCatchingCancellable
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.json.JsonElement
 
 /**
  * The two ends of a dispatch, wired to the clients that actually speak.
  *
- * Thin on purpose: every decision lives in [AeroDispatcher] and every byte on the wire lives in the clients.
- * This file only exists so the sequence can be tested without Android, and so Hilt has something to build.
+ * Thin on purpose: every decision lives in [AeroDispatcher] and every byte on the wire lives in the
+ * clients. This file only exists so the sequence can be tested without Android, and so Hilt has
+ * something to build. Bodies travel verbatim from the server plan to the ERP and back.
  */
 @Singleton
 class AeroErpAdapter @Inject constructor(
     private val client: AeroErpClient,
 ) : AeroErpPort {
-    override suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult {
+    override suspend fun postVerbatim(
+        settings: AeroSettings,
+        endpoint: String,
+        body: String,
+    ): AeroWriteResult {
         val url = settings.normalizedWsUrl ?: return AeroWriteResult.Failed(null)
-        return client.postEntry(url, settings.username, settings.password, payload)
+        return client.postVerbatim(url, settings.username, settings.password, endpoint, body)
     }
 
-    override suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult {
-        val url = settings.normalizedWsUrl ?: return AeroMovementsResult.Failed(null)
-        return client.readMovements(url, settings.username, settings.password, date)
-    }
-
-    override suspend fun readMovementsIncludingExits(settings: AeroSettings, date: String): AeroMovementsResult {
-        val url = settings.normalizedWsUrl ?: return AeroMovementsResult.Failed(null)
-        return client.readMovements(url, settings.username, settings.password, date, includeExits = true)
+    override suspend fun readVerbatim(
+        settings: AeroSettings,
+        endpoint: String,
+        body: String,
+    ): AeroRawMovementsResult {
+        val url = settings.normalizedWsUrl ?: return AeroRawMovementsResult.Failed(null)
+        return client.readVerbatim(url, settings.username, settings.password, endpoint, body)
     }
 }
 
 /**
  * The backend's copy of the plant day, plus the shared audit log.
  *
- * Both calls are best-effort by design: a snapshot that fails to store leaves the previous one standing, and a
- * log line that fails to travel must never turn a launch into an error the operator will retry.
+ * The mirror is written only from a read-attempt with the raw ERP answer: this adapter never maps
+ * seats into a snapshot. Both calls keep the backend's status/code apart from no-answer, because a
+ * closed day and a lost network earn different sentences.
  */
 @Singleton
 class AeroMirrorAdapter @Inject constructor(
@@ -52,15 +58,43 @@ class AeroMirrorAdapter @Inject constructor(
     /** Test/legacy construction: sends immediately without Android-backed persistence. */
     constructor(api: MassasApi) : this(api, InMemoryAeroAuditOutbox())
 
-    override suspend fun saveMovements(date: String, movements: List<AeroErpMovement>): AeroSnapshotSave {
-        val body = AeroMovementsSnapshotRequest(
+    override suspend fun issueReadAttempt(
+        date: String,
+        sides: List<String>,
+    ): AeroReadAttemptOutcome {
+        val request = AeroMovementsReadAttemptRequest(
             date = date,
-            movements = movements.map { it.toStored() },
+            sides = sides.map { side ->
+                when (side) {
+                    "E" -> AeroMovementsReadAttemptRequest.Sides.E
+                    "S" -> AeroMovementsReadAttemptRequest.Sides.S
+                    else -> return AeroReadAttemptOutcome.Refused(400, "INVALID_MOVEMENTS")
+                }
+            },
         )
-        // A refused day is an answer, not a lost request. Keeping the status and the backend's own code is
-        // what lets the screen say "the plant already closed this day" instead of offering a retry forever.
-        val response = runCatchingCancellable { api.saveMovements(body) }.getOrNull()
-            ?: return AeroSnapshotSave.Unreachable
+        val response = runCatchingCancellable { api.readAttempts(request) }.getOrNull()
+            ?: return AeroReadAttemptOutcome.Unreachable
+        if (!response.isSuccessful) {
+            val code = response.errorBody()?.string()?.let(::serverCodeOf)
+            return AeroReadAttemptOutcome.Refused(response.code(), code)
+        }
+        val body = response.body() ?: return AeroReadAttemptOutcome.Unreachable
+        return AeroReadAttemptOutcome.Granted(
+            attemptId = body.attemptId,
+            endpoint = body.endpoint.value,
+            payloadBodies = body.payloadBodies,
+            date = body.date,
+            sides = body.sides.map { it.value },
+        )
+    }
+
+    override suspend fun saveRawMovements(
+        attemptId: String,
+        rawResult: JsonElement,
+    ): AeroSnapshotSave {
+        val response = runCatchingCancellable {
+            api.fromReadAttempt(AeroMovementsFromReadAttemptBody(attemptId, rawResult))
+        }.getOrNull() ?: return AeroSnapshotSave.Unreachable
         if (!response.isSuccessful) {
             val code = response.errorBody()?.string()?.let(::serverCodeOf)
             return AeroSnapshotSave.Refused(response.code(), code)
@@ -72,14 +106,10 @@ class AeroMirrorAdapter @Inject constructor(
     /**
      * Appends one line and, when the backend refuses it, says so locally.
      *
-     * The call was already best-effort, and it stays best-effort: a refused log line must not fail a launch
-     * that reached the plant. What it must not do is vanish. The refusal is written to logcat with the status
-     * and the backend's own code, so the next person to read the trail can tell a lost line from a line nobody
-     * wrote, and from a line the server would not take because of one field.
+     * The line is kept before it is sent; a successful POST removes it and a failed one leaves it
+     * for the next launch, sync or screen open. The launch itself never waits on this outcome.
      */
     override suspend fun log(request: AeroAuditLogRequest) {
-        // The line is kept before it is sent. A successful POST removes it; a failed one leaves it for the
-        // next launch, sync or screen open. The launch itself never waits on this outcome.
         auditOutbox.enqueue(request)
         flushAudit()
     }
@@ -97,7 +127,6 @@ class AeroMirrorAdapter @Inject constructor(
             }
             warn(AeroAudit.rejection(response.code(), response.errorBody()?.string()))
             // A malformed line is not retried forever: the server rejected its shape, not its timing.
-            // Authentication and server failures stay in the outbox for a later attempt.
             if (response.code() == 400 || response.code() == 404 || response.code() == 422) {
                 auditOutbox.remove(listOf(queued))
                 continue
@@ -106,12 +135,6 @@ class AeroMirrorAdapter @Inject constructor(
         }
     }
 
-    /**
-     * The backend's `code` from an error body, without pulling a JSON parser into the adapter.
-     *
-     * The body is a small envelope (`error`, `code`, optional `details`), and the only field wanted here is
-     * the stable upper-case code. A body that does not carry one answers null and the caller keeps the status.
-     */
     private fun serverCodeOf(body: String): String? =
         SERVER_CODE.find(body)?.groupValues?.getOrNull(1)
 
@@ -119,17 +142,6 @@ class AeroMirrorAdapter @Inject constructor(
     private fun warn(message: String) {
         runCatching { Log.w(LOG_TAG, message) }
     }
-
-    fun AeroErpMovement.toStored() = AeroStoredMovement(
-        entLan = entLan,
-        productCode = productCode,
-        productDesc = repairErpEncoding(productDesc),
-        quantity = quantity,
-        entryDate = entryDate,
-        operatorName = repairErpEncoding(operatorName),
-        movementType = movementType,
-        ownerStatus = ownerStatus,
-    )
 
     private companion object {
         const val LOG_TAG = "AeroAudit"
@@ -140,8 +152,7 @@ class AeroMirrorAdapter @Inject constructor(
 /**
  * The stored snapshot read back as the domain's day.
  *
- * The backend keeps the ERP's own column names; the screen reasons in the names the web already uses. The
- * mapping lives here so neither side has to know the other's spelling.
+ * The backend keeps the ERP's own column names; the screen reasons in the names the web already uses.
  */
 fun AeroStoredMovement.toLogic(): AeroErpMovement = AeroErpMovement(
     entLan = entLan,

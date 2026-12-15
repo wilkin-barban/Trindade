@@ -120,7 +120,9 @@ import {
   SalidaErpSchema,
   SalidaHistoryResponseSchema,
   SalidaListResponseSchema,
+  SalidaDispatchClaimBodySchema,
   SalidaDispatchClaimSchema,
+  SalidaDispatchReleaseBodySchema,
   SalidaDispatchReleaseSchema,
   SalidaPhotoResponseSchema,
   SalidaPhotosResponseSchema,
@@ -164,11 +166,16 @@ import {
   AeroBridgeStepSchema,
   AeroBridgeTicketLastResultResponseSchema,
   AeroBridgeTicketResultBodySchema,
+  AeroBridgeTicketResultResponseSchema,
 } from '../modules/integration/aero.vault.schema.js';
 import {
   AeroMovementSchema,
   AeroMovementsBodySchema,
+  AeroMovementsFromReadAttemptBodySchema,
+  AeroMovementsFromTicketBodySchema,
   AeroMovementsListResponseSchema,
+  AeroMovementsReadAttemptBodySchema,
+  AeroMovementsReadAttemptResponseSchema,
   AeroMovementsSavedResponseSchema,
 } from '../modules/integration/aero.movements.schema.js';
 import {
@@ -403,11 +410,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AeroBridgeStep', AeroBridgeStepSchema);
   registerComponent(registry, 'AeroBridgeEnvelope', AeroBridgeEnvelopeSchema);
   registerComponent(registry, 'AeroBridgeTicketResultBody', AeroBridgeTicketResultBodySchema);
+  registerComponent(registry, 'AeroBridgeTicketResultResponse', AeroBridgeTicketResultResponseSchema);
   registerComponent(registry, 'AeroBridgeTicketLastResultResponse', AeroBridgeTicketLastResultResponseSchema);
   registerComponent(registry, 'AeroMovement', AeroMovementSchema);
   registerComponent(registry, 'AeroMovementsBody', AeroMovementsBodySchema);
   registerComponent(registry, 'AeroMovementsListResponse', AeroMovementsListResponseSchema);
   registerComponent(registry, 'AeroMovementsSavedResponse', AeroMovementsSavedResponseSchema);
+  registerComponent(registry, 'AeroMovementsReadAttemptRequest', AeroMovementsReadAttemptBodySchema);
+  registerComponent(registry, 'AeroMovementsReadAttemptResponse', AeroMovementsReadAttemptResponseSchema);
+  registerComponent(registry, 'AeroMovementsFromTicketRequest', AeroMovementsFromTicketBodySchema);
+  registerComponent(registry, 'AeroMovementsFromReadAttemptRequest', AeroMovementsFromReadAttemptBodySchema);
   registerComponent(registry, 'AeroLogError', AeroErrorResponseSchema);
 
   // Response envelopes. These existed as schemas and were used in the paths below, but were never
@@ -503,7 +515,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'SalidaErpResultRequest', SalidaErpResultBodySchema);
   registerComponent(registry, 'SalidaErpResultResponse', SalidaErpResultResponseSchema);
   registerComponent(registry, 'SalidaListResponse', SalidaListResponseSchema);
+  registerComponent(registry, 'SalidaDispatchClaimRequest', SalidaDispatchClaimBodySchema);
   registerComponent(registry, 'SalidaDispatchClaim', SalidaDispatchClaimSchema);
+  registerComponent(registry, 'SalidaDispatchReleaseRequest', SalidaDispatchReleaseBodySchema);
   registerComponent(registry, 'SalidaDispatchRelease', SalidaDispatchReleaseSchema);
   registerComponent(registry, 'SalidaHistoryResponse', SalidaHistoryResponseSchema);
   registerComponent(registry, 'SalidaPhotoResponse', SalidaPhotoResponseSchema);
@@ -1848,10 +1862,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Claim the ERP re-send of one baixa',
     description:
       `${SALIDA_AUTH_ONLY} Takes the single claim that allows this movement to be written to the ERP. A movement ` +
-      'already in flight is refused for every account until the claim expires, because a second write is a second ' +
-      'exit document. Only the plant\'s today can be claimed: the past is read-only.',
+      'already in flight is refused unless the holder or an administrator renews with previousAttemptId and ' +
+      'disjoint itemIds. The response carries server-built payloadBodies and a read-attempt; Android does not ' +
+      'build ERP payloads. Only the plant\'s today can be claimed: the past is read-only.',
     tags: ['salida'],
-    request: { params: SALIDA_ID_PARAMS },
+    request: { params: SALIDA_ID_PARAMS, ...jsonRequest(SalidaDispatchClaimBodySchema) },
     responses: {
       200: jsonResponse('The claim and when it expires', SalidaDispatchClaimSchema),
       400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
@@ -1869,16 +1884,17 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/salida/{id}/dispatch-release',
     summary: 'Release the ERP re-send claim of one baixa',
     description:
-      `${SALIDA_AUTH_ONLY} Frees the claim because that trip wrote nothing to the company. The movement stays ` +
-      'unconfirmed and the next attempt —same operator or an administrator— can take it immediately.',
+      `${SALIDA_AUTH_ONLY} Frees the claim only for its attempt holder or an administrator, with the exact ` +
+      'attemptId, because that trip wrote nothing to the company.',
     tags: ['salida'],
-    request: { params: SALIDA_ID_PARAMS },
+    request: { params: SALIDA_ID_PARAMS, ...jsonRequest(SalidaDispatchReleaseBodySchema) },
     responses: {
       200: jsonResponse('The claim was released', SalidaDispatchReleaseSchema),
       400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,
       404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
+      409: errorResponse('The attempt does not match or the caller is not its holder/administrator (`SALIDA_DISPATCH_IN_FLIGHT`)'),
     },
   });
 
@@ -2133,13 +2149,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'post',
     path: '/api/integration/aero/dispatch-claims',
-    summary: 'Claim the dispatch of one or more launches before writing them to the ERP',
+    summary: 'Claim launchGroups and receive server-built ERP payloads plus a read-attempt',
     description:
       'The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the ' +
       'server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. ' +
-      'A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another device in the ' +
-      'last ten minutes answers 409 IN_FLIGHT. The claim expires, so a trip that never returns does not block ' +
-      'the row forever.',
+      'Each inner launchGroups group is one server-built payload (same product/date/owner). A launch that ' +
+      'already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another attempt answers 409 ' +
+      'IN_FLIGHT unless holder/administrator renews with previousAttemptId. Unknown ids answer 404.',
     tags: ['integration'],
     request: jsonRequest(AeroDispatchClaimSchema),
     responses: {
@@ -2147,7 +2163,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: jsonResponse('No launch was named', AeroErrorResponseSchema),
       401: errorResponse('Missing or invalid token'),
       403: jsonResponse('One of the launches belongs to another operator', AeroErrorResponseSchema),
-      409: jsonResponse('Already in the ERP, in flight, or no longer exists', AeroErrorResponseSchema),
+      404: jsonResponse('One launch does not exist', AeroErrorResponseSchema),
+      409: jsonResponse('Already in the ERP or in flight', AeroErrorResponseSchema),
     },
   });
 
@@ -2156,13 +2173,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/integration/aero/dispatch-claims/release',
     summary: 'Release the dispatch claim of a trip that never reached the ERP',
     description:
-      'Idempotent. The client calls it when the trip failed — host down, credentials refused — so the row can ' +
-      'be retried immediately instead of waiting ten minutes under the sentence "another device is sending it".',
+      'Only the attempt holder or an administrator can release, with the exact attemptId. Unknown launch ' +
+      'ids answer 404; a mismatched attempt answers 409.',
     tags: ['integration'],
     request: jsonRequest(AeroDispatchReleaseSchema),
     responses: {
       200: jsonResponse('The launches whose claim was released', AeroDispatchReleasedSchema),
+      400: jsonResponse('The release body is invalid', AeroErrorResponseSchema),
       401: errorResponse('Missing or invalid token'),
+      404: jsonResponse('One launch does not exist', AeroErrorResponseSchema),
+      409: jsonResponse('Attempt mismatch or caller is not holder/administrator', AeroErrorResponseSchema),
     },
   });
 
@@ -2188,23 +2208,73 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'post',
     path: '/api/integration/aero/movements',
-    summary: 'Store the snapshot the bridge brought back for one day',
+    summary: 'Legacy transformed snapshot (always refused: provenance required)',
     description:
-      "One row per ERP seat: a second sync of the same day updates the seats it recognises instead of " +
-      'appending duplicates, and seats the answer no longer mentions are left alone. Strict validation: ' +
-      'a body this module cannot describe is refused and writes nothing. A date before today in São ' +
-      'Paulo is a closed day and answers 409 `MASSAS_HISTORY_FROZEN` instead of overwriting it.',
+      'Transformed snapshots are no longer accepted from any authenticated account. Use ' +
+      '`/movements/from-ticket` for web or a read-attempt with the raw ERP result for Android. ' +
+      'This route answers 400 `AERO_MOVEMENTS_PROVENANCE_REQUIRED` and writes nothing.',
     tags: ['integration'],
     request: jsonRequest(AeroMovementsBodySchema),
     responses: {
-      201: jsonResponse('The seats that were stored', AeroMovementsSavedResponseSchema),
-      400: jsonResponse('The snapshot failed validation', AeroErrorResponseSchema),
+      400: jsonResponse('Provenance is required (`AERO_MOVEMENTS_PROVENANCE_REQUIRED`)', AeroErrorResponseSchema),
       401: UNAUTHORIZED,
-      409: jsonResponse(
-        'The snapshot is dated a closed day, so nothing was written',
-        AeroErrorResponseSchema,
-      ),
-      503: jsonResponse('The mirror table has not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/read-attempts',
+    summary: 'Issue a one-use Android read-attempt with server-built movement payloads',
+    description:
+      'Binds attemptId to the caller, date and sides for 15 minutes. payloadBodies are sent verbatim to ' +
+      'movimentoitem; the raw ERP result returns through /movements/from-read-attempt.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsReadAttemptBodySchema),
+    responses: {
+      201: jsonResponse('The read attempt and payload bodies', AeroMovementsReadAttemptResponseSchema),
+      400: jsonResponse('Date or sides are invalid', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/from-read-attempt',
+    summary: 'Ingest the raw ERP result of an Android read-attempt into the mirror',
+    description:
+      'The server parses rawResult (one envelope, or one per side in sides order), discards/counts invalid ' +
+      'seats including empty PRO_DES, and stores a snapshot with provenance. Identical retry is idempotent; ' +
+      'a different result for the same attempt conflicts.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsFromReadAttemptBodySchema),
+    responses: {
+      201: jsonResponse('The stored snapshot counts and provenance', AeroMovementsSavedResponseSchema),
+      400: jsonResponse('The raw ERP result is invalid for this attempt', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      403: jsonResponse('The attempt belongs to another operator', AeroErrorResponseSchema),
+      404: jsonResponse('No such read attempt', AeroErrorResponseSchema),
+      409: jsonResponse('Closed day or a different result was already ingested', AeroErrorResponseSchema),
+      410: jsonResponse('The read attempt expired', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/from-ticket',
+    summary: 'Ingest the stored bridge-ticket result into the mirror',
+    description:
+      'Parses the result already stored for the exact server attemptId: movimentos directly, or the read ' +
+      'half of an entrada/saida write. Idempotent once a snapshot exists.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsFromTicketBodySchema),
+    responses: {
+      201: jsonResponse('The stored snapshot counts and provenance', AeroMovementsSavedResponseSchema),
+      400: jsonResponse('The body is invalid', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      403: jsonResponse('The attempt belongs to another operator', AeroErrorResponseSchema),
+      404: jsonResponse('No such ticket attempt', AeroErrorResponseSchema),
+      409: jsonResponse('No valid stored ERP read yet, or the day is closed', AeroErrorResponseSchema),
     },
   });
 
@@ -2232,7 +2302,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: "Save the ERP connection settings and, optionally, its password",
     description:
       'A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty ' +
-      '`password` keeps the stored secret untouched, so the URL and the user can be changed without retyping ' +
+      '`password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api ' +
+      '(trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. ' +
       'it; a first save with no password is refused. Per authenticated operator, like the read.',
     tags: ['integration'],
     request: jsonRequest(AeroVaultSettingsRequestSchema),
@@ -2268,15 +2339,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/integration/aero/bridge-tickets',
     summary: 'Issue a one-time ticket that the iPhone shortcut redeems for the ERP envelope',
     description:
-      'The server, not the browser, decides the ERP endpoint and serialises the bodies. The token is 32 random ' +
-      'bytes, stored only as its SHA-256, valid for 120 seconds and usable once; it never travels in a URL. ' +
-      '`callbackPath` must stay on the origin of `PUBLIC_APP_URL`. Per authenticated operator.',
+      'Discriminated intention only, never client payloads: entrada/entrada_lote launchGroups, saida ' +
+      'movementId+itemIds, movimentos date+sides, test empty. The server builds payloads from local rows, ' +
+      'claims bound to the returned attemptId, and pins production origin/callback/ws_url. The token is ' +
+      'valid for 120 seconds and usable once; it never travels in a URL.',
     tags: ['integration'],
     request: jsonRequest(AeroBridgeTicketRequestSchema),
     responses: {
       201: jsonResponse('The token and the absolute redemption URL', AeroBridgeTicketResponseSchema),
       400: jsonResponse(
-        'The action, the payload count or the callback path is invalid',
+        'The action, intention, callback allowlist or pinned destination is invalid',
         ErrorEnvelopeSchema,
       ),
       401: UNAUTHORIZED,
@@ -2302,6 +2374,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The envelope the shortcut sends to the ERP', AeroBridgeEnvelopeSchema),
       401: jsonResponse('The ticket header is missing', ErrorEnvelopeSchema),
+      400: jsonResponse('Pinned destination/vault version changed; ticket was not burned', ErrorEnvelopeSchema),
       404: jsonResponse('No ticket matches that token', ErrorEnvelopeSchema),
       410: jsonResponse('The ticket was already used or has expired', ErrorEnvelopeSchema),
     },
@@ -2313,19 +2386,21 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Store the result of a bridge ticket execution',
     description:
       'Unauthenticated by design: the ticket IS the credential. Present it in the `X-Trindade-Ticket` header. ' +
-      'Finds the ticket by token hash even if already consumed, stores JSON-serialized data in result and the ' +
-      'current timestamp in result_at. Overwrites previous result idempotently. Body must not exceed 2 MB.',
+      'Only after redemption and within 15 minutes. First result is immutable for every action; identical ' +
+      'retry is idempotent and a different one conflicts. A valid ERP read is ingested as a provenance ' +
+      'snapshot. Body must not exceed 2 MB.',
     tags: ['integration'],
     request: {
       headers: z.object({ 'x-trindade-ticket': z.string().min(1) }),
       ...jsonRequest(AeroBridgeTicketResultBodySchema),
     },
     responses: {
-      200: jsonResponse('The result was stored successfully', SuccessResponseSchema),
+      200: jsonResponse('The result was stored, with attempt and snapshot ids', AeroBridgeTicketResultResponseSchema),
       400: jsonResponse('The body is malformed or missing data', ErrorEnvelopeSchema),
       401: jsonResponse('The ticket header is missing', ErrorEnvelopeSchema),
       404: jsonResponse('No ticket matches that token', ErrorEnvelopeSchema),
-      409: jsonResponse('A different result was already stored for this correlated movements ticket', ErrorEnvelopeSchema),
+      409: jsonResponse('Different result already stored, or ticket not redeemed yet', ErrorEnvelopeSchema),
+      410: jsonResponse('The 15-minute result window expired', ErrorEnvelopeSchema),
       413: jsonResponse('The result exceeds the 2 MB limit', ErrorEnvelopeSchema),
     },
   });
@@ -2333,23 +2408,22 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'get',
     path: '/api/integration/aero/bridge-tickets/last-result',
-    summary: 'Read the newest result for a bridge action belonging to the current user within 10 minutes',
+    summary: 'Read the exact bridge attempt result belonging to the current user within 15 minutes',
     description:
-      'Authenticated per operator: returns the newest stored result for the specified action from a ticket ' +
-      'owned by the caller whose result was recorded within the last 10 minutes. For movimentos, the optional ' +
-      'attemptId selects the exact ticket callback; no other result is returned if that attempt is missing.',
+      'Authenticated per operator. action and attemptId are both required and must match the caller-owned ' +
+      'ticket exactly; there is no fallback to the newest result of another trip.',
     tags: ['integration'],
     request: {
       query: z.object({
         action: AeroBridgeActionSchema,
-        attemptId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+        attemptId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
       }),
     },
     responses: {
       200: jsonResponse('The parsed result data', AeroBridgeTicketLastResultResponseSchema),
       400: jsonResponse('The action parameter is invalid', ErrorEnvelopeSchema),
       401: UNAUTHORIZED,
-      404: jsonResponse('No result found within the last 10 minutes', ErrorEnvelopeSchema),
+      404: jsonResponse('No result found for that attempt within 15 minutes', ErrorEnvelopeSchema),
     },
   });
 

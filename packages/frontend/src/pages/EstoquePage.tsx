@@ -12,23 +12,20 @@ import { formatDateLabel, saoPauloToday } from '../lib/date';
 import {
   aeroEndpoint,
   aeroSettingsReady,
-  buildAeroMovementsSnapshot,
   readAeroMovements,
   resolveAeroCallback,
   type AeroSettings,
 } from '../lib/aero-integration';
 import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import {
+  confirmAeroMovementsFromTicket,
   lastSyncLabel,
   readAeroMovementsSnapshot,
   triggerAeroMovementsSync,
   type AeroMovementSnapshot,
 } from '../lib/aero-mirror';
-import {
-  aeroAttemptHeaders,
-  newAeroAttempt,
-  postAeroAuditEvent,
-} from '../lib/aero-audit';
+import { aeroBridgeErrorMessage, withAeroBridgeVersionWarning } from '../lib/aero-truthful-feedback';
+import { newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
 import {
   clearAeroPendingAttempt,
   loadAeroPendingAttempt,
@@ -140,7 +137,10 @@ function EstoqueScreen() {
     processingCallback.current = true;
     void (async () => {
       try {
-        const callback = await resolveAeroCallback(location.search);
+        const pending = loadAeroPendingAttempt('movimentos', estoqueMovementsStorage);
+        const callback = await resolveAeroCallback(location.search, undefined, {
+          expectedAttemptId: pending?.attemptId ?? null,
+        });
         if (!callback) {
           navigate('/estoque', { replace: true });
           return;
@@ -151,7 +151,17 @@ function EstoqueScreen() {
           ? aeroEndpoint(vault.wsUrl, 'movimentoitem')
           : '/api/movimentoitem';
 
-        if (callback.kind === 'bridge' && callback.action === 'movimentos') {
+        if (callback.kind === 'error' && callback.code === 'bridge_attempt_mismatch') {
+          setDialogState({
+            tone: 'error',
+            title: t('ui.actionFailed'),
+            message: withAeroBridgeVersionWarning(
+              aeroBridgeErrorMessage(callback, t, { subject: todayLabel }),
+              callback,
+              t,
+            ),
+          });
+        } else if (callback.kind === 'bridge' && callback.action === 'movimentos') {
           const attempt = loadAeroPendingAttempt('movimentos', estoqueMovementsStorage);
           clearAeroPendingAttempt(estoqueMovementsStorage, 'movimentos');
 
@@ -173,11 +183,8 @@ function EstoqueScreen() {
             });
           } else {
             try {
-              await api.post(
-                '/integration/aero/movements',
-                buildAeroMovementsSnapshot(today, read.movements),
-                { headers: aeroAttemptHeaders(attempt) },
-              );
+              if (!attempt?.attemptId) throw new Error('AERO_MOVEMENTS_ATTEMPT_NOT_FOUND');
+              const stored = await confirmAeroMovementsFromTicket(attempt.attemptId);
               void postAeroAuditEvent({
                 event: 'read_history',
                 phase: 'result',
@@ -189,7 +196,11 @@ function EstoqueScreen() {
               setDialogState({
                 tone: 'success',
                 title: t('ui.actionDone'),
-                message: t('estoque.erpSyncSuccess', { count: read.movements.length }),
+                message: withAeroBridgeVersionWarning(
+                  t('estoque.erpSyncSuccess', { count: stored.saved }),
+                  callback,
+                  t,
+                ),
               });
               await loadData();
             } catch {
@@ -271,23 +282,28 @@ function EstoqueScreen() {
       }
 
       wsDestination = aeroEndpoint(settings.wsUrl, 'movimentoitem');
-      const attempt = { action: 'movimentos' as const, ...newAeroAttempt(), date: today };
-      armedAttempt = attempt;
-      saveAeroPendingAttempt(attempt, estoqueMovementsStorage);
-
-      void postAeroAuditEvent({
-        event: 'read_history',
-        phase: 'requested',
-        destinationUrl: wsDestination,
-        attemptId: attempt.attemptId,
-        startedAt: attempt.startedAt,
-        note: `date=${today} · via=bridge`,
-      });
+      const placeholder = { action: 'movimentos' as const, ...newAeroAttempt(), date: today };
+      armedAttempt = placeholder;
+      saveAeroPendingAttempt(placeholder, estoqueMovementsStorage);
 
       const fired = await triggerAeroMovementsSync(settings, {
         date: today,
         callbackPath: '/estoque',
         includeExits: false,
+        onAttempt: (attemptId) => {
+          const attempt = { ...placeholder, attemptId, clientAttemptId: placeholder.attemptId };
+          armedAttempt = attempt;
+          saveAeroPendingAttempt(attempt, estoqueMovementsStorage);
+          void postAeroAuditEvent({
+            event: 'read_history',
+            phase: 'requested',
+            destinationUrl: wsDestination,
+            attemptId,
+            startedAt: placeholder.startedAt,
+            payload: { action: 'movimentos', date: today, sides: ['E'] },
+            note: `date=${today} · via=bridge`,
+          });
+        },
       });
 
       if (!fired) {
@@ -296,8 +312,8 @@ function EstoqueScreen() {
           event: 'read_history',
           phase: 'result',
           destinationUrl: wsDestination,
-          attemptId: attempt.attemptId,
-          startedAt: attempt.startedAt,
+          attemptId: armedAttempt?.attemptId,
+          startedAt: armedAttempt?.startedAt,
           error: 'bridge_not_started',
           note: `date=${today} · via=bridge`,
         });

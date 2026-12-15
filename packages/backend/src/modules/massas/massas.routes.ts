@@ -4,6 +4,7 @@ import { apiError, MASSAS_ERROR_CODES } from '../../utils/api-error.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import {
   createMassaLaunches,
+  findMassaProduct,
   massaLaunchDate,
   massaLaunchOwnerId,
   deleteMassaLaunch,
@@ -16,7 +17,7 @@ import {
   MassasLaunchUpdateBodySchema,
 } from './massas.schema.js';
 import { canImportSeat } from './massas-import-policy.js';
-import { resolveOperatorLink, resolveSeatOwnerUserId } from './massas-operator.js';
+import { normalizeOperatorName, resolveOperatorLink, resolveSeatOwnerUserId } from './massas-operator.js';
 import { massasReportDayView } from './massas-report.service.js';
 
 const dateQuery = z.object({
@@ -78,7 +79,7 @@ export async function massasRoutes(fastify: FastifyInstance) {
       return reply.status(400).send(apiError('Não é possível lançar em datas futuras', MASSAS_ERROR_CODES.FUTURE_DATE));
     }
 
-    const targetItems = items ?? (product_code && boxes ? [{ product_code, boxes }] : []);
+    const targetItems = items ?? (product_code && boxes ? [{ product_code, boxes }] : bodyEntLan !== undefined ? [{}] : []);
 
     if (targetItems.length === 0) {
       return reply.status(400).send(apiError('Envie uma lista de itens ou informe produto e caixas', MASSAS_ERROR_CODES.EMPTY_ITEMS));
@@ -97,18 +98,82 @@ export async function massasRoutes(fastify: FastifyInstance) {
         );
     }
 
-    // The operator is the seat's, not the importer's; without a name that resolves, the importer keeps the
-    // launch. A batch is often several people's work, so the name travels per item and the body-level one is
-    // only the fallback the older clients still send.
-    const seatItems = targetItems.map((item) => ({
-      product_code: item.product_code,
-      boxes: item.boxes,
-      // A body-level seat matches the single item the rule above allowed.
-      ent_lan: item.ent_lan ?? bodyEntLan ?? null,
-      // Per item first, the request's own second: an item that names nobody belongs to whoever the body named,
-      // and a body that names nobody leaves the launch to the asker, as it always did.
-      operatorName: item.operator_name ?? bodyOperatorName ?? null,
-    }));
+    // Importación ent_lan: el asiento exacto de hoy, lado E y con procedencia manda.
+    // Producto/cajas/operador se derivan de él; cualquier campo contradictorio rechaza
+    // todo el batch sin crear filas. Un asiento legacy sin snapshot no se importa hasta
+    // volver a leerse con procedencia.
+    type SeatItem = { product_code: string; boxes: number; ent_lan: number | null; operatorName: string | null };
+    const seatItems: SeatItem[] = [];
+    for (const item of targetItems) {
+      const entLan = item.ent_lan ?? bodyEntLan ?? null;
+      const claimedOperator = item.operator_name ?? bodyOperatorName ?? null;
+      if (entLan === null) {
+        seatItems.push({
+          product_code: item.product_code!,
+          boxes: item.boxes!,
+          ent_lan: null,
+          operatorName: claimedOperator,
+        });
+        continue;
+      }
+      const seat = fastify.db.prepare(
+        `SELECT movement_date, product_code, quantity, entry_date, operator_name, movement_type, last_snapshot_id
+           FROM aero_movements WHERE ent_lan = ? ORDER BY movement_date DESC, id DESC`,
+      ).all(entLan) as Array<{
+        movement_date: string;
+        product_code: string;
+        quantity: number;
+        entry_date: string;
+        operator_name: string;
+        movement_type: string;
+        last_snapshot_id: number | null;
+      }>;
+      const exactRows = seat.filter((row) =>
+        row.movement_date === targetDate &&
+        row.entry_date === targetDate &&
+        row.movement_type === 'E' &&
+        row.last_snapshot_id !== null &&
+        (item.product_code === undefined ||
+          row.product_code.replace(/^0+/, '') === item.product_code.replace(/^0+/, '')),
+      );
+      const exact = exactRows.length === 1 ? exactRows[0] : undefined;
+      const product = exact ? findMassaProduct(exact.product_code.replace(/^0+/, '')) : undefined;
+      const derivedBoxes = exact && product ? exact.quantity / product.unitsPerBox : Number.NaN;
+      const mismatch =
+        targetDate !== todayInSaoPaulo ||
+        exact === undefined ||
+        product === undefined ||
+        !Number.isInteger(derivedBoxes) ||
+        derivedBoxes <= 0 ||
+        (item.boxes !== undefined && item.boxes !== derivedBoxes) ||
+        (claimedOperator !== null &&
+          normalizeOperatorName(claimedOperator) !== normalizeOperatorName(exact.operator_name) &&
+          !(
+            resolveOperatorLink(fastify.db, claimedOperator).status === 'linked' &&
+            resolveOperatorLink(fastify.db, exact.operator_name).status === 'linked' &&
+            (resolveOperatorLink(fastify.db, claimedOperator) as { userId: number }).userId ===
+              (resolveOperatorLink(fastify.db, exact.operator_name) as { userId: number }).userId
+          ));
+      if (mismatch) {
+        return reply.status(409).send(apiError(
+          'Este asiento del ERP no coincide con el espejo de hoy o no tiene procedencia verificable; vuelva a leer los movimientos antes de importar.',
+          MASSAS_ERROR_CODES.SEAT_MISMATCH,
+        ));
+      }
+      seatItems.push({
+        product_code: product!.code,
+        boxes: derivedBoxes,
+        ent_lan: entLan,
+        operatorName: exact!.operator_name,
+      });
+    }
+    if (new Set(seatItems.flatMap((item) => (item.ent_lan === null ? [] : [item.ent_lan]))).size !==
+        seatItems.filter((item) => item.ent_lan !== null).length) {
+      return reply.status(409).send(apiError(
+        'El mismo asiento del ERP viene repetido en la importación.',
+        MASSAS_ERROR_CODES.SEAT_MISMATCH,
+      ));
+    }
 
     // A worker imports only what the ERP already attributes to them; an administrator imports anybody's.
     // The owner comes from the mirrored seat rather than from the body, so naming somebody else in

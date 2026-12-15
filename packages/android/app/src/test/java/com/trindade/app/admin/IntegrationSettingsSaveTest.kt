@@ -124,7 +124,7 @@ class IntegrationSettingsSaveTest {
 
     @Test
     fun `connection test records its request before preflight and pairs the refused result`() {
-        fillIn(wsUrl = "http://example.test/api")
+        fillIn()
         viewModel.test()
 
         assertEquals(listOf("requested"), phasesAtPreflight)

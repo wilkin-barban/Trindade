@@ -53,10 +53,16 @@ class SalidaViewModelBatchTest {
         override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = Response.success(null)
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
         override suspend fun history(): Response<SalidaHistoryResponse> = Response.success(null)
-        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
-        Response.success(com.trindade.app.contract.models.SalidaDispatchClaim(movementId = id, claimedAt = "2026-12-10T12:00:00Z", expiresAt = "2026-12-10T12:10:00Z"))
+        override suspend fun claimDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+            Response.success(salidaTestPlan(id, "2026-11-26", body.itemIds))
 
-    override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
+    override suspend fun releaseDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
         Response.success(com.trindade.app.contract.models.SalidaDispatchRelease(movementId = id, released = true))
         override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> =
             Response.success(null)
@@ -68,9 +74,9 @@ class SalidaViewModelBatchTest {
     }
 
     private object NoopMirror : AeroMirrorPort {
-        override suspend fun saveMovements(
-            date: String,
-            movements: List<com.trindade.app.aero.AeroErpMovement>,
+        override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
         ) = com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
         override suspend fun log(request: AeroAuditLogRequest) = Unit
@@ -229,10 +235,10 @@ class SalidaViewModelBatchTest {
             override fun advance(outbox: SalidaOutbox): SalidaOutbox? = null
         }
         val noopMirror = object : AeroMirrorPort {
-            override suspend fun saveMovements(
-                date: String,
-                movements: List<com.trindade.app.aero.AeroErpMovement>,
-            ): com.trindade.app.aero.AeroSnapshotSave =
+            override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
+        ): com.trindade.app.aero.AeroSnapshotSave =
                 com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
             override suspend fun log(request: AeroAuditLogRequest) = Unit
@@ -324,10 +330,8 @@ class SalidaViewModelBatchTest {
                 return SalidaErpOutcome.Complete(2)
             }
         }
-        val p1 = SalidaErpPayload.payload(SalidaLine("1356", 2), "2026-11-26", "wilkin")!!
-        val p2 = SalidaErpPayload.payload(SalidaLine("1357", 2), "2026-11-26", "wilkin")!!
-        localOutbox.save(SalidaOutbox(movementId = 201, date = "2026-11-26", trips = listOf(listOf(p1, p2))))
-        localOutbox.save(SalidaOutbox(movementId = 202, date = "2026-11-26", trips = listOf(listOf(p1))))
+        localOutbox.save(SalidaOutbox(movementId = 201, date = "2026-11-26", itemIds = listOf(2011, 2012)))
+        localOutbox.save(SalidaOutbox(movementId = 202, date = "2026-11-26", itemIds = listOf(2021)))
 
         val vm = SalidaViewModel(repo).also { createdVms += it }
         advanceUntilIdle()

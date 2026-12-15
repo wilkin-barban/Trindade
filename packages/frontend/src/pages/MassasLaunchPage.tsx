@@ -19,7 +19,6 @@ import {
   aeroSettingsReady,
   aeroEndpoint,
   buildAeroBridgeTriggerUrl,
-  buildEntradaItemPayload,
   isAeroAllowed,
   loadAeroSettings,
   parseAeroCallback,
@@ -27,9 +26,9 @@ import {
   saveAeroSettings,
   type AeroSettings,
 } from '../lib/aero-integration';
-import { fetchAeroVaultSettings, requestAeroBridgeTicket } from '../lib/aero-vault';
+import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroMassasClaim, requestAeroBridgeTicket } from '../lib/aero-vault';
 import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../lib/aero-truthful-feedback';
-import { newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
+import { postAeroAuditEvent } from '../lib/aero-audit';
 import {
   clearAeroBridgePending,
   markAeroBridgePending,
@@ -215,34 +214,32 @@ export function MassasLaunchPage() {
         return;
       }
 
-      const operatorUser = aeroSettings.username?.trim() || user?.username?.trim() || null;
-      const payloads = taken.batch.map((item) =>
-        buildEntradaItemPayload({
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          entryDate: queue.date,
-          userCode: item.operatorName ?? operatorUser,
-          launchIds: item.launchIds,
-        }),
-      );
-
-      // The callback route returns to /massas-history where the verdict dialog opens
+      // Fase 2: declare launch ids grouped by product/date/owner; the server builds bodies.
       const [trip] = buildAeroLaunchTrips({
-        payloads,
+        groups: taken.batch,
+        date: queue.date,
         singleCallbackPath: aeroBridgeCallbackFor('entrada', '/massas-history'),
         batchCallbackPath: aeroBridgeCallbackFor('entrada_lote', '/massas-history'),
       });
-      if (!trip) return;
+      if (!trip) {
+        setNotice({ type: 'error', message: t('massas.aero.syncNeedsSetup') });
+        return;
+      }
 
-      let ticket: { ticket: string; ticketUrl: string };
+      let ticket;
       try {
         ticket = await requestAeroBridgeTicket({
           action: trip.action,
-          payloads: trip.payloads,
+          launchGroups: trip.launchGroups,
           callbackPath: trip.callbackPath,
+          ...(queue.attemptId ? { previousAttemptId: queue.attemptId } : {}),
         });
       } catch (error) {
+        // Untrusted ticket answer: Scriptable was not opened and the ERP was not called.
+        // Release the claim the server may have taken so a retry is not blocked by it.
+        if (error instanceof AeroBridgeTicketValidationError && error.attemptId) {
+          void releaseAeroMassasClaim(trip.launchGroups.flat(), error.attemptId);
+        }
         setNotice({
           type: 'error',
           message: aeroTicketErrorMessage(
@@ -257,16 +254,16 @@ export function MassasLaunchPage() {
           destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'entradasitem'),
           client: 'web',
           error: 'AERO_TICKET_REFUSED',
-          note: `${payloads.length} not sent`,
+          note: `${trip.launchGroups.length} not sent`,
         });
         return;
       }
 
-      writeAeroQueue({ ...taken.rest, inFlight: taken.batch });
+      writeAeroQueue({ ...taken.rest, inFlight: taken.batch, attemptId: ticket.attemptId });
 
-      const action: AeroPendingAction = payloads.length === 1 ? 'entrada' : 'entrada_lote';
-      const attempt = newAeroAttempt();
-      saveAeroPendingAttempt({ action, ...attempt, date });
+      const action: AeroPendingAction = trip.action;
+      const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
+      saveAeroPendingAttempt({ action, ...attempt, date: queue.date });
 
       void postAeroAuditEvent({
         event: 'launch_sync',
@@ -274,20 +271,20 @@ export function MassasLaunchPage() {
         destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'entradasitem'),
         client: 'web',
         ...attempt,
-        payload: payloads.length === 1 ? payloads[0] : payloads,
+        payload: { action: trip.action, launchGroups: trip.launchGroups },
         note:
-          payloads.length === 1
+          trip.launchGroups.length === 1
             ? `${taken.rest.items.length > 0 ? `${taken.rest.items.length} pending` : 'last entry'} · via=bridge`
-            : `batch ${payloads.length}${taken.rest.items.length > 0 ? ` · ${taken.rest.items.length} pending` : ''} · via=bridge`,
+            : `batch ${trip.launchGroups.length}${taken.rest.items.length > 0 ? ` · ${taken.rest.items.length} pending` : ''} · via=bridge`,
       });
 
-      markAeroBridgePending({ action, date });
+      markAeroBridgePending({ action, date: queue.date, attemptId: ticket.attemptId });
       window.location.href = buildAeroBridgeTriggerUrl({
         ticket: ticket.ticket,
         ticketUrl: ticket.ticketUrl,
       });
     },
-    [aeroCannotReachInternet, aeroSettings, date, t, user],
+    [aeroCannotReachInternet, aeroSettings, t],
   );
 
   const handleConfirmLaunch = async () => {
@@ -402,8 +399,8 @@ export function MassasLaunchPage() {
         void postAeroAuditEvent(
           aeroTestResultEvent({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl }),
         );
-        setAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
-        saveAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
+        setAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl, ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}), ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}) });
+        saveAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl, ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}), ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}) });
       }
     })();
   }, [aeroDestination, aeroSettings.wsUrl, date, t]);

@@ -2,11 +2,11 @@ import {
   aeroBridgeCallbackFor,
   aeroSettingsReady,
   buildAeroBridgeTriggerUrl,
-  buildMovimentoItemPayload,
   type AeroErpMovementItem,
   type AeroSettings,
 } from './aero-integration';
-import { requestAeroBridgeTicket, type AeroVaultClient } from './aero-vault';
+import { requestAeroBridgeTicket, type AeroMovementSide, type AeroVaultClient } from './aero-vault';
+import { api } from '../api/client';
 import { repairErpText } from './aero-text';
 import { clearAeroBridgePending, markAeroBridgePending } from './aero-watchdog';
 
@@ -26,80 +26,35 @@ export interface AeroMovementSnapshot {
 }
 
 /**
- * The body that asks Aero32 for the day's movements, through the one bridge.
+ * The sides one movimentos trip declares.
  *
- * `userName` absent is the ordinary case: the plant reads the whole day, because the boxes are the
- * factory's and any operator may have launched them. `ENTSAI: 'E'` is the default because the mirror feeds the
- * massas and receipts sections; the report asks for `includeExits` explicitly, because that day has to state what
- * came in *and* what left.
- *
- * `_method: 'PATCH'` travels in the body as well as in the endpoint, which is the certified request the web
- * and the Android client both send; the server keeps it as the body of the ticket and the shortcut posts it
- * verbatim.
+ * The ordinary read asks for entries; the report asks for the whole day, which is two sides
+ * in one intention -- the server builds the two certified movimentoitem bodies, because
+ * Aero32 cannot read an open ENTSAI. The page never builds those bodies as authority.
  */
-export function aeroMovementsPayload(args: {
-  date: string;
-  userName?: string | null;
-  /**
-   * The side of the day this payload asks for. It is never null: Aero32 builds an empty query when
-   * `ENTSAI` arrives null and answers `PDO::prepare(): Argument #1 ($query) cannot be empty`, which is the
-   * failure the report's sync hit on 2026-11-18. Both sides are asked for with two payloads, not with one
-   * open filter.
-   */
-  side?: 'E' | 'S';
-}): Record<string, unknown> {
-  return {
-    _method: 'PATCH',
-    ...buildMovimentoItemPayload({
-      userName: args.userName ?? null,
-      startDate: args.date,
-      endDate: args.date,
-      entrySaida: args.side ?? 'E',
-    }),
-  };
-}
-
-/**
- * The payloads one `movimentos` trip carries.
- *
- * The ordinary read asks for the entries, which is what the massas and receipts mirror consumes. The report's
- * sync asks for the whole day, and "the whole day" is two requests the ERP understands -- `E` then `S` --
- * not one request with an open side it cannot build. Both travel in the same ticket so the operator still
- * makes one trip to Scriptable.
- */
-export function aeroMovementsPayloads(args: {
-  date: string;
-  userName?: string | null;
-  /** Ask for both sides of the day. The report needs it; the mirror of massas and receipts does not. */
-  includeExits?: boolean;
-}): Record<string, unknown>[] {
-  const entries = aeroMovementsPayload({ date: args.date, userName: args.userName, side: 'E' });
-  if (!args.includeExits) return [entries];
-  return [entries, aeroMovementsPayload({ date: args.date, userName: args.userName, side: 'S' })];
+export function aeroMovementsSides(includeExits?: boolean): AeroMovementSide[] {
+  return includeExits ? ['E', 'S'] : ['E'];
 }
 
 export interface AeroMovementsSyncOptions {
-  /** The day to ask for. */
   date: string;
-  /** Ask the company for the exits too. Only the report's sync does: its day includes what left the plant. */
   includeExits?: boolean;
-  /** Where the shortcut comes back; the page the operator was on. */
   callbackPath: string;
-  /** How the shortcut is launched. The page assigns `location.href`; a test records the URL instead. */
   navigate?: (url: string) => void;
-  /** The vault client, injected by a test. In the app it is the shared API client. */
   client?: AeroVaultClient;
-  /** Why nothing was launched, with the server code intact for a truthful sentence. */
   onError?: (error: unknown) => void;
+  /**
+   * Called with the server attemptId after the ticket answer validated and before leaving
+   * for Scriptable, so the caller can save its pending attempt/marker under the exact trip.
+   */
+  onAttempt?: (attemptId: string) => void;
 }
 
 /**
  * Asks the company for a day of movements, or says it cannot.
  *
- * The report has one sync button for both blocks, so the wiring lives here once: the button, the receipts
- * section and the launch screen all request the same `movimentos` ticket, and the caller learns whether
- * anything was launched. A device without company access -- or a server that refused the ticket -- gets
- * `false` and refreshes what it already read instead of showing a spinner for a request that never started.
+ * The ticket answer is validated inside requestAeroBridgeTicket; an untrusted answer never
+ * reaches navigate and the pending mark is only written for a trip that really leaves.
  */
 export async function triggerAeroMovementsSync(
   settings: AeroSettings,
@@ -109,24 +64,18 @@ export async function triggerAeroMovementsSync(
     options.onError?.(new Error('aero_not_ready'));
     return false;
   }
-
-  // Sin red el viaje no tiene sentido: el teléfono no puede canjear el ticket y la pantalla se queda esperando
-  // una respuesta que nadie va a poder dar. Se dice en el llamador, que es quien tiene dónde mostrarlo.
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     options.onError?.(new Error('offline'));
     return false;
   }
 
-  let ticket: { ticket: string; ticketUrl: string };
+  let ticket;
   try {
     ticket = await requestAeroBridgeTicket(
       {
         action: 'movimentos',
-        payloads: aeroMovementsPayloads({
-          date: options.date,
-          userName: null,
-          includeExits: options.includeExits,
-        }),
+        date: options.date,
+        sides: aeroMovementsSides(options.includeExits),
         callbackPath: aeroBridgeCallbackFor('movimentos', options.callbackPath),
       },
       options.client,
@@ -136,27 +85,64 @@ export async function triggerAeroMovementsSync(
     return false;
   }
 
-  const url = buildAeroBridgeTriggerUrl({
-    ticket: ticket.ticket,
-    ticketUrl: ticket.ticketUrl,
-  });
-  // La marca describe el viaje que está por empezar, así que se escribe antes de salir: si Scriptable no
-  // vuelve, la pantalla tiene con qué decirlo en vez de quedar «enviando» para siempre.
-  markAeroBridgePending({ action: 'movimentos', date: options.date });
+  options.onAttempt?.(ticket.attemptId);
+  const url = buildAeroBridgeTriggerUrl({ ticket: ticket.ticket, ticketUrl: ticket.ticketUrl });
+  markAeroBridgePending({ action: 'movimentos', date: options.date, attemptId: ticket.attemptId });
   try {
-    if (options.navigate) {
-      options.navigate(url);
-    } else {
-      window.location.href = url;
-    }
+    if (options.navigate) options.navigate(url);
+    else window.location.href = url;
   } catch (error) {
-    // La navegación no llegó a ocurrir: una marca sin viaje dispararía «Scriptable no volvió» sobre algo que
-    // nunca salió, y el llamador se entera de que no hubo lanzamiento.
     clearAeroBridgePending();
     options.onError?.(error);
     return false;
   }
   return true;
+}
+
+/** Counts the server ingested for one ticket attempt, with provenance. */
+export interface AeroMovementsFromTicketResult {
+  saved: number;
+  skipped: number;
+  massas: number;
+  insumos: number;
+  snapshotId: number;
+  sourceKind: string;
+  attemptId: string;
+  date: string;
+  sides: AeroMovementSide[];
+}
+
+/**
+ * Confirms mirror ingestion from the stored ticket result.
+ *
+ * The server may already have ingested the valid read when the result was stored; this call
+ * is idempotent and returns the same snapshot counts. No transformed snapshot is ever posted:
+ * provenance is the attemptId and the raw ERP answer the server already holds.
+ */
+export async function confirmAeroMovementsFromTicket(
+  attemptId: string,
+  client: Pick<AeroVaultClient, 'post'> = api,
+): Promise<AeroMovementsFromTicketResult> {
+  const raw = await client.post<Partial<AeroMovementsFromTicketResult>>(
+    '/integration/aero/movements/from-ticket',
+    { attemptId },
+  );
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
+  if (!raw || raw.attemptId !== attemptId || typeof raw.snapshotId !== 'number') {
+    throw new Error('AERO_MOVEMENTS_RAW_INVALID');
+  }
+  return {
+    saved: count(raw.saved),
+    skipped: count(raw.skipped),
+    massas: count(raw.massas),
+    insumos: count(raw.insumos),
+    snapshotId: raw.snapshotId,
+    sourceKind: typeof raw.sourceKind === 'string' ? raw.sourceKind : 'bridge_ticket',
+    attemptId,
+    date: typeof raw.date === 'string' ? raw.date : '',
+    sides: Array.isArray(raw.sides) ? raw.sides.filter((side) => side === 'E' || side === 'S') : [],
+  };
 }
 
 function snapshotText(value: unknown): string | null {
@@ -324,15 +310,16 @@ export function aeroImportPayload(
 ): {
   date: string;
   ent_lan: number;
-  items: { product_code: string; boxes: number; operator_name: string }[];
+  items: { product_code: string }[];
 } {
-  // El operario viaja en la línea y no en el cuerpo. Un lote de la tableta puede llevar el trabajo de dos
-  // personas, y el cuerpo solo sabe firmar a una: el nombre va donde está la línea que la planta va a leer.
-  // El backend sigue aceptando el cuerpo con un solo operario para los clientes que no se actualizaron.
+  // Fase 2: identity only. Product is named so a seat of another product cannot be imported
+  // by mistake; boxes and operator are derived by the server from the exact mirrored seat,
+  // and sending them could only contradict it (MASSAS_SEAT_MISMATCH).
+  void movement.operatorName;
   return {
     date,
     ent_lan: movement.entLan,
-    items: [{ product_code: plan.productCode, boxes: plan.boxes, operator_name: movement.operatorName.trim() }],
+    items: [{ product_code: plan.productCode }],
   };
 }
 

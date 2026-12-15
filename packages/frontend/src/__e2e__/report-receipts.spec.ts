@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getE2EIdentities, goToProtected, loginViaApi } from './auth-helpers';
+import { getE2EIdentities, goToProtected, loginViaApi, seedAeroMirror } from './auth-helpers';
 
 const API = 'http://localhost:3099/api';
 
@@ -46,9 +46,7 @@ test.describe('Report receipts on a phone screen', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     const today = (await day.json()).date as string;
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date: today,
         movements: [
           {
@@ -70,7 +68,6 @@ test.describe('Report receipts on a phone screen', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 

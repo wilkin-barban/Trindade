@@ -130,11 +130,11 @@ describe('los disparadores preguntan por la red antes de abrir Scriptable', () =
 
   it('los caminos que lanzan dejan la marca con su acción y su día', () => {
     assert.ok(
-      launchPaths.triggerAeroSync().includes('markAeroBridgePending({ action, date })'),
+      launchPaths.triggerAeroSync().includes('markAeroBridgePending({ action, date: queue.date, attemptId: ticket.attemptId })'),
       'la entrada y el lote marcan la acción que viajó',
     );
     assert.ok(
-      launchPaths.handleSyncFromErp().includes("markAeroBridgePending({ action: 'movimentos', date })"),
+      launchPaths.handleSyncFromErp().includes("markAeroBridgePending({ action: 'movimentos', date, attemptId: ticket.attemptId })"),
       'la consulta de movimientos marca su propio viaje',
     );
     for (const [name, source] of Object.entries(launchPaths)) {
@@ -162,7 +162,7 @@ describe('Receipts y el reporte leen el error sin tocar el espejo', () => {
 
     // El resto del efecto sigue leyendo el callback de movimientos como siempre.
     assert.ok(receipts.includes("parsed.kind !== 'bridge' || parsed.action !== 'movimentos'"));
-    assert.ok(receipts.includes('finishSync(parsed.data)'));
+    assert.ok(receipts.includes('finishSync(parsed.data, parsed)'));
   });
 
   it('pregunta por la red antes de pedir el ticket, en la sección y en el reporte', () => {

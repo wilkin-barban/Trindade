@@ -275,7 +275,8 @@ CREATE TABLE IF NOT EXISTS massa_launch_dispatches (
   launch_id       INTEGER PRIMARY KEY REFERENCES massa_launches(id) ON DELETE CASCADE,
   user_id         INTEGER NOT NULL REFERENCES users(id),
   claimed_at      TEXT NOT NULL,
-  expires_at      TEXT NOT NULL
+  expires_at      TEXT NOT NULL,
+  attempt_id      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at);
 
@@ -285,7 +286,9 @@ CREATE TABLE IF NOT EXISTS salida_movement_dispatches (
   movement_id     INTEGER PRIMARY KEY REFERENCES salida_movements(id) ON DELETE CASCADE,
   user_id         INTEGER NOT NULL REFERENCES users(id),
   claimed_at      TEXT NOT NULL,
-  expires_at      TEXT NOT NULL
+  expires_at      TEXT NOT NULL,
+  attempt_id      TEXT,
+  item_ids        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_salida_movement_dispatches_expires ON salida_movement_dispatches(expires_at);
 -- One launch per seat, many launches without one: the same seat imported twice is a duplicate.
@@ -307,9 +310,42 @@ CREATE TABLE IF NOT EXISTS aero_movements (
   operator_name   TEXT NOT NULL,
   movement_type   TEXT NOT NULL CHECK (movement_type IN ('E', 'S')),
   synced_at       TEXT NOT NULL,
+  first_snapshot_id INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  last_snapshot_id  INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
   UNIQUE(movement_date, ent_lan, product_code)
 );
 CREATE INDEX IF NOT EXISTS idx_aero_movements_date ON aero_movements(movement_date);
+CREATE INDEX IF NOT EXISTS idx_aero_movements_last_snapshot ON aero_movements(last_snapshot_id);
+
+-- Revision 20: procedencia verificable del espejo. Legacy queda first/last NULL.
+CREATE TABLE IF NOT EXISTS aero_movement_snapshots (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_kind   TEXT NOT NULL CHECK (source_kind IN ('bridge_ticket','android_read_attempt')),
+  attempt_id    TEXT NOT NULL UNIQUE,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  ticket_id     INTEGER REFERENCES aero_bridge_tickets(id) ON DELETE SET NULL,
+  movement_date TEXT NOT NULL,
+  sides         TEXT NOT NULL,
+  saved_count   INTEGER NOT NULL,
+  skipped_count INTEGER NOT NULL,
+  raw_hash      TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_snapshots_date ON aero_movement_snapshots(movement_date);
+
+CREATE TABLE IF NOT EXISTS aero_movement_read_attempts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id    TEXT NOT NULL UNIQUE,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  movement_date TEXT NOT NULL,
+  sides         TEXT NOT NULL,
+  expires_at    TEXT NOT NULL,
+  used_at       TEXT,
+  snapshot_id   INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  raw_hash      TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_read_attempts_expires ON aero_movement_read_attempts(expires_at);
 
 -- Revision 10: the ERP vault and the one-use tickets the iOS shortcut redeems for the envelope.
 -- The vault keeps the erp password encrypted (AES-256-GCM): ciphertext, iv and tag live here, the key
@@ -325,6 +361,7 @@ CREATE TABLE IF NOT EXISTS aero_integration_settings (
   password_iv         TEXT    NOT NULL,
   password_tag        TEXT    NOT NULL,
   key_version         INTEGER NOT NULL DEFAULT 1,
+  vault_version       INTEGER NOT NULL DEFAULT 1 CHECK (vault_version >= 1),
   created_at          TEXT    NOT NULL,
   updated_at          TEXT    NOT NULL
 );
@@ -347,8 +384,16 @@ CREATE TABLE IF NOT EXISTS aero_bridge_tickets (
   used_at      TEXT,
   created_at   TEXT    NOT NULL,
   result       TEXT NULL,
-  result_at    TEXT NULL
+  result_at    TEXT NULL,
+  attempt_id   TEXT,
+  vault_version INTEGER,
+  movement_date TEXT,
+  movement_sides TEXT,
+  launch_groups TEXT,
+  movement_id  INTEGER,
+  item_ids     TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aero_bridge_tickets_attempt ON aero_bridge_tickets(attempt_id) WHERE attempt_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_aero_bridge_tickets_user ON aero_bridge_tickets(user_id);
 CREATE INDEX IF NOT EXISTS idx_aero_bridge_tickets_expires ON aero_bridge_tickets(expires_at);
 

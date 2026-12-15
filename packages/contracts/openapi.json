@@ -1791,10 +1791,6 @@
                   "minLength": 1
                 }
               },
-              "required": [
-                "product_code",
-                "boxes"
-              ],
               "additionalProperties": false
             }
           },
@@ -2287,32 +2283,100 @@
       "AeroDispatchClaim": {
         "type": "object",
         "properties": {
-          "launchIds": {
+          "launchGroups": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "exclusiveMinimum": 0
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 1,
+              "maxItems": 64
             },
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "previousAttemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
         "required": [
-          "launchIds"
-        ]
+          "launchGroups"
+        ],
+        "additionalProperties": false
       },
       "AeroDispatchClaimed": {
         "type": "object",
         "properties": {
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
           "claimed": {
             "type": "array",
             "items": {
               "type": "integer"
             }
+          },
+          "renewed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "entradasitem"
+            ]
+          },
+          "payloadBodies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "date": {
+            "type": "string"
+          },
+          "readAttemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "readEndpoint": {
+            "type": "string",
+            "enum": [
+              "movimentoitem?_method=PATCH"
+            ]
+          },
+          "readBody": {
+            "type": "string"
+          },
+          "readExpiresAt": {
+            "type": "string"
           }
         },
         "required": [
-          "claimed"
-        ]
+          "attemptId",
+          "claimed",
+          "renewed",
+          "expiresAt",
+          "endpoint",
+          "payloadBodies",
+          "date",
+          "readAttemptId",
+          "readEndpoint",
+          "readBody",
+          "readExpiresAt"
+        ],
+        "additionalProperties": false
       },
       "AeroDispatchRelease": {
         "type": "object",
@@ -2322,12 +2386,20 @@
             "items": {
               "type": "integer",
               "exclusiveMinimum": 0
-            }
+            },
+            "minItems": 1,
+            "maxItems": 64
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
         "required": [
-          "launchIds"
-        ]
+          "launchIds",
+          "attemptId"
+        ],
+        "additionalProperties": false
       },
       "AeroDispatchReleased": {
         "type": "object",
@@ -2341,7 +2413,8 @@
         },
         "required": [
           "released"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AeroVaultSettings": {
         "type": "object",
@@ -2364,6 +2437,13 @@
           "hasPassword": {
             "type": "boolean"
           },
+          "vaultVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
           "updatedAt": {
             "type": [
               "string",
@@ -2376,6 +2456,7 @@
           "wsUrl",
           "username",
           "hasPassword",
+          "vaultVersion",
           "updatedAt"
         ],
         "additionalProperties": false
@@ -2405,54 +2486,181 @@
         "additionalProperties": false
       },
       "AeroBridgeTicketRequest": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "entrada",
-              "entrada_lote",
-              "saida",
-              "movimentos",
-              "test"
-            ]
-          },
-          "payloads": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": {}
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "entrada"
+                ]
+              },
+              "launchGroups": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              },
+              "previousAttemptId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "callbackPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             },
-            "minItems": 1,
-            "maxItems": 8
+            "required": [
+              "action",
+              "launchGroups"
+            ],
+            "additionalProperties": false
           },
-          "callbackPath": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "launchIds": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "exclusiveMinimum": 0
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "entrada_lote"
+                ]
+              },
+              "launchGroups": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                },
+                "minItems": 2,
+                "maxItems": 8
+              },
+              "previousAttemptId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "callbackPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             },
-            "maxItems": 8
+            "required": [
+              "action",
+              "launchGroups"
+            ],
+            "additionalProperties": false
           },
-          "movementIds": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "exclusiveMinimum": 0
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "saida"
+                ]
+              },
+              "movementId": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "itemIds": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "previousAttemptId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "callbackPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             },
-            "maxItems": 8
+            "required": [
+              "action",
+              "movementId",
+              "itemIds"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "movimentos"
+                ]
+              },
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "E",
+                    "S"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 2
+              },
+              "callbackPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "required": [
+              "action",
+              "date",
+              "sides"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "test"
+                ]
+              },
+              "callbackPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "action",
-          "payloads"
-        ],
-        "additionalProperties": false
+        ]
       },
       "AeroBridgeTicketResponse": {
         "type": "object",
@@ -2468,12 +2676,17 @@
           "expiresAt": {
             "type": "string",
             "minLength": 1
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
         "required": [
           "ticket",
           "ticketUrl",
-          "expiresAt"
+          "expiresAt",
+          "attemptId"
         ],
         "additionalProperties": false
       },
@@ -2517,6 +2730,13 @@
       "AeroBridgeEnvelope": {
         "type": "object",
         "properties": {
+          "attemptId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
           "url": {
             "type": "string",
             "minLength": 1
@@ -2592,6 +2812,7 @@
           }
         },
         "required": [
+          "attemptId",
           "url",
           "method",
           "headers",
@@ -2611,11 +2832,60 @@
         ],
         "additionalProperties": false
       },
+      "AeroBridgeTicketResultResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "attemptId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "snapshotId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "ok",
+          "attemptId",
+          "snapshotId"
+        ],
+        "additionalProperties": false
+      },
       "AeroBridgeTicketLastResultResponse": {
         "type": "object",
         "properties": {
-          "data": {}
+          "data": {},
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "entrada",
+              "entrada_lote",
+              "saida",
+              "movimentos",
+              "test"
+            ]
+          }
         },
+        "required": [
+          "attemptId",
+          "action"
+        ],
         "additionalProperties": false
       },
       "AeroMovement": {
@@ -2673,6 +2943,43 @@
               "inactive",
               "missing"
             ]
+          },
+          "first_snapshot_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "last_snapshot_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "source_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "bridge_ticket",
+              "android_read_attempt",
+              null
+            ]
+          },
+          "source_attempt_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_at": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2685,7 +2992,12 @@
           "movement_type",
           "synced_at",
           "owner_user_id",
-          "owner_status"
+          "owner_status",
+          "first_snapshot_id",
+          "last_snapshot_id",
+          "source_kind",
+          "source_attempt_id",
+          "source_at"
         ],
         "additionalProperties": false
       },
@@ -2821,6 +3133,43 @@
                     "inactive",
                     "missing"
                   ]
+                },
+                "first_snapshot_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "exclusiveMinimum": 0
+                },
+                "last_snapshot_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "exclusiveMinimum": 0
+                },
+                "source_kind": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "bridge_ticket",
+                    "android_read_attempt",
+                    null
+                  ]
+                },
+                "source_attempt_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -2833,7 +3182,12 @@
                 "movement_type",
                 "synced_at",
                 "owner_user_id",
-                "owner_status"
+                "owner_status",
+                "first_snapshot_id",
+                "last_snapshot_id",
+                "source_kind",
+                "source_attempt_id",
+                "source_at"
               ],
               "additionalProperties": false
             }
@@ -2852,6 +3206,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          },
           "massas": {
             "type": "integer",
             "minimum": 0
@@ -2859,12 +3217,154 @@
           "insumos": {
             "type": "integer",
             "minimum": 0
+          },
+          "snapshotId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "bridge_ticket",
+              "android_read_attempt"
+            ]
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "E",
+                "S"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
           }
         },
         "required": [
           "saved",
+          "skipped",
           "massas",
-          "insumos"
+          "insumos",
+          "snapshotId",
+          "sourceKind",
+          "attemptId",
+          "date",
+          "sides"
+        ],
+        "additionalProperties": false
+      },
+      "AeroMovementsReadAttemptRequest": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "E",
+                "S"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "date",
+          "sides"
+        ],
+        "additionalProperties": false
+      },
+      "AeroMovementsReadAttemptResponse": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "E",
+                "S"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "movimentoitem?_method=PATCH"
+            ]
+          },
+          "payloadBodies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 2
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attemptId",
+          "date",
+          "sides",
+          "endpoint",
+          "payloadBodies",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "AeroMovementsFromTicketRequest": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          }
+        },
+        "required": [
+          "attemptId"
+        ],
+        "additionalProperties": false
+      },
+      "AeroMovementsFromReadAttemptRequest": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "rawResult": {}
+        },
+        "required": [
+          "attemptId",
+          "rawResult"
         ],
         "additionalProperties": false
       },
@@ -6235,10 +6735,15 @@
               "null"
             ],
             "maxLength": 512
+          },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
         "required": [
-          "status"
+          "status",
+          "attemptId"
         ],
         "additionalProperties": false
       },
@@ -6630,23 +7135,123 @@
         ],
         "additionalProperties": false
       },
+      "SalidaDispatchClaimRequest": {
+        "type": "object",
+        "properties": {
+          "itemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "previousAttemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          }
+        },
+        "required": [
+          "itemIds"
+        ],
+        "additionalProperties": false
+      },
       "SalidaDispatchClaim": {
         "type": "object",
         "properties": {
           "movement_id": {
             "type": "integer"
           },
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
           "claimed_at": {
             "type": "string"
           },
           "expires_at": {
             "type": "string"
+          },
+          "renewed": {
+            "type": "boolean"
+          },
+          "claimedItemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "itemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "saidasitem"
+            ]
+          },
+          "payloadBodies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "date": {
+            "type": "string"
+          },
+          "readAttemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "readEndpoint": {
+            "type": "string",
+            "enum": [
+              "movimentoitem?_method=PATCH"
+            ]
+          },
+          "readBody": {
+            "type": "string"
+          },
+          "readExpiresAt": {
+            "type": "string"
           }
         },
         "required": [
           "movement_id",
+          "attemptId",
           "claimed_at",
-          "expires_at"
+          "expires_at",
+          "renewed",
+          "claimedItemIds",
+          "itemIds",
+          "endpoint",
+          "payloadBodies",
+          "date",
+          "readAttemptId",
+          "readEndpoint",
+          "readBody",
+          "readExpiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "SalidaDispatchReleaseRequest": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          }
+        },
+        "required": [
+          "attemptId"
         ],
         "additionalProperties": false
       },
@@ -11603,7 +12208,7 @@
     "/api/salida/{id}/dispatch-claim": {
       "post": {
         "summary": "Claim the ERP re-send of one baixa",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Takes the single claim that allows this movement to be written to the ERP. A movement already in flight is refused for every account until the claim expires, because a second write is a second exit document. Only the plant's today can be claimed: the past is read-only.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Takes the single claim that allows this movement to be written to the ERP. A movement already in flight is refused unless the holder or an administrator renews with previousAttemptId and disjoint itemIds. The response carries server-built payloadBodies and a read-attempt; Android does not build ERP payloads. Only the plant's today can be claimed: the past is read-only.",
         "tags": [
           "salida"
         ],
@@ -11617,6 +12222,15 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalidaDispatchClaimRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The claim and when it expires",
@@ -11684,7 +12298,7 @@
     "/api/salida/{id}/dispatch-release": {
       "post": {
         "summary": "Release the ERP re-send claim of one baixa",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Frees the claim because that trip wrote nothing to the company. The movement stays unconfirmed and the next attempt —same operator or an administrator— can take it immediately.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Frees the claim only for its attempt holder or an administrator, with the exact attemptId, because that trip wrote nothing to the company.",
         "tags": [
           "salida"
         ],
@@ -11698,6 +12312,15 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalidaDispatchReleaseRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The claim was released",
@@ -11741,6 +12364,16 @@
           },
           "404": {
             "description": "No such movement (`SALIDA_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The attempt does not match or the caller is not its holder/administrator (`SALIDA_DISPATCH_IN_FLIGHT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12630,8 +13263,8 @@
     },
     "/api/integration/aero/dispatch-claims": {
       "post": {
-        "summary": "Claim the dispatch of one or more launches before writing them to the ERP",
-        "description": "The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another device in the last ten minutes answers 409 IN_FLIGHT. The claim expires, so a trip that never returns does not block the row forever.",
+        "summary": "Claim launchGroups and receive server-built ERP payloads plus a read-attempt",
+        "description": "The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. Each inner launchGroups group is one server-built payload (same product/date/owner). A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another attempt answers 409 IN_FLIGHT unless holder/administrator renews with previousAttemptId. Unknown ids answer 404.",
         "tags": [
           "integration"
         ],
@@ -12685,8 +13318,18 @@
               }
             }
           },
+          "404": {
+            "description": "One launch does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "Already in the ERP, in flight, or no longer exists",
+            "description": "Already in the ERP or in flight",
             "content": {
               "application/json": {
                 "schema": {
@@ -12701,7 +13344,7 @@
     "/api/integration/aero/dispatch-claims/release": {
       "post": {
         "summary": "Release the dispatch claim of a trip that never reached the ERP",
-        "description": "Idempotent. The client calls it when the trip failed — host down, credentials refused — so the row can be retried immediately instead of waiting ten minutes under the sentence \"another device is sending it\".",
+        "description": "Only the attempt holder or an administrator can release, with the exact attemptId. Unknown launch ids answer 404; a mismatched attempt answers 409.",
         "tags": [
           "integration"
         ],
@@ -12725,12 +13368,42 @@
               }
             }
           },
+          "400": {
+            "description": "The release body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Missing or invalid token",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One launch does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Attempt mismatch or caller is not holder/administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
                 }
               }
             }
@@ -12800,8 +13473,8 @@
         }
       },
       "post": {
-        "summary": "Store the snapshot the bridge brought back for one day",
-        "description": "One row per ERP seat: a second sync of the same day updates the seats it recognises instead of appending duplicates, and seats the answer no longer mentions are left alone. Strict validation: a body this module cannot describe is refused and writes nothing. A date before today in São Paulo is a closed day and answers 409 `MASSAS_HISTORY_FROZEN` instead of overwriting it.",
+        "summary": "Legacy transformed snapshot (always refused: provenance required)",
+        "description": "Transformed snapshots are no longer accepted from any authenticated account. Use `/movements/from-ticket` for web or a read-attempt with the raw ERP result for Android. This route answers 400 `AERO_MOVEMENTS_PROVENANCE_REQUIRED` and writes nothing.",
         "tags": [
           "integration"
         ],
@@ -12815,8 +13488,98 @@
           }
         },
         "responses": {
+          "400": {
+            "description": "Provenance is required (`AERO_MOVEMENTS_PROVENANCE_REQUIRED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/movements/read-attempts": {
+      "post": {
+        "summary": "Issue a one-use Android read-attempt with server-built movement payloads",
+        "description": "Binds attemptId to the caller, date and sides for 15 minutes. payloadBodies are sent verbatim to movimentoitem; the raw ERP result returns through /movements/from-read-attempt.",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroMovementsReadAttemptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
           "201": {
-            "description": "The seats that were stored",
+            "description": "The read attempt and payload bodies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroMovementsReadAttemptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Date or sides are invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/movements/from-read-attempt": {
+      "post": {
+        "summary": "Ingest the raw ERP result of an Android read-attempt into the mirror",
+        "description": "The server parses rawResult (one envelope, or one per side in sides order), discards/counts invalid seats including empty PRO_DES, and stores a snapshot with provenance. Identical retry is idempotent; a different result for the same attempt conflicts.",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroMovementsFromReadAttemptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored snapshot counts and provenance",
             "content": {
               "application/json": {
                 "schema": {
@@ -12826,7 +13589,7 @@
             }
           },
           "400": {
-            "description": "The snapshot failed validation",
+            "description": "The raw ERP result is invalid for this attempt",
             "content": {
               "application/json": {
                 "schema": {
@@ -12845,8 +13608,8 @@
               }
             }
           },
-          "409": {
-            "description": "The snapshot is dated a closed day, so nothing was written",
+          "403": {
+            "description": "The attempt belongs to another operator",
             "content": {
               "application/json": {
                 "schema": {
@@ -12855,8 +13618,108 @@
               }
             }
           },
-          "503": {
-            "description": "The mirror table has not been migrated yet",
+          "404": {
+            "description": "No such read attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Closed day or a different result was already ingested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The read attempt expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/movements/from-ticket": {
+      "post": {
+        "summary": "Ingest the stored bridge-ticket result into the mirror",
+        "description": "Parses the result already stored for the exact server attemptId: movimentos directly, or the read half of an entrada/saida write. Idempotent once a snapshot exists.",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroMovementsFromTicketRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored snapshot counts and provenance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroMovementsSavedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The attempt belongs to another operator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No valid stored ERP read yet, or the day is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -12920,7 +13783,7 @@
       },
       "put": {
         "summary": "Save the ERP connection settings and, optionally, its password",
-        "description": "A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty `password` keeps the stored secret untouched, so the URL and the user can be changed without retyping it; a first save with no password is refused. Per authenticated operator, like the read.",
+        "description": "A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty `password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api (trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. it; a first save with no password is refused. Per authenticated operator, like the read.",
         "tags": [
           "integration"
         ],
@@ -13022,7 +13885,7 @@
     "/api/integration/aero/bridge-tickets": {
       "post": {
         "summary": "Issue a one-time ticket that the iPhone shortcut redeems for the ERP envelope",
-        "description": "The server, not the browser, decides the ERP endpoint and serialises the bodies. The token is 32 random bytes, stored only as its SHA-256, valid for 120 seconds and usable once; it never travels in a URL. `callbackPath` must stay on the origin of `PUBLIC_APP_URL`. Per authenticated operator.",
+        "description": "Discriminated intention only, never client payloads: entrada/entrada_lote launchGroups, saida movementId+itemIds, movimentos date+sides, test empty. The server builds payloads from local rows, claims bound to the returned attemptId, and pins production origin/callback/ws_url. The token is valid for 120 seconds and usable once; it never travels in a URL.",
         "tags": [
           "integration"
         ],
@@ -13047,7 +13910,7 @@
             }
           },
           "400": {
-            "description": "The action, the payload count or the callback path is invalid",
+            "description": "The action, intention, callback allowlist or pinned destination is invalid",
             "content": {
               "application/json": {
                 "schema": {
@@ -13118,6 +13981,16 @@
               }
             }
           },
+          "400": {
+            "description": "Pinned destination/vault version changed; ticket was not burned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "The ticket header is missing",
             "content": {
@@ -13154,7 +14027,7 @@
     "/api/integration/aero/bridge-tickets/result": {
       "post": {
         "summary": "Store the result of a bridge ticket execution",
-        "description": "Unauthenticated by design: the ticket IS the credential. Present it in the `X-Trindade-Ticket` header. Finds the ticket by token hash even if already consumed, stores JSON-serialized data in result and the current timestamp in result_at. Overwrites previous result idempotently. Body must not exceed 2 MB.",
+        "description": "Unauthenticated by design: the ticket IS the credential. Present it in the `X-Trindade-Ticket` header. Only after redemption and within 15 minutes. First result is immutable for every action; identical retry is idempotent and a different one conflicts. A valid ERP read is ingested as a provenance snapshot. Body must not exceed 2 MB.",
         "tags": [
           "integration"
         ],
@@ -13180,11 +14053,11 @@
         },
         "responses": {
           "200": {
-            "description": "The result was stored successfully",
+            "description": "The result was stored, with attempt and snapshot ids",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
+                  "$ref": "#/components/schemas/AeroBridgeTicketResultResponse"
                 }
               }
             }
@@ -13220,7 +14093,17 @@
             }
           },
           "409": {
-            "description": "A different result was already stored for this correlated movements ticket",
+            "description": "Different result already stored, or ticket not redeemed yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The 15-minute result window expired",
             "content": {
               "application/json": {
                 "schema": {
@@ -13244,8 +14127,8 @@
     },
     "/api/integration/aero/bridge-tickets/last-result": {
       "get": {
-        "summary": "Read the newest result for a bridge action belonging to the current user within 10 minutes",
-        "description": "Authenticated per operator: returns the newest stored result for the specified action from a ticket owned by the caller whose result was recorded within the last 10 minutes. For movimentos, the optional attemptId selects the exact ticket callback; no other result is returned if that attempt is missing.",
+        "summary": "Read the exact bridge attempt result belonging to the current user within 15 minutes",
+        "description": "Authenticated per operator. action and attemptId are both required and must match the caller-owned ticket exactly; there is no fallback to the newest result of another trip.",
         "tags": [
           "integration"
         ],
@@ -13270,7 +14153,7 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,128}$"
             },
-            "required": false,
+            "required": true,
             "name": "attemptId",
             "in": "query"
           }
@@ -13307,7 +14190,7 @@
             }
           },
           "404": {
-            "description": "No result found within the last 10 minutes",
+            "description": "No result found for that attempt within 15 minutes",
             "content": {
               "application/json": {
                 "schema": {

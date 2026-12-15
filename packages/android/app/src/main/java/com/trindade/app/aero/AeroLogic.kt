@@ -2,8 +2,6 @@ package com.trindade.app.aero
 
 import com.trindade.app.massas.repairErpEncoding
 import java.net.URI
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,26 +15,16 @@ import kotlinx.serialization.json.jsonArray
 /**
  * The company's Aero32 WebService, spoken to directly from the phone.
  *
- * This file is the pure half of that conversation: what a request looks like and what an answer means,
- * with no HTTP, no Android and no storage in it. The rules below are not invented here -- they are the
- * ones `packages/frontend/src/lib/aero-integration.ts` already follows on the web, ported name by name so
- * both clients write the same seat into the same Firebird table and read the same day back. Keeping the
- * port literal matters more than making it shorter: a payload that differs by one field name is a stock
- * entry the factory cannot reconcile, and a reader that accepts a half-understood seat reconciles against
- * the wrong launch.
+ * This file is the pure half of that conversation: which address may be called, which server-built
+ * endpoint/body may be executed verbatim, and what an answer means, with no HTTP, no Android and no
+ * storage in it. Since Fase 2 the payloads are built by the Trindade server from local rows; this
+ * client declares intention (launchGroups / itemIds / date+sides) and never builds an ERP payload as
+ * authority. A reader that accepts a half-understood seat reconciles against the wrong launch, so the
+ * parsing rules below stay strict.
  */
 
 /** Where the plant's WebService listens. Locked to the owner account in the admin panel. */
 const val AERO_DEFAULT_WS_URL = "http://192.168.25.250:1453/api"
-
-/** The series the certified Delphi binary writes on every entry (`ENT_SER`). */
-const val AERO_ENTRY_SERIES = "APL"
-
-/** The tax situation the Firebird trigger demands on an entry item; 000 is "tributada integralmente". */
-const val AERO_DEFAULT_CST = "000"
-
-/** `ENT_USU` when the operator never set a numeric ERP code. Matches what base.apk sends. */
-const val AERO_FALLBACK_USER_CODE = 1
 
 /** The only account allowed to move the plant address. Nothing else about it is special. */
 const val AERO_WS_URL_OWNER = "wilkin"
@@ -91,189 +79,36 @@ fun basicAuthHeader(username: String, password: String): String {
  */
 fun aeroMovementsUrl(wsUrl: String): String = aeroEndpoint(wsUrl, "movimentoitem?_method=PATCH")
 
+/** Hosts de desarrollo que un build debug puede usar para un ERP simulado; nunca en release. */
+private val AERO_DEV_HOSTS = setOf("10.0.2.2", "localhost", "127.0.0.1")
+
 /**
- * Scales units for the ERP's stock entry.
+ * La base ERP que este build puede llamar, o null si la configurada no es la de planta.
  *
- * Firebird stores the quantity scaled by 100: ninety units travel as `9000`, fifteen as `1500`. Sending the
- * human number records 0.90 or 0.15 instead.
+ * Fase 2 fija la planta: en release solo `http://192.168.25.250:1453/api` exacto (la misma dirección
+ * que la excepción cleartext nombra), así una dirección guardada o editada no puede mandar credenciales
+ * ni payloads del servidor a otro host. En debug se aceptan además los loopbacks del emulador que la
+ * configuración de red debug ya exime, para no romper el desarrollo contra un ERP simulado.
+ * Las credenciales siguen siendo locales del dispositivo: ese residual no lo cierra el pin.
  */
-fun formatAeroQuantity(quantity: Double?): Int {
-    if (quantity == null || !quantity.isFinite()) return 0
-    return Math.round(quantity * 100).toInt()
+fun aeroPinnedWsUrl(raw: String?, allowDevHosts: Boolean = false): String? {
+    val normalized = normalizeAeroWsUrl(raw) ?: return null
+    if (normalized == AERO_DEFAULT_WS_URL) return normalized
+    if (!allowDevHosts) return null
+    val host = runCatching { URI(normalized).host?.lowercase() }.getOrNull() ?: return null
+    return normalized.takeIf { host in AERO_DEV_HOSTS }
 }
 
-/** The ERP's six-digit product code, zero padded the way its Firebird triggers resolve it. */
-fun formatAeroProductCode(code: String?): String {
-    val clean = code?.trim().orEmpty()
-    if (clean.isEmpty()) return ""
-    return if (clean.length < 6) clean.padStart(6, '0') else clean
-}
+/** El endpoint que el servidor declaró es el único que se ejecuta; cualquier otro es plan inválido. */
+fun aeroEndpointAllowed(endpoint: String?, expected: String): Boolean = endpoint == expected
 
-/** The CST of an item, defaulted when the caller has none. */
-fun formatAeroCst(cst: String?): String =
-    if (cst.isNullOrBlank()) AERO_DEFAULT_CST else cst.trim()
-
-/** The date part of an ISO timestamp, which is what every ERP field expects. */
-fun aeroDateOnly(value: String): String = value.trim().take(10)
-
-/**
- * The operator an entry carries in `ENT_USU`.
- *
- * A numeric code travels as a number and anything else travels uppercase, exactly as base.apk passes
- * `txtUsuario.Text` through. The fallback keeps an unset code from turning into an empty operator.
- */
-fun aeroUserCode(raw: String?): JsonElement {
-    val trimmed = raw?.trim().orEmpty()
-    if (trimmed.isEmpty()) return JsonPrimitive(AERO_FALLBACK_USER_CODE)
-
-    val parsed = trimmed.toIntOrNull()
-    return if (parsed != null && parsed > 0 && parsed.toString() == trimmed) {
-        JsonPrimitive(parsed)
-    } else {
-        JsonPrimitive(trimmed.uppercase())
-    }
-}
-
-/**
- * The origin sentence the ERP keeps for an entry launched here.
- *
- * The company's tablet writes its own seats and this app writes its own; when one box is doubted, the only
- * field both sides share is the observation. Naming the launches makes the pair findable from Delphi.
- */
-fun trindadeObservation(launchIds: List<Int>): String {
-    val ids = launchIds.filter { it > 0 }
-    if (ids.isEmpty()) return "Lancamento de massas via Trindade"
-    return "Trindade " + ids.joinToString(", ") { "#$it" }
-}
-
-/** POST /entradasitem's body, in the order the ERP's parser expects. */
-@Serializable
-data class AeroEntryPayload(
-    @SerialName("PRO_COD") val productCode: String,
-    @SerialName("PRO_DES") val productName: String,
-    @SerialName("PRO_QTD") val quantity: Int,
-    @SerialName("PRO_CST") val cst: String,
-    @SerialName("ENT_DTA") val entryDate: String,
-    @SerialName("ENT_USU") val userCode: JsonElement,
-    @SerialName("ENT_SER") val series: String,
-    @SerialName("ENT_DTANOT") val noteDate: String,
-    @SerialName("ENT_DTMOVI") val movementDate: String,
-    @SerialName("ENT_OBS") val observation: String,
-    @SerialName("LOTES") val lots: List<String>,
-)
-
-/**
- * Builds the entry payload for one product.
- *
- * The observation is the caller's when it has one and the launch ids otherwise, so every seat this app
- * writes can be traced back to the row that caused it.
- */
-fun buildEntradaItemPayload(
-    productCode: String,
-    productName: String,
-    quantity: Double,
-    entryDate: String,
-    userCode: String?,
-    observation: String? = null,
-    launchIds: List<Int> = emptyList(),
-    cst: String? = null,
-    series: String? = null,
-): AeroEntryPayload {
-    val date = aeroDateOnly(entryDate)
-    val instance = observation?.trim().orEmpty()
-    return AeroEntryPayload(
-        productCode = formatAeroProductCode(productCode),
-        productName = productName,
-        quantity = formatAeroQuantity(quantity),
-        cst = formatAeroCst(cst),
-        entryDate = date,
-        userCode = aeroUserCode(userCode),
-        series = series?.trim()?.takeIf { it.isNotEmpty() } ?: AERO_ENTRY_SERIES,
-        noteDate = date,
-        movementDate = date,
-        observation = if (instance.isNotEmpty()) instance else trindadeObservation(launchIds),
-        lots = emptyList(),
-    )
-}
-
-/**
- * The day's boxes as the units the ERP records.
- *
- * There is no per-box launch to choose from: five boxes of ten units are fifty units of stock, and the
- * series is the one the binary already expects.
- */
-fun buildAeroEntryPayload(
-    productCode: String,
-    productName: String,
-    boxes: Int,
-    unitsPerBox: Int,
-    date: String,
-    userCode: String?,
-    observation: String? = null,
-): AeroEntryPayload = buildEntradaItemPayload(
-    productCode = productCode,
-    productName = productName,
-    quantity = (boxes * unitsPerBox).toDouble(),
-    entryDate = date,
-    userCode = userCode,
-    observation = observation,
-)
-
-/**
- * POST /movimentoitem's body, in the order the ERP's parser expects.
- *
- * `_method` travels in the body as well as in the query string: that is the shape the certified web
- * bridge sends, and the shape the Delphi router consumes. The query-only variant is what produced the
- * old "POST method is not supported" answer.
- */
-@Serializable
-data class AeroMovimentoPayload(
-    @SerialName("_method") val method: String,
-    @SerialName("CODFOR") val supplierCode: String?,
-    @SerialName("NOMUSU") val userName: String?,
-    @SerialName("CODPRO") val productCode: String?,
-    @SerialName("DTINI") val startDate: String,
-    @SerialName("DTFIM") val endDate: String,
-    @SerialName("ENTSAI") val movementType: String?,
-)
-
-/**
- * Builds the movement query the mirror asks for.
- *
- * The filters it leaves open it leaves explicitly null rather than absent, because that null is the ERP's
- * own word for "everybody" -- a missing key is a different question to its parser.
- */
-fun buildMovimentoItemPayload(
-    userName: String?,
-    startDate: String,
-    endDate: String? = null,
-    productCode: String? = null,
-    movementType: String? = null,
-): AeroMovimentoPayload {
-    val start = aeroDateOnly(startDate)
-    val code = productCode?.trim().orEmpty()
-
-    return AeroMovimentoPayload(
-        method = "PATCH",
-        supplierCode = null,
-        userName = aeroMovementUserName(userName),
-        productCode = if (code.isEmpty()) null else formatAeroProductCode(code),
-        startDate = start,
-        endDate = endDate?.let { aeroDateOnly(it) } ?: start,
-        movementType = movementType,
-    )
-}
-
-/**
- * The operator filter: the ERP asks in uppercase and answers everybody when the filter is null.
- *
- * A caller that wants the whole plant may say so with null, with "all", or by leaving it blank; anything
- * else is one operator's name.
- */
-private fun aeroMovementUserName(userName: String?): String? {
-    val name = userName?.trim().orEmpty()
-    if (name.isEmpty() || name.equals("all", ignoreCase = true)) return null
-    return name.uppercase()
+/** Un cuerpo del servidor se ejecuta verbatim solo si es un objeto JSON no vacío. */
+fun aeroServerBodyAllowed(body: String?): Boolean {
+    if (body.isNullOrBlank()) return false
+    return runCatching {
+        val parsed = kotlinx.serialization.json.Json.parseToJsonElement(body)
+        parsed is JsonObject && parsed.isNotEmpty()
+    }.getOrDefault(false)
 }
 
 /** One seat as the ERP answered it, read into the names this side uses. */
@@ -304,6 +139,24 @@ data class AeroErpMovement(
      */
     val ownerStatus: String? = null,
 )
+
+/**
+ * What came back from a verbatim movements read: the raw envelope exactly as the ERP answered it
+ * (what the server ingests and hashes), plus the seats this client could read for its own verdicts.
+ */
+sealed interface AeroRawMovementsResult {
+    data class Ok(
+        val raw: JsonElement,
+        val movements: List<AeroErpMovement>,
+        val skipped: Int,
+    ) : AeroRawMovementsResult
+
+    data class Failed(
+        val message: String?,
+        val httpStatus: Int? = null,
+        val code: AeroFailureCode? = null,
+    ) : AeroRawMovementsResult
+}
 
 /** What came back from a movements query: the seats, or the reason there are none. */
 sealed interface AeroMovementsResult {
@@ -381,11 +234,11 @@ fun readAeroTestResult(body: JsonElement): AeroTestResult {
 
     val data = record["data"] as? JsonObject
     if (data == null) {
-        return AeroTestResult.Ok(AERO_FALLBACK_USER_CODE, message.ifEmpty { "WILKIN" })
+        return AeroTestResult.Ok(1, message.ifEmpty { "WILKIN" })
     }
 
     val rawCode = data["CODIGO"].aeroInt()
-    val userCode = if (rawCode != null && rawCode > 0) rawCode else AERO_FALLBACK_USER_CODE
+    val userCode = if (rawCode != null && rawCode > 0) rawCode else 1
     val name = data["NOME"].aeroText().orEmpty().ifEmpty { message }
 
     return AeroTestResult.Ok(userCode, name.ifEmpty { "WILKIN" })
@@ -469,41 +322,6 @@ private fun JsonElement?.aeroDateText(): String? {
     val match = Regex("^(\\d{4}-\\d{2}-\\d{2})").find(text) ?: return null
     return match.groupValues[1]
 }
-
-/** The snapshot body the backend stores for one day, in the names its route validates. */
-@Serializable
-data class AeroMovementsSnapshot(
-    val date: String,
-    val movements: List<AeroMovementSnapshotSeat>,
-)
-
-@Serializable
-data class AeroMovementSnapshotSeat(
-    @SerialName("ent_lan") val entLan: Int,
-    @SerialName("product_code") val productCode: String,
-    @SerialName("product_desc") val productDesc: String,
-    val quantity: Double,
-    @SerialName("entry_date") val entryDate: String,
-    @SerialName("operator_name") val operatorName: String,
-    @SerialName("movement_type") val movementType: String,
-)
-
-/** Builds the snapshot the backend's `POST /api/integration/aero/movements` validates. */
-fun buildAeroMovementsSnapshot(date: String, movements: List<AeroErpMovement>): AeroMovementsSnapshot =
-    AeroMovementsSnapshot(
-        date = aeroDateOnly(date),
-        movements = movements.map { movement ->
-            AeroMovementSnapshotSeat(
-                entLan = movement.entLan,
-                productCode = movement.productCode,
-                productDesc = movement.productDesc,
-                quantity = movement.quantity,
-                entryDate = movement.entryDate,
-                operatorName = movement.operatorName,
-                movementType = movement.movementType,
-            )
-        },
-    )
 
 /** The parts of a Trindade launch the reconciliation compares. */
 data class AeroLocalLaunch(
@@ -603,6 +421,9 @@ fun reconcileAeroMovements(
     )
 }
 
+/** La fecha de planta de un asiento, sin la hora que el ERP adjunta. */
+private fun aeroDateOnly(value: String): String = value.trim().take(10)
+
 private fun aeroMovementKey(date: String, code: String, quantity: Double): String {
     val digits = code.trim().trimStart('0').ifEmpty { "0" }
     val rounded = Math.round(quantity * 1000) / 1000.0
@@ -646,7 +467,7 @@ fun aeroHostPort(wsUrl: String?): AeroHostPort? {
 
 /** Whether the three values a dispatch needs are present. */
 fun aeroSettingsReady(wsUrl: String?, username: String?, password: String?): Boolean {
-    if (normalizeAeroWsUrl(wsUrl) == null) return false
+    if (aeroPinnedWsUrl(wsUrl) == null) return false
     if (username.isNullOrBlank()) return false
     if (password.isNullOrEmpty()) return false
     return true

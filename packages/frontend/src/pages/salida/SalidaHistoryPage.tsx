@@ -13,8 +13,8 @@ import { SalidaBlockFilter, SalidaMovementCard } from '../../components/salida/S
 import { SalidaWhatsAppShare } from '../../components/salida/SalidaWhatsAppShare';
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
-import { fetchAeroVaultSettings } from '../../lib/aero-vault';
-import { readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
+import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroSalidaClaim } from '../../lib/aero-vault';
+import { confirmAeroMovementsFromTicket, readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
 import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaPrimaryStatus, salidaSeatsOfDay } from '../../lib/salida';
 import {
@@ -27,7 +27,6 @@ import {
   aeroBridgeCallbackFor,
   aeroSafeEndpointLabel,
   buildAeroBridgeTriggerUrl,
-  buildAeroMovementsSnapshot,
   readAeroMovements,
   resolveAeroCallback,
 } from '../../lib/aero-integration';
@@ -36,15 +35,15 @@ import {
   aeroBridgeErrorMessage,
   aeroMissingSetupMessage,
   aeroTicketErrorMessage,
+  withAeroBridgeVersionWarning,
 } from '../../lib/aero-truthful-feedback';
 import { readAeroBatchResult } from '../../lib/aero-feedback';
 import { markAeroBridgePending } from '../../lib/aero-watchdog';
 import { aeroAttemptDate, clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt, saveAeroPendingAttempt } from '../../lib/aero-pending-attempt';
-import { aeroAttemptHeaders, newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
+import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
 import { requestAeroBridgeTicket } from '../../lib/aero-vault';
 import {
   SALIDA_TICKET_REFUSED,
-  buildSalidaPayloads,
   buildSalidaTrips,
   clearSalidaLastMovement,
   clearSalidaOutbox,
@@ -61,7 +60,9 @@ import {
   salidaReadResultEvent,
   salidaSummaryText,
   salidaSyncRequestedEvent,
+  resolveSalidaTripItemIds,
   salidaSyncResultEvent,
+  salidaTripCount,
   salidaTimeLabel,
   shareSalida,
   writeSalidaLastMovement,
@@ -92,6 +93,8 @@ function nextSalidaOutboxOnFailure(
     trips: queued.trips,
     startedAt: queued.startedAt,
     ...(retryState !== undefined ? { retryState } : {}),
+    ...(queued.attemptId ? { attemptId: queued.attemptId } : {}),
+    ...(queued.claimedItemIds?.length ? { claimedItemIds: queued.claimedItemIds } : {}),
   };
 }
 
@@ -482,23 +485,46 @@ export function SalidaHistoryPage() {
     let cancelled = false;
     void (async () => {
       const params = new URLSearchParams(location.search);
-      const storedMovements = params.get('aero_action') === 'movimentos' && params.get('aero_result') === 'stored';
-      const movementAttemptIds = params.getAll('movimentos_attempt');
-      const storedAttemptId = movementAttemptIds.length === 1 ? movementAttemptIds[0] : null;
-      if (storedMovements && (!storedAttemptId || loadAeroPendingAttempt('movimentos', salidaMovementsStorage)?.attemptId !== storedAttemptId)) {
+      if (
+        params.getAll('movimentos_attempt').length > 1 ||
+        params.getAll('saida_attempt').length > 1 ||
+        params.getAll('aero_attempt').length > 1
+      ) {
         setParams({ date }, { replace: true });
         return;
       }
-      const callback = await resolveAeroCallback(location.search, {
-        get: <T,>(path: string) => api.get<T>(storedMovements ? `${path}&attemptId=${encodeURIComponent(storedAttemptId!)}` : path),
+      const actionParam = params.get('aero_action');
+      const movementsPending = loadAeroPendingAttempt('movimentos', salidaMovementsStorage);
+      const saidaPending = loadAeroPendingAttempt('saida');
+      const expectedAttempt =
+        actionParam === 'movimentos'
+          ? movementsPending
+          : actionParam === 'saida'
+            ? saidaPending
+            : (saidaPending ?? movementsPending);
+      const callback = await resolveAeroCallback(location.search, undefined, {
+        expectedAttemptId: expectedAttempt?.attemptId ?? null,
       });
       if (!callback || cancelled) return;
+      if (callback.kind === 'error' && callback.code === 'bridge_attempt_mismatch') {
+        // Another trip's answer: keep this trip's pending attempt/outbox untouched.
+        setErpNote({
+          tone: 'error',
+          message: withAeroBridgeVersionWarning(
+            aeroBridgeErrorMessage(callback, t, { subject: formatDateLabel(date), write: false }),
+            callback,
+            t,
+          ),
+        });
+        setParams({ date }, { replace: true });
+        return;
+      }
 
       const answered = params.get('date');
       let answeredDate = isRealPastOrToday(answered) ? answered : date;
 
       if (callback.kind === 'bridge' && callback.action === 'movimentos') {
-        const attemptId = storedAttemptId;
+        const attemptId = callback.attemptId ?? movementsPending?.attemptId ?? null;
         if (attemptId && processingMovements.current === attemptId) return;
         if (!navigator.locks) {
           setErpNote({ tone: 'error', message: t('salida.erpSyncLockUnavailable') });
@@ -508,7 +534,13 @@ export function SalidaHistoryPage() {
         processingMovements.current = attemptId;
         await navigator.locks.request('trindade:salida-movimentos', async () => {
           const attempt = loadAeroPendingAttempt('movimentos', salidaMovementsStorage);
-          if (!attempt || !attemptId || attempt.attemptId !== attemptId) {
+          const clientMarker = params.get('movimentos_attempt');
+          if (
+            !attempt ||
+            !attemptId ||
+            attempt.attemptId !== attemptId ||
+            (clientMarker !== null && clientMarker !== (attempt.clientAttemptId ?? attempt.attemptId))
+          ) {
             setParams({ date: answeredDate }, { replace: true });
             return;
           }
@@ -544,8 +576,10 @@ export function SalidaHistoryPage() {
           } else {
             answeredDate = requestedDate;
             let saved = false;
+            let storedSkipped = read.skipped;
             try {
-              await api.post('/integration/aero/movements', buildAeroMovementsSnapshot(answeredDate, sameDay), { headers: aeroAttemptHeaders(attempt) });
+              const stored = await confirmAeroMovementsFromTicket(attempt.attemptId);
+              storedSkipped = stored.skipped;
               saved = true;
             } catch {
               clearVerifyMarker(attemptId ?? undefined);
@@ -561,12 +595,14 @@ export function SalidaHistoryPage() {
               await loadLastSync(answeredDate);
               setErpRefetchKey((key) => key + 1);
               const discarded =
-                read.skipped > 0 || foreignSeats > 0
+                storedSkipped > 0 || foreignSeats > 0
                   ? `\n${t('salida.erpSyncDiscarded', {
-                      skipped: read.skipped,
+                      skipped: storedSkipped,
                       otherDay: foreignSeats,
                     })}`
                   : '';
+              const bridgeWarning = withAeroBridgeVersionWarning('', callback, t);
+              const warningSuffix = bridgeWarning ? `\n${bridgeWarning}` : '';
               const marker = readVerifyMarker();
               if (marker?.attemptId === attemptId && marker.landed) {
                 const list = await load();
@@ -579,19 +615,19 @@ export function SalidaHistoryPage() {
                   }
                   setErpNote({
                     tone: salidaPrimaryStatus(verified) === 'reconciled' ? 'success' : 'error',
-                    message: `${salidaVerdictMessage(verified, t, 'verify')}${discarded}`,
+                    message: `${salidaVerdictMessage(verified, t, 'verify')}${discarded}${warningSuffix}`,
                   });
                   clearVerifyMarker(attemptId ?? undefined);
                 } else {
                   setErpNote({
                     tone: 'success',
-                    message: `${t('salida.erpSyncSuccess', { count: sameDay.length })}${discarded}`,
+                    message: `${t('salida.erpSyncSuccess', { count: sameDay.length })}${discarded}${warningSuffix}`,
                   });
                 }
               } else {
                 setErpNote({
                   tone: 'success',
-                  message: `${t('salida.erpSyncSuccess', { count: sameDay.length })}${discarded}`,
+                  message: `${t('salida.erpSyncSuccess', { count: sameDay.length })}${discarded}${warningSuffix}`,
                 });
                 void load();
               }
@@ -606,7 +642,11 @@ export function SalidaHistoryPage() {
       } else if (callback.kind === 'bridge' && callback.action === 'saida') {
         // A resend/launch comes back here: launch verdict first, then the same-trip S read.
         const attempt = loadAeroPendingAttempt('saida');
-        if (!attempt || params.get('saida_attempt') !== attempt.attemptId) {
+        if (
+          !attempt ||
+          params.get('saida_attempt') !== (attempt.clientAttemptId ?? attempt.attemptId) ||
+          (callback.attemptId !== undefined && callback.attemptId !== attempt.attemptId)
+        ) {
           setParams({ date: answeredDate }, { replace: true });
           return;
         }
@@ -616,7 +656,7 @@ export function SalidaHistoryPage() {
         const queued = lastMovement ? readSalidaOutbox(undefined, lastMovement.id) : null;
         const expectedTripPayloads =
           queued?.currentTripPayloads ??
-          queued?.trips[0]?.payloads.length ??
+          (queued?.trips[0] ? salidaTripCount(queued.trips[0]) : undefined) ??
           lastMovement?.expectedPayloads ??
           lastMovement?.items.length ??
           1;
@@ -655,7 +695,7 @@ export function SalidaHistoryPage() {
         if (movementId) {
           const recorded = await recordSalidaErpResult(
             movementId,
-            { status: erpStatus, message: batchResult.message },
+            { status: erpStatus, message: batchResult.message, attemptId: attempt.attemptId },
             attempt,
           );
           recordRefusal = recorded.refusal;
@@ -683,23 +723,21 @@ export function SalidaHistoryPage() {
           );
         }
 
-        // Labels for the products in this trip, in payload order. The outbox payloads carry the ERP
-        // names/quantities; the movement is the fallback for a legacy queue without current payloads.
-        const tripPayloads = queued?.trips[0]?.payloads ?? [];
+        // Labels for the products in this trip, in item order, from the movement itself.
+        const tripItemIds = queued?.trips[0]
+          ? (resolveSalidaTripItemIds(queued.trips[0], lastMovement?.items ?? []) ?? queued.trips[0].itemIds)
+          : [];
         const tripLabels = Array.from({ length: expectedTripPayloads }, (_, index) => {
-          const payload = tripPayloads[index] as Record<string, unknown> | undefined;
-          const name = typeof payload?.PRO_DES === 'string' ? payload.PRO_DES : null;
-          const quantity =
-            typeof payload?.PRO_QTD === 'number' ? payload.PRO_QTD / 100 : null;
-          if (name) return quantity ? `${name} · ${quantity} un` : name;
-          const item = lastMovement?.items[index];
+          const item =
+            lastMovement?.items.find((candidate) => candidate.id === tripItemIds[index]) ??
+            lastMovement?.items[index];
           return item ? `${item.product_name} · ${item.quantity} un` : `#${index + 1}`;
         });
         const detailLines = aeroBatchDetailLines(batchResult, tripLabels, t);
         if (isComplete && hasRemainingTrips && queued) {
           const remainingProducts = queued.trips
             .slice(1)
-            .reduce((sum, trip) => sum + trip.payloads.length, 0);
+            .reduce((sum, trip) => sum + salidaTripCount(trip), 0);
           detailLines.push(
             t('salida.erpTripRemaining', {
               products: remainingProducts,
@@ -737,11 +775,7 @@ export function SalidaHistoryPage() {
           } else {
             const split = salidaSeatsOfDay(read.movements, movementDate);
             try {
-              await api.post(
-                '/integration/aero/movements',
-                buildAeroMovementsSnapshot(movementDate, split.seats),
-                { headers: aeroAttemptHeaders(attempt) },
-              );
+              const stored = await confirmAeroMovementsFromTicket(attempt.attemptId);
               await loadLastSync(movementDate);
               setErpRefetchKey((key) => key + 1);
               const list = await load();
@@ -755,10 +789,10 @@ export function SalidaHistoryPage() {
                   setVerifiedMissing((current) => new Set(current).add(movementId));
                 }
               }
-              if (read.skipped > 0 || split.dropped > 0) {
+              if (stored.skipped > 0 || split.dropped > 0) {
                 detailLines.push(
                   t('salida.erpSyncDiscarded', {
-                    skipped: read.skipped,
+                    skipped: stored.skipped,
                     otherDay: split.dropped,
                   }),
                 );
@@ -798,13 +832,24 @@ export function SalidaHistoryPage() {
           setSuccess({
             movement: refreshedMovement ?? lastMovement,
             erp: erpOutcome,
-            message: detailLines.length > 0 ? detailLines.join('\n') : batchResult.message,
+            message: withAeroBridgeVersionWarning(
+              detailLines.length > 0 ? detailLines.join('\n') : (batchResult.message ?? ''),
+              callback,
+              t,
+            ),
           });
         }
         if (isComplete) {
           if (hasRemainingTrips && queued) {
             const remainingTrips = queued.trips.slice(1);
-            writeSalidaOutbox({ ...queued, trips: remainingTrips, currentTripPayloads: undefined, retryState: 'ready' });
+            writeSalidaOutbox({
+              ...queued,
+              trips: remainingTrips,
+              currentTripPayloads: undefined,
+              retryState: 'ready',
+              attemptId: attempt.attemptId,
+              claimedItemIds: [...new Set([...(queued.claimedItemIds ?? []), ...tripItemIds])],
+            });
             setOutbox(readSalidaOutbox());
           } else {
             if (queued) clearSalidaOutbox(undefined, queued.movementId);
@@ -829,7 +874,11 @@ export function SalidaHistoryPage() {
         // The phone came back without the plant. Only a resend can be owed an answer now: reading the day's exits
         // is the report's job, not this history's.
         const syncAttempt = loadAeroPendingAttempt('saida');
-        if (syncAttempt && params.get('saida_attempt') === syncAttempt.attemptId) {
+        if (
+          syncAttempt &&
+          params.get('saida_attempt') === (syncAttempt.clientAttemptId ?? syncAttempt.attemptId) &&
+          (callback.attemptId === undefined || callback.attemptId === syncAttempt.attemptId)
+        ) {
           clearAeroPendingAttempt(undefined, 'saida');
           const lastMovement = readSalidaLastMovement();
           const movementId = lastMovement?.id;
@@ -847,10 +896,22 @@ export function SalidaHistoryPage() {
               {
                 status: priorTripConfirmed ? 'partial' : 'failed',
                 message: callback.message || callback.code,
+                attemptId: syncAttempt.attemptId,
               },
               syncAttempt,
             );
             recordRefusal = recorded.refusal;
+          }
+          if (
+            queued &&
+            (callback.code === 'bridge_envelope_rejected' ||
+              callback.code === 'bridge_untrusted_ticket_url') &&
+            movementId
+          ) {
+            // Refused before any ERP call: release the claim for a clean retry, pero
+            // después de registrar: el veredicto se ata al claim vigente y liberarlo
+            // antes lo dejaría sin prueba.
+            void releaseAeroSalidaClaim(movementId, syncAttempt.attemptId);
           }
           void postAeroAuditEvent(
             salidaSyncResultEvent({
@@ -872,7 +933,7 @@ export function SalidaHistoryPage() {
           });
           setNotice({
             type: 'error',
-            message:
+            message: withAeroBridgeVersionWarning(
               recordRefusal === 'outside_today'
                 ? t('salida.erpResultOutsideToday')
                 : recordRefusal === 'record_failed' && lastMovement
@@ -882,6 +943,9 @@ export function SalidaHistoryPage() {
                       date: formatDateLabel(lastMovement.movement_date),
                     })}`
                   : bridgeMessage,
+              callback,
+              t,
+            ),
           });
           setOutbox(readSalidaOutbox());
         } else if (params.has('movimentos_attempt')) {
@@ -890,7 +954,12 @@ export function SalidaHistoryPage() {
           } else {
             await navigator.locks.request('trindade:salida-movimentos', () => {
               const attempt = loadAeroPendingAttempt('movimentos', salidaMovementsStorage);
-              if (attempt && storedAttemptId === attempt.attemptId) {
+              const clientMarker = params.get('movimentos_attempt');
+              if (
+                attempt &&
+                (callback.attemptId === undefined || callback.attemptId === attempt.attemptId) &&
+                (clientMarker === null || clientMarker === (attempt.clientAttemptId ?? attempt.attemptId))
+              ) {
                 clearAeroPendingAttempt(salidaMovementsStorage, 'movimentos');
                 const requestedDate = aeroAttemptDate(attempt, answeredDate);
                 if (isRealPastOrToday(requestedDate)) answeredDate = requestedDate;
@@ -898,14 +967,18 @@ export function SalidaHistoryPage() {
                 clearVerifyMarker(attempt.attemptId);
                 setErpNote({
                   tone: 'error',
-                  message: salidaActionableErrorMessage(callback.code, callback.message, t, {
-                    subject: formatDateLabel(requestedDate),
-                    endpoint: callback.endpoint,
-                    httpStatus: callback.httpStatus,
-                    bodyIndex: callback.bodyIndex,
-                    side: callback.side,
-                    uncertain: callback.uncertain,
-                  }),
+                  message: withAeroBridgeVersionWarning(
+                    salidaActionableErrorMessage(callback.code, callback.message, t, {
+                      subject: formatDateLabel(requestedDate),
+                      endpoint: callback.endpoint,
+                      httpStatus: callback.httpStatus,
+                      bodyIndex: callback.bodyIndex,
+                      side: callback.side,
+                      uncertain: callback.uncertain,
+                    }),
+                    callback,
+                    t,
+                  ),
                 });
               }
             });
@@ -970,20 +1043,29 @@ export function SalidaHistoryPage() {
         });
         return;
       }
-      const attempt = { action: 'movimentos' as const, ...newAeroAttempt(), date: movement.movement_date };
-      saveVerifyMarker({ movementId: movement.id, date: movement.movement_date, attemptId: attempt.attemptId });
-      saveAeroPendingAttempt(attempt, salidaMovementsStorage);
+      const placeholder = { action: 'movimentos' as const, ...newAeroAttempt(), date: movement.movement_date };
+      saveVerifyMarker({ movementId: movement.id, date: movement.movement_date, attemptId: placeholder.attemptId });
+      saveAeroPendingAttempt(placeholder, salidaMovementsStorage);
       let launchError: unknown = null;
       const fired = await triggerAeroMovementsSync(settings, {
         date: movement.movement_date,
-        callbackPath: `${location.pathname}?date=${movement.movement_date}&movimentos_attempt=${encodeURIComponent(attempt.attemptId)}`,
+        callbackPath: `${location.pathname}?date=${movement.movement_date}&movimentos_attempt=${encodeURIComponent(placeholder.attemptId)}`,
         includeExits: true,
+        onAttempt: (attemptId) => {
+          // Pending/marker move to the server attempt; placeholder stays as client marker.
+          saveVerifyMarker({ movementId: movement.id, date: movement.movement_date, attemptId });
+          saveAeroPendingAttempt(
+            { ...placeholder, attemptId, clientAttemptId: placeholder.attemptId },
+            salidaMovementsStorage,
+          );
+        },
         onError: (error) => {
           launchError = error;
         },
       });
       if (!fired) {
-        clearVerifyMarker(attempt.attemptId);
+        clearVerifyMarker();
+        clearAeroPendingAttempt(salidaMovementsStorage, 'movimentos');
         const detail =
           launchError instanceof Error && launchError.message === 'offline'
             ? t('massas.aero.offline')
@@ -1035,29 +1117,26 @@ export function SalidaHistoryPage() {
     setResendingId(movement.id);
     setNotice(null);
     try {
-      const products = movement.items.map((item) => ({
-        code: item.product_code,
-        name: item.product_name,
-        block: item.block,
-      }));
-      const payloads = buildSalidaPayloads(
-        movement.items.map((item) => ({ code: item.product_code, quantity: item.quantity })),
-        { date: movement.movement_date, username: movement.username, products },
-      );
       const saved = readSalidaOutbox(undefined, movement.id);
       if (saved && !salidaOutboxIsOwed(saved, [movement])) {
-        // Antes este return no decía nada: el operario pulsaba «Reenviar» y el botón no hacía nada visible.
         setNotice({ type: 'error', message: t('salida.resendNotOwed') });
         return;
       }
-      const trips = saved?.trips ?? buildSalidaTrips(payloads);
+      const trips = saved?.trips ?? buildSalidaTrips(movement.items);
       if (trips.length === 0) {
         setNotice({ type: 'error', message: t('salida.erpCheckError') });
         return;
       }
+      const itemIds = resolveSalidaTripItemIds(trips[0]!, movement.items);
+      if (!itemIds) {
+        // Legacy trip that does not map to this movement: refuse safely, send nothing.
+        setNotice({
+          type: 'error',
+          message: aeroTicketErrorMessage(new Error('AERO_BRIDGE_INVALID_PAYLOADS'), t, salidaMovementSubject(movement)),
+        });
+        return;
+      }
 
-      // The trips are written down first: if the vault refuses to arm the first one, what is owed is still
-      // there for the next press instead of being forgotten by a failed attempt.
       const queue = saved ?? {
         movementId: movement.id,
         date: movement.movement_date,
@@ -1067,32 +1146,36 @@ export function SalidaHistoryPage() {
       writeSalidaOutbox(queue);
       setOutbox(readSalidaOutbox());
 
-      const trip = trips[0]!;
       const tripRef = { index: 1, total: trips.length };
-      const attempt = newAeroAttempt();
-      if (!await reserveSalidaAttempt({ action: 'saida', ...attempt, date: movement.movement_date })) {
+      const placeholder = newAeroAttempt();
+      if (!await reserveSalidaAttempt({ action: 'saida', ...placeholder, date: movement.movement_date })) {
         setNotice({ type: 'error', message: t('salida.resendBusy') });
         return;
       }
-      let ticket: { ticket: string; ticketUrl: string } | null = null;
+      const claimed = queue.claimedItemIds ?? [];
+      const disjointNext =
+        claimed.length > 0 && itemIds.every((id) => !claimed.includes(id)) && queue.attemptId;
+      let ticket;
       try {
         ticket = await requestAeroBridgeTicket({
           action: 'saida',
-          payloads: trip.payloads,
-          // El ticket de una baja nunca llevó el id en la observación, así que hasta ahora no había guarda de
-          // propiedad en el camino que escribe al ERP. Se declara acá.
-          movementIds: [movement.id],
-          callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?date=${date}&saida_attempt=${encodeURIComponent(attempt.attemptId)}`),
+          movementId: movement.id,
+          itemIds,
+          callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?date=${date}&saida_attempt=${encodeURIComponent(placeholder.attemptId)}`),
+          ...(disjointNext ? { previousAttemptId: queue.attemptId } : {}),
         });
       } catch (err) {
-        if (loadAeroPendingAttempt('saida')?.attemptId === attempt.attemptId) clearAeroPendingAttempt(undefined, 'saida');
-        // Nothing left the page and nothing is owed a result: one requested line carries the refusal.
+        if (loadAeroPendingAttempt('saida')?.attemptId === placeholder.attemptId) clearAeroPendingAttempt(undefined, 'saida');
+        if (err instanceof AeroBridgeTicketValidationError && err.attemptId) {
+          void releaseAeroSalidaClaim(movement.id, err.attemptId);
+        }
         void postAeroAuditEvent(
           salidaSyncRequestedEvent({
-            payloads: trip.payloads,
+            movementId: movement.id,
+            itemIds,
             trip: tripRef,
             error: SALIDA_TICKET_REFUSED,
-            note: `trip ${tripRef.index}/${tripRef.total} · batch ${trip.payloads.length} not sent`,
+            note: `trip ${tripRef.index}/${tripRef.total} · batch ${itemIds.length} not sent`,
           }),
         );
         setNotice({
@@ -1102,19 +1185,30 @@ export function SalidaHistoryPage() {
         return;
       }
 
-      // Same shape as a launch: the attempt is stored before leaving, so the answer can be paired with the
-      // request it belongs to when the shortcut comes back to a fresh document.
-      if (loadAeroPendingAttempt('saida')?.attemptId !== attempt.attemptId) {
+      if (loadAeroPendingAttempt('saida')?.attemptId !== placeholder.attemptId) {
         setNotice({ type: 'error', message: t('salida.resendBusy') });
         return;
       }
-      void postAeroAuditEvent(salidaSyncRequestedEvent({ payloads: trip.payloads, trip: tripRef, attempt }));
+      const attempt = { attemptId: ticket.attemptId, startedAt: placeholder.startedAt };
+      saveAeroPendingAttempt({
+        action: 'saida',
+        ...attempt,
+        clientAttemptId: placeholder.attemptId,
+        date: movement.movement_date,
+      });
+      void postAeroAuditEvent(
+        salidaSyncRequestedEvent({ movementId: movement.id, itemIds, trip: tripRef, attempt }),
+      );
 
-      writeSalidaOutbox({ ...queue, currentTripPayloads: trip.payloads.length });
+      writeSalidaOutbox({
+        ...queue,
+        trips: [{ action: 'saida', itemIds }, ...queue.trips.slice(1)],
+        currentTripPayloads: itemIds.length,
+        attemptId: ticket.attemptId,
+      });
       setOutbox(readSalidaOutbox());
-      // The movement travels with the session: the dialog the return shows is drawn from it.
-      writeSalidaLastMovement({ ...movement, expectedPayloads: trip.payloads.length });
-      markAeroBridgePending({ action: 'saida', date: movement.movement_date });
+      writeSalidaLastMovement({ ...movement, expectedPayloads: itemIds.length });
+      markAeroBridgePending({ action: 'saida', date: movement.movement_date, attemptId: ticket.attemptId });
       window.location.href = buildAeroBridgeTriggerUrl({ ticket: ticket.ticket, ticketUrl: ticket.ticketUrl });
     } catch (err) {
       setNotice({

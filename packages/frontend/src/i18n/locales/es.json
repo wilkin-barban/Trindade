@@ -627,18 +627,18 @@
       "shortcutTitle": "Scriptable en el iPhone",
       "shortcutIntro": "Safari no alcanza el WebService de la fábrica desde esta página HTTPS: Scriptable es la app nativa que habla con la red de la planta, y la contraseña sigue cifrada en el cofre del servidor. Trindade sólo le entrega un ticket de un solo uso por cada acción.",
       "shortcutOpenApp": "Abrir Scriptable",
-      "scriptableInstallTitle": "Instalar Scriptable no iPhone",
+      "scriptableInstallTitle": "Instalar Scriptable en el iPhone",
       "scriptableInstallHint": "Scriptable es la app que corre el puente: sin ella el teléfono no llega a la red de la fábrica. Se instala una sola vez, desde la App Store.",
       "scriptableInstallButton": "Instalar Scriptable no iPhone",
       "scriptableCopyButton": "Copiar código para Scriptable",
-      "scriptableCopyHint": "Tocá Copiar, abrí Scriptable, tocá +, pegá el código y renombrá el script a Aero32Bridge. Si ya existía, reemplazá todo el código por este y guardá manteniendo el nombre Aero32Bridge.",
+      "scriptableCopyHint": "Tocá Copiar, abrí Scriptable, tocá +, pegá el código v2.3.0 y renombrá el script a Aero32Bridge. Si ya existía, reemplazá todo el código por este v2.3.0 y guardá manteniendo el nombre Aero32Bridge.",
       "scriptableCopied": "Copiado",
       "scriptableCopyFailed": "No se pudo copiar el código. Abrí /Aero32Bridge.js y copialo desde ahí.",
       "scriptableLoadFailed": "No se pudo cargar el código del script.",
       "scriptableReturnTitle": "Volver a Trindade",
-      "scriptableReturnHint": "Con el script pegado en Scriptable, cada botón de Trindade abre la app y le entrega su ticket. Cambiar la dirección o la contraseña se sigue haciendo acá: el iPhone no se toca más.",
+      "scriptableReturnHint": "Con el script v2.3.0 pegado en Scriptable, cada botón de Trindade abre la app y le entrega su ticket. La dirección ERP está fijada a la planta y la contraseña se cambia acá: el iPhone no se toca más, salvo para recopiar el puente cuando salga una versión nueva.",
       "scriptableOpenHint": "Abrir Scriptable no ejecuta nada: sólo confirma que la app quedó instalada.",
-      "scriptablePanelHint": "Scriptable es la app nativa que habla con la red de la fábrica. Trindade entrega un ticket por acción y la contraseña sigue guardada en el cofre del servidor. Para instalar el script, abrí \"Cómo instalar Scriptable\": ahí están el enlace a la App Store y el botón para copiar el código.",
+      "scriptablePanelHint": "Scriptable es la app nativa que habla con la red de la fábrica. Trindade entrega un ticket por acción, la dirección ERP está fijada a la planta y la contraseña sigue guardada en el cofre del servidor. Instalá o recopíá Aero32Bridge v2.3.0 desde \"Cómo instalar Scriptable\": ahí están el enlace a la App Store y el botón para copiar el código.",
       "scriptableHelpButton": "Cómo instalar Scriptable",
       "wifiRequired": "No se pudo alcanzar el ERP. Verificá que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.",
       "wifiRequiredTitle": "ERP no disponible",
@@ -657,10 +657,10 @@
       "vaultClearError": "No se pudo borrar el cofre del servidor. Reintentá antes de volver a cargar la contraseña.",
       "vaultTicketError": "El servidor no emitió el ticket del ERP. Reintentá en un momento.",
       "urlLabel": "URL del WebService",
-      "urlPlaceholder": "http://192.168.1.50:8000/api",
+      "urlPlaceholder": "http://192.168.25.250:1453/api",
       "userLabel": "Usuario de la empresa",
       "passwordLabel": "Contraseña de la empresa",
-      "fieldsHint": "La dirección, el usuario y la contraseña se guardan cifrados en el servidor. Este dispositivo no conserva la contraseña.",
+      "fieldsHint": "La dirección ERP está fijada a la planta; el usuario y la contraseña se guardan cifrados en el servidor. Este dispositivo no conserva la contraseña.",
       "save": "Guardar configuración",
       "saved": "Configuración guardada en el servidor",
       "invalid": "Revisá la URL (http:// o https://) y el usuario",
@@ -682,8 +682,8 @@
       "resultTestOkTitle": "Prueba Realizada",
       "resultTestErrorTitle": "Falla en la Prueba",
       "resultTestWarnTitle": "Prueba sin Respuesta",
-      "urlEditable": "El único admin autorizado a cambiar la dirección de la planta.",
-      "urlLocked": "Dirección fija de la planta. Solo el admin autorizado puede cambiarla.",
+      "urlEditable": "Dirección ERP fijada de la planta: http://192.168.25.250:1453/api. En producción el servidor rechaza cualquier otra.",
+      "urlLocked": "Dirección ERP fijada de la planta: http://192.168.25.250:1453/api. No se cambia desde este dispositivo.",
       "deviceLocked": "Sólo se puede editar desde el iPhone con Scriptable o desde la app Android.",
       "passwordPending": "Falta la contraseña en el cofre del servidor",
       "passwordStored": "Contraseña guardada en el servidor",
@@ -1345,7 +1345,10 @@
       "network": "No se pudo hablar con el servidor de Trindade para pedir el ticket. Nada se envió al ERP.",
       "unknownCode": "El servidor rechazó el ticket del ERP ({{code}}). Nada se envió al ERP.",
       "http": "El servidor rechazó el ticket del ERP (HTTP {{status}}). Nada se envió al ERP.",
-      "unknown": "El servidor no emitió el ticket del ERP. Nada se envió al ERP."
+      "unknown": "El servidor no emitió el ticket del ERP. Nada se envió al ERP.",
+      "invalidDestination": "El servidor rechazó el ticket: el destino del puente no es el fijado de producción (origen de Trindade y dirección ERP de la planta). Nada se envió al ERP; avisá al administrador.",
+      "resultNotRedeemed": "El servidor rechazó guardar el resultado: el ticket todavía no fue canjeado. Nada se confirmó en este intento.",
+      "resultExpired": "La ventana de 15 minutos para guardar el resultado venció. Verificá el histórico antes de reenviar."
     },
     "bridge": {
       "unreachable": "No se pudo alcanzar el ERP. Verificá que el iPhone esté en la Wi-Fi de la empresa, que el servidor de la fábrica esté encendido y que la dirección sea correcta.",
@@ -1362,7 +1365,12 @@
       "mixedContent": "La conexión fue bloqueada por contenido mixto. Usá Scriptable para hablar con el ERP local.",
       "expiredTicket": "El ticket venció o ya fue usado. Iniciá la acción otra vez.",
       "unknown": "El puente devolvió un error sin código conocido.",
-      "readOmittedTooLarge": "La lectura automática se omitió porque el resultado superaba el límite de guardado. Usá Verificar en el ERP."
+      "readOmittedTooLarge": "La lectura automática se omitió porque el resultado superaba el límite de guardado. Usá Verificar en el ERP.",
+      "envelopeRejected": "El puente rechazó el sobre del servidor porque no coincidía con el destino fijado, así que no llamó al ERP. Recopiá Aero32Bridge v2.3.0 e iniciá la acción otra vez.",
+      "untrustedTicketUrl": "El puente rechazó el ticket porque su dirección de canje no es la fijada de Trindade, así que no llamó al ERP ni abrió ninguna página. Recopiá Aero32Bridge v2.3.0 e iniciá la acción otra vez.",
+      "ticketInvalid": "El servidor devolvió un ticket incompleto, así que no se abrió Scriptable y nada se envió al ERP. Iniciá la acción otra vez.",
+      "attemptMismatch": "La respuesta que volvió pertenece a otro intento y no se aplicó a este envío. Verificá el histórico antes de reenviar para no duplicar.",
+      "outdated": "Aviso: el Aero32Bridge instalado no es v2.3.0. Recopiá el código nuevo desde Admin → Integración y reemplazá todo el script manteniendo el nombre Aero32Bridge; el puente viejo no fija los destinos."
     },
     "context": {
       "endpoint": "Destino: {{endpoint}}",
@@ -1380,6 +1388,18 @@
       "legacyIncomplete": "El puente instalado es viejo y respondió solo por el primer producto; los demás no quedaron confirmados en este viaje. Actualizá Aero32Bridge y verificá antes de reenviar.",
       "itemCode": "código {{code}}",
       "noDetail": "sin detalle del ERP"
+    },
+    "movements": {
+      "provenanceRequired": "El espejo rechazó guardar la lectura sin procedencia. Volvé a sincronizar desde Trindade; no se guardó ningún asiento nuevo.",
+      "rawInvalid": "La lectura guardada del ERP no se pudo ingerir en el espejo. Volvé a verificar en el ERP antes de reenviar.",
+      "attemptNotFound": "No se encontró el intento de lectura en el servidor. Volvé a sincronizar desde Trindade.",
+      "attemptExpired": "El intento de lectura venció. Volvé a sincronizar desde Trindade.",
+      "attemptConflict": "Este intento ya registró otra lectura. Verificá el espejo antes de reenviar.",
+      "attemptForbidden": "Este intento de lectura pertenece a otro operario y no se aplicó.",
+      "notMigrated": "La tabla espejo del ERP no está migrada en el servidor. Avisá al administrador.",
+      "invalid": "La fecha o los lados de la lectura no son válidos. Nada se envió al ERP.",
+      "invalidDate": "La fecha de la lectura no es válida. Nada se envió al ERP.",
+      "seatMismatch": "Este asiento del ERP no coincide con el espejo de hoy o no tiene procedencia verificable. Volvé a leer los movimientos antes de importar; no se creó ningún lanzamiento."
     }
   }
 }

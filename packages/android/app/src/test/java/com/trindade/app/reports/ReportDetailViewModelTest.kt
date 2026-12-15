@@ -504,7 +504,7 @@ class ReportDetailViewModelTest {
         val erpPort = FakeReportErpPort()
         val mirrorPort = RecordingReportMirrorPort()
         val settingsPort = RecordingReportSettingsPort(
-            com.trindade.app.aero.AeroSettings(wsUrl = "http://plant.lan/ws", username = "trindade", password = "secret"),
+            com.trindade.app.aero.AeroSettings(wsUrl = "http://192.168.25.250:1453/api", username = "trindade", password = "secret"),
         )
         val dispatcher = com.trindade.app.aero.AeroDispatcher(
             erp = erpPort,
@@ -742,18 +742,30 @@ private class RecordingPdfGenerator : com.trindade.app.export.PdfGenerator {
 }
 
 private class FakeReportErpPort : com.trindade.app.aero.AeroErpPort {
-    override suspend fun postEntry(settings: com.trindade.app.aero.AeroSettings, payload: com.trindade.app.aero.AeroEntryPayload): com.trindade.app.aero.AeroWriteResult =
-        com.trindade.app.aero.AeroWriteResult.Ok(null)
-    override suspend fun readMovements(settings: com.trindade.app.aero.AeroSettings, date: String): com.trindade.app.aero.AeroMovementsResult =
-        com.trindade.app.aero.AeroMovementsResult.Ok(emptyList(), skipped = 0)
+    private val delegate = com.trindade.app.massas.FakeErpPort()
+    override suspend fun postVerbatim(
+        settings: com.trindade.app.aero.AeroSettings,
+        endpoint: String,
+        body: String,
+    ) = delegate.postVerbatim(settings, endpoint, body)
+
+    override suspend fun readVerbatim(
+        settings: com.trindade.app.aero.AeroSettings,
+        endpoint: String,
+        body: String,
+    ) = delegate.readVerbatim(settings, endpoint, body)
 }
 
-private class RecordingReportMirrorPort : com.trindade.app.aero.AeroMirrorPort {
-    val snapshots = mutableListOf<List<com.trindade.app.aero.AeroErpMovement>>()
-    override suspend fun saveMovements(date: String, movements: List<com.trindade.app.aero.AeroErpMovement>): com.trindade.app.aero.AeroSnapshotSave =
+private class RecordingReportMirrorPort :
+    com.trindade.app.aero.AeroMirrorPort by com.trindade.app.massas.FakeMirrorPort() {
+    val snapshots = mutableListOf<kotlinx.serialization.json.JsonElement>()
+
+    override suspend fun saveRawMovements(
+        attemptId: String,
+        rawResult: kotlinx.serialization.json.JsonElement,
+    ): com.trindade.app.aero.AeroSnapshotSave =
         com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved(0, 0))
-            .also { snapshots.add(movements) }
-    override suspend fun log(request: com.trindade.app.network.AeroAuditLogRequest) = Unit
+            .also { snapshots.add(rawResult) }
 }
 
 private class RecordingReportSettingsPort(

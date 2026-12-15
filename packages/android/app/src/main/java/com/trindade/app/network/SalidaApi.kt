@@ -50,16 +50,18 @@ interface SalidaApi {
     @GET("api/salida/history")
     suspend fun history(): Response<SalidaHistoryResponse>
 
-    /** El reclamo del reenvío: un solo cliente escribe la baja en la empresa por vez. */
+    /** El reclamo del reenvío con itemIds del viaje: devuelve payloads del servidor y read-attempt. */
     @POST("api/salida/{id}/dispatch-claim")
     suspend fun claimDispatch(
         @Path("id") id: Int,
+        @Body body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
     ): Response<com.trindade.app.contract.models.SalidaDispatchClaim>
 
-    /** Suelta ese reclamo cuando el viaje no escribió nada. */
+    /** Suelta ese reclamo con su attemptId cuando el viaje provablemente no escribió nada. */
     @POST("api/salida/{id}/dispatch-release")
     suspend fun releaseDispatch(
         @Path("id") id: Int,
+        @Body body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
     ): Response<com.trindade.app.contract.models.SalidaDispatchRelease>
 
     /** El veredicto del viaje al ERP, que el servidor guarda con la auditoría. */

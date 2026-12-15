@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getE2EIdentities, goToProtected } from './auth-helpers';
+import { getE2EIdentities, goToProtected, seedAeroMirror } from './auth-helpers';
 
 /**
  * The two ERP lenses on screen: massas on one side, insumos on the other.
@@ -49,7 +49,7 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 5,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     })),
     // Not one of the ten: a supply whose description must not talk the screen into calling it a massa.
     {
@@ -59,7 +59,7 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 2,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     },
     {
       ent_lan: 51201,
@@ -68,13 +68,10 @@ async function seedDay(page: Page): Promise<void> {
       quantity: 4,
       entry_date: date,
       operator_name: 'BLOCKS E2E',
-      movement_type: 'E',
+      movement_type: 'E' as const,
     },
   ];
-  const res = await page.request.post(`${API}/integration/aero/movements`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { date, movements },
-  });
+  const res = await seedAeroMirror(page, token, { date, movements });
   expect(res.ok()).toBeTruthy();
 }
 

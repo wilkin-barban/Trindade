@@ -37,7 +37,8 @@ describe('the pending row sends its own launch', () => {
     assert.doesNotMatch(history, /data-testid="massas-sync-erp"/);
   });
 
-  it('signs each queued entry with its own operator, falling back to the session', () => {
-    assert.match(history, /userCode: item\.operatorName \?\? operatorUser/);
+  it('declares launch groups; the server signs ENT_USU from the launch owner', () => {
+    assert.match(history, /launchGroups: trip\.launchGroups/);
+    assert.doesNotMatch(history, /buildEntradaItemPayload/);
   });
 });

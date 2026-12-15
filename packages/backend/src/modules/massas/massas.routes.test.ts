@@ -28,6 +28,24 @@ describe('massas routes', () => {
   const dateStr = getSaoPauloDateString();
   const todayStr = dateStr;
   const pastStr = '2026-10-20';
+  let snapshotSeq = 0;
+  function seedSeat(entLan: number, code: string, quantity: number, operator: string) {
+    snapshotSeq += 1;
+    const aliceId = db.prepare("SELECT id FROM users WHERE username = 'alice'").pluck().get() as number;
+    const snap = db.prepare(
+      `INSERT INTO aero_movement_snapshots
+         (source_kind, attempt_id, user_id, movement_date, sides, saved_count, skipped_count, created_at)
+       VALUES ('android_read_attempt', ?, ?, ?, '["E"]', 1, 0, ?)`,
+    ).run(`seed-${entLan}-${snapshotSeq}`, aliceId, dateStr, new Date().toISOString());
+    const snapshotId = Number(snap.lastInsertRowid);
+    db.prepare(
+      `INSERT INTO aero_movements
+         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at, first_snapshot_id, last_snapshot_id)
+       VALUES (?, ?, ?, 'MASSA', ?, ?, ?, 'E', ?, ?, ?)
+       ON CONFLICT(movement_date, ent_lan, product_code) DO UPDATE SET
+         quantity = excluded.quantity, operator_name = excluded.operator_name, last_snapshot_id = excluded.last_snapshot_id`,
+    ).run(dateStr, entLan, code, quantity, dateStr, operator, new Date().toISOString(), snapshotId, snapshotId);
+  }
 
   before(async () => {
     db = new Database(':memory:');
@@ -157,6 +175,7 @@ describe('massas routes', () => {
   });
 
   it('refuses an import whose operator is not linked here, with its own code', async () => {
+    seedSeat(35936, '1047', 162, 'JOAO H');
     const res = await app.inject({
       method: 'POST',
       url: '/api/massas-launch',
@@ -181,6 +200,7 @@ describe('massas routes', () => {
   });
 
   it('refuses an import whose operator is inactive, telling the admin to reactivate instead of creating', async () => {
+    seedSeat(35952, '1047', 810, 'JEFFERSON');
     const workerRole = REFERENCE_DATASET.roles.find((r) => r.name === 'Trabalhador')!.id;
     db.prepare('INSERT INTO users (username, password_hash, display_name, role_id, is_active) VALUES (?, ?, ?, ?, 0)').run(
       'jefferson',
@@ -292,6 +312,8 @@ describe('massas routes', () => {
       );
     }
 
+    seedSeat(35937, '5000', 270, 'VICTOR');
+    seedSeat(35939, '22', 45, 'GUSTAVO H');
     const resVictor = await app.inject({
       method: 'POST',
       url: '/api/massas-launch',
@@ -325,6 +347,21 @@ describe('massas routes', () => {
     assert.equal(createdGustavo.ent_lan, 35939);
     assert.equal(createdGustavo.username, 'gustavo');
 
+    // Forma identidad de Fase 2 (la que manda la web): ent_lan superior y un único item
+    // que solo nombra el producto; cajas y operador se derivan del asiento exacto.
+    seedSeat(35940, '5000', 30, 'VICTOR');
+    const resIdentity = await app.inject({
+      method: 'POST',
+      url: '/api/massas-launch',
+      headers: { authorization: `Bearer ${tokenAlice}` },
+      payload: { date: dateStr, ent_lan: 35940, items: [{ product_code: '5000' }] },
+    });
+    assert.equal(resIdentity.statusCode, 201, resIdentity.body);
+    const createdIdentity = (JSON.parse(resIdentity.body) as { created: MassaIndividualLaunch[] }).created[0];
+    assert.equal(createdIdentity.ent_lan, 35940);
+    assert.equal(createdIdentity.boxes, 3);
+    assert.equal(createdIdentity.username, 'victor');
+
     // The day view is where the screens read the seat from.
     const day = await app.inject({
       method: 'GET',
@@ -333,7 +370,7 @@ describe('massas routes', () => {
     });
     const view = JSON.parse(day.body) as MassasLaunchDayView;
     const seats = view.launches.filter((launch) => launch.ent_lan !== null).map((launch) => launch.ent_lan);
-    assert.deepEqual(seats, [35937, 35939]);
+    assert.deepEqual(seats, [35937, 35939, 35940]);
   });
 
   /**
@@ -453,7 +490,7 @@ describe('massas routes', () => {
   });
 
   it('refuses the seat of an unlinked operator, and refuses the same seat twice once it is linked', async () => {
-    // The name on the seat resolves to nobody, so there is no owner to record and the import is refused.
+    seedSeat(35950, '91', 40, 'MARIA DA SILVA');
     const unknown = await app.inject({
       method: 'POST',
       url: '/api/massas-launch',
@@ -468,7 +505,8 @@ describe('massas routes', () => {
     assert.equal(unknown.statusCode, 409, unknown.body);
     assert.equal((JSON.parse(unknown.body) as { code: string }).code, 'MASSAS_OPERATOR_NOT_LINKED');
 
-    // Once the operator is somebody Trindade knows, the same seat imports and then refuses to duplicate.
+    // A fresh proven read now attributes the seat to Alice; it imports and then refuses to duplicate.
+    seedSeat(35950, '91', 40, 'ALICE');
     const linked = await app.inject({
       method: 'POST',
       url: '/api/massas-launch',
@@ -1055,11 +1093,7 @@ describe('POST /api/massas-launch import ownership', () => {
     const carlaId = db.prepare("SELECT id FROM users WHERE username = 'carla'").pluck().get() as number;
     // Today: the API no longer takes a new launch on a past day, and this test is about ownership.
     const date = dateStr;
-    db.prepare(
-      `INSERT INTO aero_movements
-         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
-       VALUES (?, 8001, '1045', 'MASSA', 20, ?, 'CARLA', 'E', '2026-10-21T10:00:00.000Z')`,
-    ).run(date, date);
+    seedSeat(8001, '1045', 10, 'CARLA');
 
     // Minted here rather than logged in: the account exists for its id and role, and bcrypt work in this
     // test would only make the ownership rule slower to observe.
@@ -1102,13 +1136,8 @@ describe('POST /api/massas-launch import ownership', () => {
     const ownSeat = 8101;
     const foreignSeat = 8102;
     const date = dateStr;
-    for (const seat of [ownSeat, foreignSeat]) {
-      db.prepare(
-        `INSERT INTO aero_movements
-           (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
-         VALUES (?, ?, '1045', 'MASSA', 20, ?, ?, 'E', ?)`,
-      ).run(date, seat, date, seat === ownSeat ? 'BOB' : 'ALICE', `${date}T10:00:00.000Z`);
-    }
+    seedSeat(ownSeat, '1045', 10, 'BOB');
+    seedSeat(foreignSeat, '1045', 10, 'ALICE');
 
     const res = await app.inject({
       method: 'POST',
@@ -1116,10 +1145,9 @@ describe('POST /api/massas-launch import ownership', () => {
       headers: { authorization: `Bearer ${tokenBob}` },
       payload: {
         date,
-        operator_name: 'BOB',
         items: [
-          { product_code: '1045', boxes: 1, ent_lan: ownSeat },
-          { product_code: '1045', boxes: 1, ent_lan: foreignSeat },
+          { product_code: '1045', boxes: 1, ent_lan: ownSeat, operator_name: 'BOB' },
+          { product_code: '1045', boxes: 1, ent_lan: foreignSeat, operator_name: 'ALICE' },
         ],
       },
     });
@@ -1141,11 +1169,7 @@ describe('POST /api/massas-launch import ownership', () => {
       roleId,
     );
     const date = dateStr;
-    db.prepare(
-      `INSERT INTO aero_movements
-         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
-       VALUES (?, 8002, '1045', 'MASSA', 20, ?, 'DIEGO', 'E', '2026-10-22T10:00:00.000Z')`,
-    ).run(date, date);
+    seedSeat(8002, '1045', 10, 'DIEGO');
 
     const res = await app.inject({
       method: 'POST',

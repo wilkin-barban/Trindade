@@ -1,51 +1,60 @@
 import { api } from '../api/client.js';
 
 /**
- * Client of the ERP vault and of the bridge tickets.
+ * Client of the ERP vault and of the bridge tickets (Fase 2).
  *
- * The password of the ERP no longer lives in this browser: the server keeps it encrypted, and this module
- * is the only door the page has to it. Two rules follow from that and are encoded here rather than in the
- * components that call it:
- *
- * 1. Nothing on the response side can carry a secret. Every payload that leaves the server is rebuilt from
- *    the five known fields, so a server that ever leaked a password (or the ciphertext) would still not put
- *    it in the page.
- * 2. "Save without rewriting the password" means the key must not exist. An empty string in the body would
- *    be a value, and a value the server could read as "clear it"; the key is omitted instead, so a settings
- *    round trip that only edits the URL or the user cannot touch the secret at all.
- *
- * No `Authorization` header is built here: the client of `../api/client.js` owns the session token, and the
- * bridge ticket is a bearer credential that only the Shortcut redeems, server side.
+ * The page declares intent only: launch groups, a Salida movement with item ids, a movements
+ * date with sides, or a bare test. It never sends ERP payloads as authority -- the server builds
+ * the certified bodies from local rows, claims them under its own attemptId and only then mints
+ * the ticket. The answer is validated here, before any caller can navigate to Scriptable: a
+ * ticket that is not 43 base64url chars, a ticketUrl that is not the pinned production redeem
+ * URL (or the explicitly configured dev origin in a non-production build) or a missing
+ * attemptId is an actionable refusal, and Scriptable is never opened with it.
  */
 
-/** Shape of `GET /api/integration/aero/settings`. There is no password field, by design (I1). */
 export interface AeroVaultSettings {
   configured: boolean;
   wsUrl: string | null;
   username: string | null;
   hasPassword: boolean;
+  vaultVersion: number | null;
   updatedAt: string | null;
 }
 
-/**
- * The words the server arms a ticket for.
- *
- * `saida` is the stock exit of the Salida / Baixa module: it shares the bridge and the vault with the entries,
- * and its endpoint (`saidasitem`) is chosen by the server from the action, never by this page.
- */
 export type AeroBridgeAction = 'entrada' | 'entrada_lote' | 'saida' | 'movimentos' | 'test';
+export type AeroMovementSide = 'E' | 'S';
 
-/** What the page hands to the Shortcut: a token that lives 120 s and burns on first use. */
+/** Discriminated intent of POST /bridge-tickets. There is no payloads field, by design. */
+export type AeroBridgeTicketIntent =
+  | {
+      action: 'entrada';
+      launchGroups: readonly (readonly number[])[];
+      previousAttemptId?: string;
+      callbackPath?: string;
+    }
+  | {
+      action: 'entrada_lote';
+      launchGroups: readonly (readonly number[])[];
+      previousAttemptId?: string;
+      callbackPath?: string;
+    }
+  | {
+      action: 'saida';
+      movementId: number;
+      itemIds: readonly number[];
+      previousAttemptId?: string;
+      callbackPath?: string;
+    }
+  | { action: 'movimentos'; date: string; sides: readonly AeroMovementSide[]; callbackPath?: string }
+  | { action: 'test'; callbackPath?: string };
+
 export interface AeroBridgeTicket {
   ticket: string;
   ticketUrl: string;
   expiresAt: string;
+  attemptId: string;
 }
 
-/**
- * The four verbs this module needs from the app's client. Declared here instead of importing the class
- * type so a test can pass a hand-written double without a fetch, a router or a session.
- */
 export interface AeroVaultClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -55,30 +64,41 @@ export interface AeroVaultClient {
 
 export const AERO_VAULT_SETTINGS_PATH = '/integration/aero/settings';
 export const AERO_VAULT_TICKETS_PATH = '/integration/aero/bridge-tickets';
+export const AERO_PRODUCTION_ORIGIN = 'https://trindademasas.duckdns.org';
+export const AERO_BRIDGE_REDEEM_PATH = '/api/integration/aero/bridge-tickets/redeem';
+export const AERO_PRODUCTION_TICKET_URL = `${AERO_PRODUCTION_ORIGIN}${AERO_BRIDGE_REDEEM_PATH}`;
+export const AERO_PLANT_WS_URL = 'http://192.168.25.250:1453/api';
+export const AERO_BRIDGE_VERSION = '2.3.0';
 
-/**
- * The settings as the page may see them: exactly the five fields of the contract.
- *
- * Extra keys are dropped on purpose. This is the single place where a mistaken or future server response
- * with a password inside would be defused before reaching a component, a log or a cache.
- */
+const TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const ATTEMPT_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** A ticket answer this page must not hand to Scriptable. The ERP was never called. */
+export class AeroBridgeTicketValidationError extends Error {
+  readonly code: 'bridge_untrusted_ticket_url' | 'bridge_ticket_invalid';
+  readonly attemptId: string | null;
+  constructor(code: 'bridge_untrusted_ticket_url' | 'bridge_ticket_invalid', attemptId: string | null = null) {
+    super(code);
+    this.name = 'AeroBridgeTicketValidationError';
+    this.code = code;
+    this.attemptId = attemptId;
+  }
+}
+
 function toAeroVaultSettings(raw: AeroVaultSettings | null | undefined): AeroVaultSettings {
   return {
     configured: raw?.configured === true,
     wsUrl: typeof raw?.wsUrl === 'string' ? raw.wsUrl : null,
     username: typeof raw?.username === 'string' ? raw.username : null,
     hasPassword: raw?.hasPassword === true,
+    vaultVersion:
+      typeof raw?.vaultVersion === 'number' && Number.isInteger(raw.vaultVersion) && raw.vaultVersion > 0
+        ? raw.vaultVersion
+        : null,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : null,
   };
 }
 
-/**
- * The body of `PUT /settings`, with the password key absent unless a new one was actually typed.
- *
- * A whitespace-only password is treated as absent because an operator clearing the field with the space bar
- * means "do not touch it", not "my password is a space". A password with spaces around it is sent verbatim:
- * trimming it would send a different secret than the one the ERP expects.
- */
 function settingsBody(input: {
   wsUrl: string;
   username: string;
@@ -88,15 +108,12 @@ function settingsBody(input: {
     wsUrl: input.wsUrl,
     username: input.username,
   };
-
   if (typeof input.password === 'string' && input.password.trim() !== '') {
     body.password = input.password;
   }
-
   return body;
 }
 
-/** Reads the vault state of the owner. Never asks for, and never receives, the secret. */
 export async function fetchAeroVaultSettings(
   client: AeroVaultClient = api,
 ): Promise<AeroVaultSettings> {
@@ -104,10 +121,6 @@ export async function fetchAeroVaultSettings(
   return toAeroVaultSettings(raw);
 }
 
-/**
- * Stores the settings of the vault. `password` replaces the stored one only when it carries something;
- * omitting it keeps the secret the server already has.
- */
 export async function saveAeroVaultSettings(
   input: { wsUrl: string; username: string; password?: string },
   client: AeroVaultClient = api,
@@ -116,50 +129,134 @@ export async function saveAeroVaultSettings(
   return toAeroVaultSettings(raw);
 }
 
-/** Deletes the vault of the owner, and with it any pending ticket. Returns nothing to show. */
 export async function deleteAeroVaultSettings(client: AeroVaultClient = api): Promise<void> {
   await client.del(AERO_VAULT_SETTINGS_PATH);
 }
 
-/**
- * Asks the server for a one-time ticket for one Shortcut action.
- *
- * The payloads travel as the page already built them: the server serializes them and the Shortcut never
- * reassembles anything. `callbackPath` is omitted rather than sent empty, which would fail the same-origin
- * validation for a reason that says nothing about the real mistake.
- */
-export async function requestAeroBridgeTicket(
-  input: {
-    action: AeroBridgeAction;
-    payloads: readonly Record<string, unknown>[];
-    callbackPath?: string;
-    /** Lanzamientos que el viaje representa: la propiedad y el reclamo se deciden con ellos. */
-    launchIds?: readonly number[];
-    /** Movimientos de salida que el viaje representa. */
-    movementIds?: readonly number[];
-  },
-  client: AeroVaultClient = api,
-): Promise<AeroBridgeTicket> {
-  const body: {
-    action: AeroBridgeAction;
-    payloads: readonly Record<string, unknown>[];
-    callbackPath?: string;
-    launchIds?: readonly number[];
-    movementIds?: readonly number[];
-  } = {
-    action: input.action,
-    payloads: input.payloads,
+export interface AeroTicketValidationOptions {
+  /** Production builds pin the production origin and ignore any dev origin. */
+  production?: boolean;
+  /** Explicit dev origin (VITE_AERO_PUBLIC_ORIGIN), honoured only outside production. */
+  devOrigin?: string | null;
+}
+
+function buildTicketValidationOptions(): AeroTicketValidationOptions {
+  const env = (import.meta as { env?: Record<string, unknown> }).env ?? {};
+  return {
+    production: env.PROD === true,
+    devOrigin: typeof env.VITE_AERO_PUBLIC_ORIGIN === 'string' ? env.VITE_AERO_PUBLIC_ORIGIN : null,
   };
+}
 
-  if (input.callbackPath !== undefined) {
-    body.callbackPath = input.callbackPath;
+function exactOrigin(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return null;
+    }
+    if (parsed.pathname.replace(/\/+$/, '') !== '') return null;
+    return parsed.origin;
+  } catch {
+    return null;
   }
-  if (input.launchIds !== undefined && input.launchIds.length > 0) {
-    body.launchIds = input.launchIds;
-  }
-  if (input.movementIds !== undefined && input.movementIds.length > 0) {
-    body.movementIds = input.movementIds;
-  }
+}
 
-  return client.post<AeroBridgeTicket>(AERO_VAULT_TICKETS_PATH, body);
+/**
+ * Validates the minted ticket before navigation.
+ *
+ * Production is exact. A dev origin is accepted only when the build is not production and the
+ * origin was configured explicitly (VITE_AERO_PUBLIC_ORIGIN, matching the backend
+ * PUBLIC_APP_URL); the page origin alone never widens the pin.
+ */
+export function validateAeroBridgeTicket(
+  raw: unknown,
+  options: AeroTicketValidationOptions = buildTicketValidationOptions(),
+): AeroBridgeTicket {
+  const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+  const attemptId = typeof record.attemptId === 'string' && ATTEMPT_PATTERN.test(record.attemptId)
+    ? record.attemptId
+    : null;
+  const ticket = typeof record.ticket === 'string' ? record.ticket : '';
+  const ticketUrl = typeof record.ticketUrl === 'string' ? record.ticketUrl : '';
+  const expiresAt = typeof record.expiresAt === 'string' ? record.expiresAt : '';
+
+  const allowed = new Set<string>([AERO_PRODUCTION_TICKET_URL]);
+  if (!options.production) {
+    const dev = exactOrigin(options.devOrigin);
+    if (dev) allowed.add(`${dev}${AERO_BRIDGE_REDEEM_PATH}`);
+  }
+  if (!allowed.has(ticketUrl)) {
+    throw new AeroBridgeTicketValidationError('bridge_untrusted_ticket_url', attemptId);
+  }
+  if (!TICKET_PATTERN.test(ticket) || !attemptId || !expiresAt || Number.isNaN(Date.parse(expiresAt))) {
+    throw new AeroBridgeTicketValidationError('bridge_ticket_invalid', attemptId);
+  }
+  return { ticket, ticketUrl, expiresAt, attemptId };
+}
+
+function ticketBody(intent: AeroBridgeTicketIntent): Record<string, unknown> {
+  // Rebuilt key by key: a caller smuggling payloads/headers/password loses them here, and the
+  // strict backend schema would refuse them anyway.
+  const body: Record<string, unknown> = { action: intent.action };
+  if (intent.action === 'entrada' || intent.action === 'entrada_lote') {
+    body.launchGroups = intent.launchGroups.map((group) => [...group]);
+    if (intent.previousAttemptId) body.previousAttemptId = intent.previousAttemptId;
+  } else if (intent.action === 'saida') {
+    body.movementId = intent.movementId;
+    body.itemIds = [...intent.itemIds];
+    if (intent.previousAttemptId) body.previousAttemptId = intent.previousAttemptId;
+  } else if (intent.action === 'movimentos') {
+    body.date = intent.date;
+    body.sides = [...intent.sides];
+  }
+  if (intent.callbackPath !== undefined) body.callbackPath = intent.callbackPath;
+  return body;
+}
+
+/** Asks the server for a one-time ticket for one declared intent, and validates the answer. */
+export async function requestAeroBridgeTicket(
+  intent: AeroBridgeTicketIntent,
+  client: AeroVaultClient = api,
+  validation: AeroTicketValidationOptions = buildTicketValidationOptions(),
+): Promise<AeroBridgeTicket> {
+  const raw = await client.post<unknown>(AERO_VAULT_TICKETS_PATH, ticketBody(intent));
+  return validateAeroBridgeTicket(raw, validation);
+}
+
+/**
+ * Releases a Masas claim whose trip provably never called the ERP (untrusted ticket answer or
+ * a Scriptable envelope rejection). Best effort: a failed release only means the claim expires
+ * on its own; it never turns the refusal into a write.
+ */
+export async function releaseAeroMassasClaim(
+  launchIds: readonly number[],
+  attemptId: string | null | undefined,
+  client: AeroVaultClient = api,
+): Promise<void> {
+  if (!attemptId || launchIds.length === 0) return;
+  try {
+    await client.post('/integration/aero/dispatch-claims/release', {
+      launchIds: [...launchIds],
+      attemptId,
+    });
+  } catch {
+    /* the claim TTL is the fallback */
+  }
+}
+
+/** Salida twin of releaseAeroMassasClaim, for trips that never called the ERP. */
+export async function releaseAeroSalidaClaim(
+  movementId: number,
+  attemptId: string | null | undefined,
+  client: AeroVaultClient = api,
+): Promise<void> {
+  if (!attemptId) return;
+  try {
+    await client.post(`/salida/${movementId}/dispatch-release`, { attemptId });
+  } catch {
+    /* the claim TTL is the fallback */
+  }
 }

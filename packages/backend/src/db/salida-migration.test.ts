@@ -116,7 +116,8 @@ describe('schema revision 11', () => {
     assert.equal(requiredTablesFor(17).includes('massa_tablet_acks'), true);
     assert.equal(requiredTablesFor(17).includes('salida_movement_dispatches'), true);
     assert.equal(SCHEMA_TABLES.includes('massa_tablet_acks'), false);
-    assert.deepEqual([...requiredTablesFor(18)].sort(), [...SCHEMA_TABLES].sort());
+    assert.equal(requiredTablesFor(19).includes('aero_movement_snapshots'), false);
+    assert.deepEqual([...requiredTablesFor(20)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

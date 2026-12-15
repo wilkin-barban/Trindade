@@ -134,7 +134,7 @@ test.describe('integration tab in the admin panel', () => {
     expect(settings.status()).toBe(200);
     const stored = (await settings.json()) as Record<string, unknown>;
     expect(stored.hasPassword).toBe(true);
-    expect(Object.keys(stored).sort()).toEqual(['configured', 'hasPassword', 'updatedAt', 'username', 'wsUrl']);
+    expect(Object.keys(stored).sort()).toEqual(['configured', 'hasPassword', 'updatedAt', 'username', 'vaultVersion', 'wsUrl']);
     expect(JSON.stringify(stored)).not.toContain('segredo-do-erp');
     expect(stored.password).toBeUndefined();
     expect(stored.password_ciphertext).toBeUndefined();

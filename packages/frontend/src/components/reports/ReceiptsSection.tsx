@@ -9,19 +9,23 @@ import type { AeroSyncFeedback } from '../../lib/aero-feedback';
 import { receiptsSyncFeedback } from '../../lib/aero-feedback';
 import {
   aeroSettingsReady,
-  buildAeroMovementsSnapshot,
   loadAeroSettings,
   parseAeroCallback,
   readAeroMovements,
   resolveAeroCallback,
 } from '../../lib/aero-integration';
-import { triggerAeroMovementsSync } from '../../lib/aero-mirror';
+import { confirmAeroMovementsFromTicket, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { clearAeroBridgePending } from '../../lib/aero-watchdog';
 import { repairErpText } from '../../lib/aero-text';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import { aeroReceiptsAuditEvent, postAeroAuditEvent } from '../../lib/aero-audit';
 import { aeroEndpoint, aeroSafeEndpointLabel } from '../../lib/aero-integration';
-import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../../lib/aero-truthful-feedback';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage, withAeroBridgeVersionWarning } from '../../lib/aero-truthful-feedback';
+import {
+  clearAeroReportsMovementsAttempt,
+  loadAeroReportsMovementsAttempt,
+  saveAeroReportsMovementsAttempt,
+} from '../../lib/aero-pending-attempt';
 import { formatDateLabel } from '../../lib/date';
 import { readReportReceiptsDay, type ReportReceiptsDay } from '../../lib/receipts';
 
@@ -129,7 +133,7 @@ export function ReceiptsSection({
    * mean a second copy of the rule. A day with masas and no supplies answers zero, never "nothing happened".
    */
   const finishSync = useCallback(
-    async (data: unknown) => {
+    async (data: unknown, callback?: { attemptId?: string; bridgeVersion?: string }) => {
       const read = readAeroMovements(data);
       // The section stores the day and the log says so: without this line a journey's supply reading is
       // invisible, because the only thing that reached the log was the launch screen's read.
@@ -165,16 +169,19 @@ export function ReceiptsSection({
       }
 
       try {
-        const stored = await api.post<{ insumos?: number }>(
-          '/integration/aero/movements',
-          buildAeroMovementsSnapshot(date, read.movements),
-        );
+        const pending = loadAeroReportsMovementsAttempt();
+        const attemptId = callback?.attemptId ?? pending?.attemptId;
+        if (!attemptId || (pending && pending.attemptId !== attemptId)) {
+          throw new Error('AERO_MOVEMENTS_ATTEMPT_NOT_FOUND');
+        }
+        const stored = await confirmAeroMovementsFromTicket(attemptId);
+        clearAeroReportsMovementsAttempt();
         await load();
         onSynced?.();
-        void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: stored?.insumos ?? 0 }));
+        void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: stored.insumos }));
         setSyncResult({
-          feedback: receiptsSyncFeedback({ status: 'ok', count: stored?.insumos ?? 0 }),
-          detail: null,
+          feedback: receiptsSyncFeedback({ status: 'ok', count: stored.insumos }),
+          detail: withAeroBridgeVersionWarning('', callback, t) || null,
         });
       } catch {
         // The ERP answered and the backend would not store it: a different failure from an unreachable
@@ -192,7 +199,10 @@ export function ReceiptsSection({
   useEffect(() => {
     if (callbackHandled.current) return;
     void (async () => {
-      const parsed = await resolveAeroCallback(window.location.search);
+      const pending = loadAeroReportsMovementsAttempt();
+      const parsed = await resolveAeroCallback(window.location.search, undefined, {
+        expectedAttemptId: pending?.attemptId ?? null,
+      });
       if (!parsed) return;
       if (parsed.kind === 'error') {
         // El teléfono volvió sin la planta: no hubo asientos, así que no hay espejo que tocar ni día vacío que
@@ -206,10 +216,14 @@ export function ReceiptsSection({
               ? 'massas.aero.wifiRequiredTitle'
               : 'massas.erp.syncErrorTitle',
           ),
-          message: aeroBridgeErrorMessage(parsed, t, {
-            subject: formatDateLabel(date),
-            endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
-          }),
+          message: withAeroBridgeVersionWarning(
+            aeroBridgeErrorMessage(parsed, t, {
+              subject: formatDateLabel(date),
+              endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
+            }),
+            parsed,
+            t,
+          ),
           hint: null,
         });
         return;
@@ -218,7 +232,7 @@ export function ReceiptsSection({
       callbackHandled.current = true;
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
       clearAeroBridgePending();
-      void finishSync(parsed.data);
+      void finishSync(parsed.data, parsed);
     })();
   }, [date, finishSync, settings.wsUrl, t]);
 
@@ -231,6 +245,13 @@ export function ReceiptsSection({
     void triggerAeroMovementsSync(settings, {
       date,
       callbackPath: location.pathname,
+      onAttempt: (attemptId) =>
+        saveAeroReportsMovementsAttempt({
+          action: 'movimentos',
+          attemptId,
+          startedAt: Date.now(),
+          date,
+        }),
       onError: (error) =>
         setBridgeError({
           message:

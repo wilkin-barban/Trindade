@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { getE2EIdentities, goToProtected } from './auth-helpers';
+import { getE2EIdentities, goToProtected, seedAeroMirror } from './auth-helpers';
 
 /**
  * The company's day in the report: one heading, one button, one card per record.
@@ -20,9 +20,7 @@ test.describe('ERP movements card', () => {
     const date = await page.evaluate(() =>
       new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()),
     );
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -44,7 +42,6 @@ test.describe('ERP movements card', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 

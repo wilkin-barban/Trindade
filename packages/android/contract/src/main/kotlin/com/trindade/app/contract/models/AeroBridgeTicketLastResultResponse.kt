@@ -31,17 +31,38 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
+ * @param attemptId 
+ * @param action 
  * @param `data` 
  */
 @Serializable
 
 data class AeroBridgeTicketLastResultResponse (
 
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String,
+
+    @SerialName(value = "action")
+    val action: AeroBridgeTicketLastResultResponse.Action,
+
     @Contextual @SerialName(value = "data")
     val `data`: kotlin.Any? = null
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: entrada,entrada_lote,saida,movimentos,test
+     */
+    @Serializable
+    enum class Action(val value: kotlin.String) {
+        @SerialName(value = "entrada") entrada("entrada"),
+        @SerialName(value = "entrada_lote") entrada_lote("entrada_lote"),
+        @SerialName(value = "saida") saida("saida"),
+        @SerialName(value = "movimentos") movimentos("movimentos"),
+        @SerialName(value = "test") test("test");
+    }
 
 }
 

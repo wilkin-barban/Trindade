@@ -28,9 +28,9 @@ import {
   type AeroVaultSettings,
 } from '../../lib/aero-vault';
 import { connectionVerdictTone, type AeroResultTone } from '../../lib/aero-feedback';
-import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../../lib/aero-truthful-feedback';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage, withAeroBridgeVersionWarning } from '../../lib/aero-truthful-feedback';
 import { AeroResultDialog } from './AeroResultDialog';
-import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
+import { postAeroAuditEvent } from '../../lib/aero-audit';
 import {
   aeroTestRequestedEvent,
   aeroTestResultEvent,
@@ -38,9 +38,11 @@ import {
   clearAeroTestOutcome,
   loadAeroPendingTest,
   loadAeroTestOutcome,
+  saveAeroPendingTest,
   type AeroTestOutcome,
 } from '../../lib/aero-test';
-import { clearAeroBridgePending } from '../../lib/aero-watchdog';
+import { clearAeroBridgePending, markAeroBridgePending } from '../../lib/aero-watchdog';
+import { saoPauloToday } from '../../lib/date';
 import { AeroScriptableDialog } from './AeroScriptableDialog';
 import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
 import { useDevice } from '../../contexts/DeviceContext';
@@ -77,6 +79,7 @@ const EMPTY_VAULT: AeroVaultSettings = {
   username: null,
   hasPassword: false,
   updatedAt: null,
+  vaultVersion: null,
 };
 
 /**
@@ -273,18 +276,21 @@ export function AeroIntegrationPanel({
       return;
     }
 
-    // One attempt id for the pair: the requested line and whatever result follows are the same action.
-    const attempt = newAeroAttempt();
     setBusy('test');
 
     try {
       const ticket = await requestAeroBridgeTicket({
         action: 'test',
-        payloads: [{}],
-        // The shortcut comes back to the tab that asked, not to the launch page: the panel lives in Admin now,
-        // and a callback aimed at /massas-launch lands on a page with no panel to draw the verdict in.
         callbackPath: aeroBridgeCallbackFor('test', `${window.location.pathname}?tab=integration`),
       });
+      const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
+      saveAeroPendingTest({
+        destinationUrl: destination,
+        startedAt: new Date(attempt.startedAt).toISOString(),
+        reason: 'mixed_content',
+        attemptId: ticket.attemptId,
+      });
+      markAeroBridgePending({ action: 'test', date: saoPauloToday(), attemptId: ticket.attemptId });
 
       await postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: destination, reason: null }),
@@ -304,7 +310,6 @@ export function AeroIntegrationPanel({
         ...aeroTestRequestedEvent({ destinationUrl: destination, reason: null }),
         note: 'via=ticket',
         error: 'AERO_TICKET_REFUSED',
-        ...attempt,
       });
       setNotice({ tone: 'error', text: aeroTicketErrorMessage(error, t, destination) });
       setBusy(null);
@@ -322,7 +327,10 @@ export function AeroIntegrationPanel({
     if (callbackHandled.current) return;
     void (async () => {
       // parseAeroCallback(window.location.search) wrapped by resolveAeroCallback
-      const parsed = await resolveAeroCallback(window.location.search);
+      const pendingBefore = loadAeroPendingTest();
+      const parsed = await resolveAeroCallback(window.location.search, undefined, {
+        expectedAttemptId: pendingBefore?.attemptId ?? null,
+      });
       if (!parsed) return;
 
       // Un error de red del puente no es una credencial inválida. Se reclama una sola vez -- la consulta se
@@ -334,9 +342,13 @@ export function AeroIntegrationPanel({
         clearAeroPendingTest();
         clearAeroBridgePending();
         setBusy(null);
-        const text = aeroBridgeErrorMessage(parsed, t, {
-          endpoint: aeroSafeEndpointLabel(destination),
-        });
+        const text = withAeroBridgeVersionWarning(
+          aeroBridgeErrorMessage(parsed, t, {
+            endpoint: aeroSafeEndpointLabel(destination),
+          }),
+          parsed,
+          t,
+        );
         const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
         const title = unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle');
         setNotice({ tone: 'error', text });
@@ -357,7 +369,13 @@ export function AeroIntegrationPanel({
       void postAeroAuditEvent(
         aeroTestResultEvent({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl }),
       );
-      setStoredOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
+      setStoredOutcome({
+        verdict: parsed.verdict,
+        raw: parsed.raw,
+        destinationUrl,
+        ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}),
+        ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+      });
     })();
   }, [destination, t]);
 
@@ -371,12 +389,15 @@ export function AeroIntegrationPanel({
     const outcome = testOutcome ?? storedOutcome;
     if (!outcome) return;
     setBusy(null);
-    const text =
+    const text = withAeroBridgeVersionWarning(
       outcome.verdict === 'ok'
         ? t('massas.aero.testShortcutOk')
         : outcome.verdict === 'error'
           ? t('massas.aero.testShortcutError')
-          : t('massas.aero.testShortcutUnknown');
+          : t('massas.aero.testShortcutUnknown'),
+      outcome,
+      t,
+    );
     setNotice({
       tone: outcome.verdict === 'ok' ? 'ok' : outcome.verdict === 'error' ? 'error' : 'warn',
       text,

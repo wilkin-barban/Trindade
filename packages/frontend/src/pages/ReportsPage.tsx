@@ -28,6 +28,7 @@ import { aeroEndpoint, aeroSettingsReady, loadAeroSettings } from '../lib/aero-i
 import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import { triggerAeroMovementsSync } from '../lib/aero-mirror';
 import { aeroSyncRefusedEvent, postAeroAuditEvent } from '../lib/aero-audit';
+import { saveAeroReportsMovementsAttempt } from '../lib/aero-pending-attempt';
 
 
 interface PendingPhoto {
@@ -117,6 +118,13 @@ export function ReportsPage() {
         callbackPath: location.pathname,
         // The report states the whole day, exits included; every other caller keeps the entries-only default.
         includeExits: true,
+        onAttempt: (attemptId) =>
+          saveAeroReportsMovementsAttempt({
+            action: 'movimentos',
+            attemptId,
+            startedAt: Date.now(),
+            date: reportDate,
+          }),
       });
       if (fired) return;
       // A device without company access refreshes what it already read, and says so in the log: the

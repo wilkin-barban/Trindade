@@ -41,10 +41,10 @@ import kotlinx.serialization.Contextual
 data class MassasLaunchCreateRequestItemsInner (
 
     @SerialName(value = "product_code")
-    val productCode: kotlin.String,
+    val productCode: kotlin.String? = null,
 
     @SerialName(value = "boxes")
-    val boxes: kotlin.Int,
+    val boxes: kotlin.Int? = null,
 
     @SerialName(value = "ent_lan")
     val entLan: kotlin.Int? = null,

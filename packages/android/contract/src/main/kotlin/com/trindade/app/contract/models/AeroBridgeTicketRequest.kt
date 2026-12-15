@@ -23,6 +23,11 @@
 
 package com.trindade.app.contract.models
 
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf1
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf2
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf3
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf4
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -32,10 +37,13 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param action 
- * @param payloads 
+ * @param launchGroups 
+ * @param movementId 
+ * @param itemIds 
+ * @param date 
+ * @param sides 
+ * @param previousAttemptId 
  * @param callbackPath 
- * @param launchIds 
- * @param movementIds 
  */
 @Serializable
 
@@ -44,32 +52,47 @@ data class AeroBridgeTicketRequest (
     @SerialName(value = "action")
     val action: AeroBridgeTicketRequest.Action,
 
-    @SerialName(value = "payloads")
-    val payloads: kotlin.collections.List<kotlin.collections.Map<kotlin.String, @Contextual kotlin.Any?>>,
+    @SerialName(value = "launchGroups")
+    val launchGroups: kotlin.collections.List<kotlin.collections.List<kotlin.Int>>,
+
+    @SerialName(value = "movementId")
+    val movementId: kotlin.Int,
+
+    @SerialName(value = "itemIds")
+    val itemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "date")
+    val date: kotlin.String,
+
+    @SerialName(value = "sides")
+    val sides: kotlin.collections.List<AeroBridgeTicketRequest.Sides>,
+
+    @SerialName(value = "previousAttemptId")
+    val previousAttemptId: kotlin.String? = null,
 
     @SerialName(value = "callbackPath")
-    val callbackPath: kotlin.String? = null,
-
-    @SerialName(value = "launchIds")
-    val launchIds: kotlin.collections.List<kotlin.Int>? = null,
-
-    @SerialName(value = "movementIds")
-    val movementIds: kotlin.collections.List<kotlin.Int>? = null
+    val callbackPath: kotlin.String? = null
 
 ) {
 
     /**
      * 
      *
-     * Values: entrada,entrada_lote,saida,movimentos,test
+     * Values: test
      */
     @Serializable
     enum class Action(val value: kotlin.String) {
-        @SerialName(value = "entrada") entrada("entrada"),
-        @SerialName(value = "entrada_lote") entrada_lote("entrada_lote"),
-        @SerialName(value = "saida") saida("saida"),
-        @SerialName(value = "movimentos") movimentos("movimentos"),
         @SerialName(value = "test") test("test");
+    }
+    /**
+     * 
+     *
+     * Values: E,S
+     */
+    @Serializable
+    enum class Sides(val value: kotlin.String) {
+        @SerialName(value = "E") E("E"),
+        @SerialName(value = "S") S("S");
     }
 
 }

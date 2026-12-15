@@ -54,6 +54,14 @@ const configured: AeroVaultSettings = {
   username: 'WILKIN',
   hasPassword: true,
   updatedAt: '2026-02-10T12:00:00.000Z',
+  vaultVersion: 3,
+};
+
+const validTicket: AeroBridgeTicket = {
+  ticket: 'A'.repeat(43),
+  ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
+  expiresAt: '2026-02-10T12:02:00.000Z',
+  attemptId: 'attempt-1',
 };
 
 function putBody(client: FakeClient): Record<string, unknown> {
@@ -85,6 +93,7 @@ describe('aero vault settings', () => {
       'hasPassword',
       'updatedAt',
       'username',
+      'vaultVersion',
       'wsUrl',
     ]);
     assert.equal('password' in settings, false);
@@ -111,6 +120,7 @@ describe('aero vault settings', () => {
       username: null,
       hasPassword: false,
       updatedAt: null,
+      vaultVersion: null,
     });
   });
 
@@ -181,6 +191,7 @@ describe('aero vault settings', () => {
       username: 'WILKIN',
       hasPassword: false,
       updatedAt: null,
+      vaultVersion: 3,
     });
   });
 
@@ -196,58 +207,89 @@ describe('aero vault settings', () => {
 });
 
 describe('aero bridge tickets', () => {
-  it('posts the action, the payloads and the callback path', async () => {
-    const ticket: AeroBridgeTicket = {
-      ticket: 'tok_abc',
-      ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
-      expiresAt: '2026-02-10T12:02:00.000Z',
-    };
-    const client = new FakeClient(ticket);
-    const payloads = [
-      { PRO_COD: '005000', PRO_QTD: 2000 },
-      { PRO_COD: '001045', PRO_QTD: 800 },
-    ];
-
+  it('posts the discriminated intention and callback path, never payloads', async () => {
+    const client = new FakeClient(validTicket);
     const answer = await requestAeroBridgeTicket(
-      { action: 'entrada_lote', payloads, callbackPath: '/massas' },
+      { action: 'entrada_lote', launchGroups: [[11, 12], [13]], callbackPath: '/massas-history' },
       client,
     );
-
     assert.equal(client.posts.length, 1);
     assert.equal(client.posts[0].path, AERO_VAULT_TICKETS_PATH);
     assert.deepEqual(postBody(client), {
       action: 'entrada_lote',
-      payloads,
-      callbackPath: '/massas',
+      launchGroups: [[11, 12], [13]],
+      callbackPath: '/massas-history',
     });
-    assert.deepEqual(answer, ticket);
+    assert.deepEqual(answer, validTicket);
   });
 
-  it('omits the callback path when it is not given', async () => {
-    const client = new FakeClient({ ticket: 't', ticketUrl: 'u', expiresAt: 'e' });
+  it('posts saida/movimentos/test intentions with only their keys', async () => {
+    const saida = new FakeClient(validTicket);
+    await requestAeroBridgeTicket(
+      { action: 'saida', movementId: 7, itemIds: [1, 2], previousAttemptId: 'prev-1' },
+      saida,
+    );
+    assert.deepEqual(postBody(saida), {
+      action: 'saida',
+      movementId: 7,
+      itemIds: [1, 2],
+      previousAttemptId: 'prev-1',
+    });
 
-    await requestAeroBridgeTicket({ action: 'test', payloads: [{}] }, client);
+    const movimentos = new FakeClient(validTicket);
+    await requestAeroBridgeTicket(
+      { action: 'movimentos', date: '2026-12-15', sides: ['E', 'S'] },
+      movimentos,
+    );
+    assert.deepEqual(postBody(movimentos), { action: 'movimentos', date: '2026-12-15', sides: ['E', 'S'] });
 
-    const body = postBody(client);
-    assert.deepEqual(Object.keys(body).sort(), ['action', 'payloads']);
-    assert.equal('callbackPath' in body, false);
+    const test = new FakeClient(validTicket);
+    await requestAeroBridgeTicket({ action: 'test' }, test);
+    assert.deepEqual(postBody(test), { action: 'test' });
   });
 
-  it('sends only the three keys of the contract, even if the caller passes more', async () => {
-    const client = new FakeClient({ ticket: 't', ticketUrl: 'u', expiresAt: 'e' });
-
+  it('strips smuggled payloads/secrets from the intention body', async () => {
+    const client = new FakeClient(validTicket);
     await requestAeroBridgeTicket(
       {
         action: 'movimentos',
+        date: '2026-12-15',
+        sides: ['E'],
+        callbackPath: '/massas-history',
         payloads: [{ _method: 'PATCH', ENTSAI: 'E' }],
-        callbackPath: '/massas',
         password: 'segredo',
         headers: { Authorization: 'Basic xxx' },
       } as never,
       client,
     );
+    assert.deepEqual(Object.keys(postBody(client)).sort(), ['action', 'callbackPath', 'date', 'sides']);
+  });
 
-    assert.deepEqual(Object.keys(postBody(client)).sort(), ['action', 'callbackPath', 'payloads']);
+  it('refuses an untrusted ticketUrl before navigation, carrying the attemptId', async () => {
+    const client = new FakeClient({ ...validTicket, ticketUrl: 'https://evil.example/redeem' });
+    await assert.rejects(
+      requestAeroBridgeTicket({ action: 'test' }, client),
+      (error: unknown) => {
+        const err = error as { code?: string; attemptId?: string };
+        assert.equal(err.code, 'bridge_untrusted_ticket_url');
+        assert.equal(err.attemptId, 'attempt-1');
+        return true;
+      },
+    );
+  });
+
+  it('refuses a short ticket or missing attemptId as bridge_ticket_invalid', async () => {
+    for (const answer of [
+      { ...validTicket, ticket: 'tok_abc' },
+      { ...validTicket, attemptId: '' },
+      { ...validTicket, expiresAt: 'not-a-date' },
+    ]) {
+      const client = new FakeClient(answer);
+      await assert.rejects(requestAeroBridgeTicket({ action: 'test' }, client), (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'bridge_ticket_invalid');
+        return true;
+      });
+    }
   });
 });
 
@@ -313,9 +355,9 @@ describe('aero vault and web storage', () => {
     const deleteClient = new FakeClient();
     await deleteAeroVaultSettings(deleteClient);
 
-    const ticketClient = new FakeClient({ ticket: 't', ticketUrl: 'u', expiresAt: 'e' });
+    const ticketClient = new FakeClient(validTicket);
     await requestAeroBridgeTicket(
-      { action: 'entrada', payloads: [{ PRO_COD: '005000' }], callbackPath: '/massas' },
+      { action: 'entrada', launchGroups: [[11]], callbackPath: '/massas-history' },
       ticketClient,
     );
 

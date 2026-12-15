@@ -18,7 +18,7 @@ const vault = vi.hoisted(() => ({
   fetchError: null as Error | null,
   saves: [] as Array<{ wsUrl: string; username: string; password?: string }>,
   deletes: 0,
-  tickets: [] as Array<{ action: string; payloads: unknown[]; callbackPath?: string }>,
+  tickets: [] as Array<{ action: string; callbackPath?: string }>,
   ticketError: null as Error | null,
 }));
 
@@ -39,17 +39,22 @@ vi.mock('../../lib/aero-vault', async () => {
       // what reached the server is about the real contract.
       if (typeof input.password === 'string' && input.password.trim() !== '') body.password = input.password;
       vault.saves.push(body);
-      vault.fetched = { configured: true, wsUrl: body.wsUrl, username: body.username, hasPassword: true, updatedAt: null };
+      vault.fetched = { configured: true, wsUrl: body.wsUrl, username: body.username, hasPassword: true, updatedAt: null, vaultVersion: 1 };
       return vault.fetched;
     },
     deleteAeroVaultSettings: async () => {
       vault.deletes += 1;
-      vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null };
+      vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
     },
-    requestAeroBridgeTicket: async (input: { action: string; payloads: unknown[]; callbackPath?: string }) => {
+    requestAeroBridgeTicket: async (input: { action: string; callbackPath?: string }) => {
       vault.tickets.push(input);
       if (vault.ticketError) throw vault.ticketError;
-      return { ticket: 'token', ticketUrl: 'https://api.test/redeem', expiresAt: '2026-01-01T00:00:00.000Z' };
+      return {
+        ticket: 'A'.repeat(43),
+        ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
+        expiresAt: '2026-01-01T00:00:00.000Z',
+        attemptId: 'attempt-test-1',
+      };
     },
   };
 });
@@ -81,6 +86,7 @@ function configuredVault(overrides: Partial<AeroVaultSettings> = {}): AeroVaultS
     username: 'wilkin',
     hasPassword: true,
     updatedAt: '2026-11-01T10:00:00.000Z',
+    vaultVersion: 1,
     ...overrides,
   };
 }
@@ -104,7 +110,7 @@ beforeEach(async () => {
   // jsdom no implementa el desplazamiento: el aviso se pinta igual y la prueba mide el texto, no el scroll.
   Element.prototype.scrollIntoView = vi.fn();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
-  vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null };
+  vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
   vault.fetchError = null;
   vault.ticketError = null;
   vault.saves.length = 0;
@@ -210,7 +216,6 @@ describe('AeroIntegrationPanel', () => {
     await waitFor(() => expect(vault.tickets).toHaveLength(1));
     expect(vault.tickets[0]).toEqual({
       action: 'test',
-      payloads: [{}],
       callbackPath: expect.stringContaining('aero_action=test'),
     });
     expect(vault.tickets[0]!.callbackPath).toContain('tab=integration');

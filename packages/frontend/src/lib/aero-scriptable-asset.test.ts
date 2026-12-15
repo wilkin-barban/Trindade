@@ -177,7 +177,8 @@ describe('aero-scriptable-asset: the bridge carries no secret', () => {
   it('never mentions a password, a basic authorization or the browser fetch it replaces', () => {
     assert.doesNotMatch(script, /password/i);
     assert.doesNotMatch(script, /Authorization: Basic/);
-    assert.doesNotMatch(script, /Basic /);
+    // v2.3.0 validates the header shape: the only "Basic " is the validation regex, no credential.
+    assert.doesNotMatch(script.replace('/^Basic [A-Za-z0-9+/]+={0,2}$/', ''), /Basic /);
     assert.doesNotMatch(script, /fetch\(/);
     assert.doesNotMatch(script, /console\.log/, 'el script no registra el sobre ni sus encabezados');
   });
@@ -185,7 +186,12 @@ describe('aero-scriptable-asset: the bridge carries no secret', () => {
   it('holds no literal credential, only the ticket that the deep link brings at run time', () => {
     // Nada que parezca un secreto escrito en el archivo: el ticket se canjea, no se guarda.
     assert.doesNotMatch(script, /(?:ticket|token|senha|secret)\s*[:=]\s*['"][^'"]+['"]/i);
-    assert.doesNotMatch(script, /[A-Za-z0-9+/=_-]{32,}/, 'no hay valores largos que puedan ser un token literal');
+    // Pinned URLs are long by design; strip them before hunting for a literal token.
+    const withoutPins = script
+      .replace(/https:\/\/trindademasas\.duckdns\.org/g, '')
+      .replace(/\/api\/integration\/aero\/bridge-tickets\/(redeem|result)/g, '')
+      .replace(/bridge_untrusted_ticket_url|bridge_envelope_rejected/g, '');
+    assert.doesNotMatch(withoutPins, /[A-Za-z0-9+/=_-]{32,}/, 'no hay valores largos que puedan ser un token literal');
   });
 
   it('is not a Shortcuts recipe any more', () => {

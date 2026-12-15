@@ -1,113 +1,112 @@
 import type Database from 'better-sqlite3';
 
 /**
- * El despacho de un lanzamiento al ERP se reclama una vez y vence.
+ * Claim de despacho de Masas atado a un attempt del servidor.
  *
- * Por qué existe: la escritura al ERP la hace el cliente -- el teléfono o el navegador -- contra Aero32, así que
- * el servidor no puede impedir que el ERP reciba una petición. Lo que sí puede es no acuñar el ticket que la
- * habilita. El 2026-11-30 el lanzamiento 274 se despachó dos veces: una desde el teléfono de su dueño a las
- * 17:39 y otra desde la web de un Administrador a las 21:03, con `200` las dos. La única defensa era que el
- * segundo cliente hubiera releído el espejo, y dos dispositivos no comparten memoria.
- *
- * El reclamo vence: un envío que nunca vuelve -- el teléfono perdió la red, la app se cerró -- no puede dejar la
- * fila bloqueada para siempre. Diez minutos es más que el viaje completo del ticket (120 s de validez más el
- * tiempo del ERP) y bastante menos que el turno.
+ * Todo-o-nada: si una fila no puede reclamarse, ninguna queda reclamada. Renovar un
+ * claim vigente exige presentar el attempt anterior y ser su titular o Administrador;
+ * ser dueño de la fila no basta para secuestrar ni liberar el viaje de otro titular.
  */
 export const DISPATCH_TTL_MS = 10 * 60 * 1000;
 
-export interface DispatchClaim {
-  launchId: number;
-  userId: number;
-  claimedAt: string;
-  expiresAt: string;
-}
-
-export type DispatchRefusal = {
-  launchId: number;
-  reason: 'already-sent' | 'in-flight';
-};
-
+export type DispatchRefusalReason = 'already-sent' | 'in-flight' | 'not-found';
+export interface DispatchRefusal { launchId: number; reason: DispatchRefusalReason }
 export interface DispatchOutcome {
   claimed: number[];
+  renewed: number[];
   refused: DispatchRefusal[];
+  attemptId: string;
+  expiresAt: string;
 }
-
-/**
- * Source of "now" for the claim. It is a parameter rather than `Date.now()` so the tests can move the clock
- * without waiting ten minutes, and so a caller that already computed the plant time does not compute it twice.
- */
 export type Clock = () => Date;
 
-/**
- * Reclama los lanzamientos indicados y contesta cuáles quedaron fuera.
- *
- * Un lanzamiento con `ent_lan` ya está en el ERP -- ese es el número que le puso la empresa -- y reenviarlo crea
- * un segundo documento. Uno con un reclamo vigente está en viaje por otra cuenta o por otro dispositivo. El
- * resto se reclama en la misma transacción, de modo que dos peticiones simultáneas no pueden ganar las dos.
- */
+export interface ClaimLaunchesOptions {
+  attemptId: string;
+  previousAttemptId?: string | null;
+  isAdmin?: boolean;
+  clock?: Clock;
+}
+
 export function claimLaunchesForDispatch(
   db: Database.Database,
   launchIds: readonly number[],
   userId: number,
-  clock: Clock = () => new Date(),
+  options: ClaimLaunchesOptions,
 ): DispatchOutcome {
   const unique = [...new Set(launchIds)];
-  if (unique.length === 0) return { claimed: [], refused: [] };
-
+  const clock = options.clock ?? (() => new Date());
   const now = clock();
   const nowIso = now.toISOString();
-  const expiresIso = new Date(now.getTime() + DISPATCH_TTL_MS).toISOString();
-  const claimed: number[] = [];
-  const refused: DispatchRefusal[] = [];
+  const expiresAt = new Date(now.getTime() + DISPATCH_TTL_MS).toISOString();
+  if (unique.length === 0) {
+    return { claimed: [], renewed: [], refused: [], attemptId: options.attemptId, expiresAt };
+  }
 
-  const claim = db.transaction(() => {
+  return db.transaction((): DispatchOutcome => {
+    const refused: DispatchRefusal[] = [];
+    const renewed: number[] = [];
     for (const launchId of unique) {
-      const row = db
-        .prepare('SELECT ent_lan FROM massa_launches WHERE id = ?')
-        .get(launchId) as { ent_lan: number | null } | undefined;
-      if (!row) continue; // un id desconocido lo resuelve la guarda de propiedad, no esto
+      const row = db.prepare('SELECT ent_lan FROM massa_launches WHERE id = ?').get(launchId) as
+        | { ent_lan: number | null }
+        | undefined;
+      if (!row) {
+        refused.push({ launchId, reason: 'not-found' });
+        continue;
+      }
       if (row.ent_lan !== null) {
         refused.push({ launchId, reason: 'already-sent' });
         continue;
       }
-      const current = db
-        .prepare('SELECT expires_at FROM massa_launch_dispatches WHERE launch_id = ?')
-        .get(launchId) as { expires_at: string } | undefined;
+      const current = db.prepare(
+        'SELECT user_id, attempt_id, expires_at FROM massa_launch_dispatches WHERE launch_id = ?',
+      ).get(launchId) as { user_id: number; attempt_id: string | null; expires_at: string } | undefined;
       if (current && current.expires_at > nowIso) {
-        refused.push({ launchId, reason: 'in-flight' });
-        continue;
+        const canRenew =
+          options.previousAttemptId !== undefined &&
+          options.previousAttemptId !== null &&
+          current.attempt_id === options.previousAttemptId &&
+          (current.user_id === userId || options.isAdmin === true);
+        if (!canRenew) refused.push({ launchId, reason: 'in-flight' });
+        else renewed.push(launchId);
       }
-      db.prepare(
-        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(launch_id) DO UPDATE SET user_id = excluded.user_id,
-                                              claimed_at = excluded.claimed_at,
-                                              expires_at = excluded.expires_at`,
-      ).run(launchId, userId, nowIso, expiresIso);
-      claimed.push(launchId);
     }
-  });
-  claim.immediate();
+    if (refused.length > 0) {
+      return { claimed: [], renewed: [], refused, attemptId: options.attemptId, expiresAt };
+    }
 
-  return { claimed, refused };
+    const upsert = db.prepare(
+      `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(launch_id) DO UPDATE SET user_id = excluded.user_id,
+                                            claimed_at = excluded.claimed_at,
+                                            expires_at = excluded.expires_at,
+                                            attempt_id = excluded.attempt_id`,
+    );
+    for (const launchId of unique) upsert.run(launchId, userId, nowIso, expiresAt, options.attemptId);
+    return { claimed: unique, renewed, refused: [], attemptId: options.attemptId, expiresAt };
+  }).immediate();
 }
 
-/**
- * Libera el reclamo de un lanzamiento.
- *
- * Se llama cuando el cliente informa que el envío no llegó al ERP -- un fallo de red, un rechazo de la empresa --
- * para que el operario pueda reintentar sin esperar el vencimiento. No se llama en el camino feliz: ahí el
- * reclamo queda vigente hasta que la lectura del espejo marca la fila como conciliada, que es lo que impide que
- * otra cuenta la vuelva a enviar en la ventana siguiente.
- */
-export function releaseDispatchClaim(db: Database.Database, launchId: number): void {
-  db.prepare('DELETE FROM massa_launch_dispatches WHERE launch_id = ?').run(launchId);
+export interface ReleaseDispatchOptions {
+  userId: number;
+  isAdmin?: boolean;
+  attemptId: string;
 }
 
-/** Reclamos vencidos que nadie va a mirar: se limpian en cada reclamo nuevo para que la tabla no crezca. */
+/** Libera sólo si attempt coincide y quien pide es titular del claim o Administrador. */
+export function releaseDispatchClaim(
+  db: Database.Database,
+  launchId: number,
+  options: ReleaseDispatchOptions,
+): boolean {
+  const result = options.isAdmin
+    ? db.prepare('DELETE FROM massa_launch_dispatches WHERE launch_id = ? AND attempt_id = ?').run(launchId, options.attemptId)
+    : db.prepare(
+        'DELETE FROM massa_launch_dispatches WHERE launch_id = ? AND attempt_id = ? AND user_id = ?',
+      ).run(launchId, options.attemptId, options.userId);
+  return result.changes === 1;
+}
+
 export function purgeExpiredDispatchClaims(db: Database.Database, clock: Clock = () => new Date()): number {
-  const result = db
-    .prepare('DELETE FROM massa_launch_dispatches WHERE expires_at <= ?')
-    .run(clock().toISOString());
-  return result.changes;
+  return db.prepare('DELETE FROM massa_launch_dispatches WHERE expires_at <= ?').run(clock().toISOString()).changes;
 }

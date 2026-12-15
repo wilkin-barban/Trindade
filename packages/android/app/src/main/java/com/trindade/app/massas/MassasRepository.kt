@@ -4,8 +4,9 @@ import com.trindade.app.network.CreateMassasLaunchItem
 import com.trindade.app.network.CreateMassasLaunchRequest
 import com.trindade.app.network.MassaHistoryDay
 import com.trindade.app.network.MassaIndividualLaunch
-import com.trindade.app.network.AeroDispatchClaimRequest
-import com.trindade.app.network.AeroDispatchReleaseRequest
+import com.trindade.app.contract.models.AeroDispatchClaim
+import com.trindade.app.contract.models.AeroDispatchClaimed
+import com.trindade.app.contract.models.AeroDispatchRelease
 import com.trindade.app.network.MassasApi
 import com.trindade.app.network.AeroMovementsStoredDay
 import com.trindade.app.contract.models.MassasReportDayView
@@ -78,34 +79,38 @@ open class MassasRepository @Inject constructor(
     /**
      * Reclama el despacho antes de escribir en el ERP y contesta qué pasó.
      *
-     * `AlreadySent` y `InFlight` no son fallos de red: son la respuesta del servidor a un envío que ya existe, y el
-     * operario tiene que verlas como tales en vez de reintentar.
+     * La intención son los `launchGroups` (cada grupo, un payload del servidor); la respuesta concedida
+     * trae el plan completo: attemptId, endpoint, payloadBodies verbatim y read-attempt de auto-lectura.
+     * `AlreadySent`/`InFlight`/`NotOwner` no son fallos de red: son la respuesta del servidor. Todo lo
+     * demás —timeout, 5xx, cuerpo ilegible— es `Unknown`, y quien llama no escribe en el ERP.
      *
-     * [attemptId] es el intento del viaje que reclama, y viaja como `X-Trindade-Attempt`: la auditoría del servidor
-     * lo guarda en la línea de un reclamo que no concede nada. Cuando no se pasa -- una llamada que no nace de un
-     * viaje -- se lee el intento que la corrutina tenga abierto, y si no hay ninguno el header se omite.
+     * El intento del viaje viaja como `X-Trindade-Attempt` desde el contexto: la auditoría del servidor
+     * lo guarda en la línea de un reclamo que no concede nada.
      */
     open suspend fun claimDispatch(
-        launchIds: List<Int>,
-        attemptId: String? = null,
+        launchGroups: List<List<Int>>,
+        previousAttemptId: String? = null,
     ): DispatchClaim = withContext(Dispatchers.IO) {
-        val attempt = attemptId ?: aeroAttemptInCourse()
         val response = runCatchingCancellable {
-            api.claimDispatch(AeroDispatchClaimRequest(launchIds), attempt)
-        }.getOrNull()
-            ?: return@withContext DispatchClaim.Unknown
+            api.claimDispatch(
+                AeroDispatchClaim(launchGroups = launchGroups, previousAttemptId = previousAttemptId),
+                aeroAttemptInCourse(),
+            )
+        }.getOrNull() ?: return@withContext DispatchClaim.Unknown()
         when {
-            response.isSuccessful -> DispatchClaim.Claimed
+            response.isSuccessful -> response.body()
+                ?.let { DispatchClaim.Granted(it) }
+                ?: DispatchClaim.Unknown(response.code())
             response.code() == 409 -> {
                 val code = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
                 when {
                     code.contains("AERO_BRIDGE_ALREADY_SENT") -> DispatchClaim.AlreadySent
                     code.contains("AERO_BRIDGE_IN_FLIGHT") -> DispatchClaim.InFlight
-                    else -> DispatchClaim.Unknown
+                    else -> DispatchClaim.Unknown(response.code())
                 }
             }
             response.code() == 403 -> DispatchClaim.NotOwner
-            else -> DispatchClaim.Unknown
+            else -> DispatchClaim.Unknown(response.code())
         }
     }
 
@@ -128,20 +133,25 @@ open class MassasRepository @Inject constructor(
             ?.takeIf { it.isSuccessful }
             ?.body()
 
+    /**
+     * Crea lanzamientos manuales, o importa un asiento si [entLan] viene.
+     *
+     * La importación manda solo la identidad (`date` + `ent_lan`, sin items): producto, cajas y
+     * operador los deriva el servidor del espejo con procedencia, y cualquier dato que los contradiga
+     * rechaza la importación entera.
+     */
     open suspend fun createLaunch(
         date: String,
         items: List<CreateMassasLaunchItem>,
         entLan: Int? = null,
-        operatorName: String? = null,
     ): MassasWriteResult {
         val response = runCatchingCancellable {
             api.createLaunch(
-                CreateMassasLaunchRequest(
-                    date = date,
-                    entLan = entLan,
-                    operatorName = operatorName,
-                    items = items,
-                ),
+                if (entLan != null) {
+                    CreateMassasLaunchRequest(date = date, entLan = entLan, items = null)
+                } else {
+                    CreateMassasLaunchRequest(date = date, items = items)
+                },
             )
         }.getOrNull() ?: return MassasWriteResult.Unreachable
 
@@ -225,14 +235,17 @@ open class MassasRepository @Inject constructor(
     private data class ApiErrorBody(val error: String? = null, val code: String? = null)
 
     /**
-     * Suelta el reclamo de un lanzamiento cuyo viaje no llegó.
+     * Suelta el reclamo de un viaje que provablemente no escribió, presentando su attemptId.
      *
      * Sin esto el reclamo vive diez minutos y la fila dice «otro dispositivo lo está enviando» por un envío que
-     * falló: el operario no puede reintentar y el mensaje es falso.
+     * falló. Ante timeout o incertidumbre de escritura no se llama: el reclamo vence solo antes que
+     * habilitar un segundo asiento.
      */
-    open suspend fun releaseDispatchClaim(launchIds: List<Int>) {
+    open suspend fun releaseDispatchClaim(launchIds: List<Int>, attemptId: String) {
         withContext(Dispatchers.IO) {
-            runCatchingCancellable { api.releaseDispatchClaim(AeroDispatchReleaseRequest(launchIds)) }
+            runCatchingCancellable {
+                api.releaseDispatchClaim(AeroDispatchRelease(launchIds = launchIds, attemptId = attemptId))
+            }
             Unit
         }
     }
@@ -243,11 +256,14 @@ open class MassasRepository @Inject constructor(
 }
 
 
-/** Resultado de reclamar el despacho de un lanzamiento. */
+/** Resultado de reclamar el despacho: el plan del servidor, o la negativa que lo impide. */
 sealed interface DispatchClaim {
-    data object Claimed : DispatchClaim
+    /** Plan concedido: attempt, payloads verbatim y read-attempt. Sin esto no se escribe en el ERP. */
+    data class Granted(val plan: AeroDispatchClaimed) : DispatchClaim
     data object AlreadySent : DispatchClaim
     data object InFlight : DispatchClaim
     data object NotOwner : DispatchClaim
-    data object Unknown : DispatchClaim
+
+    /** Sin respuesta útil (timeout, 5xx, plan ilegible): fail-safe, no se escribe en el ERP. */
+    data class Unknown(val status: Int? = null) : DispatchClaim
 }

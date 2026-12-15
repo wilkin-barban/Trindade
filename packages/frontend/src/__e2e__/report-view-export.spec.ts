@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { fillAllTemperatureInputs, getE2EIdentities, goToProtected, openSavedReportView } from './auth-helpers';
+import { fillAllTemperatureInputs, getE2EIdentities, goToProtected, openSavedReportView, seedAeroMirror } from './auth-helpers';
 import { saoPauloToday } from '../lib/date';
 
 async function cleanTodayReports(page: Page) {
@@ -117,9 +117,7 @@ test.describe('Report View & Export', () => {
     expect(loginRes.ok()).toBeTruthy();
     const token = (await loginRes.json()).token;
     const date = saoPauloToday();
-    const seatRes = await page.request.post('http://localhost:3099/api/integration/aero/movements', {
-      headers: { Authorization: `Bearer ${token}` },
-      data: {
+    const seatRes = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -132,7 +130,6 @@ test.describe('Report View & Export', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seatRes.status()).toBe(201);
 

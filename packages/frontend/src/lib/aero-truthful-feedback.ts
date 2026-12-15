@@ -59,6 +59,23 @@ const TICKET_CODE_KEYS: Record<string, string> = {
   AERO_TICKET_TOO_LARGE: 'aeroFeedback.ticket.tooLarge',
   AERO_TICKET_RESULT_NOT_FOUND: 'aeroFeedback.bridge.resultNotFound',
   AERO_TICKET_RESULT_CONFLICT: 'aeroFeedback.ticket.resultConflict',
+  AERO_BRIDGE_INVALID_DESTINATION: 'aeroFeedback.ticket.invalidDestination',
+  AERO_TICKET_RESULT_NOT_REDEEMED: 'aeroFeedback.ticket.resultNotRedeemed',
+  AERO_TICKET_RESULT_EXPIRED: 'aeroFeedback.ticket.resultExpired',
+  AERO_MOVEMENTS_PROVENANCE_REQUIRED: 'aeroFeedback.movements.provenanceRequired',
+  AERO_MOVEMENTS_RAW_INVALID: 'aeroFeedback.movements.rawInvalid',
+  AERO_MOVEMENTS_ATTEMPT_NOT_FOUND: 'aeroFeedback.movements.attemptNotFound',
+  AERO_MOVEMENTS_ATTEMPT_EXPIRED: 'aeroFeedback.movements.attemptExpired',
+  AERO_MOVEMENTS_ATTEMPT_CONFLICT: 'aeroFeedback.movements.attemptConflict',
+  AERO_MOVEMENTS_ATTEMPT_FORBIDDEN: 'aeroFeedback.movements.attemptForbidden',
+  AERO_MOVEMENTS_NOT_MIGRATED: 'aeroFeedback.movements.notMigrated',
+  INVALID_MOVEMENTS: 'aeroFeedback.movements.invalid',
+  INVALID_DATE_FORMAT: 'aeroFeedback.movements.invalidDate',
+  MASSAS_SEAT_MISMATCH: 'aeroFeedback.movements.seatMismatch',
+  // Client-side ticket validation: Scriptable was never opened, the ERP was never called.
+  BRIDGE_UNTRUSTED_TICKET_URL: 'aeroFeedback.bridge.untrustedTicketUrl',
+  BRIDGE_TICKET_INVALID: 'aeroFeedback.bridge.ticketInvalid',
+  BRIDGE_ENVELOPE_REJECTED: 'aeroFeedback.bridge.envelopeRejected',
 };
 
 /**
@@ -107,6 +124,10 @@ const BRIDGE_CODE_KEYS: Record<string, string> = {
   blocked_mixed_content: 'aeroFeedback.bridge.mixedContent',
   expired_ticket: 'aeroFeedback.bridge.expiredTicket',
   ticket_expired: 'aeroFeedback.bridge.expiredTicket',
+  bridge_envelope_rejected: 'aeroFeedback.bridge.envelopeRejected',
+  bridge_untrusted_ticket_url: 'aeroFeedback.bridge.untrustedTicketUrl',
+  bridge_ticket_invalid: 'aeroFeedback.bridge.ticketInvalid',
+  bridge_attempt_mismatch: 'aeroFeedback.bridge.attemptMismatch',
 };
 
 /** The bridge failure, with only safe context: endpoint label, HTTP status, body position and side. */
@@ -136,7 +157,9 @@ export function aeroBridgeErrorMessage(
   if (detail && code !== 'wifi_required' && !lines.includes(detail)) {
     lines.push(t('aeroFeedback.context.detail', { detail: detail.slice(0, 240) }));
   }
-  if (input.uncertain || (options.write && ['wifi_required', 'erp_unreachable', 'erp_timeout', 'timeout', 'result_not_stored', 'result_not_found', 'result_read_failed'].includes(code))) {
+  // Envelope/untrusted-ticket rejections happen before any ERP call: never uncertain.
+  const neverCalledErp = ['bridge_envelope_rejected', 'bridge_untrusted_ticket_url', 'bridge_ticket_invalid'].includes(code);
+  if (!neverCalledErp && (input.uncertain || (options.write && ['wifi_required', 'erp_unreachable', 'erp_timeout', 'timeout', 'result_not_stored', 'result_not_found', 'result_read_failed'].includes(code)))) {
     lines.push(t('aeroFeedback.context.uncertainWrite'));
   }
   return lines.join('\n');
@@ -188,4 +211,28 @@ export function aeroBatchMessage(
   headline: string,
 ): string {
   return [headline, ...aeroBatchDetailLines(batch, labels, t)].join('\n');
+}
+
+/**
+ * Non-blocking warning when the installed Scriptable copy is not v2.3.0.
+ *
+ * Absence of aero_bridge means a pre-2.3.0 copy answered: it still works with the ticketUrl
+ * deep link and the compatible envelope, but it does not pin destinations, so the operator is
+ * told to re-copy the bridge without the result being treated as a failure.
+ */
+export function aeroBridgeVersionWarning(
+  callback: { bridgeVersion?: string } | null | undefined,
+  t: AeroTranslate,
+): string | null {
+  if (!callback) return null;
+  return callback.bridgeVersion === '2.3.0' ? null : t('aeroFeedback.bridge.outdated');
+}
+
+export function withAeroBridgeVersionWarning(
+  message: string,
+  callback: { bridgeVersion?: string } | null | undefined,
+  t: AeroTranslate,
+): string {
+  const warning = aeroBridgeVersionWarning(callback, t);
+  return warning && !message.includes(warning) ? `${message}\n${warning}` : message;
 }

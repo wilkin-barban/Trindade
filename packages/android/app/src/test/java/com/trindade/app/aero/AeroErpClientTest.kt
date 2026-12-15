@@ -15,9 +15,8 @@ import org.junit.Test
 /**
  * The wire side of the native client, against a server this test controls.
  *
- * What is asserted here is only what leaves the phone and what comes back: the URL, the Authorization
- * header, the User-Agent, the body field by field, and how each answer is read. There is no plant to test
- * against, so a fake that records requests is the only honest witness of the payload.
+ * Fase 2: what leaves the phone is the server-built body verbatim, to the pinned plant base and the
+ * declared endpoint only. A body this client composed would be a second authority; there is none.
  */
 class AeroErpClientTest {
 
@@ -28,8 +27,6 @@ class AeroErpClientTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        // The app's own Json, the same instance Dagger hands to every Retrofit converter: a copy of its
-        // settings written here would agree with a change to the provider instead of catching it.
         client = AeroErpClient(NetworkModule.provideJson())
     }
 
@@ -43,25 +40,14 @@ class AeroErpClientTest {
     private fun body(request: RecordedRequest): String = request.body.readUtf8()
 
     @Test
-    fun `posts the entry to entradasitem with basic auth and the exact payload`() = runBlocking {
+    fun `posts the server body verbatim to entradasitem with basic auth`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        val serverBody =
+            """{"PRO_COD":"001192","PRO_DES":"MASSA QUADRADA","PRO_QTD":1500,"ENT_OBS":"Trindade #12","LOTES":[]}"""
 
-        val result = client.postEntry(
-            wsUrl = wsUrl(),
-            username = "wilkin",
-            password = "secret",
-            payload = buildEntradaItemPayload(
-                productCode = "1192",
-                productName = "MASSA QUADRADA",
-                quantity = 15.0,
-                entryDate = "2026-10-30",
-                userCode = "7",
-                launchIds = listOf(12),
-            ),
-        )
+        val result = client.postVerbatim(wsUrl(), "wilkin", "secret", "entradasitem", serverBody)
 
         assertEquals(AeroWriteResult.Ok(null), result)
-
         val recorded = server.takeRequest()
         assertEquals("/api/entradasitem", recorded.path)
         assertEquals("POST", recorded.method)
@@ -70,28 +56,50 @@ class AeroErpClientTest {
             "Trindade-Android/${BuildConfig.APP_VERSION_NAME}",
             recorded.getHeader("User-Agent"),
         )
-        assertEquals(
-            """{"PRO_COD":"001192","PRO_DES":"MASSA QUADRADA","PRO_QTD":1500,"PRO_CST":"000",""" +
-                """"ENT_DTA":"2026-10-30","ENT_USU":7,"ENT_SER":"APL","ENT_DTANOT":"2026-10-30",""" +
-                """"ENT_DTMOVI":"2026-10-30","ENT_OBS":"Trindade #12","LOTES":[]}""",
-            body(recorded),
-        )
+        assertEquals(serverBody, body(recorded))
     }
 
     @Test
     fun `empty successful writes are not accepted and success envelopes are accepted`() = runBlocking {
-        val exit = com.trindade.app.salida.SalidaErpPayload.payload(
-            com.trindade.app.salida.SalidaLine("1673", 5), "2026-10-30", "7",
-        )!!
-        val entry = buildEntradaItemPayload("1192", "MASSA QUADRADA", 15.0, "2026-10-30", "7")
+        val serverBody = """{"PRO_COD":"001673","PRO_QTD":500}"""
         server.enqueue(MockResponse().setResponseCode(204))
-        assertTrue(client.postExit(wsUrl(), "user", "password", exit) is AeroWriteResult.Failed)
+        assertTrue(
+            client.postVerbatim(wsUrl(), "user", "password", "saidasitem", serverBody)
+                is AeroWriteResult.Failed,
+        )
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
-        assertEquals(AeroWriteResult.Ok(null), client.postExit(wsUrl(), "user", "password", exit))
+        assertEquals(
+            AeroWriteResult.Ok(null),
+            client.postVerbatim(wsUrl(), "user", "password", "saidasitem", serverBody),
+        )
         server.enqueue(MockResponse().setResponseCode(204))
-        assertTrue(client.postEntry(wsUrl(), "user", "password", entry) is AeroWriteResult.Failed)
+        assertTrue(
+            client.postVerbatim(wsUrl(), "user", "password", "entradasitem", serverBody)
+                is AeroWriteResult.Failed,
+        )
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
-        assertEquals(AeroWriteResult.Ok(null), client.postEntry(wsUrl(), "user", "password", entry))
+        assertEquals(
+            AeroWriteResult.Ok(null),
+            client.postVerbatim(wsUrl(), "user", "password", "entradasitem", serverBody),
+        )
+    }
+
+    @Test
+    fun `a non pinned host or endpoint never receives the body`() = runBlocking {
+        val serverBody = """{"PRO_COD":"001192"}"""
+        assertTrue(
+            client.postVerbatim("http://example.test/api", "user", "password", "entradasitem", serverBody)
+                is AeroWriteResult.Failed,
+        )
+        assertTrue(
+            client.postVerbatim(wsUrl(), "user", "password", "usuarios", serverBody)
+                is AeroWriteResult.Failed,
+        )
+        assertTrue(
+            client.postVerbatim(wsUrl(), "user", "password", "entradasitem", "[]")
+                is AeroWriteResult.Failed,
+        )
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -100,11 +108,8 @@ class AeroErpClientTest {
             MockResponse().setBody("""{"success":false,"message":"Produto nao cadastrado"}"""),
         )
 
-        val result = client.postEntry(
-            wsUrl = wsUrl(),
-            username = "wilkin",
-            password = "secret",
-            payload = buildEntradaItemPayload("1192", "MASSA QUADRADA", 15.0, "2026-10-30", "7"),
+        val result = client.postVerbatim(
+            wsUrl(), "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""",
         )
 
         assertEquals(
@@ -121,38 +126,24 @@ class AeroErpClientTest {
     fun `an http refusal keeps its real status and is not reported as a network fault`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(500))
 
-        val result = client.postEntry(
-            wsUrl = wsUrl(),
-            username = "wilkin",
-            password = "secret",
-            payload = buildEntradaItemPayload("1192", "MASSA QUADRADA", 15.0, "2026-10-30", "7"),
+        val result = client.postVerbatim(
+            wsUrl(), "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""",
         )
 
         assertEquals(
-            AeroWriteResult.Failed(
-                "HTTP 500",
-                httpStatus = 500,
-                code = AeroFailureCode.ERP_REFUSED,
-            ),
+            AeroWriteResult.Failed("HTTP 500", httpStatus = 500, code = AeroFailureCode.ERP_REFUSED),
             result,
         )
     }
 
     @Test
     fun `an unreachable host is a failed write with no sentence, not an exception`() = runBlocking {
+        val url = wsUrl()
         server.shutdown()
 
-        val result = client.postEntry(
-            wsUrl = wsUrl(),
-            username = "wilkin",
-            password = "secret",
-            payload = buildEntradaItemPayload("1192", "MASSA QUADRADA", 15.0, "2026-10-30", "7"),
-        )
+        val result = client.postVerbatim(url, "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""")
 
-        assertEquals(
-            AeroWriteResult.Failed(null, code = AeroFailureCode.REFUSED_CONNECTION),
-            result,
-        )
+        assertEquals(AeroWriteResult.Failed(null, code = AeroFailureCode.REFUSED_CONNECTION), result)
     }
 
     @Test
@@ -163,15 +154,16 @@ class AeroErpClientTest {
 
         assertEquals(AeroErpClient.Probe.Answered(AeroTestResult.Ok(7, "WILKIN")), probe)
         val recorded = server.takeRequest()
-        // Without the trailing slash: with it, Laravel answers 301 to `/api/usuarios`, OkHttp follows the
-        // redirect, and the POST arrives at the route as a GET -- which is the 405 the operator saw.
         assertEquals("/api/usuarios", recorded.path)
         assertEquals("Basic d2lsa2luOnNlY3JldA==", recorded.getHeader("Authorization"))
     }
 
     @Test
     fun `a wrong password is an answer, not an unreachable plant`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"message":"Senha invalida"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"success":false,"message":"Senha invalida"}"""),
+        )
 
         val probe = client.testConnection(wsUrl(), "wilkin", "wrong")
 
@@ -179,63 +171,27 @@ class AeroErpClientTest {
     }
 
     @Test
-    fun `reads the day from movimentoitem with the certified web payload`() = runBlocking {
+    fun `reads the day verbatim and keeps the raw envelope`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
                 """{"success":true,"data":[{"ENT_LAN":901,"PRO_COD":"001192","PRO_DES":"MASSA QUADRADA",""" +
                     """"PRO_QTD":15,"ENT_DTA":"2026-10-30T00:00:00","ENT_USU":"wilkin","ENTSAI":"E"}]}""",
             ),
         )
+        val readBody =
+            """{"_method":"PATCH","CODFOR":null,"NOMUSU":null,"CODPRO":null,"DTINI":"2026-10-30","DTFIM":"2026-10-30","ENTSAI":"E"}"""
 
-        val result = client.readMovements(wsUrl(), "wilkin", "secret", "2026-10-30")
+        val result = client.readVerbatim(
+            wsUrl(), "wilkin", "secret", "movimentoitem?_method=PATCH", readBody,
+        )
 
-        assertTrue(result is AeroMovementsResult.Ok)
-        assertEquals(1, (result as AeroMovementsResult.Ok).movements.size)
+        assertTrue(result is AeroRawMovementsResult.Ok)
+        val ok = result as AeroRawMovementsResult.Ok
+        assertEquals(1, ok.movements.size)
+        assertTrue(ok.raw.toString().contains("ENT_LAN"))
 
         val recorded = server.takeRequest()
         assertEquals("/api/movimentoitem?_method=PATCH", recorded.path)
-        // The body is deliberately identical to `aeroMovementsEnvelope` in the web bridge: body-level
-        // `_method`, entries only (`E`), and explicit nulls for the filters left open.
-        assertEquals(
-            """{"_method":"PATCH","CODFOR":null,"NOMUSU":null,"CODPRO":null,"DTINI":"2026-10-30","DTFIM":"2026-10-30","ENTSAI":"E"}""",
-            body(recorded),
-        )
-    }
-
-    @Test
-    fun `reads movements including exits by querying E and S separately and combining them`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody(
-                """{"success":true,"data":[{"ENT_LAN":901,"PRO_COD":"001192","PRO_DES":"MASSA QUADRADA",""" +
-                    """"PRO_QTD":15,"ENT_DTA":"2026-10-30T00:00:00","ENT_USU":"wilkin","ENTSAI":"E"}]}""",
-            ),
-        )
-        server.enqueue(
-            MockResponse().setBody(
-                """{"success":true,"data":[{"ENT_LAN":902,"PRO_COD":"001356","PRO_DES":"DISCO 400G",""" +
-                    """"PRO_QTD":10,"ENT_DTA":"2026-10-30T00:00:00","ENT_USU":"wilkin","ENTSAI":"S"}]}""",
-            ),
-        )
-
-        val result = client.readMovements(wsUrl(), "wilkin", "secret", "2026-10-30", includeExits = true)
-
-        assertTrue(result is AeroMovementsResult.Ok)
-        val ok = result as AeroMovementsResult.Ok
-        assertEquals(2, ok.movements.size)
-        assertEquals(listOf("E", "S"), ok.movements.map { it.movementType })
-
-        val reqE = server.takeRequest()
-        assertEquals("/api/movimentoitem?_method=PATCH", reqE.path)
-        assertEquals(
-            """{"_method":"PATCH","CODFOR":null,"NOMUSU":null,"CODPRO":null,"DTINI":"2026-10-30","DTFIM":"2026-10-30","ENTSAI":"E"}""",
-            body(reqE),
-        )
-
-        val reqS = server.takeRequest()
-        assertEquals("/api/movimentoitem?_method=PATCH", reqS.path)
-        assertEquals(
-            """{"_method":"PATCH","CODFOR":null,"NOMUSU":null,"CODPRO":null,"DTINI":"2026-10-30","DTFIM":"2026-10-30","ENTSAI":"S"}""",
-            body(reqS),
-        )
+        assertEquals(readBody, body(recorded))
     }
 }

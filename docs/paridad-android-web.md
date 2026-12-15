@@ -177,6 +177,40 @@ Además, en el histórico de Masas la tabla colectiva filtra por **producto** ad
 Administración el celular de un motorista **de la casa** queda vacío y bloqueado (el servidor rechaza un teléfono para
 ese tipo con `400 ADMIN_DRIVER_PHONE_NOT_ALLOWED`).
 
+## Fase 2: confianza ERP en Android (paridad con web)
+
+Android declara la misma intención que la web y ejecuta el mismo plan del servidor, sin puente:
+
+1. **Masas**: agrupa por producto/fecha/dueño en `launchGroups`, viajes de hasta 8 grupos/64
+   lanzamientos contra `POST /dispatch-claims`, `previousAttemptId` en el viaje siguiente y
+   `payloadBodies` verbatim a `entradasitem`. Release con `{launchIds, attemptId}` solo ante
+   rechazo definitivo o plan inválido antes de enviar.
+2. **Salida**: `itemIds` por viaje de hasta 8 contra `POST /salida/:id/dispatch-claim`, cuerpos
+   verbatim a `saidasitem` en el orden del plan y release con `{attemptId}` solo si nada se envió
+   y no hubo incertidumbre, siempre después de registrar el veredicto. Ya no es fail-open:
+   sin plan válido no se escribe, no se declara `sent` y no se registra veredicto.
+   `erp-result` lleva el `attemptId` del último plan (igual que la web con el del ticket) y
+   el servidor lo verifica contra el claim vigente del titular: claim liberado/reemplazado o
+   attempt ajeno es `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`; claim vencido no reemplazado
+   acepta el veredicto tardío del mismo día. El veredicto no retrocede y `sent` exige
+   cobertura de todos los items en la cadena reclamada, salvo completar tras `partial`/`sent`
+   previo. Residual: el titular puede afirmar un desenlace falso de su viaje; confirma el
+   espejo conciliado.
+3. **Espejo y auto-lectura**: `movements/read-attempts {date,sides}` + cuerpos del servidor +
+   `rawResult` crudo a `movements/from-read-attempt` (array E+S en orden al verificar). Sin
+   snapshot transformado. La auto-lectura usa el read-attempt del plan (Masas E, Salida S) sin
+   segunda lectura; conteos/descartados son los de la API.
+4. **Importación**: solo identidad del asiento (`date`, `ent_lan`); producto/cajas/operador los
+   deriva el servidor.
+5. **Host fijado**: release solo `http://192.168.25.250:1453/api` exacto; debug admite los
+   loopbacks del emulador ya eximidos. Las credenciales ERP siguen locales cifradas en el
+   dispositivo: residual documentado, el pin fija destino y endpoint, no la custodia.
+6. **Colas**: cola Masas y outbox Salida guardan `attemptId`/`readAttemptId`; el outbox guarda
+   `itemIds`, nunca payloads. Legacy con payloads se mapea por código a `itemIds` o no viaja.
+7. **APK viejo**: reclama en formato anterior, postea snapshot transformado (rechazado por el
+   backend Fase 2) y su Salida fail-open podría intentar escribir sin plan. El despliegue debe
+   coordinar el APK nuevo; esta fase no sube `versionCode` ni publica APK.
+
 ## 5. Contrato del puente Web vs Comunicación directa en Android
 
 ### 5.1 Flujo del puente web (iOS / Scriptable)
@@ -661,3 +695,15 @@ Antes de dar una pantalla por terminada, verificar:
 - Mensajes: verificar Masas conserva la fila; verificar Salida nombra productos/operador/fecha; los parciales
   nombran aceptados/fallidos; los códigos de ticket reales no se colapsan a «expirado»; falta de URL/usuario/
   contraseña se distingue; el puente Scriptable v2.2.0 emite errores estructurados sin credenciales.
+
+## Fase 2: paridad web/Scriptable (nota)
+
+La web y el puente Scriptable v2.3.0 ya hablan el contrato de intención de Fase 2
+(`launchGroups`, `movementId`+`itemIds`, `date`+`sides`, `test`), guardan el `attemptId` del
+servidor, confirman el espejo con `POST /movements/from-ticket {attemptId}` y validan ticket y
+sobre contra los pins de producción. Android habla el mismo contrato sin puente
+(dispatch-claims/read-attempts con payloads del servidor, ver la sección Fase 2 de arriba) y
+ambos clientes registran el veredicto Salida con el `attemptId` de su claim antes de liberarlo.
+Un puente Scriptable viejo sigue recibiendo ticket y sobre compatible, pero queda vulnerable
+hasta recopiar v2.3.0; la web lo detecta por ausencia de `aero_bridge=2.3.0` y avisa sin
+bloquear.

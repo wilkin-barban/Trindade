@@ -5,10 +5,15 @@ import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-help
 import { saveAeroVaultSettings } from './aero.settings.service.js';
 import {
   issueBridgeTicket,
+  newAeroAttemptId,
   redeemBridgeTicket,
+  resolveBridgeCallbackUrl,
   storeBridgeTicketResult,
   readLastBridgeTicketResult,
 } from './aero.tickets.service.js';
+import { aeroVaultSettingsRow } from './aero.settings.service.js';
+import type { AeroBridgeActionName } from './aero.vault.schema.js';
+import type { AeroMovementSide } from './aero.payloads.service.js';
 
 describe('aero bridge tickets service', () => {
   let app: Awaited<ReturnType<typeof buildTestApp>>['app'];
@@ -43,32 +48,59 @@ describe('aero bridge tickets service', () => {
 
   beforeEach(() => {
     db.prepare('DELETE FROM aero_bridge_tickets').run();
+    db.prepare('DELETE FROM aero_movement_snapshots').run();
   });
 
-  it('redeem envelope carries resultUrl: /api/integration/aero/bridge-tickets/result', () => {
-    const issued = issueBridgeTicket(db, {
+  function issue(args: {
+    userId: number;
+    action: AeroBridgeActionName;
+    payloads: Record<string, unknown>[];
+    callbackPath?: string;
+    movementDate?: string | null;
+    movementSides?: AeroMovementSide[];
+  }) {
+    const attemptId = newAeroAttemptId();
+    const publicAppUrl = 'http://localhost:3000';
+    return issueBridgeTicket(db, {
+      userId: args.userId,
+      action: args.action,
+      payloadBodies: args.payloads.map((payload) => JSON.stringify(payload)),
+      callbackUrl: resolveBridgeCallbackUrl(args.action, args.callbackPath ?? '/massas-launch', publicAppUrl, attemptId)!,
+      publicAppUrl,
+      attemptId,
+      vaultVersion: aeroVaultSettingsRow(db, args.userId)!.vault_version,
+      movementDate: args.movementDate ?? (
+        typeof args.payloads[0]?.ENT_DTA === 'string' ? args.payloads[0].ENT_DTA :
+        typeof args.payloads[0]?.PED_DTA === 'string' ? args.payloads[0].PED_DTA :
+        typeof args.payloads[0]?.DTINI === 'string' ? args.payloads[0].DTINI : null
+      ),
+      movementSides: args.movementSides ?? (args.action === 'saida' ? ['S'] : args.action === 'test' ? [] : ['E']),
+    });
+  }
+
+  it('redeem envelope carries absolute resultUrl and attemptId', () => {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'test',
       payloads: [{}],
-      callbackUrl: 'https://example.test/massas-launch?aero_action=test&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-launch',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
     assert.equal(redeemed.ok, true);
     if (!redeemed.ok) return;
-    assert.equal(redeemed.envelope.resultUrl, '/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.resultUrl, 'http://localhost:3000/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.attemptId, issued.attemptId);
     assert.equal(redeemed.envelope.steps, undefined);
   });
 
   it('redeem envelope carries steps for entrada with step 1 launch and step 2 day read (S1)', () => {
     const payload = { PRO_COD: '000001', ENT_DTA: '2026-11-18', PRO_QTD: 3000 };
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'entrada',
       payloads: [payload],
-      callbackUrl: 'https://example.test/massas-history?aero_action=entrada&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-history',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
@@ -80,8 +112,9 @@ describe('aero bridge tickets service', () => {
     assert.equal(redeemed.envelope.method, 'POST');
     assert.equal(redeemed.envelope.body, JSON.stringify(payload));
     assert.equal(redeemed.envelope.bodies, undefined);
-    assert.equal(redeemed.envelope.callback, 'https://example.test/massas-history?aero_action=entrada&aero_data=');
-    assert.equal(redeemed.envelope.resultUrl, '/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.callback, `http://localhost:3000/massas-history?aero_attempt=${issued.attemptId}&aero_action=entrada&aero_data=`);
+    assert.equal(redeemed.envelope.resultUrl, 'http://localhost:3000/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.attemptId, issued.attemptId);
 
     // Multi-step array
     assert.ok(Array.isArray(redeemed.envelope.steps));
@@ -113,12 +146,11 @@ describe('aero bridge tickets service', () => {
       { PRO_COD: '000001', ENT_DTA: '2026-11-18', PRO_QTD: 1000 },
       { PRO_COD: '000002', ENT_DTA: '2026-11-18', PRO_QTD: 2000 },
     ];
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'entrada_lote',
       payloads,
-      callbackUrl: 'https://example.test/massas-history?aero_action=entrada_lote&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-history',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
@@ -163,12 +195,11 @@ describe('aero bridge tickets service', () => {
       PED_DTANOT: '2026-11-13',
       PED_OBS: 'Saida de insumos via Trindade',
     };
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'saida',
       payloads: [payload],
-      callbackUrl: 'https://example.test/salida-history?aero_action=saida&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/salida-history',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
@@ -180,8 +211,9 @@ describe('aero bridge tickets service', () => {
     assert.equal(redeemed.envelope.method, 'POST');
     assert.equal(redeemed.envelope.body, JSON.stringify(payload));
     assert.equal(redeemed.envelope.bodies, undefined);
-    assert.equal(redeemed.envelope.callback, 'https://example.test/salida-history?aero_action=saida&aero_data=');
-    assert.equal(redeemed.envelope.resultUrl, '/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.callback, `http://localhost:3000/salida-history?aero_attempt=${issued.attemptId}&aero_action=saida&aero_data=`);
+    assert.equal(redeemed.envelope.resultUrl, 'http://localhost:3000/api/integration/aero/bridge-tickets/result');
+    assert.equal(redeemed.envelope.attemptId, issued.attemptId);
 
     assert.ok(Array.isArray(redeemed.envelope.steps));
     assert.equal(redeemed.envelope.steps.length, 2);
@@ -214,12 +246,11 @@ describe('aero bridge tickets service', () => {
       { PRO_COD: '001475', PRO_QTD: 500, PED_DTA: '2026-11-13', PED_SER: 'APL' },
       { PRO_COD: '001476', PRO_QTD: 100, PED_DTA: '2026-11-13', PED_SER: 'APL' },
     ];
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'saida',
       payloads,
-      callbackUrl: 'https://example.test/salida-history?aero_action=saida&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/salida-history',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
@@ -256,12 +287,11 @@ describe('aero bridge tickets service', () => {
   });
 
   it('redeem envelope omits steps for movimentos', () => {
-    const movIssued = issueBridgeTicket(db, {
+    const movIssued = issue({
       userId: fixtures.admin.id,
       action: 'movimentos',
       payloads: [{ ENTSAI: 'E' }],
-      callbackUrl: 'https://example.test/massas-history',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-history',
     });
     const movRedeemed = redeemBridgeTicket(db, movIssued.ticket, vaultKey);
     assert.equal(movRedeemed.ok, true);
@@ -277,12 +307,11 @@ describe('aero bridge tickets service', () => {
       { _method: 'PATCH', CODFOR: null, NOMUSU: null, CODPRO: null, DTINI: '2026-11-18', DTFIM: '2026-11-18', ENTSAI: 'E' },
       { _method: 'PATCH', CODFOR: null, NOMUSU: null, CODPRO: null, DTINI: '2026-11-18', DTFIM: '2026-11-18', ENTSAI: 'S' },
     ];
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'movimentos',
       payloads,
-      callbackUrl: 'https://example.test/reports?aero_action=movimentos&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/reports',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
@@ -302,19 +331,18 @@ describe('aero bridge tickets service', () => {
   });
 
   it('stores a result for an already consumed ticket', () => {
-    const issued = issueBridgeTicket(db, {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'entrada',
       payloads: [{ PRO_COD: '000001' }],
-      callbackUrl: 'https://example.test/massas-launch?aero_action=entrada&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-launch',
     });
 
     const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
     assert.equal(redeemed.ok, true);
 
     const stored = storeBridgeTicketResult(db, issued.ticket, { status: 'OK', id: 123 });
-    assert.deepEqual(stored, { ok: true });
+    assert.deepEqual(stored, { ok: true, attemptId: issued.attemptId, snapshotId: null });
 
     const row = db
       .prepare('SELECT result, result_at FROM aero_bridge_tickets WHERE token_hash = ?')
@@ -326,25 +354,25 @@ describe('aero bridge tickets service', () => {
     assert.ok(row.result_at, 'result_at must be populated');
   });
 
-  it('idempotently overwrites previous result and keeps the latest', () => {
-    const issued = issueBridgeTicket(db, {
+  it('result is immutable for every action; identical retry is idempotent', () => {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'movimentos',
       payloads: [{ ENTSAI: 'E' }],
-      callbackUrl: 'https://example.test/massas-launch?aero_action=movimentos&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-launch',
     });
-
+    // Before redemption no result is accepted.
+    assert.deepEqual(storeBridgeTicketResult(db, issued.ticket, { attempt: 0 }), {
+      ok: false, code: 'AERO_TICKET_RESULT_NOT_REDEEMED',
+    });
     redeemBridgeTicket(db, issued.ticket, vaultKey);
-
-    const first = storeBridgeTicketResult(db, issued.ticket, { attempt: 1 });
-    assert.deepEqual(first, { ok: true });
-
-    const second = storeBridgeTicketResult(db, issued.ticket, { attempt: 2, final: true });
-    assert.deepEqual(second, { ok: true });
-
-    const read = readLastBridgeTicketResult(db, fixtures.admin.id, 'movimentos');
-    assert.deepEqual(read, { ok: true, data: { attempt: 2, final: true } });
+    assert.equal(storeBridgeTicketResult(db, issued.ticket, { attempt: 1 }).ok, true);
+    assert.equal(storeBridgeTicketResult(db, issued.ticket, { attempt: 1 }).ok, true);
+    assert.deepEqual(storeBridgeTicketResult(db, issued.ticket, { attempt: 2 }), {
+      ok: false, code: 'AERO_TICKET_RESULT_CONFLICT',
+    });
+    const read = readLastBridgeTicketResult(db, fixtures.admin.id, 'movimentos', issued.attemptId);
+    assert.deepEqual(read, { ok: true, data: { attempt: 1 }, attemptId: issued.attemptId, action: 'movimentos' });
   });
 
   it('storeBridgeTicketResult returns not found for an unknown token', () => {
@@ -352,46 +380,44 @@ describe('aero bridge tickets service', () => {
     assert.deepEqual(stored, { ok: false, code: 'AERO_TICKET_NOT_FOUND' });
   });
 
-  it('readLastBridgeTicketResult returns only the caller result inside the 10-minute window and 404 outside it', () => {
-    const issued = issueBridgeTicket(db, {
+  it('readLastBridgeTicketResult returns only the caller result inside the 15-minute window and 404 outside it', () => {
+    const issued = issue({
       userId: fixtures.admin.id,
       action: 'saida',
       payloads: [{ PRO_COD: '000002' }],
-      callbackUrl: 'https://example.test/massas-launch?aero_action=saida&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-launch',
     });
 
     redeemBridgeTicket(db, issued.ticket, vaultKey);
     storeBridgeTicketResult(db, issued.ticket, { exitNumber: 99 });
 
-    // Inside the 10-minute window
-    const inside = readLastBridgeTicketResult(db, fixtures.admin.id, 'saida');
-    assert.deepEqual(inside, { ok: true, data: { exitNumber: 99 } });
+    // Inside the 15-minute window
+    const inside = readLastBridgeTicketResult(db, fixtures.admin.id, 'saida', issued.attemptId);
+    assert.deepEqual(inside, { ok: true, data: { exitNumber: 99 }, attemptId: issued.attemptId, action: 'saida' });
 
     // Outside the 10-minute window
-    db.prepare("UPDATE aero_bridge_tickets SET result_at = datetime('now', '-11 minutes')").run();
-    const outside = readLastBridgeTicketResult(db, fixtures.admin.id, 'saida');
+    db.prepare("UPDATE aero_bridge_tickets SET result_at = ?").run(new Date(Date.now() - 16 * 60_000).toISOString());
+    const outside = readLastBridgeTicketResult(db, fixtures.admin.id, 'saida', issued.attemptId);
     assert.deepEqual(outside, { ok: false, code: 'AERO_TICKET_RESULT_NOT_FOUND' });
   });
 
   it('readLastBridgeTicketResult never returns another user result', () => {
-    const issuedWorker = issueBridgeTicket(db, {
+    const issuedWorker = issue({
       userId: fixtures.worker.id,
       action: 'entrada',
       payloads: [{ PRO_COD: '000003' }],
-      callbackUrl: 'https://example.test/massas-launch?aero_action=entrada&aero_data=',
-      publicAppUrl: 'https://example.test',
+      callbackPath: '/massas-launch',
     });
 
     redeemBridgeTicket(db, issuedWorker.ticket, vaultKey);
     storeBridgeTicketResult(db, issuedWorker.ticket, { workerData: true });
 
     // Worker can read their result
-    const workerResult = readLastBridgeTicketResult(db, fixtures.worker.id, 'entrada');
-    assert.deepEqual(workerResult, { ok: true, data: { workerData: true } });
+    const workerResult = readLastBridgeTicketResult(db, fixtures.worker.id, 'entrada', issuedWorker.attemptId);
+    assert.deepEqual(workerResult, { ok: true, data: { workerData: true }, attemptId: issuedWorker.attemptId, action: 'entrada' });
 
     // Admin cannot read worker's result
-    const adminResult = readLastBridgeTicketResult(db, fixtures.admin.id, 'entrada');
+    const adminResult = readLastBridgeTicketResult(db, fixtures.admin.id, 'entrada', issuedWorker.attemptId);
     assert.deepEqual(adminResult, { ok: false, code: 'AERO_TICKET_RESULT_NOT_FOUND' });
   });
 });

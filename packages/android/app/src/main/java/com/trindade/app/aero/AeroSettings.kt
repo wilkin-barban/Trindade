@@ -1,5 +1,6 @@
 package com.trindade.app.aero
 
+import com.trindade.app.BuildConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,13 +21,17 @@ data class AeroSettings(
     /** The ERP login: the Delphi WebService authenticates per request with it. */
     val username: String = "",
     val password: String = "",
-    /** `ENT_USU`: the numeric code the ERP knows this operator by; empty means [AERO_FALLBACK_USER_CODE]. */
+    /** Código legado guardado por compatibilidad; desde Fase 2 el operador lo nombra el payload del servidor. */
     val userCode: String = "",
 ) {
-    /** The address to actually call, normalized, or null when what is stored is unusable. */
-    val normalizedWsUrl: String? get() = normalizeAeroWsUrl(wsUrl)
+    /**
+     * The address to actually call: the pinned plant base, or null when what is stored is not it.
+     *
+     * Debug builds also accept the emulator loopbacks (see [aeroPinnedWsUrl]); release never does.
+     */
+    val normalizedWsUrl: String? get() = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
 
-    val ready: Boolean get() = aeroSettingsReady(wsUrl, username, password)
+    val ready: Boolean get() = normalizedWsUrl != null && username.isNotBlank() && password.isNotEmpty()
 }
 
 /**

@@ -166,3 +166,54 @@ export async function goToProtected(page: Page, path: string, identity?: E2EIden
   // Wait for the app shell to render (not the login redirect)
   await page.waitForSelector('text=Trindade Massas', { timeout: 15000 });
 }
+
+export interface E2EAeroSeat {
+  ent_lan: number;
+  product_code: string;
+  product_desc: string;
+  quantity: number;
+  entry_date: string;
+  operator_name: string;
+  movement_type: 'E' | 'S';
+}
+
+/**
+ * Siembra el espejo ERP por el camino con procedencia de Fase 2: pide un read-attempt y
+ * devuelve la respuesta cruda del ERP (convertida desde los asientos transformados que el
+ * spec declara) para que el servidor la parsee. El snapshot transformado ya no se acepta.
+ * Devuelve la respuesta de la ingesta (201 con los conteos), como hacía el POST legacy.
+ */
+export async function seedAeroMirror(
+  page: Page,
+  token: string,
+  args: { date: string; movements: E2EAeroSeat[] },
+) {
+  const sides = (['E', 'S'] as const).filter((side) =>
+    args.movements.some((movement) => movement.movement_type === side),
+  );
+  const headers = { authorization: `Bearer ${token}` };
+  const attempt = await page.request.post(`${API_BASE}/integration/aero/movements/read-attempts`, {
+    headers,
+    data: { date: args.date, sides: sides.length > 0 ? sides : ['E'] },
+  });
+  if (!attempt.ok()) throw new Error(`read-attempt failed: ${attempt.status()} ${await attempt.text()}`);
+  const { attemptId } = (await attempt.json()) as { attemptId: string };
+  const rawResult = (sides.length > 0 ? sides : ['E']).map((side) => ({
+    success: true,
+    data: args.movements
+      .filter((movement) => movement.movement_type === side)
+      .map((movement) => ({
+        ENT_LAN: movement.ent_lan,
+        PRO_COD: movement.product_code,
+        PRO_DES: movement.product_desc,
+        PRO_QTD: movement.quantity,
+        ENT_DTA: movement.entry_date,
+        ENT_USU: movement.operator_name,
+        ENTSAI: movement.movement_type,
+      })),
+  }));
+  return page.request.post(`${API_BASE}/integration/aero/movements/from-read-attempt`, {
+    headers,
+    data: { attemptId, rawResult },
+  });
+}

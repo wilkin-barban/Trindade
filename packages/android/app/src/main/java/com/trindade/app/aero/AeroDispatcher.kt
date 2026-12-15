@@ -1,53 +1,69 @@
 package com.trindade.app.aero
 
+import com.trindade.app.contract.models.AeroDispatchClaimed
 import com.trindade.app.massas.DispatchClaim
 import com.trindade.app.network.AeroMovementsSaved
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 
 /**
- * The two trips to the plant, in the order they have to happen.
+ * The trips to the plant, in the order they have to happen (Fase 2).
  *
- * A launch is stored in Trindade first and only then sent to the ERP, and the day's mirror is read from the ERP
- * before being stored back. Both orders look obvious written down and neither is obvious in a view model that
- * also edits rows, deletes launches and polls. So the sequence lives here, over ports, where a test can see the
- * calls in the order they were made.
+ * This client declares intention and executes server plans verbatim:
+ * - Masas: `launchGroups` -> claim -> `payloadBodies` to `entradasitem`, then the plan's
+ *   read-attempt (`readBody`) and the raw ERP answer back to Trindade.
+ * - Mirror read: `date`+`sides` -> read-attempt -> `payloadBodies` to `movimentoitem`, then the
+ *   raw answer(s) back. A transformed snapshot is never posted.
  *
- * Nothing in this file touches Android, OkHttp or the database: [AeroErpPort] and [AeroMirrorPort] are the two
- * sides, and the real implementations are the thin adapters that wrap the clients.
+ * Fail-safe minimum: without a granted, valid plan nothing is written to the ERP -- claim timeout,
+ * 403/409/5xx or an unknown/invalid plan all stop the write. A claim is released only when the ERP
+ * provably wrote nothing (definitive refusal, or cancellation before sending), always with its
+ * attemptId; after a timeout or any write uncertainty the claim is left to expire.
+ *
+ * Nothing in this file touches Android, OkHttp or the database: the ports are the two sides and the
+ * real implementations are the thin adapters that wrap the clients.
  */
 interface AeroErpPort {
-    suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult
+    /** One server-built body, verbatim, to the endpoint the server declared. */
+    suspend fun postVerbatim(settings: AeroSettings, endpoint: String, body: String): AeroWriteResult
 
-    suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult
+    /** The server-built read body, verbatim; the raw envelope is kept for the server to ingest. */
+    suspend fun readVerbatim(settings: AeroSettings, endpoint: String, body: String): AeroRawMovementsResult
+}
 
-    /**
-     * The same day, asking the ERP for both sides (`ENTSAI: null`) instead of the entries only.
-     *
-     * The report is the one surface that needs it: its exits block reads what the plant recorded on the other side.
-     * The default keeps every fake and every old caller on the entries-only read.
-     */
-    suspend fun readMovementsIncludingExits(settings: AeroSettings, date: String): AeroMovementsResult =
-        readMovements(settings, date)
+/** A read-attempt as the mirror port answers it: the plan, a refusal, or no answer at all. */
+sealed interface AeroReadAttemptOutcome {
+    data class Granted(
+        val attemptId: String,
+        val endpoint: String,
+        val payloadBodies: List<String>,
+        val date: String,
+        val sides: List<String>,
+    ) : AeroReadAttemptOutcome
+
+    data class Refused(val status: Int, val code: String?) : AeroReadAttemptOutcome
+
+    data object Unreachable : AeroReadAttemptOutcome
 }
 
 interface AeroMirrorPort {
-    /** Stores the whole day's snapshot on the backend and says what the backend did with it. */
-    suspend fun saveMovements(date: String, movements: List<AeroErpMovement>): AeroSnapshotSave
+    /** Asks Trindade for a read-attempt: server-built read payloads bound to caller/date/sides. */
+    suspend fun issueReadAttempt(date: String, sides: List<String>): AeroReadAttemptOutcome =
+        AeroReadAttemptOutcome.Unreachable
 
-    /** Reports one integration event to the shared audit log. Never throws: a lost log line is not a lost launch. */
+    /** Ingests the raw ERP answer of a read-attempt; the server parses, counts and hashes it. */
+    suspend fun saveRawMovements(attemptId: String, rawResult: JsonElement): AeroSnapshotSave =
+        AeroSnapshotSave.Unreachable
+
+    /** Reports one integration event to the shared audit log. Never throws. */
     suspend fun log(request: com.trindade.app.network.AeroAuditLogRequest)
 
     /** Retries the lines the device kept when the audit endpoint was unreachable. */
     suspend fun flushAudit() {}
 }
 
-/**
- * What the backend did with a day's snapshot.
- *
- * Three outcomes, because the three have three different answers: stored, refused with a reason the operator
- * can act on, or never heard. Collapsing them into `null` -- as this port used to -- made a closed day look
- * like a lost network, and the screen offered a retry that could never work.
- */
+/** What the backend did with a raw read. Three outcomes, three different answers. */
 sealed interface AeroSnapshotSave {
     data class Saved(val counts: AeroMovementsSaved) : AeroSnapshotSave
 
@@ -58,11 +74,18 @@ sealed interface AeroSnapshotSave {
     data object Unreachable : AeroSnapshotSave
 }
 
+/** The auto-read that follows a write: done with the server's counts, failed, or never attempted. */
+sealed interface AeroAutoReadOutcome {
+    data class Done(val counts: AeroMovementsSaved) : AeroAutoReadOutcome
+    data class Failed(val failure: AeroFailure) : AeroAutoReadOutcome
+    data object NotAttempted : AeroAutoReadOutcome
+}
+
 /**
- * One launch on its way to the ERP.
+ * One launch on its way to the ERP, as intention.
  *
- * Carried as data rather than as the launch row, because what the ERP records is units and the row's boxes
- * are only how the operator counted them. Naming the launch id keeps `ENT_OBS` traceable.
+ * Product/operator/date are only the grouping key (same product/date/owner = one server payload);
+ * the payload itself is built by the server from the local row. Nothing here is sent to the ERP.
  */
 data class AeroDispatchRequest(
     val launchId: Int,
@@ -70,73 +93,136 @@ data class AeroDispatchRequest(
     val productName: String,
     val units: Double,
     val date: String,
-    /**
-     * The operator whose launch this is, written to the ERP as `ENT_USU`.
-     *
-     * Null keeps the configured user's code, which is what a row recorded before the operator travelled
-     * still has. The phone is one person's device and the plant is everybody's work: the seat names the
-     * worker who typed the boxes.
-     */
     val operatorName: String? = null,
-    /**
-     * La cuenta que lanzó esto, para que la cola sepa de quién es cuando drena sola.
-     *
-     * Null significa «no se sabe»: un item viejo, o un camino que no lo resolvió. Se trata como el de siempre.
-     */
     val ownerUserId: Int? = null,
 )
 
 /** What a day's synchronization produced. */
 sealed interface AeroSyncOutcome {
     data class Synced(val saved: AeroMovementsSaved) : AeroSyncOutcome
-
-    /** Nothing was stored, and the previous snapshot stands. The reason says whose fault that was. */
     data class Failed(val failure: AeroFailure) : AeroSyncOutcome
+}
+
+/** One batch: the outcome per launch, the auto-read, and the attempts the queue must remember. */
+data class AeroBatchDispatchOutcome(
+    val results: Map<Int, AeroDispatchOutcome>,
+    val autoRead: AeroAutoReadOutcome = AeroAutoReadOutcome.NotAttempted,
+    val attemptIds: List<String> = emptyList(),
+    val readAttemptIds: List<String> = emptyList(),
+) {
+    val sentLaunchIds: List<Int>
+        get() = results.filterValues { it is AeroDispatchOutcome.Sent }.keys.toList()
 }
 
 /**
  * El reclamo del despacho, visto desde el viaje.
  *
- * Vive acá y no en cada llamador porque el lote, el drenaje de la cola y el botón de una fila tienen que reclamar
- * los tres: con el reclamo en la pantalla, dos de los tres caminos escribían al ERP sin pedir permiso y el mismo
- * lanzamiento podía entrar dos veces. La implementación por defecto no reclama, así que un fake no cambia.
+ * Vive acá y no en cada llamador porque el lote, el drenaje de la cola y el botón de una fila tienen
+ * que reclamar los tres con el mismo plan. La implementación por defecto concede un plan sintético
+ * para fakes; la app usa el repositorio contra el backend real.
  */
 interface AeroDispatchClaimPort {
-    suspend fun claim(launchIds: List<Int>): DispatchClaim
-    suspend fun release(launchIds: List<Int>) {}
+    suspend fun claim(
+        launchGroups: List<List<Int>>,
+        previousAttemptId: String?,
+        date: String,
+    ): DispatchClaim
+
+    suspend fun release(launchIds: List<Int>, attemptId: String) {}
 
     companion object {
+        /** Plan sintético para tests/fakes: un cuerpo por grupo, sin autoridad sobre el ERP real. */
         val AlwaysClaimed: AeroDispatchClaimPort = object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): DispatchClaim = DispatchClaim.Claimed
+            private var counter = 0
+
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): DispatchClaim {
+                counter += 1
+                val ids = launchGroups.flatten()
+                return DispatchClaim.Granted(
+                    AeroDispatchClaimed(
+                        attemptId = "always-claimed-$counter",
+                        claimed = ids,
+                        renewed = emptyList(),
+                        expiresAt = "",
+                        endpoint = AeroDispatchClaimed.Endpoint.entradasitem,
+                        payloadBodies = launchGroups.map { group ->
+                            """{"launchIds":[${group.joinToString(",")}]}"""
+                        },
+                        date = date,
+                        readAttemptId = "always-read-$counter",
+                        readEndpoint = AeroDispatchClaimed.ReadEndpoint.movimentoitemQuestion_Mark_methodEqualPATCH,
+                        readBody = """{"_method":"PATCH","ENTSAI":"E"}""",
+                        readExpiresAt = "",
+                    ),
+                )
+            }
         }
     }
+}
+
+/** Grupos de intención: mismo producto, fecha y dueño = un payload del servidor. Orden estable. */
+fun aeroLaunchGroups(requests: List<AeroDispatchRequest>): List<List<AeroDispatchRequest>> {
+    val groups = LinkedHashMap<String, MutableList<AeroDispatchRequest>>()
+    for (request in requests) {
+        val owner = request.ownerUserId?.let { "id:$it" }
+            ?: "name:${request.operatorName?.trim()?.uppercase().orEmpty()}"
+        val key = "${request.date}|${request.productCode.trim().uppercase()}|$owner"
+        groups.getOrPut(key) { mutableListOf() } += request
+    }
+    return groups.values.map { it.toList() }
+}
+
+/** Viajes de hasta 8 grupos y 64 lanzamientos, que es lo que el claim acepta. */
+fun aeroLaunchTrips(
+    groups: List<List<AeroDispatchRequest>>,
+): List<List<List<AeroDispatchRequest>>> {
+    val trips = mutableListOf<List<List<AeroDispatchRequest>>>()
+    var current = mutableListOf<List<AeroDispatchRequest>>()
+    var currentIds = 0
+    for (group in groups) {
+        if (current.isNotEmpty() && (current.size >= 8 || currentIds + group.size > 64)) {
+            trips += current
+            current = mutableListOf()
+            currentIds = 0
+        }
+        current += group
+        currentIds += group.size
+    }
+    if (current.isNotEmpty()) trips += current
+    return trips
 }
 
 class AeroDispatcher(
     private val erp: AeroErpPort,
     private val mirror: AeroMirrorPort,
-    /**
-     * The question asked before every trip: is this phone even on the plant's network?
-     *
-     * A port and not the Android class, because the rule it enforces -- a call from another network never had
-     * a chance, so say that instead of the socket's exception -- is what the tests assert. In the app it is
-     * [AeroReachability], wired in `AeroModule`.
-     */
     private val reachability: AeroReachabilityPort,
     private val claims: AeroDispatchClaimPort = AeroDispatchClaimPort.AlwaysClaimed,
 ) {
 
-    /**
-     * Sends one stored launch to the ERP.
-     *
-     * The launch already exists locally: this call is the second half, and the only thing at stake is whether
-     * the row ends up reconciled or pending. A failure never undoes the local record, which is why this returns
-     * an outcome instead of throwing.
-     */
+    /** Sends one stored launch; a batch of one group through the same plan path. */
     suspend fun dispatch(
         settings: AeroSettings,
         request: AeroDispatchRequest,
-    ): AeroDispatchOutcome {
+    ): AeroDispatchOutcome = dispatchBatch(settings, listOf(request)).results.getValue(request.launchId)
+
+    /**
+     * Sends a batch of stored launches, grouped and claimed trip by trip.
+     *
+     * The launches already exist locally. Each trip claims its groups (presenting the previous
+     * trip's attemptId), validates the plan, writes the bodies verbatim and, if anything was sent,
+     * auto-reads the day with the last plan's read-attempt. A failure never undoes a local record.
+     */
+    suspend fun dispatchBatch(
+        settings: AeroSettings,
+        requests: List<AeroDispatchRequest>,
+        onGroupSettled: (sentIds: List<Int>, refusedIds: List<Int>) -> Unit = { _, _ -> },
+    ): AeroBatchDispatchOutcome {
+        if (requests.isEmpty()) return AeroBatchDispatchOutcome(emptyMap())
+        val date = requests.first().date
         val normalized = settings.normalizedWsUrl
         val configured = normalized != null && settings.ready
         val destination = if (configured) aeroEndpoint(normalized!!, "entradasitem") else UNCONFIGURED
@@ -144,246 +230,394 @@ class AeroDispatcher(
         val attempt = AeroAuditAttempt(
             event = AeroAudit.Event.DISPATCH,
             destinationUrl = destination,
-            launchId = request.launchId,
+            launchId = requests.first().launchId,
         )
-        val requestedDetail = "launch #${request.launchId}"
+        val requestedDetail = "launches=${requests.joinToString(",") { "#${it.launchId}" }}"
         mirror.log(attempt.requested(requestedDetail))
 
-        // El reclamo va antes de la primera escritura, en el único lugar por el que pasan todos los caminos. El
-        // intento viaja en el contexto: el servidor anota `X-Trindade-Attempt` en la línea de un reclamo que no
-        // concede nada, y ese id es el mismo de este par `requested`/`result`.
-        val claim = withContext(AeroAttemptInCourse(attempt.attemptId)) {
-            claims.claim(listOf(request.launchId))
-        }
-        when (claim) {
-            is DispatchClaim.Claimed -> Unit
-            is DispatchClaim.AlreadySent, is DispatchClaim.InFlight, is DispatchClaim.NotOwner, is DispatchClaim.Unknown -> {
-                val failure = when (claim) {
-                    is DispatchClaim.AlreadySent -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "already-sent")
-                    is DispatchClaim.InFlight -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "in-flight")
-                    is DispatchClaim.NotOwner -> AeroFailure(AeroFailureCode.DISPATCH_REFUSED, "not-owner")
-                    else -> AeroFailure(AeroFailureCode.NO_ANSWER)
-                }
-                mirror.log(
-                    attempt.result(
-                        detail = "$requestedDetail · ${failure.detail}",
-                        durationMs = System.currentTimeMillis() - startedAt,
-                        error = failure.code.auditCode,
-                    ),
-                )
-                return AeroDispatchOutcome.Failed(failure)
-            }
+        suspend fun finish(
+            results: Map<Int, AeroDispatchOutcome>,
+            autoRead: AeroAutoReadOutcome,
+            attemptIds: List<String>,
+            readAttemptIds: List<String>,
+            error: String?,
+            httpStatus: Int? = null,
+        ): AeroBatchDispatchOutcome {
+            val sent = results.values.count { it is AeroDispatchOutcome.Sent }
+            mirrorLogResult(
+                attempt,
+                detail = "$requestedDetail · sent=$sent/${requests.size}" +
+                    attemptIds.lastOrNull()?.let { " · attempt=$it" }.orEmpty(),
+                httpStatus = httpStatus,
+                durationMs = System.currentTimeMillis() - startedAt,
+                error = error,
+            )
+            return AeroBatchDispatchOutcome(results, autoRead, attemptIds, readAttemptIds)
         }
 
         if (!configured) {
-            claims.release(listOf(request.launchId))
-            // Nothing is sent to the plant, and the pair says so: a launch that stayed local and a launch
-            // that was refused used to read the same in the log -- both silent -- and the operator had no
-            // way to tell whether the phone ever tried. The destination is marked as unconfigured instead
-            // of naming an endpoint that was never called.
-            mirror.log(
-                attempt.result(
-                    detail = "$requestedDetail · integração não configurada",
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    error = ERROR_NOT_CONFIGURED,
-                ),
+            val failure = AeroFailure.notConfigured
+            return finish(
+                requests.associate { it.launchId to AeroDispatchOutcome.Failed(failure) },
+                AeroAutoReadOutcome.NotAttempted,
+                emptyList(),
+                emptyList(),
+                ERROR_NOT_CONFIGURED,
             )
-            return AeroDispatchOutcome.Failed(AeroFailure.notConfigured)
         }
 
-        // The plant is on the factory LAN. A phone on mobile data, or on the guest Wi-Fi, is not going to
-        // reach it, and the useful sentence is about the network -- not the exception the socket threw.
         val preflight = reachability.diagnose(normalized).failure()
         if (preflight != null) {
-            claims.release(listOf(request.launchId))
-            mirror.log(
-                attempt.result(
-                    detail = "$requestedDetail · ${preflight.code.name.lowercase()}",
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    error = preflight.code.auditCode,
-                ),
+            return finish(
+                requests.associate { it.launchId to AeroDispatchOutcome.Failed(preflight) },
+                AeroAutoReadOutcome.NotAttempted,
+                emptyList(),
+                emptyList(),
+                preflight.code.auditCode,
             )
-            return AeroDispatchOutcome.Failed(preflight)
         }
 
-        val payload = buildEntradaItemPayload(
-            productCode = request.productCode,
-            productName = request.productName,
-            quantity = request.units,
-            entryDate = request.date,
-            // The launch's operator wins over the configured user: the seat has to name who did the work.
-            userCode = request.operatorName?.takeIf { it.isNotBlank() } ?: settings.userCode,
-            launchIds = listOf(request.launchId),
+        val results = mutableMapOf<Int, AeroDispatchOutcome>()
+        val attemptIds = mutableListOf<String>()
+        val readAttemptIds = mutableListOf<String>()
+        var previousAttemptId: String? = null
+        var lastPlan: AeroDispatchClaimed? = null
+        var stopBatch = false
+        var lastHttpStatus: Int? = null
+
+        for (trip in aeroLaunchTrips(aeroLaunchGroups(requests))) {
+            val tripRequests = trip.flatten()
+            if (stopBatch) {
+                tripRequests.forEach {
+                    results[it.launchId] = AeroDispatchOutcome.Failed(
+                        AeroFailure(AeroFailureCode.NO_ANSWER, "not-attempted"),
+                        attemptId = previousAttemptId,
+                    )
+                }
+                continue
+            }
+            val launchGroups = trip.map { group -> group.map { it.launchId } }
+            val claim = withContext(AeroAttemptInCourse(attempt.attemptId)) {
+                claims.claim(launchGroups, previousAttemptId, date)
+            }
+            when (claim) {
+                is DispatchClaim.AlreadySent, is DispatchClaim.InFlight, is DispatchClaim.NotOwner -> {
+                    val detail = when (claim) {
+                        is DispatchClaim.AlreadySent -> "already-sent"
+                        is DispatchClaim.InFlight -> "in-flight"
+                        else -> "not-owner"
+                    }
+                    val failure = AeroFailure(AeroFailureCode.DISPATCH_REFUSED, detail)
+                    tripRequests.forEach { results[it.launchId] = AeroDispatchOutcome.Failed(failure) }
+                    // Grupos disjuntos pueden reclamar por su cuenta; la cadena anterior ya no manda.
+                    previousAttemptId = null
+                    continue
+                }
+                is DispatchClaim.Unknown -> {
+                    // Sin plan no hay escritura, y sin respuesta del backend no se sigue reclamando.
+                    val failure = AeroFailure(
+                        AeroFailureCode.NO_ANSWER,
+                        detail = "claim-unknown",
+                        serverStatus = claim.status,
+                    )
+                    tripRequests.forEach { results[it.launchId] = AeroDispatchOutcome.Failed(failure) }
+                    stopBatch = true
+                    continue
+                }
+                is DispatchClaim.Granted -> Unit
+            }
+
+            val plan = claim.plan
+            attemptIds += plan.attemptId
+            readAttemptIds += plan.readAttemptId
+            previousAttemptId = plan.attemptId
+            lastPlan = plan
+
+            if (!planIsValid(plan, trip, date)) {
+                // Plan inválido antes de enviar: cancelación previa, se libera con su attempt.
+                if (plan.attemptId.isNotBlank()) {
+                    claims.release(tripRequests.map { it.launchId }, plan.attemptId)
+                }
+                val failure = AeroFailure(AeroFailureCode.NO_ANSWER, "invalid-plan")
+                tripRequests.forEach {
+                    results[it.launchId] = AeroDispatchOutcome.Failed(
+                        failure,
+                        attemptId = plan.attemptId,
+                        readAttemptId = plan.readAttemptId,
+                    )
+                }
+                stopBatch = true
+                continue
+            }
+
+            val definitiveRefusals = mutableListOf<Int>()
+            for ((group, body) in trip.zip(plan.payloadBodies)) {
+                if (stopBatch) {
+                    group.forEach {
+                        results[it.launchId] = AeroDispatchOutcome.Failed(
+                            AeroFailure(AeroFailureCode.NO_ANSWER, "not-attempted"),
+                            attemptId = plan.attemptId,
+                            readAttemptId = plan.readAttemptId,
+                        )
+                    }
+                    continue
+                }
+                val result = erp.postVerbatim(settings, plan.endpoint.value, body)
+                when (result) {
+                    is AeroWriteResult.Ok -> {
+                        group.forEach {
+                            results[it.launchId] = AeroDispatchOutcome.Sent(
+                                attemptId = plan.attemptId,
+                                readAttemptId = plan.readAttemptId,
+                            )
+                        }
+                        // Liquidación incremental: un timeout a mitad de lote no resucita lo ya enviado.
+                        onGroupSettled(group.map { it.launchId }, emptyList())
+                    }
+                    is AeroWriteResult.Failed -> {
+                        lastHttpStatus = result.httpStatus ?: lastHttpStatus
+                        group.forEach {
+                            results[it.launchId] = AeroDispatchOutcome.Failed(
+                                result.failure,
+                                attemptId = plan.attemptId,
+                                readAttemptId = plan.readAttemptId,
+                            )
+                        }
+                        if (result.httpStatus != null) {
+                            // El ERP contestó y no escribió: rechazo definitivo, liberable.
+                            definitiveRefusals += group.map { it.launchId }
+                            if (result.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
+                                onGroupSettled(emptyList(), group.map { it.launchId })
+                            }
+                        } else {
+                            // Incertidumbre de escritura: no se libera y no se sigue escribiendo.
+                            stopBatch = true
+                        }
+                    }
+                }
+            }
+            if (definitiveRefusals.isNotEmpty()) {
+                claims.release(definitiveRefusals, plan.attemptId)
+            }
+        }
+
+        val anySent = results.values.any { it is AeroDispatchOutcome.Sent }
+        val autoRead = if (anySent && lastPlan != null) {
+            autoRead(settings, lastPlan)
+        } else {
+            AeroAutoReadOutcome.NotAttempted
+        }
+        if (autoRead is AeroAutoReadOutcome.Done || autoRead is AeroAutoReadOutcome.Failed) {
+            // El veredicto de escritura no cambia por la lectura; el resultado lleva su desenlace.
+            val sentIds = results.filterValues { it is AeroDispatchOutcome.Sent }.keys
+            sentIds.forEach { id ->
+                val sent = results.getValue(id) as AeroDispatchOutcome.Sent
+                results[id] = sent.copy(autoRead = autoRead)
+            }
+        }
+
+        val firstFailure = results.values.filterIsInstance<AeroDispatchOutcome.Failed>().firstOrNull()
+        return finish(
+            results,
+            autoRead,
+            attemptIds,
+            readAttemptIds,
+            error = firstFailure?.failure?.code?.auditCode,
+            httpStatus = lastHttpStatus ?: if (anySent) 200 else null,
         )
-        val result = erp.postEntry(settings, payload)
-        val elapsed = System.currentTimeMillis() - startedAt
+    }
 
-        return when (result) {
-            is AeroWriteResult.Ok -> {
-                mirror.log(
-                    attempt.result(
-                        detail = requestedDetail,
-                        httpStatus = 200,
-                        durationMs = elapsed,
-                    ),
-                )
-                AeroDispatchOutcome.Sent
-            }
+    /** El plan se ejecuta solo si nombra exactamente este viaje, este endpoint y cuerpos válidos. */
+    private fun planIsValid(
+        plan: AeroDispatchClaimed,
+        trip: List<List<AeroDispatchRequest>>,
+        date: String,
+    ): Boolean {
+        val tripIds = trip.flatten().map { it.launchId }
+        return plan.attemptId.isNotBlank() &&
+            aeroEndpointAllowed(plan.endpoint.value, "entradasitem") &&
+            plan.payloadBodies.size == trip.size &&
+            plan.payloadBodies.all { aeroServerBodyAllowed(it) } &&
+            plan.date == date &&
+            plan.claimed.toSet() == tripIds.toSet() &&
+            plan.readAttemptId.isNotBlank() &&
+            aeroEndpointAllowed(plan.readEndpoint.value, "movimentoitem?_method=PATCH") &&
+            aeroServerBodyAllowed(plan.readBody)
+    }
 
-            // A refusal with no sentence is a transport failure: the ERP never answered, so nothing was
-            // recorded on its side and the row can be resent later. The failure carries the transport
-            // code, and the HTTP status is kept when the ERP did answer.
-            is AeroWriteResult.Failed -> {
-                // Sólo se libera cuando el ERP contestó: una negativa con código HTTP significa que no escribió
-                // nada y la fila puede reintentarse enseguida. Un fallo de transporte no dice eso —el cuerpo pudo
-                // llegar y la respuesta perderse—, así que el reclamo se deja vencer solo antes que arriesgar un
-                // segundo asiento. Es la diferencia entre esperar diez minutos y duplicar una caja en el libro.
-                if (result.httpStatus != null) claims.release(listOf(request.launchId))
-                val readFailure = result.failure
-                mirror.log(
-                    attempt.result(
-                        detail = "$requestedDetail · ${result.message ?: "sem resposta"}",
-                        httpStatus = result.httpStatus,
-                        durationMs = elapsed,
-                        // A code, not the ERP's sentence: the log is filtered by it, and the sentence is
-                        // already in the note above, where a person reads it.
-                        error = readFailure.code.auditCode,
-                    ),
+    /** Auto-lectura con el read-attempt del plan: cuerpo verbatim y respuesta cruda al servidor. */
+    private suspend fun autoRead(
+        settings: AeroSettings,
+        plan: AeroDispatchClaimed,
+    ): AeroAutoReadOutcome {
+        val startedAt = System.currentTimeMillis()
+        val destination = settings.normalizedWsUrl?.let { aeroEndpoint(it, plan.readEndpoint.value) }
+            ?: UNCONFIGURED
+        mirror.log(
+            AeroAudit.request(
+                event = AeroAudit.Event.SYNC,
+                destinationUrl = destination,
+                phase = "requested",
+                detail = "date=${plan.date} · auto-read",
+                attemptId = plan.readAttemptId,
+            ),
+        )
+        val read = erp.readVerbatim(settings, plan.readEndpoint.value, plan.readBody)
+        val outcome = when (read) {
+            is AeroRawMovementsResult.Failed -> AeroAutoReadOutcome.Failed(read.failure)
+            is AeroRawMovementsResult.Ok -> when (val save = mirror.saveRawMovements(plan.readAttemptId, read.raw)) {
+                is AeroSnapshotSave.Saved -> AeroAutoReadOutcome.Done(save.counts)
+                is AeroSnapshotSave.Refused -> AeroAutoReadOutcome.Failed(snapshotFailure(save))
+                AeroSnapshotSave.Unreachable -> AeroAutoReadOutcome.Failed(
+                    AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE),
                 )
-                AeroDispatchOutcome.Failed(readFailure)
             }
         }
+        val counts = (outcome as? AeroAutoReadOutcome.Done)?.counts
+        mirror.log(
+            AeroAudit.request(
+                event = AeroAudit.Event.SYNC,
+                destinationUrl = destination,
+                phase = "result",
+                httpStatus = when (read) {
+                    is AeroRawMovementsResult.Ok -> 200
+                    is AeroRawMovementsResult.Failed -> read.httpStatus
+                },
+                durationMs = System.currentTimeMillis() - startedAt,
+                detail = "date=${plan.date} · auto-read · saved=${counts?.saved ?: 0} · skipped=${counts?.skipped ?: 0}",
+                error = (outcome as? AeroAutoReadOutcome.Failed)?.failure?.code?.auditCode,
+                attemptId = plan.readAttemptId,
+            ),
+        )
+        return outcome
     }
 
     /**
-     * Reads the plant's day and stores it on the backend.
+     * Reads the plant's day through a server read-attempt and ingests the raw answer.
      *
-     * The snapshot is written only when the ERP answered: a failed read must leave yesterday's stored day
-     * untouched, because a mirror that empties itself on a network blip reads as "the plant produced nothing".
-     */
-    /**
-     * Reads the day from the ERP and stores it as the mirror.
-     *
-     * `includeExits` is the report's own call: its exits block needs both sides of the day, so the ERP filter goes
-     * as `null` instead of `E`. Every other screen keeps the entries-only read it always had.
+     * `includeExits` asks for both sides (`E`+`S`, two server bodies, raw array back); every other
+     * screen keeps the entries-only read. Without a granted read-attempt the ERP is not read at
+     * all: a reading nobody can ingest would only pretend to refresh the mirror.
      */
     suspend fun syncDay(
         settings: AeroSettings,
         date: String,
         includeExits: Boolean = false,
     ): AeroSyncOutcome {
+        val sides = if (includeExits) listOf("E", "S") else listOf("E")
         val normalized = settings.normalizedWsUrl
         val configured = normalized != null && settings.ready
         val destination = if (configured) aeroMovementsUrl(normalized!!) else UNCONFIGURED
         val startedAt = System.currentTimeMillis()
-        val attempt = AeroAuditAttempt(
-            event = AeroAudit.Event.SYNC,
-            destinationUrl = destination,
-        )
-        val requestedDetail = "date=$date"
+        val attempt = AeroAuditAttempt(event = AeroAudit.Event.SYNC, destinationUrl = destination)
+        val requestedDetail = "date=$date · sides=${sides.joinToString(",")}"
         mirror.log(attempt.requested(requestedDetail))
 
-        if (!configured) {
-            mirror.log(
-                attempt.result(
-                    detail = "$requestedDetail · integração não configurada",
+        suspend fun failed(failure: AeroFailure, httpStatus: Int? = null, error: String? = failure.code.auditCode) =
+            AeroSyncOutcome.Failed(failure).also {
+                mirrorLogResult(
+                    attempt,
+                    detail = requestedDetail,
+                    httpStatus = httpStatus,
                     durationMs = System.currentTimeMillis() - startedAt,
-                    error = ERROR_NOT_CONFIGURED,
-                ),
-            )
-            return AeroSyncOutcome.Failed(AeroFailure.notConfigured)
-        }
+                    error = error,
+                )
+            }
 
-        // Same gate as a dispatch: a read from the wrong network costs the operator two seconds and answers
-        // nothing, so the network is asked first and the ERP is left alone.
+        if (!configured) return failed(AeroFailure.notConfigured, error = ERROR_NOT_CONFIGURED)
+
         val preflight = reachability.diagnose(normalized).failure()
-        if (preflight != null) {
-            mirror.log(
-                attempt.result(
-                    detail = "$requestedDetail · ${preflight.code.name.lowercase()}",
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    error = preflight.code.auditCode,
+        if (preflight != null) return failed(preflight)
+
+        val granted = when (val outcome = mirror.issueReadAttempt(date, sides)) {
+            is AeroReadAttemptOutcome.Granted -> outcome
+            is AeroReadAttemptOutcome.Refused -> return failed(
+                AeroFailure(
+                    AeroFailureCode.SNAPSHOT_REFUSED,
+                    serverStatus = outcome.status,
+                    serverCode = outcome.code,
                 ),
+                httpStatus = outcome.status,
+                error = outcome.code ?: AeroFailureCode.SNAPSHOT_REFUSED.auditCode,
             )
-            return AeroSyncOutcome.Failed(preflight)
+            AeroReadAttemptOutcome.Unreachable -> return failed(
+                AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE),
+            )
         }
 
-        val read = if (includeExits) erp.readMovementsIncludingExits(settings, date) else erp.readMovements(settings, date)
-        val elapsed = System.currentTimeMillis() - startedAt
+        if (granted.attemptId.isBlank() ||
+            granted.date != date ||
+            granted.sides != sides ||
+            !aeroEndpointAllowed(granted.endpoint, "movimentoitem?_method=PATCH") ||
+            granted.payloadBodies.size != sides.size ||
+            granted.payloadBodies.any { !aeroServerBodyAllowed(it) }
+        ) {
+            return failed(AeroFailure(AeroFailureCode.NO_ANSWER, "invalid-read-plan"))
+        }
 
-        return when (read) {
-            is AeroMovementsResult.Ok -> {
-                val save = mirror.saveMovements(date, read.movements)
-                val saved = (save as? AeroSnapshotSave.Saved)?.counts
-                mirror.log(
-                    attempt.result(
-                        httpStatus = when (save) {
-                            is AeroSnapshotSave.Saved -> 200
-                            is AeroSnapshotSave.Refused -> save.status
-                            AeroSnapshotSave.Unreachable -> null
-                        },
-                        durationMs = elapsed,
-                        detail = "$requestedDetail · seats=${read.movements.size} · saved=${saved?.saved ?: 0}",
-                        // The ERP answered but the backend would not store the snapshot: the day is read and
-                        // lost, which is a different failure from an unreachable plant.
-                        error = (save as? AeroSnapshotSave.Refused)?.code
-                            ?: AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE.auditCode
-                                .takeIf { save is AeroSnapshotSave.Unreachable },
-                    ),
-                )
-                when (save) {
-                    is AeroSnapshotSave.Saved -> AeroSyncOutcome.Synced(save.counts)
-                    // A closed day is not a transport problem: the server understood the snapshot and refused
-                    // it because that date is already history. Naming it apart is what lets the queue drop the
-                    // item instead of carrying it back to the next launch forever.
-                    is AeroSnapshotSave.Refused -> AeroSyncOutcome.Failed(
-                        AeroFailure(
-                            if (save.code == AERO_CLOSED_DAY_CODE) {
-                                AeroFailureCode.BACKEND_DAY_CLOSED
-                            } else {
-                                AeroFailureCode.SNAPSHOT_REFUSED
-                            },
-                            serverStatus = save.status,
-                            serverCode = save.code,
-                        ),
-                    )
-                    // Nothing was answered: the plant said yes and the server was not there to keep it.
-                    AeroSnapshotSave.Unreachable -> AeroSyncOutcome.Failed(
-                        AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE),
-                    )
+        val raws = mutableListOf<JsonElement>()
+        var seats = 0
+        for (body in granted.payloadBodies) {
+            when (val read = erp.readVerbatim(settings, granted.endpoint, body)) {
+                is AeroRawMovementsResult.Ok -> {
+                    raws += read.raw
+                    seats += read.movements.size
                 }
+                is AeroRawMovementsResult.Failed -> return failed(read.failure, httpStatus = read.httpStatus)
             }
+        }
 
-            is AeroMovementsResult.Failed -> {
-                val readFailure = read.failure
-                mirror.log(
-                    attempt.result(
-                        httpStatus = read.httpStatus,
-                        durationMs = elapsed,
-                        detail = "$requestedDetail · ${read.message ?: "sem resposta"}",
-                        error = readFailure.code.auditCode,
-                    ),
+        val rawResult: JsonElement = if (raws.size == 1) raws.single() else JsonArray(raws)
+        return when (val save = mirror.saveRawMovements(granted.attemptId, rawResult)) {
+            is AeroSnapshotSave.Saved -> {
+                mirrorLogResult(
+                    attempt,
+                    detail = "$requestedDetail · seats=$seats · saved=${save.counts.saved} · skipped=${save.counts.skipped}",
+                    httpStatus = 200,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                    error = null,
                 )
-                AeroSyncOutcome.Failed(readFailure)
+                AeroSyncOutcome.Synced(save.counts)
             }
+            is AeroSnapshotSave.Refused -> failed(
+                snapshotFailure(save),
+                httpStatus = save.status,
+                error = save.code ?: AeroFailureCode.SNAPSHOT_REFUSED.auditCode,
+            )
+            AeroSnapshotSave.Unreachable -> failed(
+                AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE),
+            )
         }
     }
 
-    /**
-     * Records a seat that became a local launch, with no ERP call to observe.
-     *
-     * Importing writes to Trindade and never back to the company, so there is no answer from Aero32 and no
-     * duration to report. What is worth keeping is which seat was taken, in how many boxes, and whether the
-     * backend kept it -- `ent_lan` is the only field that pairs this launch with the company's own record.
-     */
-    /**
-     * Records a queued item that will never be sent, and why.
-     *
-     * The queue used to keep whatever did not leave, which is the right answer for a plant that is down: the
-     * work waits and the next launch tries again. It is the wrong answer for a day the backend has closed --
-     * retrying is refused by definition, so the item would ride along forever and re-open the same 409 on
-     * every launch. Dropping it is what makes the queue finite; the line is what makes the drop visible.
-     */
+    private fun snapshotFailure(refused: AeroSnapshotSave.Refused): AeroFailure = AeroFailure(
+        if (refused.code == AERO_CLOSED_DAY_CODE) {
+            AeroFailureCode.BACKEND_DAY_CLOSED
+        } else {
+            AeroFailureCode.SNAPSHOT_REFUSED
+        },
+        serverStatus = refused.status,
+        serverCode = refused.code,
+    )
+
+    private suspend fun mirrorLogResult(
+        attempt: AeroAuditAttempt,
+        detail: String,
+        httpStatus: Int?,
+        durationMs: Long,
+        error: String?,
+    ) {
+        mirror.log(
+            attempt.result(
+                detail = detail,
+                httpStatus = httpStatus,
+                durationMs = durationMs,
+                error = error,
+            ),
+        )
+    }
+
+    /** Records a queued item that will never be sent, and why. */
     suspend fun logQueueRejected(date: String, launchIds: List<Int>, code: String) {
         mirror.log(
             AeroAudit.request(
@@ -397,7 +631,9 @@ class AeroDispatcher(
     }
 
     /** Retries the audit outbox without waiting for another ERP call. */
-    suspend fun flushAudit() = mirror.flushAudit()
+    suspend fun flushAudit() {
+        mirror.flushAudit()
+    }
 
     suspend fun logImport(
         date: String,
@@ -410,8 +646,6 @@ class AeroDispatcher(
             AeroAudit.request(
                 event = AeroAudit.Event.IMPORT,
                 destinationUrl = IMPORT_DESTINATION,
-                // One line, written after the backend answered: `result`, the same phase the web uses for
-                // this event. `response` is the alias kept for APKs already in the field.
                 phase = "result",
                 detail = "date=$date · ent_lan=$entLan · product=$productCode · boxes=$boxes",
                 error = error,
@@ -420,15 +654,8 @@ class AeroDispatcher(
     }
 
     private companion object {
-        /** Where an import goes when the integration was never configured: our own API, not the plant. */
         const val UNCONFIGURED = "unconfigured"
-
-        /** The local route an imported seat is written to. */
         const val IMPORT_DESTINATION = "/api/massas-launch"
-
-        /** Kept as the constant the earlier log lines already wrote; the model owns every other code. */
         const val ERROR_NOT_CONFIGURED = "AERO_NOT_CONFIGURED"
-        /** El servidor no dio el ticket: el lanzamiento ya está en el ERP o lo está enviando otro dispositivo. */
-        const val ERROR_DISPATCH_REFUSED = "AERO_DISPATCH_REFUSED"
     }
 }

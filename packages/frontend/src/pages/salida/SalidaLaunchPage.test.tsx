@@ -45,9 +45,14 @@ vi.mock('../../api/client', () => ({
   ApiClientError: class ApiClientError extends Error {},
 }));
 
-vi.mock('../../lib/aero-vault', () => ({
-  requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
-}));
+vi.mock('../../lib/aero-vault', async () => {
+  const actual = await vi.importActual<typeof import('../../lib/aero-vault')>('../../lib/aero-vault');
+  return {
+    ...actual,
+    requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
+    releaseAeroSalidaClaim: async () => undefined,
+  };
+});
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -255,7 +260,7 @@ describe('SalidaLaunchPage', () => {
   });
 
   it('sends saida trip with callbackPath targeting /salida-history (S2)', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
@@ -343,7 +348,7 @@ describe('SalidaLaunchPage', () => {
   });
 
   it('stores the attempt it logs, so the answer can be paired with the request', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
@@ -365,11 +370,7 @@ describe('SalidaLaunchPage', () => {
     // The trip names its batch, so a launch of more than eight products reads as more than one line.
     expect(String(requested.note ?? '')).toMatch(/trip 1\/1/);
     expect(String(requested.note ?? '')).toMatch(/batch 2/);
-    // The payload that was armed is the ERP payload, PRODUCTO by PRODUCTO.
-    expect(requested.payload).toEqual([
-      expect.objectContaining({ PRO_COD: '001357', PRO_QTD: 2000, PED_USU: 'WILKIN', PED_SER: 'APL' }),
-      expect.objectContaining({ PRO_COD: '001673', PRO_QTD: 500, PED_USU: 'WILKIN', PED_SER: 'APL' }),
-    ]);
+    expect(requested.payload).toEqual({ action: 'saida', movementId: 12, itemIds: [1, 2] });
     expect(requested.attemptId).toBe(stored?.attemptId);
     expect(stored?.action).toBe('saida');
     expect(stored?.date).toBe(saoPauloToday());
@@ -470,7 +471,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
   });
 
   it('Confirmar is what writes the movement and arms the trip', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
@@ -483,7 +484,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
 
   it('confirms the local save but does not claim ERP acceptance when the bridge opens', async () => {
     post.mockResolvedValue({ movement: MOVEMENT });
-    ticket.mockResolvedValue({ ticket: 't-1', ticketUrl: 'https://example.test/ticket' });
+    ticket.mockResolvedValue({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-2' });
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
 
     await renderReady();
