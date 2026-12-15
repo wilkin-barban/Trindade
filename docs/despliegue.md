@@ -338,7 +338,10 @@ migración de esta release.
    curl -sS https://trindademasas.duckdns.org/api/health
    ```
 
-Si la migración ya se ejecutó, no usar este escenario. Una base en revisión **10** es `newer` para la imagen
+Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **20**
+(Fase 2) no se arranca el binario anterior contra la DB20 ni se baja `user_version` a mano: aunque la
+migración es aditiva, el rollback soportado es el escenario B (restaurar backup previo e imagen anterior).
+Una base en revisión **10** es `newer` para la imagen
 anterior, que se niega a abrirla en escritura, y ningún *downgrade* de esquema está soportado: el único camino de
 vuelta es el escenario B, restaurando el backup aprobado previo al cutover y levantando la imagen anterior.
 

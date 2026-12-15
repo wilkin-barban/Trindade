@@ -378,16 +378,18 @@ Los JSON completos, los campos de `/saidasitem` y el mapeo de `/movimentoitem` e
 El script corre en un solo teléfono, pero el espejo lo lee toda la planta. La respuesta del ERP se guarda como
 snapshot del día en `aero_movements` para que cualquier dispositivo la vea sin volver a ejecutar el script.
 
-- `POST /api/integration/aero/movements` — cuerpo `{ date, movements }`, un elemento por asiento con `ent_lan`,
-  `product_code`, `product_desc`, `quantity`, `entry_date`, `operator_name` y `movement_type` (`"E"` o `"S"`).
-  Responde `201 { saved }`. Un cuerpo inválido se rechaza con `400 INVALID_MOVEMENTS` y no escribe nada.
+- `POST /api/integration/aero/movements` — snapshot transformado legacy: **rechazado** con
+  `400 AERO_MOVEMENTS_PROVENANCE_REQUIRED`. La escritura exige procedencia: web
+  `POST /movements/from-ticket {attemptId}` (parsea el resultado guardado del ticket) o Android
+  `POST /movements/read-attempts {date,sides}` + `POST /movements/from-read-attempt {attemptId,rawResult}`
+  con la respuesta cruda del ERP parseada por el servidor. Cada ingesta crea un
+  `aero_movement_snapshots` y actualiza `first/last_snapshot_id`; legacy queda NULL.
 - `GET /api/integration/aero/movements?date=YYYY-MM-DD` — responde `{ date, movements }` ordenado por `ent_lan`.
   Cualquier operario autenticado puede leerlo.
 - La clave única es `(movement_date, ent_lan, product_code)`: una segunda sincronización del mismo día actualiza
   los asientos que reconoce en lugar de duplicarlos. Los asientos que la respuesta ya no menciona **no** se borran.
 - `operator_name` se normaliza a mayúsculas al guardar.
-- La tabla es la revisión **7** del esquema y se migra explícitamente; contra una base sin migrar los endpoints
-  responden `503 AERO_MOVEMENTS_NOT_MIGRATED`.
+- La procedencia es la revisión **20** del esquema; la build nueva no arranca sobre DB19 hasta `db:migrate`.
 - `synced_at` es cuándo Trindade supo del ERP, no cuándo ocurrió el movimiento.
 
 **Un lanzamiento conciliado no se toca.** Cuando el asiento del ERP y el lanzamiento local describen la misma
@@ -529,15 +531,17 @@ En la fábrica:
 
 El puente (app Atajos de iPhone) **no** devuelve la respuesta del ERP dentro de la URL. Desde la revisión 14:
 
-1. La web arma un ticket con la acción y los cuerpos; el canje (`POST /bridge-tickets/redeem`) le entrega al script
-   la URL del ERP, los encabezados, los cuerpos y un `resultUrl`.
+1. La web declara intención discriminada sin payloads (`launchGroups`, `movementId`+`itemIds`,
+   `date`+`sides` o `test`); el servidor construye los cuerpos, reclama atado al `attemptId` que
+   devuelve y el canje (`POST /bridge-tickets/redeem`) le entrega al script la URL del ERP, los
+   encabezados, los cuerpos, `attemptId` y un `resultUrl` absoluto del origen fijado.
 2. El script envía al ERP y **postea la respuesta** a `resultUrl` con el ticket en `X-Trindade-Ticket`.
 3. El script abre el callback corto: `…?aero_action=<acción>&aero_result=stored`.
-4. La página canjea ese marcador con `GET /bridge-tickets/last-result?action=<acción>`. Sin filtro adicional,
-   devuelve el último resultado del propio usuario dentro de 10 minutos. El Histórico de Salidas añade `attemptId`
-   para exigir el ticket de ese intento; si falta, está duplicado o ya no tiene un resultado vigente, recibe 404
-   y no reemplaza el espejo. Para esos tickets de movimientos, repetir el mismo resultado es idempotente y un
-   resultado distinto se rechaza con 409.
+4. La página lee `GET /bridge-tickets/last-result?action=<acción>&attemptId=<attemptId>` con el attempt
+   exacto que recibió al acuñar, dentro de 15 minutos. Sin `attemptId` responde 400: nunca cae al último
+   resultado de otro viaje. El resultado solo se guarda tras el canje y es inmutable en todas las
+   acciones: reintento idéntico OK, distinto 409. Si el resultado trae lectura ERP válida, el espejo se
+   ingiere como snapshot `bridge_ticket`; `POST /movements/from-ticket {attemptId}` lo confirma idempotente.
 
 En el Histórico de Salidas, el intento de lectura se guarda separado de los intentos de Massas y se coordina entre
 pestañas mediante Web Locks. Si el navegador no ofrece esa API, la sincronización se bloquea y pide actualizarlo
@@ -557,3 +561,52 @@ Un iPhone con el script anterior sigue funcionando: la web acepta `aero_data` co
 - [integracion-aero32.md](integracion-aero32.md) — auditoría del ERP y alternativas.
 - [calculadoras.md](calculadoras.md) — reglas de masas y stock.
 - [arquitectura.md](arquitectura.md) — mapa técnico del sistema.
+
+
+## 14. Fase 2: contrato exacto para web/Android
+
+- Ticket: `entrada {launchGroups:[[id,...]]}`, `entrada_lote {launchGroups:[[..],[..]]}` (2–8 grupos,
+  cada grupo mismo producto/fecha/dueño, misma fecha entre grupos), `saida {movementId,itemIds:[1..8]}`,
+  `movimentos {date,sides:['E'|'S']}`, `test {}`; `callbackPath` opcional de lista blanca y
+  `previousAttemptId` opcional para renovar claim. Respuesta `201 {ticket,ticketUrl,expiresAt,attemptId}`.
+- Android Masas: `POST /dispatch-claims {launchGroups,previousAttemptId?}` →
+  `{attemptId,claimed,renewed,expiresAt,endpoint,payloadBodies,date,readAttemptId,readEndpoint,readBody,readExpiresAt}`;
+  release `{launchIds,attemptId}`. Salida: `POST /api/salida/:id/dispatch-claim {itemIds,previousAttemptId?}`
+  → payloads + read-attempt; release `{attemptId}`. Los `payloadBodies`/`readBody` se envían verbatim.
+- Espejo Android: `POST /movements/read-attempts {date,sides}` → `{attemptId,payloadBodies,endpoint,expiresAt}`;
+  luego `POST /movements/from-read-attempt {attemptId,rawResult}`. Web: `POST /movements/from-ticket {attemptId}`.
+- Pins: producción `https://trindademasas.duckdns.org` y `ws_url=http://192.168.25.250:1453/api`;
+  dev explícito con `PUBLIC_APP_URL`/`AERO_DEV_WS_URL`. Guardar settings incrementa `vaultVersion` e
+  invalida tickets pendientes.
+- Veredicto Salida: `POST /api/salida/:id/erp-result {status,message?,attemptId}` exige el
+  attempt del claim vigente (titular/Administrador), en web (attempt del ticket) y Android
+  (attempt del último plan), registrado antes de liberar. Sin plan, liberado o reemplazado:
+  `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`. Vencido no reemplazado: acepta el veredicto tardío
+  del mismo día. Sin retrocesos (`partial` no vuelve a `failed`, `sent` terminal) y `sent`
+  solo con cobertura total de la cadena reclamada o completando tras `partial`/`sent` previo.
+
+## 15. Fase 2: frente web + Scriptable v2.3.0
+
+- La web valida la respuesta del ticket antes de navegar: ticket de 43 caracteres, `ticketUrl`
+  exacto `https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem` en
+  producción (dev solo con `VITE_AERO_PUBLIC_ORIGIN` explícito en build no-producción) y
+  `attemptId` presente. Si falla, no abre Scriptable, muestra error accionable y libera el claim
+  best-effort cuando el ERP provablemente no fue llamado.
+- Masas: `launchGroups` por producto/fecha/dueño, viajes de hasta 8 grupos, `previousAttemptId`
+  del viaje anterior al reintentar/continuar. Salida: `itemIds` por viaje (máx. 8) y
+  `previousAttemptId` solo en el viaje siguiente con items disjuntos; reintentar el mismo viaje no
+  lo pasa. Movimientos: `date`+`sides` (`E` Masas/Estoque, `E+S` Salida/Reports/Receipts).
+- El `attemptId` del servidor vive en cola Masas, outbox Salida y marcadores pendientes; el
+  marcador local previo (`saida_attempt`/`movimentos_attempt`) solo reserva el slot y viaja en
+  `callbackPath`. Callback con `aero_attempt` distinto del guardado se rechaza sin cruzar viajes;
+  marcadores duplicados también se rechazan.
+- Espejo: `POST /movements/from-ticket {attemptId}` tras movimientos y auto-lectura compuesta;
+  conteos y descartados salen de la API. Importación: solo `{date, ent_lan, items:[{product_code}]}`.
+- Colas legacy: Masas sin `launchIds` se descarta seguro (reenviar desde histórico); Salida con
+  payloads se migra por código de producto a `itemIds` o se rechaza sin enviar.
+- Scriptable v2.3.0 fija origen/canje/resultado/base ERP/endpoints, valida ticket y sobre completo
+  antes de llamar al ERP y devuelve `aero_bridge=2.3.0`. La web avisa sin bloquear si falta esa
+  marca. **El puente viejo sigue funcionando con el sobre compatible, pero no valida destino ni
+  sobre: queda vulnerable hasta recopiar el código v2.3.0 en Scriptable con el mismo nombre
+  `Aero32Bridge`.** El script v2.3.0 queda fijado a producción por diseño; un backend dev con otro
+  origen no se puede usar con ese script sin cambiar sus constantes.

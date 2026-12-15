@@ -35,6 +35,107 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
+
+- **Intención discriminada sin payloads del cliente**: `POST /bridge-tickets` acepta
+  `entrada`/`entrada_lote` con `launchGroups[][]`, `saida` con `movementId`+`itemIds` (1–8),
+  `movimentos` con `date`+`sides` y `test` sin payload. El servidor construye los payloads
+  certificados desde filas locales; `payloads` del cliente se rechaza. La respuesta y el sobre
+  llevan `attemptId` del servidor y el callback `aero_attempt`.
+- **Claims atados a attempt**: todo-o-nada, ids desconocidos rechazados, renovación solo con
+  `previousAttemptId` del titular/Administrador (Salida: items disjuntos entre viajes parciales),
+  release solo titular/Administrador con `attemptId`. Android recibe `payloadBodies` del servidor
+  en `dispatch-claims`/claim de Salida, más read-attempt de auto-lectura.
+- **Espejo con procedencia (migración 20)**: `aero_movement_snapshots` +
+  `first/last_snapshot_id` (legacy NULL) y `aero_movement_read_attempts`. El snapshot transformado
+  `POST /movements` se rechaza; web ingiere con `POST /movements/from-ticket {attemptId}` y Android
+  con read-attempt + `rawResult` crudo parseado por el servidor. Asiento sin `PRO_DES` se descarta
+  y se cuenta, como antes.
+- **Importación `ent_lan` derivada**: solo asiento exacto de hoy, lado E y con procedencia;
+  producto/cajas/operador salen del espejo y cualquier contradicción rechaza sin crear filas
+  (`MASSAS_SEAT_MISMATCH`). Administrador puede importar asiento real de otro.
+- **Resultado de ticket**: solo tras canje, ventana 15 minutos, inmutable en todas las acciones
+  (reintento idéntico OK, distinto 409); `last-result` exige `action`+`attemptId` exactos.
+- **Pins Scriptable**: origen producción exacto `https://trindademasas.duckdns.org`, callback con
+  lista blanca, `ws_url` canónica `http://192.168.25.250:1453/api`, `vault_version` invalida
+  tickets pendientes al guardar settings; errores antes de quemar el ticket. Dev declara
+  `PUBLIC_APP_URL` y, si hace falta, `AERO_DEV_WS_URL` exacto (nunca en producción).
+- **Veredicto Salida atado al claim**: `POST /api/salida/:id/erp-result` exige `attemptId`
+  del claim vigente (titular o Administrador) en web y Android; sin plan, con claim liberado
+  o reemplazado, o con attempt ajeno responde `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH` sin
+  escribir. Un claim vencido pero no reemplazado sí acepta el veredicto tardío del mismo día
+  (el TTL gobierna la exclusividad, no la verdad del viaje). El veredicto no retrocede
+  (`sent` terminal, `partial` no vuelve a `failed`) y `sent` exige que la cadena reclamada
+  cubra todos los items, salvo completar tras un `partial`/`sent` previo con el subconjunto
+  pendiente. Registrar no consume el claim (el viaje siguiente renueva con ese attempt) y
+  los clientes registran antes de liberar. Sin plan válido Android no registra veredicto.
+  Residual: el titular sigue pudiendo afirmar un desenlace falso de su propio viaje —las
+  credenciales ERP son locales—; la confirmación sigue siendo el espejo conciliado.
+- **Migración 20 aditiva**: parar, backup aprobado, `db:migrate` 19→20 y recién arrancar; la build
+  nueva no arranca sobre DB19. Rollback soportado: restaurar backup e imagen anterior (no bajar
+  `user_version` ni arrancar binario viejo contra DB20).
+
+### Fase 2: web + Scriptable v2.3.0
+
+- **Web declara intención, nunca payloads ERP**: Masas agrupa por producto/fecha/dueño en
+  `launchGroups` (viajes de hasta 8 grupos), Salida envía `movementId`+`itemIds` por viaje con
+  `previousAttemptId` solo en el viaje siguiente disjunto, movimientos `date`+`sides` y prueba
+  `test`. El `attemptId` del servidor se guarda en cola/outbox/marcadores y el callback
+  `aero_attempt` se valida contra el intento guardado: un viaje nunca consume el resultado de otro.
+- **Espejo solo desde ticket**: tras movimientos o auto-lectura de escritura la web confirma con
+  `POST /movements/from-ticket {attemptId}` (idempotente si el servidor ya ingirió) y muestra los
+  conteos/descartados de la API; ya no postea snapshot transformado. Importar un asiento envía solo
+  identidad (`date`, `ent_lan`, `product_code`).
+- **Ticket validado antes de navegar**: ticket de 43 caracteres, `ticketUrl` exacto de producción
+  (o dev declarado en build no-producción) y `attemptId` presente; si no, error accionable sin abrir
+  Scriptable y liberación best-effort del claim cuando el ERP provablemente no fue llamado.
+- **Colas legacy seguras**: cola Masas sin `launchIds` se descarta (la fila sigue pendiente y se
+  reenvía desde el histórico); outbox Salida con payloads se migra por códigos de producto a
+  `itemIds` del movimiento y, si no mapea exactamente, se rechaza sin enviar. Nunca se reenvía un
+  payload guardado.
+- **Puente Scriptable v2.3.0**: constantes fijadas (origen, canje, resultado, base ERP y endpoints
+  por acción); antes de cualquier red exige ticket de 43 caracteres y `ticketUrl` exacto
+  (`bridge_untrusted_ticket_url`, cero peticiones) y valida el sobre completo —claves exactas,
+  `attemptId`, callback de lista blanca con `aero_attempt` coincidente, `resultUrl` exacto, método,
+  encabezados, conteos/forma de cuerpos y `steps` espejo+lectura del lado correcto— antes del primer
+  POST al ERP (`bridge_envelope_rejected`, sin incertidumbre de escritura). `allowInsecureRequest`
+  solo para el ERP validado. Todo callback lleva `aero_bridge=2.3.0`; su ausencia en la web es aviso
+  no bloqueante para recopiar el puente. **Un puente viejo sigue recibiendo ticket y sobre
+  compatible, pero queda vulnerable hasta recopiar el código v2.3.0 manteniendo el nombre
+  `Aero32Bridge`.**
+
+### Fase 2: Android/Kotlin
+
+- **Android declara intención, nunca payloads ERP**: Masas agrupa por producto/fecha/dueño en
+  `launchGroups` (viajes de hasta 8 grupos/64 lanzamientos) contra `dispatch-claims` y Salida
+  envía `itemIds` por viaje de hasta 8 contra su claim, encadenando `previousAttemptId` en el
+  viaje siguiente. Los `payloadBodies`/`readBody` del servidor se ejecutan verbatim tras validar
+  plan, endpoint exacto y fecha; ya no hay constructor local de payload como autoridad.
+- **Fail-safe de claim/plan**: claim o plan fallido, desconocido, timeout, 403, 409 o 5xx no
+  escribe al ERP en Masas ni en Salida (Salida deja de ser fail-open). Release solo con rechazo
+  definitivo o cancelación antes de enviar y presentando el `attemptId`, siempre después de
+  registrar el veredicto; ante incertidumbre de escritura no se libera. `sent` exige plan y
+  todos sus cuerpos aceptados, y `erp-result` lleva el `attemptId` del último plan: el
+  servidor solo lo acepta contra el claim vigente de su titular, así que sin plan no se
+  registra veredicto alguno.
+- **Espejo solo desde read-attempt**: sincronizar pide `movements/read-attempts {date,sides}`,
+  ejecuta los cuerpos del servidor y devuelve el `rawResult` crudo (array E+S en orden) a
+  `movements/from-read-attempt`; ya no se postea snapshot transformado. La auto-lectura de Masas
+  (E) y Salida (S) usa el read-attempt del plan, sin segunda lectura, y los conteos/descartados
+  son los de la API. Importar un asiento envía solo identidad (`date`, `ent_lan`).
+- **Colas con attempt**: la cola Masas y el outbox Salida guardan `attemptId`/`readAttemptId` del
+  último plan; el outbox Salida guarda `itemIds`, nunca payloads. Una cola legacy con payloads se
+  mapea por código de producto a `itemIds` del movimiento y, si no mapea exactamente, no se envía.
+- **Host ERP fijado**: en release solo la base de planta `http://192.168.25.250:1453/api` exacta
+  recibe credenciales y cuerpos del servidor (debug admite además los loopbacks del emulador ya
+  eximidos). Residual: las credenciales ERP siguen locales y cifradas en el dispositivo; el pin
+  fija el destino, no elimina su extracción o uso local.
+- **Cliente Kotlin regenerado** desde OpenAPI con el script/imagen del repo (188→216 archivos),
+  sin editar el generado a mano. **Pendiente de despliegue**: APK nuevo con su `versionCode`; un
+  APK viejo reclamará en formato anterior y posteará snapshot transformado, que el backend Fase 2
+  rechaza, y su Salida fail-open podría intentar escribir sin plan si el backend se despliega
+  antes de actualizar la app.
+
 ### Fase 1: cuentas, credenciales y sesión
 
 - **Sin cuenta invitado**: la migración a revisión 19 borra la fila `invitado`, sus sesiones y tickets,
