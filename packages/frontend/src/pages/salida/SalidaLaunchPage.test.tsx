@@ -392,7 +392,9 @@ describe('SalidaLaunchPage', () => {
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
     confirmLaunch();
     const dialog = await screen.findByRole('dialog', { name: i18n.t('ui.actionFailed') });
-    expect(dialog).toHaveTextContent('Save refused');
+    expect(dialog).toHaveTextContent(/No se pudo registrar en Trindade: EMBALAG\. DISCO 200g/);
+    expect(dialog).toHaveTextContent(/nada se envió al ERP/);
+    expect(dialog).not.toHaveTextContent('Save refused');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(ticket).not.toHaveBeenCalled();
   });
@@ -492,7 +494,8 @@ describe('SalidaLaunchPage — iPhone header', () => {
     expect(dialog).toBeInTheDocument();
     expect(ticket).toHaveBeenCalledTimes(1);
     const answer = within(dialog).getByTestId('salida-erp-answer');
-    expect(answer).toHaveTextContent(i18n.t('salida.erpNoAnswer'));
+    expect(answer.textContent).toContain('Registrado en Trindade: EMBALAG. DISCO 200g');
+    expect(answer.textContent).toContain('Todavía no hay respuesta del ERP');
     expect(answer).not.toHaveTextContent(i18n.t('salida.erpAccepted'));
     expect(within(dialog).getByTestId('salida-success-total').textContent).toContain('25');
     // Y el formulario quedó vacío: no se puede enviar dos veces.

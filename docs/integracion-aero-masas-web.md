@@ -321,12 +321,12 @@ En el script:
   demás payloads. Devuelve un callback de error explícito sobre `callback` y termina:
 
   ```text
-  …&aero_error=wifi_required&aero_msg=<mensaje codificado>
+  …&aero_error=erp_timeout&aero_msg=<mensaje>&aero_endpoint=<destino-seguro>&aero_body_index=0&aero_uncertain=1
   ```
 
 - Una **respuesta HTTP** del ERP —incluido un `4xx` o un `5xx`— no es un error de red: el ERP contestó y su
   respuesta vuelve por el callback como siempre.
-- `wifi_required` es un código estable. La web traduce el mensaje y el `aero_msg` queda como texto de respaldo.
+- Los códigos son estables y distinguen timeout, inalcanzable, HTTP, ilegible, canje de ticket y resultado no guardado. `wifi_required` solo queda como compatibilidad con puentes viejos.
 
 En la web:
 

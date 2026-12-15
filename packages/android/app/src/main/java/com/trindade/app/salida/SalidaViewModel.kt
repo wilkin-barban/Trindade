@@ -233,7 +233,7 @@ class SalidaViewModel @Inject constructor(
                         val outcome = trip.value
                         _state.value = _state.value.copy(
                             quantities = emptyMap(),
-                            notice = salidaErpNotice(outcome),
+                            notice = autoReadSalida(movement, outcome),
                         )
                     }
                     com.trindade.app.aero.ErpTrip.TimedOut ->
@@ -494,7 +494,16 @@ class SalidaViewModel @Inject constructor(
                     // éxito se lea sobre la lista que ya no la tiene. Si la recarga falla, la eliminación se
                     // conserva (refresh ya no reemplaza con una lista vacía).
                     _state.value = _state.value.withoutMovement(movement.id).copy(
-                        notice = SalidaNotice("Movimento excluído.", isError = false),
+                        notice = SalidaNotice(
+                            message = "",
+                            isError = false,
+                            localizedMessage = com.trindade.app.ui.UiText.of(
+                                com.trindade.app.R.string.salida_delete_done_detail,
+                                salidaProductsLabel(movement),
+                                movement.displayName.ifBlank { movement.username },
+                                movement.movementDate,
+                            ),
+                        ),
                     )
                     refresh()
                 }
@@ -513,6 +522,131 @@ class SalidaViewModel @Inject constructor(
      * La comprobación de propiedad no es sólo de la pantalla: el ViewModel también la hace, porque reenviar
      * escribe en la empresa a nombre del operario que lanzó la baja y una llamada de más no puede colarse.
      */
+
+    private fun salidaProductsLabel(movement: SalidaCreateResponseMovement, onlyItemIds: Set<Int>? = null): String =
+        movement.items
+            .filter { onlyItemIds == null || it.id in onlyItemIds }
+            .joinToString("; ") { "${it.productName} · ${it.quantity} un" }
+            .ifBlank { movement.items.joinToString("; ") { "${it.productName} · ${it.quantity} un" } }
+
+    private fun salidaVerdictNotice(
+        movement: SalidaCreateResponseMovement,
+        autoRead: Boolean,
+    ): SalidaNotice {
+        val products = salidaProductsLabel(movement)
+        val operator = movement.displayName.ifBlank { movement.username }
+        val date = movement.movementDate
+        val matched = movement.reconciliation.matchedItemIds.toSet()
+        val missingIds = movement.items.map { it.id }.filterNot { it in matched }.toSet()
+        return when (movement.reconciliation.status.value.lowercase()) {
+            "reconciled" -> SalidaNotice(
+                message = "",
+                isError = false,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    if (autoRead) com.trindade.app.R.string.salida_erp_auto_reconciled else com.trindade.app.R.string.salida_verify_reconciled,
+                    products,
+                    operator,
+                    date,
+                    movement.reconciliation.entLans.joinToString(", ").ifBlank { "—" },
+                ),
+            )
+            "partial" -> SalidaNotice(
+                message = "",
+                isError = true,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    if (autoRead) com.trindade.app.R.string.salida_erp_auto_partial else com.trindade.app.R.string.salida_verify_partial,
+                    salidaProductsLabel(movement, matched),
+                    salidaProductsLabel(movement, missingIds),
+                    operator,
+                    date,
+                ),
+            )
+            else -> SalidaNotice(
+                message = "",
+                isError = true,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    if (autoRead) com.trindade.app.R.string.salida_erp_auto_not_found else com.trindade.app.R.string.salida_verify_not_found,
+                    products,
+                    operator,
+                    date,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Auto-lectura Android: tras una escritura completa, lee el día S/E y deja que el espejo concilie.
+     * Si la lectura falla, no se afirma conciliación y queda Verificar no ERP.
+     */
+    private suspend fun autoReadSalida(
+        movement: SalidaCreateResponseMovement,
+        outcome: SalidaErpOutcome,
+    ): SalidaNotice {
+        if (outcome !is SalidaErpOutcome.Complete || outcome.verdictRefusal != null) {
+            return salidaErpNotice(outcome, movement)
+        }
+        val settings = aeroSettingsStore?.load()
+        val dispatcher = aeroDispatcher
+        if (settings == null || dispatcher == null) {
+            return SalidaNotice(
+                message = "",
+                isError = true,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    com.trindade.app.R.string.salida_erp_auto_failed,
+                    salidaProductsLabel(movement),
+                    movement.displayName.ifBlank { movement.username },
+                    movement.movementDate,
+                ),
+            )
+        }
+        return when (dispatcher.syncDay(settings, movement.movementDate, includeExits = true)) {
+            is com.trindade.app.aero.AeroSyncOutcome.Failed -> SalidaNotice(
+                message = "",
+                isError = true,
+                localizedMessage = com.trindade.app.ui.UiText.of(
+                    com.trindade.app.R.string.salida_erp_auto_failed,
+                    salidaProductsLabel(movement),
+                    movement.displayName.ifBlank { movement.username },
+                    movement.movementDate,
+                ),
+            )
+            is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
+                val history = runCatching { repository.history() }.getOrNull()
+                val refreshed = history
+                    ?.firstOrNull { it.date == movement.movementDate }
+                    ?.movements
+                    ?.firstOrNull { it.id == movement.id }
+                if (history != null) {
+                    _state.value = _state.value.copy(
+                        history = history,
+                        verifiedMissingMovementIds = if (
+                            refreshed != null &&
+                            salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed
+                        ) {
+                            _state.value.verifiedMissingMovementIds + movement.id
+                        } else {
+                            _state.value.verifiedMissingMovementIds - movement.id
+                        },
+                    )
+                }
+                if (refreshed == null) {
+                    SalidaNotice(
+                        message = "",
+                        isError = true,
+                        localizedMessage = com.trindade.app.ui.UiText.of(
+                            com.trindade.app.R.string.salida_erp_auto_failed,
+                            salidaProductsLabel(movement),
+                            movement.displayName.ifBlank { movement.username },
+                            movement.movementDate,
+                        ),
+                    )
+                } else {
+                    salidaVerdictNotice(refreshed, autoRead = true)
+                }
+            }
+        }
+    }
+
     fun verifyMovement(movement: SalidaCreateResponseMovement) {
         val current = state.value
         if (movement.movementDate != saoPauloDate() || salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) != SalidaCardState.Unconfirmed) return
@@ -537,7 +671,11 @@ class SalidaViewModel @Inject constructor(
                         if (history == null || refreshed == null) {
                             _state.value = state.value.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_salida_read_error))
                         } else {
-                            _state.value = state.value.copy(history = history, verifiedMissingMovementIds = if (salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds)
+                            _state.value = state.value.copy(
+                                history = history,
+                                verifiedMissingMovementIds = if (salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds,
+                                notice = salidaVerdictNotice(refreshed, autoRead = false),
+                            )
                         }
                     }
                 }
@@ -574,10 +712,10 @@ class SalidaViewModel @Inject constructor(
                 is com.trindade.app.aero.ErpTrip.Done -> {
                     val outcome = trip.value
                     _state.value = _state.value.copy(
-                        notice = if (outcome.verdictRefusal != null) {
-                            // El veredicto no quedó escrito porque el movimiento es de otro día: eso es lo que hay que
-                            // leer, no el resumen del reenvío.
-                            salidaOutsideTodayNotice()
+                        notice = if (movement != null) {
+                            autoReadSalida(movement, outcome)
+                        } else if (outcome.verdictRefusal != null) {
+                            salidaErpNotice(outcome)
                         } else {
                             SalidaNotice(
                                 if (outcome is SalidaErpOutcome.Failed) "Reenvío con fallas: ${outcome.message}" else "Reenvío completado.",
@@ -765,12 +903,25 @@ internal fun salidaOutsideTodayNotice(): SalidaNotice = SalidaNotice(
  * La negativa por fecha va primero: si el servidor no guardó el veredicto, contarlo como un envío registrado sería
  * decir lo contrario de lo que pasó. El resto de los desenlaces se cuenta como siempre.
  */
-internal fun salidaErpNotice(outcome: SalidaErpOutcome): SalidaNotice =
-    if (outcome.verdictRefusal != null) {
-        salidaOutsideTodayNotice()
-    } else {
-        SalidaNotice(outcome.message(), isError = !salidaErpOutcomeSucceeded(outcome))
-    }
+internal fun salidaErpNotice(
+    outcome: SalidaErpOutcome,
+    movement: SalidaCreateResponseMovement? = null,
+): SalidaNotice = when (outcome.verdictRefusal) {
+    SalidaErpVerdictRefusal.OUTSIDE_TODAY -> salidaOutsideTodayNotice()
+    SalidaErpVerdictRefusal.RECORD_FAILED -> SalidaNotice(
+        message = "",
+        isError = true,
+        localizedMessage = com.trindade.app.ui.UiText.of(
+            com.trindade.app.R.string.salida_erp_result_record_failed,
+            movement?.let { candidate ->
+                candidate.items.joinToString("; ") { "${it.productName} · ${it.quantity} un" } +
+                    " · " + candidate.displayName.ifBlank { candidate.username } +
+                    " · " + candidate.movementDate
+            } ?: "salida",
+        ),
+    )
+    null -> SalidaNotice(outcome.message(), isError = !salidaErpOutcomeSucceeded(outcome))
+}
 
 /** Si el viaje cuenta como una baja enviada, que es lo que la sincronización del día suma. */
 internal fun SalidaErpOutcome?.countsAsSent(): Boolean = when (this) {

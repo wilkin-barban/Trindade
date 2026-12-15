@@ -14,7 +14,8 @@ import { SalidaSummaryBar } from '../../components/salida/SalidaSummaryBar';
 import { SalidaSuccessDialog, type SalidaErpOutcome } from '../../components/salida/SalidaSuccessDialog';
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { Dialog } from '../../components/ui/dialog';
-import { saoPauloToday } from '../../lib/date';
+import { formatDateLabel, saoPauloToday } from '../../lib/date';
+import { aeroTicketErrorMessage } from '../../lib/aero-truthful-feedback';
 import {
   aeroBridgeCallbackFor,
   buildAeroBridgeTriggerUrl,
@@ -196,6 +197,7 @@ export function SalidaLaunchPage() {
       ticket = await requestAeroBridgeTicket({
         action: 'saida',
         payloads: trip.payloads,
+        movementIds: [movement.id],
         callbackPath: aeroBridgeCallbackFor('saida', `/salida-history?saida_attempt=${encodeURIComponent(attempt.attemptId)}`),
       });
     } catch (err) {
@@ -213,7 +215,11 @@ export function SalidaLaunchPage() {
       );
       setNotice({
         type: 'error',
-        message: salidaActionableErrorMessage(SALIDA_TICKET_REFUSED, err instanceof Error ? err.message : null, t),
+        message: aeroTicketErrorMessage(
+          err,
+          t,
+          movement.items.map((item) => `${item.product_name} · ${item.quantity} un`).join('; '),
+        ),
       });
       return false;
     }
@@ -304,7 +310,16 @@ export function SalidaLaunchPage() {
     if (!outcome.movement) {
       setNotice({
         type: 'error',
-        message: outcome.error?.trim() ? outcome.error : t('salida.launchError'),
+        message: t('salida.launchErrorDetail', {
+          products: items
+            .map((item) => {
+              const product = (catalog ?? []).find((candidate) => candidate.code === String(item.code));
+              return `${product?.name ?? item.code} · ${item.quantity} un`;
+            })
+            .join('; '),
+          operator: user?.username ?? '',
+          date: formatDateLabel(date),
+        }),
       });
       return;
     }
@@ -313,7 +328,17 @@ export function SalidaLaunchPage() {
     setQuantities({});
 
     // Opening Scriptable is not an ERP verdict. The history can confirm acceptance after the callback.
-    setSuccess({ movement: outcome.movement, erp: 'pending', message: null });
+    setSuccess({
+      movement: outcome.movement,
+      erp: 'pending',
+      message: t('salida.launchSavedPendingDetail', {
+        products: outcome.movement.items
+          .map((item) => `${item.product_name} · ${item.quantity} un`)
+          .join('; '),
+        operator: outcome.movement.username,
+        date: formatDateLabel(outcome.movement.movement_date),
+      }),
+    });
     setOutbox(readSalidaOutbox());
   };
 

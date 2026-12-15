@@ -20,7 +20,9 @@ import { clearAeroBridgePending } from '../../lib/aero-watchdog';
 import { repairErpText } from '../../lib/aero-text';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import { aeroReceiptsAuditEvent, postAeroAuditEvent } from '../../lib/aero-audit';
-import { aeroEndpoint } from '../../lib/aero-integration';
+import { aeroEndpoint, aeroSafeEndpointLabel } from '../../lib/aero-integration';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../../lib/aero-truthful-feedback';
+import { formatDateLabel } from '../../lib/date';
 import { readReportReceiptsDay, type ReportReceiptsDay } from '../../lib/receipts';
 
 interface ReceiptsSectionProps {
@@ -68,7 +70,7 @@ export function ReceiptsSection({
    * A phone off the factory Wi-Fi answers with `aero_error`, not with a day: saying it here keeps the section
    * honest -- there is nothing to store and nothing to count -- and leaves the sync button where it was.
    */
-  const [bridgeError, setBridgeError] = useState<{ message: string; hint: string | null } | null>(null);
+  const [bridgeError, setBridgeError] = useState<{ message: string; hint: string | null; title?: string } | null>(null);
 
   const [settings, setSettings] = useState(() => loadAeroSettings());
   const canSync = !readOnly && aeroSettingsReady(settings);
@@ -144,7 +146,20 @@ export function ReceiptsSection({
         // que es donde sirve.
         setSyncResult({
           feedback: receiptsSyncFeedback({ status: 'error', count: 0 }),
-          detail: t('reports.receiptsError'),
+          detail: aeroBridgeErrorMessage(
+            {
+              code: read.code ?? 'movements_unreadable',
+              message: read.message ?? read.detail ?? null,
+              endpoint: read.endpoint,
+              httpStatus: read.httpStatus,
+              side: read.side,
+            },
+            t,
+            {
+              subject: formatDateLabel(date),
+              endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
+            },
+          ),
         });
         return;
       }
@@ -167,7 +182,7 @@ export function ReceiptsSection({
         void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: 0, error: 'AERO_SNAPSHOT_REFUSED' }));
         setSyncResult({
           feedback: receiptsSyncFeedback({ status: 'error', count: 0 }),
-          detail: t('reports.receiptsError'),
+          detail: t('massas.erp.storeFailedDetail', { count: read.movements.length }),
         });
       }
     },
@@ -186,8 +201,16 @@ export function ReceiptsSection({
         window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
         clearAeroBridgePending();
         setBridgeError({
-          message: parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError'),
-          hint: parsed.message,
+          title: t(
+            parsed.code === 'wifi_required' || parsed.code === 'erp_unreachable'
+              ? 'massas.aero.wifiRequiredTitle'
+              : 'massas.erp.syncErrorTitle',
+          ),
+          message: aeroBridgeErrorMessage(parsed, t, {
+            subject: formatDateLabel(date),
+            endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
+          }),
+          hint: null,
         });
         return;
       }
@@ -197,7 +220,7 @@ export function ReceiptsSection({
       clearAeroBridgePending();
       void finishSync(parsed.data);
     })();
-  }, [finishSync, t]);
+  }, [date, finishSync, settings.wsUrl, t]);
 
   const handleSync = useCallback(() => {
     // Sin red no se puede canjear el ticket: se dice acá y no se abre Scriptable para nada.
@@ -205,7 +228,20 @@ export function ReceiptsSection({
       setBridgeError({ message: t('massas.aero.offline'), hint: null });
       return;
     }
-    void triggerAeroMovementsSync(settings, { date, callbackPath: location.pathname });
+    void triggerAeroMovementsSync(settings, {
+      date,
+      callbackPath: location.pathname,
+      onError: (error) =>
+        setBridgeError({
+          message:
+            error instanceof Error && error.message === 'aero_not_ready'
+              ? (aeroMissingSetupMessage(settings, t) ?? t('massas.erp.needSetup'))
+              : error instanceof Error && error.message === 'offline'
+                ? t('massas.aero.offline')
+                : aeroTicketErrorMessage(error, t, formatDateLabel(date)),
+          hint: null,
+        }),
+    });
   }, [date, location.pathname, settings, t]);
 
   const syncedAtLabel = useMemo(() => {
@@ -363,7 +399,7 @@ export function ReceiptsSection({
       <AeroResultDialog
         open={bridgeError !== null}
         tone="error"
-        title={t('massas.aero.wifiRequiredTitle')}
+        title={bridgeError?.title ?? t('massas.erp.syncErrorTitle')}
         message={bridgeError?.message ?? t('massas.aero.wifiRequired')}
         hint={bridgeError?.hint ?? null}
         onClose={() => setBridgeError(null)}

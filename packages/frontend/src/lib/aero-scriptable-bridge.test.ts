@@ -13,6 +13,14 @@ interface MockOutcome {
   response?: string;
   json?: unknown;
   error?: Error;
+  statusCode?: number;
+}
+
+interface BridgeRunOptions {
+  redeemStatus?: number;
+  redeemResponse?: string;
+  resultStatus?: number;
+  resultError?: Error;
 }
 
 interface BridgeRunResult {
@@ -25,6 +33,7 @@ interface BridgeRunResult {
 async function runBridgeScript(
   envelope: Record<string, unknown>,
   erpResponder: (body: string | null, index: number, url: string) => MockOutcome,
+  options: BridgeRunOptions = {},
 ): Promise<BridgeRunResult> {
   let openedUrl: string | null = null;
   let storedResult: unknown = undefined;
@@ -39,6 +48,7 @@ async function runBridgeScript(
     body: string | null = null;
     allowInsecureRequest = false;
     timeoutInterval = 10;
+    response: { statusCode?: number } | null = null;
 
     constructor(url: string) {
       this.url = url;
@@ -52,7 +62,13 @@ async function runBridgeScript(
     }
 
     async loadString() {
+      if (this.url.includes('/bridge-tickets/redeem')) {
+        this.response = { statusCode: options.redeemStatus ?? 200 };
+        return options.redeemResponse ?? JSON.stringify(envelope);
+      }
       if (this.url.includes('/bridge-tickets/result')) {
+        this.response = { statusCode: options.resultStatus ?? 200 };
+        if (options.resultError) throw options.resultError;
         storedResult = JSON.parse(this.body ?? 'null');
         return '{"ok":true}';
       }
@@ -62,6 +78,7 @@ async function runBridgeScript(
       if (outcome.error) {
         throw outcome.error;
       }
+      this.response = { statusCode: outcome.statusCode ?? 200 };
       if (outcome.json !== undefined) {
         return JSON.stringify(outcome.json);
       }
@@ -186,7 +203,7 @@ describe('Aero32Bridge batch resilience', () => {
     assert.deepEqual(outcome.failedIndexes, [1]);
   });
 
-  it('still aborts with wifi_required when the first item throws a connectivity error', async () => {
+  it('aborts a first-item timeout as erp_timeout with endpoint and uncertainty, not generic Wi-Fi', async () => {
     const body1 = JSON.stringify({ PRO_COD: '000060' });
     const body2 = JSON.stringify({ PRO_COD: '005000' });
 
@@ -213,7 +230,10 @@ describe('Aero32Bridge batch resilience', () => {
 
     assert.equal(result.calls.length, 1);
     assert.equal(result.storedResult, undefined);
-    assert.ok(result.openedUrl?.includes('aero_error=wifi_required'));
+    assert.ok(result.openedUrl?.includes('aero_error=erp_timeout'));
+    assert.ok(result.openedUrl?.includes('aero_body_index=0'));
+    assert.ok(result.openedUrl?.includes('aero_uncertain=1'));
+    assert.ok(decodeURIComponent(result.openedUrl ?? '').includes('http://192.168.25.250:1453/api/entradasitem'));
   });
 
   it('keeps two-side movimentos merge intact on the legacy branch', async () => {
@@ -264,12 +284,100 @@ describe('Aero32Bridge batch resilience', () => {
     assert.equal(result.completed, true);
     assert.equal(result.storedResult, undefined);
     const raw = decodeURIComponent((result.openedUrl ?? '').split('aero_data=')[1] ?? '');
-    const parsed = JSON.parse(raw) as Array<{ success: boolean; message?: string }>;
-    assert.deepEqual(parsed, [
-      { success: true },
-      { success: false, message: 'Line1\n"quote" \\ slash' },
-      { success: false, message: 'Error al enviar al ERP' },
-      { success: false, message: 'Error al enviar al ERP' },
-    ]);
+    const parsed = JSON.parse(raw) as Array<Record<string, unknown>>;
+    assert.deepEqual(parsed[0], { success: true });
+    assert.equal(parsed[1].success, false);
+    assert.equal(parsed[1].code, 'erp_unreachable');
+    assert.equal(parsed[1].message, 'Line1\n"quote" \\ slash');
+    assert.equal(parsed[1].bodyIndex, 1);
+    assert.equal(parsed[1].uncertain, true);
+    assert.equal(parsed[2].code, 'bridge_unreadable');
+    assert.equal(parsed[2].message, 'Error al enviar al ERP');
+    assert.equal(parsed[3].code, 'erp_unreachable');
+    assert.equal(parsed[3].message, 'Error al enviar al ERP');
   });
+  it('runs saida write plus S read in one trip and preserves launch when read fails', async () => {
+    const writeBody = JSON.stringify({ PRO_COD: '001356', PED_DTA: '2026-12-15' });
+    const readBody = JSON.stringify({ ENTSAI: 'S', DTINI: '2026-12-15', DTFIM: '2026-12-15', _method: 'PATCH' });
+    const result = await runBridgeScript(
+      {
+        url: 'http://192.168.25.250:1453/api/saidasitem',
+        headers: { Authorization: 'Basic abc' },
+        body: writeBody,
+        bodies: [writeBody],
+        callback: 'https://trindade.test/salida-history?aero_action=saida&aero_data=',
+        resultUrl: '/api/integration/aero/bridge-tickets/result',
+        steps: [
+          { url: 'http://192.168.25.250:1453/api/saidasitem', method: 'POST', headers: { Authorization: 'Basic abc' }, body: writeBody, bodies: [writeBody] },
+          { url: 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH', method: 'POST', headers: { Authorization: 'Basic abc' }, body: readBody },
+        ],
+      },
+      (_body, idx) => idx === 0
+        ? { json: { success: true, message: 'Gravado com sucesso' } }
+        : { error: new Error('The request timed out.') },
+    );
+    const data = (result.storedResult as { data: { launch: unknown; read: Record<string, unknown> } }).data;
+    assert.deepEqual(data.launch, { success: true, message: 'Gravado com sucesso' });
+    assert.equal(data.read.code, 'erp_timeout');
+    assert.equal(data.read.side, 'S');
+    assert.equal(data.read.endpoint, 'http://192.168.25.250:1453/api/movimentoitem');
+  });
+
+  it('names the failed movimentos side and HTTP status', async () => {
+    const result = await runBridgeScript(
+      {
+        url: 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH',
+        headers: { Authorization: 'Basic abc' },
+        body: JSON.stringify({ ENTSAI: 'E' }),
+        bodies: [JSON.stringify({ ENTSAI: 'E' }), JSON.stringify({ ENTSAI: 'S' })],
+        callback: 'https://trindade.test/reports?aero_action=movimentos&aero_data=',
+        resultUrl: '/api/integration/aero/bridge-tickets/result',
+      },
+      (_body, idx) => idx === 0
+        ? { json: { success: true, data: [{ ENT_LAN: 1 }] } }
+        : { response: '<html>502 Bad Gateway</html>', statusCode: 502 },
+    );
+    const data = (result.storedResult as { data: Record<string, unknown> }).data;
+    assert.equal(data.code, 'movements_side_failed');
+    assert.equal(data.side, 'S');
+    assert.equal(data.httpStatus, 502);
+    assert.equal(data.endpoint, 'http://192.168.25.250:1453/api/movimentoitem');
+  });
+
+  it('does not claim stored when Trindade refuses the bridge result', async () => {
+    const body = JSON.stringify({ PRO_COD: '001356' });
+    const result = await runBridgeScript(
+      {
+        url: 'http://192.168.25.250:1453/api/saidasitem',
+        headers: { Authorization: 'Basic abc' },
+        body,
+        bodies: [body],
+        callback: 'https://trindade.test/salida-history?aero_action=saida&aero_data=',
+        resultUrl: '/api/integration/aero/bridge-tickets/result',
+      },
+      () => ({ json: { success: true, message: 'Gravado com sucesso' } }),
+      { resultStatus: 409 },
+    );
+    assert.ok(result.openedUrl?.includes('aero_error=result_not_stored'));
+    assert.ok(result.openedUrl?.includes('aero_http_status=409'));
+    assert.ok(result.openedUrl?.includes('aero_uncertain=1'));
+    assert.equal(result.openedUrl?.includes('aero_result=stored'), false);
+  });
+
+  it('returns ticket redeem HTTP failure through the known callback', async () => {
+    const result = await runBridgeScript(
+      {
+        url: 'http://192.168.25.250:1453/api/saidasitem',
+        headers: { Authorization: 'Basic abc' },
+        body: '{}',
+        callback: 'https://trindade.test/salida-history?aero_action=saida&aero_data=',
+      },
+      () => ({ json: { success: true } }),
+      { redeemStatus: 410 },
+    );
+    assert.equal(result.calls.length, 0);
+    assert.ok(result.openedUrl?.includes('aero_error=ticket_redeem_failed'));
+    assert.ok(result.openedUrl?.includes('aero_http_status=410'));
+  });
+
 });

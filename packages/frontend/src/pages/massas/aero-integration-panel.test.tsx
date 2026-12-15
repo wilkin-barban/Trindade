@@ -196,7 +196,7 @@ describe('AeroIntegrationPanel', () => {
 
     await waitFor(() => expect(vault.deletes).toBe(1));
     expect(onSettingsSaved).toHaveBeenCalledWith(DEFAULT_AERO_SETTINGS);
-    expect(screen.getByTestId('aero-state')).toHaveTextContent('Sin configurar');
+    expect(screen.getByTestId('aero-state')).toHaveTextContent(/Falta la URL/);
     confirm.mockRestore();
   });
 
@@ -282,7 +282,8 @@ describe('AeroIntegrationPanel', () => {
     const { rerender, unmount } = renderPanel();
     const props = { settings: { ...LOCAL }, onSettingsSaved: vi.fn() };
 
-    await waitFor(() => expect(screen.getByTestId('aero-notice')).toHaveTextContent(/Wi-Fi Trindade Expedicao/));
+    await waitFor(() => expect(screen.getByTestId('aero-notice')).toHaveTextContent(/No se pudo alcanzar el ERP/));
+    expect(screen.getByTestId('aero-notice')).toHaveTextContent(/192\.168\.25\.250:1453\/api\/usuarios/);
     // El aviso lleva el título del error de red, no el de una credencial rechazada.
     expect(screen.getByTestId('aero-test-result-modal')).toHaveTextContent('ERP no disponible');
     // El panel no queda «probando»: los botones vuelven a estar disponibles.

@@ -146,6 +146,19 @@ export function connectionVerdictTone(verdict: 'ok' | 'error' | 'unknown'): Aero
  * is where that array becomes a verdict, and where the index of each failure survives, so the page can put
  * exactly those products back in the queue instead of asking the operator to guess.
  */
+export interface AeroBatchItemOutcome {
+  index: number;
+  ok: boolean;
+  message: string | null;
+  code?: string;
+  httpStatus?: number;
+  endpoint?: string;
+  detail?: string;
+  uncertain?: boolean;
+  /** False when a legacy bridge never answered for this position. */
+  answered: boolean;
+}
+
 export interface AeroBatchOutcome {
   /** `legacy` is the phone that has no batch branch: it answered one object, and the page keeps walking. */
   state: 'complete' | 'partial' | 'failed' | 'unreadable' | 'legacy';
@@ -157,6 +170,10 @@ export interface AeroBatchOutcome {
   failedIndexes: number[];
   /** The first ERP sentence an operator can read, if there was one. */
   message: string | null;
+  /** Per-product truth, in sent order. Missing/legacy positions are explicitly unanswered. */
+  items: AeroBatchItemOutcome[];
+  /** True only when an old bridge answered a single object for a multi-product envelope. */
+  legacyIncomplete?: boolean;
 }
 
 /**
@@ -168,41 +185,84 @@ export interface AeroBatchOutcome {
  * keep its old one-product-per-trip loop instead of showing a batch dialog for one product.
  */
 export function readAeroBatchResult(data: unknown, expected: number): AeroBatchOutcome {
+  const total = Math.max(0, Math.floor(expected));
   if (!Array.isArray(data)) {
     if (typeof data === 'object' && data !== null) {
       const verdict = readAeroBridgeResult(data);
+      const ok = verdict.status === 'ok' ? 1 : 0;
+      const items: AeroBatchItemOutcome[] = Array.from({ length: total }, (_, index) =>
+        index === 0
+          ? {
+              index,
+              ok: ok === 1,
+              message: verdict.message,
+              ...(verdict.code ? { code: verdict.code } : {}),
+              ...(verdict.httpStatus ? { httpStatus: verdict.httpStatus } : {}),
+              ...(verdict.endpoint ? { endpoint: verdict.endpoint } : {}),
+              ...(verdict.detail ? { detail: verdict.detail } : {}),
+              ...(verdict.uncertain ? { uncertain: true } : {}),
+              answered: true,
+            }
+          : { index, ok: false, message: null, answered: false },
+      );
       return {
         state: 'legacy',
-        total: 1,
-        ok: verdict.status === 'ok' ? 1 : 0,
-        failed: verdict.status === 'ok' ? 0 : 1,
-        failedIndexes: verdict.status === 'ok' ? [] : [0],
+        total,
+        ok,
+        failed: Math.max(0, total - ok),
+        failedIndexes: items.filter((item) => !item.ok).map((item) => item.index),
         message: verdict.message,
+        items,
+        ...(total > 1 ? { legacyIncomplete: true } : {}),
       };
     }
+    const detail = typeof data === 'string' && data.trim() ? data.trim().slice(0, 240) : null;
     return {
       state: 'unreadable',
-      total: expected,
+      total,
       ok: 0,
-      failed: expected,
-      failedIndexes: Array.from({ length: expected }, (_, index) => index),
+      failed: total,
+      failedIndexes: Array.from({ length: total }, (_, index) => index),
       message: null,
+      items: Array.from({ length: total }, (_, index) => ({
+        index,
+        ok: false,
+        message: null,
+        ...(detail ? { code: 'bridge_unreadable', detail } : {}),
+        answered: false,
+      })),
     };
   }
 
+  const items: AeroBatchItemOutcome[] = [];
   const failedIndexes: number[] = [];
   let message: string | null = null;
-  for (let index = 0; index < expected; index += 1) {
-    const answer = index < data.length ? readAeroBridgeResult(data[index]) : { status: 'error' as const, message: null };
-    if (answer.status === 'ok') continue;
+  for (let index = 0; index < total; index += 1) {
+    const answered = index < data.length;
+    const answer = answered
+      ? readAeroBridgeResult(data[index])
+      : { status: 'error' as const, message: null };
+    const ok = answer.status === 'ok';
+    items.push({
+      index,
+      ok,
+      message: answer.message,
+      ...('code' in answer && answer.code ? { code: answer.code } : {}),
+      ...('httpStatus' in answer && answer.httpStatus ? { httpStatus: answer.httpStatus } : {}),
+      ...('endpoint' in answer && answer.endpoint ? { endpoint: answer.endpoint } : {}),
+      ...('detail' in answer && answer.detail ? { detail: answer.detail } : {}),
+      ...('uncertain' in answer && answer.uncertain ? { uncertain: true } : {}),
+      answered,
+    });
+    if (ok) continue;
     failedIndexes.push(index);
     if (!message && answer.message) message = answer.message;
   }
 
   const failed = failedIndexes.length;
-  const ok = expected - failed;
+  const ok = total - failed;
   const state: AeroBatchOutcome['state'] = failed === 0 ? 'complete' : ok === 0 ? 'failed' : 'partial';
-  return { state, total: expected, ok, failed, failedIndexes, message };
+  return { state, total, ok, failed, failedIndexes, message, items };
 }
 
 /**
@@ -212,7 +272,7 @@ export function readAeroBatchResult(data: unknown, expected: number): AeroBatchO
  * refused every item, the other means nobody knows what the ERP said.
  */
 export function batchSyncFeedback(outcome: AeroBatchOutcome): AeroSyncFeedback | null {
-  if (outcome.state === 'legacy') return null;
+  if (outcome.state === 'legacy' && !outcome.legacyIncomplete) return null;
 
   if (outcome.state === 'unreadable') {
     return {
@@ -224,7 +284,7 @@ export function batchSyncFeedback(outcome: AeroBatchOutcome): AeroSyncFeedback |
     };
   }
 
-  if (outcome.state === 'failed') {
+  if (outcome.state === 'failed' || (outcome.state === 'legacy' && outcome.ok === 0)) {
     return {
       tone: 'error',
       titleKey: 'massas.erp.batchErrorTitle',
@@ -234,7 +294,7 @@ export function batchSyncFeedback(outcome: AeroBatchOutcome): AeroSyncFeedback |
     };
   }
 
-  if (outcome.state === 'partial') {
+  if (outcome.state === 'partial' || outcome.state === 'legacy') {
     return {
       tone: 'warn',
       titleKey: 'massas.erp.batchPartialTitle',

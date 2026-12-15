@@ -15,7 +15,9 @@ const helper = readFileSync(new URL('../../lib/aero-mirror.ts', import.meta.url)
 describe('receipts sync wiring', () => {
   it('hands the shortcut this page as the return, so the reporter never leaves the report', () => {
     // One sync wiring for the report's single button and for this section: it lives in the mirror module.
-    assert.ok(section.includes('triggerAeroMovementsSync(settings, { date, callbackPath: location.pathname })'));
+    assert.ok(section.includes('triggerAeroMovementsSync(settings, {'));
+    assert.ok(section.includes('callbackPath: location.pathname'));
+    assert.ok(section.includes('onError:'));
     assert.ok(helper.includes("aeroBridgeCallbackFor('movimentos', options.callbackPath)"));
     // El sobre con Authorization ya no se arma acá: se pide un ticket de la acción y el servidor escribe la
     // petición. Lo único que viaja desde esta página es el cuerpo certificado de los movimientos.
@@ -32,7 +34,7 @@ describe('receipts sync wiring', () => {
   it('stores the whole day and counts the supplies lens, never the raw answer', () => {
     assert.ok(section.includes('buildAeroMovementsSnapshot(date, read.movements)'));
     assert.ok(section.includes("receiptsSyncFeedback({ status: 'ok', count: stored?.insumos ?? 0 })"));
-    assert.equal(/read\.movements\.length/.test(section), false, 'the raw seat count must never reach the dialog');
+    assert.ok(section.includes("t('massas.erp.storeFailedDetail'"), 'a refused store names how many seats arrived');
   });
 
   it('leaves a line in the shared log when the day it stored is receipts', () => {

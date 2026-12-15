@@ -78,7 +78,7 @@ private val CODE_IN_BODY = Regex("\"code\"\\s*:\\s*\"([^\"]+)\"")
  * reintentar el envío no la resuelve. Un `5xx` o una caída de red no son esto -- el veredicto no se pudo escribir,
  * pero nadie dijo que la fecha sea el problema -- y no se disfrazan de ella.
  */
-enum class SalidaErpVerdictRefusal { OUTSIDE_TODAY }
+enum class SalidaErpVerdictRefusal { OUTSIDE_TODAY, RECORD_FAILED }
 
 /** El resultado de mandar una baza al ERP, tal como la pantalla lo cuenta. */
 sealed interface SalidaErpOutcome {
@@ -513,18 +513,22 @@ open class SalidaRepository @Inject constructor(
      * El servidor guarda el veredicto y la auditoría del viaje: es lo que el histórico muestra como estado. La
      * negativa por fecha no es un fallo de registro que se pueda reintentar -- el movimiento no es del día de planta
      * -- y por eso vuelve al llamador en vez de quedarse en un `runCatching`: el operario lee que no se registró.
-     * Un `5xx`, una caída de red u otro `409` del módulo no son esa negativa y siguen sin cambiar la pantalla.
+     * Un `5xx`, una caída de red u otro `409` se nombran como registro fallido: el ERP pudo aceptar y Trindade no guardarlo.
      */
     private suspend fun recordStatus(
         movementId: Int,
         status: SalidaErpResultRequest.Status,
     ): SalidaErpVerdictRefusal? {
         val response = runCatching { api.recordErpResult(movementId, SalidaErpResultRequest(status = status)) }
-            .getOrNull() ?: return null
-        if (response.code() != 409) return null
+            .getOrNull() ?: return SalidaErpVerdictRefusal.RECORD_FAILED
+        if (response.isSuccessful) return null
         val code = salidaErrorCode(runCatching { response.errorBody()?.string() }.getOrNull())
         // Se mira el código y no la frase: el código sobrevive a un mensaje traducido o reformulado.
-        return if (code == SALIDA_OUTSIDE_TODAY) SalidaErpVerdictRefusal.OUTSIDE_TODAY else null
+        return if (response.code() == 409 && code == SALIDA_OUTSIDE_TODAY) {
+            SalidaErpVerdictRefusal.OUTSIDE_TODAY
+        } else {
+            SalidaErpVerdictRefusal.RECORD_FAILED
+        }
     }
 
     private suspend fun credentials(): AeroSettings? {

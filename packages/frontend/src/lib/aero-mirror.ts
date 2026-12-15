@@ -89,6 +89,8 @@ export interface AeroMovementsSyncOptions {
   navigate?: (url: string) => void;
   /** The vault client, injected by a test. In the app it is the shared API client. */
   client?: AeroVaultClient;
+  /** Why nothing was launched, with the server code intact for a truthful sentence. */
+  onError?: (error: unknown) => void;
 }
 
 /**
@@ -103,11 +105,17 @@ export async function triggerAeroMovementsSync(
   settings: AeroSettings,
   options: AeroMovementsSyncOptions,
 ): Promise<boolean> {
-  if (!aeroSettingsReady(settings)) return false;
+  if (!aeroSettingsReady(settings)) {
+    options.onError?.(new Error('aero_not_ready'));
+    return false;
+  }
 
   // Sin red el viaje no tiene sentido: el teléfono no puede canjear el ticket y la pantalla se queda esperando
   // una respuesta que nadie va a poder dar. Se dice en el llamador, que es quien tiene dónde mostrarlo.
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    options.onError?.(new Error('offline'));
+    return false;
+  }
 
   let ticket: { ticket: string; ticketUrl: string };
   try {
@@ -123,7 +131,8 @@ export async function triggerAeroMovementsSync(
       },
       options.client,
     );
-  } catch {
+  } catch (error) {
+    options.onError?.(error);
     return false;
   }
 
@@ -140,10 +149,11 @@ export async function triggerAeroMovementsSync(
     } else {
       window.location.href = url;
     }
-  } catch {
+  } catch (error) {
     // La navegación no llegó a ocurrir: una marca sin viaje dispararía «Scriptable no volvió» sobre algo que
     // nunca salió, y el llamador se entera de que no hubo lanzamiento.
     clearAeroBridgePending();
+    options.onError?.(error);
     return false;
   }
   return true;

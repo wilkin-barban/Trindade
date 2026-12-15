@@ -17,6 +17,7 @@ import { AERO_BATCH_MAX } from './aero-batch';
 import { readPhotoFile } from './photo-files';
 import { buildSaidaItemPayload, type AeroSaidaPayload, type StorageLike } from './aero-integration';
 import { postAeroAuditEvent, type AeroAuditEvent } from './aero-audit';
+import { aeroBridgeErrorMessage, aeroTicketErrorMessage } from './aero-truthful-feedback';
 import type { ShareOutcome } from './whatsapp';
 import { api } from '../api/client';
 
@@ -417,7 +418,10 @@ export function salidaBatchToDialogOutcome(
   total = 0,
 ): SalidaErpOutcome {
   if (state === 'complete') return 'ok';
-  if (state === 'legacy') return okCount === total && total > 0 ? 'ok' : 'error';
+  if (state === 'legacy') {
+    if (okCount === total && total > 0) return 'ok';
+    return okCount > 0 ? 'partial' : 'error';
+  }
   if (state === 'partial') return 'partial';
   if (state === 'unreadable') return 'unreadable';
   return 'error';
@@ -429,7 +433,10 @@ export function salidaBatchToErpStatus(
   total = 0,
 ): SalidaErpTransmissionStatus {
   if (state === 'complete') return 'sent';
-  if (state === 'legacy') return okCount === total && total > 0 ? 'sent' : 'failed';
+  if (state === 'legacy') {
+    if (okCount === total && total > 0) return 'sent';
+    return okCount > 0 ? 'partial' : 'failed';
+  }
   if (state === 'partial') return 'partial';
   return 'failed';
 }
@@ -456,13 +463,13 @@ export const SALIDA_ERP_RESULT_OUTSIDE_TODAY = 'AERO_SALIDA_OUTSIDE_TODAY';
  * La regla del día de planta es la única denegación con frase propia: reintentar no la va a resolver. El resto
  * -- un `5xx`, una caída de red -- sigue siendo un fallo de registro que no cambia lo que el operario ve.
  */
-export type SalidaErpResultRefusal = 'outside_today' | null;
+export type SalidaErpResultRefusal = 'outside_today' | 'record_failed' | null;
 
 /** Lo que la pantalla necesita saber del intento de guardar el veredicto. */
 export interface SalidaErpResultRecord {
   /** El movimiento tal como quedó, o `null` cuando el servidor no lo guardó. */
   movement: SalidaMovement | null;
-  /** `outside_today` cuando el servidor contestó `409 SALIDA_OUTSIDE_TODAY`. */
+  /** Why Trindade did not store the verdict; `record_failed` is shown, never silently swallowed. */
   refusal: SalidaErpResultRefusal;
 }
 
@@ -506,7 +513,7 @@ export async function recordSalidaErpResult(
         : `record erp-result failed: ${error instanceof Error ? error.message : String(error)}`,
       ...(attempt ? { attemptId: attempt.attemptId, startedAt: attempt.startedAt } : {}),
     });
-    return { movement: null, refusal };
+    return { movement: null, refusal: refusal ?? 'record_failed' };
   }
 }
 
@@ -519,99 +526,97 @@ export type SalidaConnectivityError =
   | 'unreadable'
   | 'generic';
 
+/**
+ * Classifies only what the code actually proves.
+ *
+ * A ticket refusal is not an expired ticket, a generic block is not mixed content, and a message that
+ * merely contains the word "network" does not outrank an explicit timeout code.
+ */
 export function salidaClassifyError(
   code?: string | null,
   message?: string | null,
 ): SalidaConnectivityError {
   const normalizedCode = (code ?? '').trim().toLowerCase();
   const normalizedMsg = (message ?? '').trim().toLowerCase();
-  const text = `${normalizedCode} ${normalizedMsg}`;
 
   if (
-    normalizedCode === 'wifi_required' ||
-    normalizedCode === 'aero_wifi_required' ||
-    normalizedCode === 'unreachable' ||
-    normalizedCode === 'aero_unreachable' ||
-    text.includes('wifi') ||
-    text.includes('sem rede') ||
-    text.includes('sem conex') ||
-    text.includes('sin conex') ||
-    text.includes('unreachable') ||
-    text.includes('failed to fetch') ||
-    text.includes('network') ||
-    text.includes('econn')
-  ) {
-    return 'wifi';
-  }
-
-  if (
-    normalizedCode === 'timeout' ||
-    normalizedCode === 'aero_timeout' ||
-    text.includes('timeout') ||
-    text.includes('timed out') ||
-    text.includes('tempo esgotado')
+    ['timeout', 'aero_timeout', 'erp_timeout'].includes(normalizedCode) ||
+    normalizedMsg.includes('timed out') ||
+    normalizedMsg.includes('tempo esgotado')
   ) {
     return 'timeout';
   }
-
   if (
-    normalizedCode === 'blocked_mixed_content' ||
-    normalizedCode === 'aero_blocked_mixed_content' ||
-    normalizedCode === 'mixed_content' ||
-    text.includes('mixed') ||
-    text.includes('bloque')
+    ['wifi_required', 'aero_wifi_required', 'unreachable', 'aero_unreachable', 'erp_unreachable'].includes(
+      normalizedCode,
+    )
+  ) {
+    return 'wifi';
+  }
+  if (
+    ['blocked_mixed_content', 'aero_blocked_mixed_content', 'mixed_content'].includes(normalizedCode) ||
+    normalizedMsg.includes('mixed content') ||
+    normalizedMsg.includes('conteúdo misto') ||
+    normalizedMsg.includes('conteudo misto')
   ) {
     return 'mixed_content';
   }
-
   if (
-    normalizedCode === 'ticket_expired' ||
-    normalizedCode === 'expired_ticket' ||
-    normalizedCode === 'aero_ticket_expired' ||
-    normalizedCode === 'salida_ticket_refused' ||
-    normalizedCode === 'aero_ticket_refused' ||
-    text.includes('ticket') ||
-    text.includes('expir') ||
-    text.includes('vencid')
+    ['ticket_expired', 'expired_ticket', 'aero_ticket_expired', 'aero_ticket_unusable'].includes(
+      normalizedCode,
+    )
   ) {
     return 'expired_ticket';
   }
-
   if (
-    normalizedCode === 'bridge_unreadable' ||
-    normalizedCode === 'aero_bridge_unreadable' ||
-    normalizedCode === 'unreadable' ||
-    normalizedCode === 'movements_unreadable' ||
-    normalizedCode === 'aero_movements_unreadable' ||
-    text.includes('unreadable') ||
-    text.includes('ileg')
+    [
+      'bridge_unreadable',
+      'aero_bridge_unreadable',
+      'unreadable',
+      'movements_unreadable',
+      'aero_movements_unreadable',
+    ].includes(normalizedCode)
   ) {
     return 'unreadable';
   }
-
   return 'generic';
 }
 
 export function salidaActionableErrorMessage(
   code: string | null | undefined,
   message: string | null | undefined,
-  t: (key: string) => string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  context: {
+    subject?: string | null;
+    endpoint?: string | null;
+    httpStatus?: number;
+    bodyIndex?: number;
+    side?: 'E' | 'S';
+    uncertain?: boolean;
+    write?: boolean;
+  } = {},
 ): string {
-  const category = salidaClassifyError(code, message);
-  switch (category) {
-    case 'wifi':
-      return t('salida.errorWifi');
-    case 'timeout':
-      return t('salida.errorTimeout');
-    case 'mixed_content':
-      return t('salida.errorMixedContent');
-    case 'expired_ticket':
-      return t('salida.errorExpiredTicket');
-    case 'unreadable':
-      return t('salida.errorUnreadable');
-    default:
-      return message?.trim() ? message.trim() : t('salida.errorGeneric');
+  // A refusal to issue the ticket happens before anything reaches the ERP. Its server code decides
+  // the sentence; it is never translated into "expired ticket" by keyword.
+  if ((code ?? '').trim().toUpperCase().startsWith('AERO_') && code !== SALIDA_TICKET_REFUSED) {
+    return aeroTicketErrorMessage({ code, message }, t, context.subject);
   }
+  if (code === SALIDA_TICKET_REFUSED) {
+    return aeroTicketErrorMessage({ message }, t, context.subject);
+  }
+  return aeroBridgeErrorMessage(
+    {
+      code,
+      message,
+      endpoint: context.endpoint ?? undefined,
+      httpStatus: context.httpStatus,
+      bodyIndex: context.bodyIndex,
+      side: context.side,
+      uncertain: context.uncertain,
+    },
+    t,
+    { subject: context.subject, endpoint: context.endpoint, write: context.write },
+  );
 }
 
 /** The status of a movement whose reconciliation the server never answered reads as pending, not as agreed. */

@@ -115,7 +115,8 @@ describe('MassasHistoryPage', () => {
     });
     renderPage();
     const dialog = await screen.findByRole('dialog', { name: i18n.t('ui.actionFailed') });
-    expect(dialog).toHaveTextContent('Read refused');
+    expect(dialog).toHaveTextContent(/No se pudieron cargar las masas de/);
+    expect(dialog).not.toHaveTextContent('Read refused');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId('massas-history-feedback-dismiss'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -383,7 +384,7 @@ describe('MassasHistoryPage', () => {
 
     await waitFor(() => expect(del).toHaveBeenCalled());
     const result = await screen.findByTestId('massas-delete-result');
-    const message = within(result).getByText(/Lanzamiento borrado|Lanzamento excluído|Lançamento borrado/i);
+    const message = within(result).getByText(/Lanzamiento excluido: MASSA DE PASTEL/i);
     expect(message).toBeTruthy();
     // El mensaje vive en la ventana y en ningún otro lugar de la página.
     expect(screen.queryAllByText(message.textContent ?? '').length).toBe(1);
@@ -614,7 +615,7 @@ describe('MassasHistoryPage', () => {
     renderPage(`/massas-history?aero_action=movimentos&aero_data=${data}`);
 
     // El detalle del fallo se lee en la ventana de resultado, no como texto suelto.
-    expect(await screen.findByText(i18n.t('massas.erp.storeFailed'))).toBeInTheDocument();
+    expect(await screen.findByText(/llegó con .* asiento.*no pudo guardarla/i)).toBeInTheDocument();
     expect(screen.queryByText(i18n.t('ui.actionDone'))).not.toBeInTheDocument();
   });
 
@@ -714,8 +715,8 @@ describe('MassasHistoryPage', () => {
     });
 
     renderPage('/massas-history?aero_action=entrada&aero_data=&aero_error=timeout');
-    await screen.findByText(i18n.t('massas.aero.wifiRequiredTitle'));
-    expect(screen.getByTestId('massa-result-message').textContent).toBe(i18n.t('massas.aero.bridgeError'));
+    await screen.findByText(i18n.t('massas.erp.syncErrorTitle'));
+    expect(screen.getByTestId('massa-result-message').textContent).toContain('El ERP no respondió dentro del plazo');
 
     await waitFor(() => {
       const logCall = post.mock.calls.find(([url]) => url === '/integration/aero/log');

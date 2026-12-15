@@ -1070,6 +1070,15 @@
     <string name="massas_aero_erp_timeout">O ERP não respondeu a tempo. O lançamento ficou registrado e pendente na tabela.</string>
     <string name="salida_erp_timeout">O ERP não respondeu a tempo. A saída ficou registrada na Trindade e pendente para reenvio.</string>
     <string name="salida_erp_result_outside_today">Este movimento é de outro dia: o resultado do ERP não foi registrado. Confira a data do movimento; não reenvie.</string>
+    <string name="salida_erp_result_record_failed">O ERP respondeu, mas a Trindade não conseguiu registrar o resultado de %1$s. Verifique no ERP antes de reenviar.</string>
+    <string name="salida_erp_auto_reconciled">Saída conciliada no ERP: %1$s · %2$s · %3$s. Lançamento(s) %4$s.</string>
+    <string name="salida_erp_auto_partial">O ERP aceitou a saída e a leitura automática conciliou parte dela: %1$s. Faltou: %2$s · %3$s · %4$s.</string>
+    <string name="salida_erp_auto_not_found">O ERP aceitou a saída, mas a leitura automática não encontrou lançamento coincidente para %1$s · %2$s · %3$s. Use Verificar no ERP.</string>
+    <string name="salida_erp_auto_failed">O ERP aceitou a saída %1$s · %2$s · %3$s, mas a leitura automática falhou. Use Verificar no ERP.</string>
+    <string name="salida_verify_reconciled">Verificado no ERP: %1$s · %2$s · %3$s conciliado. Lançamento(s) %4$s.</string>
+    <string name="salida_verify_partial">Verificado no ERP: parte de %1$s conciliou. Faltou: %2$s · %3$s · %4$s.</string>
+    <string name="salida_verify_not_found">Não apareceu lançamento coincidente no ERP para %1$s · %2$s · %3$s. Você pode reenviá-la.</string>
+    <string name="salida_delete_done_detail">Movimento excluído: %1$s · %2$s · %3$s.</string>
     <string name="massas_error_offline">Sem conexão com o servidor. Tente de novo.</string>
     <string name="massas_notice_updated">Lançamento alterado com sucesso!</string>
     <string name="massas_notice_deleted">Lançamento excluído com sucesso!</string>
@@ -1223,5 +1232,5 @@
     <string name="massas_all_products">Todos os produtos</string>
     <string name="erp_verify">Verificar no ERP</string>
     <string name="erp_verifying">Verificando no ERP…</string>
-    <string name="erp_verify_missing">O ERP não registrou esta saída.</string>
+    <string name="erp_verify_missing">Não apareceu lançamento coincidente no ERP para esta saída.</string>
 </resources>

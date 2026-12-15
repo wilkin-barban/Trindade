@@ -37,17 +37,18 @@ const launchPaths = {
   handleSendPendingLaunch: () =>
     between(history, 'const handleSendPendingLaunch = useCallback(', 'const retryFailedLaunches = useCallback('),
   retryFailedLaunches: () =>
-    between(history, 'const retryFailedLaunches = useCallback(', 'const handleSyncFromErp = async () => {'),
+    between(history, 'const retryFailedLaunches = useCallback(', 'const handleSyncFromErp = async (row?: MassasUnifiedRow) => {'),
   handleSyncFromErp: () =>
-    between(history, 'const handleSyncFromErp = async () => {', 'const handleMovementsCallback = useCallback('),
+    between(history, 'const handleSyncFromErp = async (row?: MassasUnifiedRow) => {', 'const handleMovementsCallback = useCallback('),
 };
 
 describe('el aviso de error del puente', () => {
   it('muestra el mensaje de Wi-Fi/ERP, reencola lo en vuelo y registra el cierre en bitácora', () => {
     const branch = between(history, "if (parsed.kind === 'error') {", "if (parsed.kind === 'test') {");
 
-    assert.ok(branch.includes("t('massas.aero.wifiRequiredTitle')"), 'el aviso necesita su título');
-    assert.ok(branch.includes("t('massas.aero.wifiRequired')"), 'y la frase que dice qué revisar');
+    assert.ok(branch.includes("t('massas.aero.wifiRequiredTitle')"), 'sólo inalcanzable titula ERP no disponible');
+    assert.ok(branch.includes("t('massas.erp.syncErrorTitle')"), 'otros códigos no se disfrazan de Wi-Fi');
+    assert.ok(branch.includes('aeroBridgeErrorMessage('), 'y la frase sale del código estructurado');
     // El intento se cierra acá: sin esto un refresh reabriría el aviso sobre trabajo que sigue pendiente.
     assert.ok(branch.includes('clearAeroPendingAttempt()'), 'el intento pendiente tiene que cerrarse');
     // Si un lote estaba en vuelo, vuelve entero al frente de `items` para permitir reintento sin borrar trabajo.
@@ -151,7 +152,7 @@ describe('Receipts y el reporte leen el error sin tocar el espejo', () => {
   it('muestra el aviso, no guarda un día vacío y deja el botón libre', () => {
     const branch = between(receipts, "if (parsed.kind === 'error') {", "if (parsed.kind !== 'bridge'");
 
-    assert.ok(branch.includes("t('massas.aero.wifiRequired')"), 'el aviso de Wi-Fi/ERP');
+    assert.ok(branch.includes('aeroBridgeErrorMessage('), 'el aviso sale del código estructurado');
     assert.ok(branch.includes('clearAeroBridgePending()'), 'el viaje terminó: la marca se va');
     // Ni espejo ni día vacío: el error de red no es una lectura de la planta.
     assert.equal(branch.includes('finishSync('), false, 'un error de red no puede guardar un día vacío');

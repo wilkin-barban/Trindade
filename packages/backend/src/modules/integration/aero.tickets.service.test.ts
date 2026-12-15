@@ -151,20 +151,111 @@ describe('aero bridge tickets service', () => {
     });
   });
 
-  it('redeem envelope omits steps for saida and movimentos', () => {
-    const saidaIssued = issueBridgeTicket(db, {
+  it('redeem envelope carries steps for a single-payload saida: saidasitem write, then the day read on the S side', () => {
+    // La salida lleva la fecha en `PED_DTA`, no en `ENT_DTA`: la lectura del día tiene que derivarla de
+    // ahí y pedir el lado `S`, o conciliaría contra las entradas de otro día.
+    const payload = {
+      PRO_COD: '001474',
+      PRO_QTD: 2000,
+      PED_DTA: '2026-11-13',
+      PED_USU: 'WILKIN',
+      PED_SER: 'APL',
+      PED_DTANOT: '2026-11-13',
+      PED_OBS: 'Saida de insumos via Trindade',
+    };
+    const issued = issueBridgeTicket(db, {
       userId: fixtures.admin.id,
       action: 'saida',
-      payloads: [{ PRO_COD: '000002' }],
-      callbackUrl: 'https://example.test/salida-history',
+      payloads: [payload],
+      callbackUrl: 'https://example.test/salida-history?aero_action=saida&aero_data=',
       publicAppUrl: 'https://example.test',
     });
-    const saidaRedeemed = redeemBridgeTicket(db, saidaIssued.ticket, vaultKey);
-    assert.equal(saidaRedeemed.ok, true);
-    if (saidaRedeemed.ok) {
-      assert.equal(saidaRedeemed.envelope.steps, undefined);
-    }
 
+    const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
+    assert.equal(redeemed.ok, true);
+    if (!redeemed.ok) return;
+
+    // Legacy fields intact for a bridge script that ignores `steps`.
+    assert.equal(redeemed.envelope.url, 'http://192.168.25.250:1453/api/saidasitem');
+    assert.equal(redeemed.envelope.method, 'POST');
+    assert.equal(redeemed.envelope.body, JSON.stringify(payload));
+    assert.equal(redeemed.envelope.bodies, undefined);
+    assert.equal(redeemed.envelope.callback, 'https://example.test/salida-history?aero_action=saida&aero_data=');
+    assert.equal(redeemed.envelope.resultUrl, '/api/integration/aero/bridge-tickets/result');
+
+    assert.ok(Array.isArray(redeemed.envelope.steps));
+    assert.equal(redeemed.envelope.steps.length, 2);
+
+    const [step1, step2] = redeemed.envelope.steps;
+    assert.equal(step1.url, 'http://192.168.25.250:1453/api/saidasitem');
+    assert.equal(step1.method, 'POST');
+    assert.deepEqual(step1.headers, redeemed.envelope.headers);
+    assert.equal(step1.body, JSON.stringify(payload));
+    assert.equal(step1.bodies, undefined);
+
+    assert.equal(step2.url, 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH');
+    assert.equal(step2.method, 'POST');
+    assert.deepEqual(step2.headers, redeemed.envelope.headers);
+    assert.equal(step2.bodies, undefined);
+    assert.deepEqual(JSON.parse(step2.body), {
+      CODFOR: null,
+      NOMUSU: null,
+      CODPRO: null,
+      DTINI: '2026-11-13',
+      DTFIM: '2026-11-13',
+      ENTSAI: 'S',
+      _method: 'PATCH',
+    });
+  });
+
+  it('redeem envelope carries steps for a multi-payload saida with bodies on step 1 and the S day read on step 2', () => {
+    const payloads = [
+      { PRO_COD: '001474', PRO_QTD: 2000, PED_DTA: '2026-11-13', PED_SER: 'APL' },
+      { PRO_COD: '001475', PRO_QTD: 500, PED_DTA: '2026-11-13', PED_SER: 'APL' },
+      { PRO_COD: '001476', PRO_QTD: 100, PED_DTA: '2026-11-13', PED_SER: 'APL' },
+    ];
+    const issued = issueBridgeTicket(db, {
+      userId: fixtures.admin.id,
+      action: 'saida',
+      payloads,
+      callbackUrl: 'https://example.test/salida-history?aero_action=saida&aero_data=',
+      publicAppUrl: 'https://example.test',
+    });
+
+    const redeemed = redeemBridgeTicket(db, issued.ticket, vaultKey);
+    assert.equal(redeemed.ok, true);
+    if (!redeemed.ok) return;
+
+    // Legacy fields intact: a bridge script that ignores `steps` still writes every body.
+    assert.equal(redeemed.envelope.url, 'http://192.168.25.250:1453/api/saidasitem');
+    assert.equal(redeemed.envelope.body, JSON.stringify(payloads[0]));
+    assert.deepEqual(redeemed.envelope.bodies, payloads.map((p) => JSON.stringify(p)));
+
+    assert.ok(Array.isArray(redeemed.envelope.steps));
+    assert.equal(redeemed.envelope.steps.length, 2);
+
+    const [step1, step2] = redeemed.envelope.steps;
+    assert.equal(step1.url, 'http://192.168.25.250:1453/api/saidasitem');
+    assert.equal(step1.method, 'POST');
+    assert.deepEqual(step1.headers, redeemed.envelope.headers);
+    assert.equal(step1.body, JSON.stringify(payloads[0]));
+    assert.deepEqual(step1.bodies, payloads.map((p) => JSON.stringify(p)));
+
+    assert.equal(step2.url, 'http://192.168.25.250:1453/api/movimentoitem?_method=PATCH');
+    assert.equal(step2.method, 'POST');
+    assert.deepEqual(step2.headers, redeemed.envelope.headers);
+    assert.deepEqual(JSON.parse(step2.body), {
+      CODFOR: null,
+      NOMUSU: null,
+      CODPRO: null,
+      DTINI: '2026-11-13',
+      DTFIM: '2026-11-13',
+      ENTSAI: 'S',
+      _method: 'PATCH',
+    });
+  });
+
+  it('redeem envelope omits steps for movimentos', () => {
     const movIssued = issueBridgeTicket(db, {
       userId: fixtures.admin.id,
       action: 'movimentos',
