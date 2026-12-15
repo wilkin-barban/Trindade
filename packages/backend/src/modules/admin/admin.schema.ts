@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { passwordPolicy } from '../auth/auth.schema.js';
 
 // ---- Category ----
 
@@ -104,14 +103,19 @@ export type UpdateTimeSlotsBody = z.infer<typeof UpdateTimeSlotsSchema>;
 
 export const CreateUserSchema = z.object({
   username: z.string().min(1, 'Username is required'),
-  password: passwordPolicy,
+  // Deprecated compatibility field: older clients sent a client-chosen password. The server now
+  // generates the temporary credential and ignores this value, so a deterministic password from an
+  // old client can never become the account password.
+  password: z.string().optional(),
   display_name: z.string().min(1, 'Display name is required'),
   role_id: z.union([z.literal(1), z.literal(2)]),
 });
 
 export const UpdateUserSchema = z.object({
   username: z.string().min(1).optional(),
-  password: passwordPolicy.optional(),
+  // Deprecated compatibility field: presence means "reset this user's password"; the value is ignored
+  // and the server generates the temporary credential. Prefer POST /users/:id/reset-password.
+  password: z.string().optional(),
   display_name: z.string().min(1).optional(),
   role_id: z.union([z.literal(1), z.literal(2)]).optional(),
   is_active: z.union([z.literal(0), z.literal(1)]).optional(),
@@ -209,6 +213,7 @@ export const UserSchema = z
     role_id: z.number().int(),
     role_name: z.string(),
     is_active: z.number().int(),
+    must_change_password: z.boolean(),
     created_at: z.string(),
   })
   .strict();
@@ -233,7 +238,7 @@ export const DriverResponseSchema = z.object({ driver: DriverSchema }).strict();
 export const VehiclesResponseSchema = z.object({ vehicles: z.array(VehicleSchema) }).strict();
 export const VehicleResponseSchema = z.object({ vehicle: VehicleSchema }).strict();
 export const UsersResponseSchema = z.object({ users: z.array(UserSchema) }).strict();
-export const UserResponseSchema = z.object({ user: UserSchema }).strict();
+export const UserResponseSchema = z.object({ user: UserSchema, temporary_password: z.string().optional() }).strict();
 
 // The types the service keeps importing, derived from the schemas so they cannot drift away from
 // the contract.

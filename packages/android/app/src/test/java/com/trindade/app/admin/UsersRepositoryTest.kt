@@ -25,7 +25,7 @@ class UsersRepositoryTest {
         MockWebServer().use { server ->
             server.enqueue(json("""{"users":[$user]}"""))
             server.enqueue(json("""{"users":[]}"""))
-            server.enqueue(json("""{"user":$user}""", 201))
+            server.enqueue(json("""{"user":$user,"temporary_password":"TempDoServidor123"}""", 201))
             server.enqueue(json("""{"user":$user}"""))
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(json("""{"success":true}"""))
@@ -33,12 +33,13 @@ class UsersRepositoryTest {
 
             assertEquals(1, repository.users()?.single()?.id)
             assertEquals(emptyList<Any>(), repository.users())
-            assertEquals("operador", (repository.create(CreateAdminUserRequest(
+            val created = repository.create(CreateAdminUserRequest(
                 username = "operador",
-                password = "password123",
                 displayName = "Operador",
                 roleId = CreateAdminUserRequest.RoleId._2,
-            )) as UserWriteResult.Saved).user?.username)
+            )) as UserWriteResult.Saved
+            assertEquals("operador", created.user?.username)
+            assertEquals("TempDoServidor123", created.temporaryPassword)
             assertEquals("operador", (repository.update(1, UpdateAdminUserRequest(
                 displayName = "Operador Editado",
                 roleId = UpdateAdminUserRequest.RoleId._1,
@@ -60,7 +61,7 @@ class UsersRepositoryTest {
             assertEquals("/api/admin/users", create.path)
             val createBody = Json.parseToJsonElement(create.body.readUtf8()).jsonObject
             assertEquals("operador", createBody["username"]?.jsonPrimitive?.content)
-            assertEquals("password123", createBody["password"]?.jsonPrimitive?.content)
+            assertFalse("Create must not propose a password", createBody.containsKey("password"))
             assertEquals("Operador", createBody["display_name"]?.jsonPrimitive?.content)
             val createRoleId = createBody["role_id"] as JsonPrimitive
             assertFalse(createRoleId.isString)
@@ -90,31 +91,30 @@ class UsersRepositoryTest {
         }
     }
 
-    @Test fun `update sends password when provided and omits when null or empty`() = runBlocking {
+    @Test fun `update never sends a password, even when the request carries one`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(json("""{"user":$user}"""))
-            server.enqueue(json("""{"user":$user}"""))
+            server.enqueue(json("""{"user":$user,"temporary_password":"TempDoServidor123"}"""))
             val repository = repository(server)
 
-            val withPassword = repository.update(1, UpdateAdminUserRequest(
+            // Aunque un llamador ponga password en el request, el PATCH no lo lleva: en el servidor
+            // su presencia significa restablecer, y restablecer es el endpoint propio.
+            val updated = repository.update(1, UpdateAdminUserRequest(
                 password = "newPassword456",
                 displayName = "Nome",
             ))
-            assertTrue(withPassword is UserWriteResult.Saved)
+            assertTrue(updated is UserWriteResult.Saved)
 
             val req1 = server.takeRequest()
             val body1 = Json.parseToJsonElement(req1.body.readUtf8()).jsonObject
-            assertEquals("newPassword456", body1["password"]?.jsonPrimitive?.content)
+            assertFalse("PATCH must never carry a password", body1.containsKey("password"))
 
-            val withEmptyPassword = repository.update(1, UpdateAdminUserRequest(
-                password = "",
-                displayName = "Nome",
-            ))
-            assertTrue(withEmptyPassword is UserWriteResult.Saved)
-
+            val reset = repository.resetUserPassword(1) as UserWriteResult.Saved
+            assertEquals("TempDoServidor123", reset.temporaryPassword)
             val req2 = server.takeRequest()
-            val body2 = Json.parseToJsonElement(req2.body.readUtf8()).jsonObject
-            assertFalse("Empty password must be omitted from PATCH body", body2.containsKey("password"))
+            assertEquals("POST", req2.method)
+            assertEquals("/api/admin/users/1/reset-password", req2.path)
+            assertEquals("", req2.body.readUtf8())
         }
     }
 
@@ -126,7 +126,6 @@ class UsersRepositoryTest {
 
             repository.create(CreateAdminUserRequest(
                 username = "admin2",
-                password = "password123",
                 displayName = "Admin Two",
                 roleId = CreateAdminUserRequest.RoleId._1,
             ))
@@ -168,7 +167,7 @@ class UsersRepositoryTest {
             assertNull(repository.users())
             assertNull(repository.users())
             assertEquals(UserWriteResult.Refused(400), repository.create(CreateAdminUserRequest(
-                username = "u", password = "p", displayName = "d", roleId = CreateAdminUserRequest.RoleId._2,
+                username = "u", displayName = "d", roleId = CreateAdminUserRequest.RoleId._2,
             )))
             assertEquals(UserWriteResult.Refused(403), repository.update(1, UpdateAdminUserRequest(displayName = "d")))
             assertEquals(UserWriteResult.Refused(404), repository.update(999, UpdateAdminUserRequest(displayName = "d")))
@@ -184,7 +183,7 @@ class UsersRepositoryTest {
 
             assertNull(repository.users())
             assertEquals(UserWriteResult.Unreachable, repository.create(CreateAdminUserRequest(
-                username = "u", password = "p", displayName = "d", roleId = CreateAdminUserRequest.RoleId._2,
+                username = "u", displayName = "d", roleId = CreateAdminUserRequest.RoleId._2,
             )))
             assertEquals(UserWriteResult.Unreachable, repository.update(1, UpdateAdminUserRequest(displayName = "d")))
             assertEquals(UserWriteResult.Unreachable, repository.delete(1))
@@ -203,6 +202,6 @@ class UsersRepositoryTest {
         .setResponseCode(code).setBody(body).addHeader("Content-Type", "application/json")
 
     private companion object {
-        const val user = """{"id":1,"username":"operador","display_name":"Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"created_at":"2026-01-01"}"""
+        const val user = """{"id":1,"username":"operador","display_name":"Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":false,"created_at":"2026-01-01"}"""
     }
 }

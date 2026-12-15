@@ -426,7 +426,7 @@ private class FakeAuthApi(
             token = "token",
             refreshToken = "refresh",
             expiresIn = 900,
-            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador"),
+            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador", mustChangePassword = false),
         ),
     ),
     /**

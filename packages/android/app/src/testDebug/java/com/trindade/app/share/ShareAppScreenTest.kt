@@ -88,15 +88,16 @@ class ShareAppScreenTest {
     }
 
     @Test
-    fun `has no standalone create button, because the WhatsApp send is the only creator`() {
+    fun `create button exists, because the temporary only exists after creating`() {
         val vm = viewModel()
         composeRule.setContent {
             TrindadeTheme { ShareAppScreen(viewModel = vm) }
         }
 
-        // R6: crear la cuenta o cambiar la contraseña ocurre al enviar por WhatsApp. Un botón aparte que cree
-        // cuentas por su cuenta ya no existe.
-        composeRule.onAllNodesWithText(str(R.string.share_create_button)).assertCountEquals(0)
+        // La temporal la genera el servidor al crear: sin botón de crear no habría credencial que compartir,
+        // y copiar/enviar con credenciales queda bloqueado hasta tenerla.
+        composeRule.onAllNodesWithText(str(R.string.share_create_button)).assertCountEquals(1)
+        composeRule.onNodeWithText(str(R.string.share_temporary_password_hint)).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -114,16 +115,16 @@ class ShareAppScreenTest {
     }
 
     @Test
-    fun `the QR card points at the conversation once a phone is written`() {
+    fun `the QR card still points at the download once a phone is written`() {
         val vm = viewModel()
         vm.onPhoneChange("11999998888")
         composeRule.setContent {
             TrindadeTheme { ShareAppScreen(viewModel = vm) }
         }
 
-        // Con celular escrito el destino es la conversación con el mensaje, y la frase lo dice; el código sigue
-        // ahí porque la regla del destino no mira credenciales ni operario.
-        composeRule.onNodeWithText(str(R.string.share_qr_with_phone)).performScrollTo().assertIsDisplayed()
+        // Con celular escrito el QR sigue siendo descarga/web: nunca la conversación ni credenciales.
+        composeRule.onNodeWithText(str(R.string.share_qr_without_phone)).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText(str(R.string.share_qr_with_phone)).assertCountEquals(0)
         composeRule.onNodeWithContentDescription(str(R.string.share_qr_code_alt)).performScrollTo().assertIsDisplayed()
     }
 
@@ -265,10 +266,13 @@ private fun screenPreparedRelease() = PreparedRelease(
 )
 
 private class ScreenFakeAdminApi : AdminApi {
-    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, "now"))
+    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, "now"))
     override suspend fun users(): Response<AdminUsersResponse> = Response.success(AdminUsersResponse(rows))
-    override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = Response.success(AdminUserResponse(rows.first()))
+    override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> =
+        Response.success(AdminUserResponse(rows.first(), temporaryPassword = "TempDoServidor123"))
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = Response.success(AdminUserResponse(rows.first()))
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> =
+        Response.success(AdminUserResponse(rows.first(), temporaryPassword = "TempDoServidor123"))
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     override suspend fun categories(): Response<AdminCategoriesResponse> = error("unused")
     override suspend fun createCategory(body: CreateAdminCategoryRequest): Response<AdminCategoryResponse> = error("unused")
@@ -291,7 +295,7 @@ private class ScreenFakeAdminApi : AdminApi {
 
 private class ScreenFakeAuthApi : AuthApi {
     override suspend fun profile(): Response<ProfileResponse> = Response.success(
-        ProfileResponse(user = ProfileResponseUser(1, "ana.admin", "Ana Admin", "Administrador")),
+        ProfileResponse(user = ProfileResponseUser(1, "ana.admin", "Ana Admin", "Administrador", false)),
     )
     override suspend fun me(): Response<ProfileResponse> = profile()
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")

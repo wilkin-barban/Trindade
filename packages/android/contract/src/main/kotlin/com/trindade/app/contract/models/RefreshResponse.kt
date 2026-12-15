@@ -33,6 +33,7 @@ import kotlinx.serialization.Contextual
  *
  * @param token 
  * @param expiresIn 
+ * @param mustChangePassword 
  * @param refreshToken 
  */
 @Serializable
@@ -44,6 +45,9 @@ data class RefreshResponse (
 
     @SerialName(value = "expiresIn")
     val expiresIn: kotlin.Int,
+
+    @SerialName(value = "must_change_password")
+    val mustChangePassword: kotlin.Boolean,
 
     @SerialName(value = "refreshToken")
     val refreshToken: kotlin.String? = null

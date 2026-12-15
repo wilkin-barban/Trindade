@@ -41,6 +41,7 @@ function makeRevisionSixteenShape(db: Database.Database): void {
     user_id INTEGER NOT NULL,
     acked_at TEXT NOT NULL
   )`);
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 16');
 }
 
@@ -76,6 +77,7 @@ function makeRevisionSevenShape(db: Database.Database): void {
     UNIQUE(movement_date, ent_lan)
   )`);
   db.exec('CREATE INDEX idx_aero_movements_date ON aero_movements(movement_date)');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 7');
 }
 
@@ -107,6 +109,7 @@ function makeRevisionElevenPhotosShape(db: Database.Database): void {
   } finally {
     db.pragma('foreign_keys = ON');
   }
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 11');
 }
 
@@ -118,6 +121,7 @@ function makeRevisionTwelveShape(db: Database.Database): void {
   if (cols.includes('erp_status')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_status');
   if (cols.includes('erp_message')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_message');
   if (cols.includes('erp_sent_at')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_sent_at');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 12');
 }
 
@@ -128,6 +132,7 @@ function makeRevisionThirteenShape(db: Database.Database): void {
   const cols = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);
   if (cols.includes('result')) db.exec('ALTER TABLE aero_bridge_tickets DROP COLUMN result');
   if (cols.includes('result_at')) db.exec('ALTER TABLE aero_bridge_tickets DROP COLUMN result_at');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 13');
 }
 
@@ -177,6 +182,7 @@ function dropColumnIfPresent(db: Database.Database, table: string, column: strin
  */
 function withoutDriverPhone(db: Database.Database): void {
   dropColumnIfPresent(db, 'drivers', 'phone');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
 }
 
 const migrateScript = join(import.meta.dirname, 'migrate.ts');
@@ -727,7 +733,8 @@ describe('schema migration', () => {
     const db = new Database(':memory:');
     db.exec(schema);
     db.exec(seed);
-    db.pragma('user_version = 11');
+    dropColumnIfPresent(db, 'users', 'must_change_password');
+  db.pragma('user_version = 11');
     const reportId = insertReport(db, insertUser(db, 'revision-twelve-reentry'));
     db.prepare(
       `INSERT INTO report_photos (id, report_id, file_path, file_size, mime_type, public_token, created_at)
@@ -832,8 +839,8 @@ describe('schema migration', () => {
     assert.equal(readSchemaReport(db).version, 16);
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(result.to, 18);
-    assert.equal(db.pragma('user_version', { simple: true }), 18);
+    assert.equal(result.to, SCHEMA_VERSION);
+    assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     // Las filas del día siguen ahí, con sus ítems.
     assert.deepEqual(db.prepare('SELECT movement_date, user_id FROM salida_movements').all(), [
@@ -876,7 +883,7 @@ describe('schema migration', () => {
     assert.equal(result.to, SCHEMA_VERSION);
     // La migración de la 14 se prueba desde una base 13; el build ya está por delante, así que los pasos
     // siguientes corren encima y el sello final es el de esta build.
-    assert.equal(SCHEMA_VERSION, 18);
+    assert.equal(SCHEMA_VERSION, 19);
     assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     const columns = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);

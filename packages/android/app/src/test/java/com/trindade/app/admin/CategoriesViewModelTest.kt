@@ -496,11 +496,12 @@ private class CategoryApi(var rows: List<AdminCategoryResponseCategory> = emptyL
     override suspend fun users(): Response<AdminUsersResponse> = error("unused")
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("unused")
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("unused")
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
 }
 
 private class CategoryProfileApi(role: String) : AuthApi {
-    private val data = ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", role))
+    private val data = ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", role, false))
     var failProfile = false
     override suspend fun profile(): Response<ProfileResponse> =
         if (failProfile) Response.error(500, "".toResponseBody(null)) else Response.success(data)

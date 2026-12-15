@@ -18,9 +18,8 @@ describe('safe database startup', () => {
   it('initializes references and seeds only the guest among the fixed users for a positively fresh target', () => {
     const path = target();
     const db = openDatabase(path);
-    // El invitado es el ÚNICO usuario fijo de una instalación fresca: la directiva lo pide así.
-    assert.equal(db.prepare("SELECT COUNT(*) FROM users WHERE username != 'invitado'").pluck().get(), 0);
-    assert.equal(db.prepare("SELECT COUNT(*) FROM users WHERE username = 'invitado'").pluck().get(), 1);
+    // Sin cuenta invitado: una instalación fresca no trae ningún usuario fijo.
+    assert.equal(db.prepare('SELECT COUNT(*) FROM users').pluck().get(), 0);
     assert.ok((db.prepare('SELECT COUNT(*) FROM roles').pluck().get() as number) > 0);
     db.close();
   });

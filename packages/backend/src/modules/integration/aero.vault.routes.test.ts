@@ -7,7 +7,6 @@ import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-help
 import { createSalidaMovement } from '../salida/salida.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 
 const ORIGIN = 'https://trindade.test';
 
@@ -18,7 +17,6 @@ describe('ERP vault and bridge tickets', () => {
   let wilkinToken: string;
   let otherAdminToken: string;
   let workerToken: string;
-  let guestToken: string;
   let otherAdminId: number;
 
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -98,11 +96,6 @@ describe('ERP vault and bridge tickets', () => {
     wilkinToken = sign(wilkinId, 'wilkin', 'Administrador');
     otherAdminToken = sign(fixtures.admin.id, fixtures.admin.username, 'Administrador');
     workerToken = sign(fixtures.worker.id, fixtures.worker.username, 'Trabalhador');
-    guestToken = sign(
-      (db.prepare('SELECT id FROM users WHERE username = ?').get(GUEST_USERNAME) as { id: number }).id,
-      GUEST_USERNAME,
-      'Trabalhador',
-    );
   });
 
   after(async () => {
@@ -144,13 +137,6 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(wilkin.statusCode, 200);
       assert.equal(wilkin.json().configured, false, 'the worker vault is not the wilkin vault');
 
-      const guest = await app.inject({
-        method: 'PUT',
-        url: '/api/integration/aero/settings',
-        headers: auth(guestToken),
-        payload: { wsUrl: 'http://10.0.0.1/api', username: 'GUEST', password: 'y' },
-      });
-      assert.equal(guest.statusCode, 403, 'the guest remains read-only');
 
       assert.equal((await clearAs(workerToken)).statusCode, 204);
       const cleared = await app.inject({
@@ -421,7 +407,7 @@ describe('ERP vault and bridge tickets', () => {
      * certificado; un id que no existe no prueba propiedad de nadie y no bloquea.
      */
 
-    it('refuses anonymous and guest ticket requests, and asks for a vault when the caller has none', async () => {
+    it('refuses anonymous ticket requests, and asks for a vault when the caller has none', async () => {
       const anonymous = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
@@ -429,13 +415,6 @@ describe('ERP vault and bridge tickets', () => {
       });
       assert.equal(anonymous.statusCode, 401);
 
-      const guest = await app.inject({
-        method: 'POST',
-        url: '/api/integration/aero/bridge-tickets',
-        headers: auth(guestToken),
-        payload: { action: 'test', payloads: [{}] },
-      });
-      assert.equal(guest.statusCode, 403);
 
       for (const token of [workerToken, otherAdminToken]) {
         const response = await app.inject({

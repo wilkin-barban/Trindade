@@ -84,6 +84,7 @@ describe('cache policy of the answers the API hands out', () => {
   it('leaves the public photo link to the policy its own route declares', async () => {
     writeFileSync(join(photosDir, 'fixture.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     const db = new Database(databasePath);
+    db.prepare("INSERT INTO users (id, username, password_hash, display_name, role_id) VALUES (1, 'cache-fixture', 'fixture-hash', 'Cache Fixture', 2)").run();
     db.prepare("INSERT INTO reports (id, user_id, turno, report_date) VALUES (1, 1, 'tarde', '2026-01-01')").run();
     db.prepare(`INSERT INTO report_photos (id, report_id, file_path, file_size, mime_type, public_token)
       VALUES (1, 1, 'fixture.jpg', 4, 'image/jpeg', ?)`).run(PUBLIC_TOKEN);

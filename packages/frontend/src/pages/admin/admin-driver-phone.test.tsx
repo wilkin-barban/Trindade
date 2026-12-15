@@ -6,8 +6,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: 1, username: 'admin', role: 'Administrador' },
   get: vi.fn(), post: vi.fn(), patch: vi.fn(),
 }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user }) }));
-vi.mock('../../api/client', () => ({ api: mocks, ApiClientError: class extends Error {} }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user, logout: vi.fn() }) }));
+vi.mock('../../api/client', () => ({ api: mocks, ApiClientError: class extends Error {}, markPasswordChangedNotice: vi.fn() }));
 import { AdminDashboard } from './AdminDashboard';
 
 beforeEach(async () => {

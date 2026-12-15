@@ -22,8 +22,6 @@ import { massasRoutes } from './modules/massas/massas.routes.js';
 import { salidaRoutes } from './modules/salida/salida.routes.js';
 import { getPhotoByPublicToken } from './modules/reports/reports.lifecycle.service.js';
 import { REFERENCE_DATASET, verifyReferencePrerequisites } from './db/reference-data.js';
-import { ensureGuestUser } from './db/guest-user-seed.js';
-import { GUEST_USERNAME } from './guest-user.js';
 
 /**
  * Build a Fastify instance backed by an in-memory SQLite database
@@ -105,10 +103,6 @@ export async function seedTestDatabase(db: Database.Database, fixtures: TestFixt
     identity.id = Number(result.lastInsertRowid);
   }
 
-  // El invitado entra DESPUÉS de los fixtures, no antes: sembrado sobre la tabla vacía se
-  // quedaba con el id 1, que los fixtures dan por sentado, y la regla «solo el creador edita»
-  // compara por user_id. Entra por la MISMA semilla que el arranque de producción.
-  ensureGuestUser(db);
 }
 
 export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissionLimiter'> = {}): Promise<{
@@ -176,8 +170,8 @@ export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissi
 // Authenticated user options for history filters
 app.get('/api/users/options', { preHandler: [app.authenticate] }, async (_request, reply) => {
   const users = app.db
-    .prepare('SELECT id, display_name FROM users WHERE is_active = 1 AND username != ? ORDER BY display_name ASC')
-    .all(GUEST_USERNAME);
+    .prepare('SELECT id, display_name FROM users WHERE is_active = 1 ORDER BY display_name ASC')
+    .all();
   return reply.send({ users });
 });
 

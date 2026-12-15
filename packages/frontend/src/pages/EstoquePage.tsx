@@ -400,6 +400,15 @@ function EstoqueScreen() {
 
       {/* Main content: Mobile-first product cards */}
       <main className="max-w-3xl mx-auto px-4 pt-6 sm:px-6">
+        {/* Persistent, above every state of the screen: this module is not operational yet, and a
+            loading spinner or an empty list must not be the thing that hides that. */}
+        <div
+          role="note"
+          data-testid="estoque-non-operational"
+          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        >
+          {t('estoque.nonOperationalNotice')}
+        </div>
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <LoadingSpinner />

@@ -6,6 +6,7 @@ import com.trindade.app.contract.models.LoginResponse
 import com.trindade.app.contract.models.LoginResponseUser
 import com.trindade.app.contract.models.LogoutRequest
 import com.trindade.app.contract.models.ProfileResponse
+import com.trindade.app.contract.models.ProfileResponseUser
 import com.trindade.app.contract.models.RefreshRequest
 import com.trindade.app.contract.models.RefreshResponse
 import com.trindade.app.contract.models.RegisterRequest
@@ -256,21 +257,134 @@ class AuthRepositoryTest {
         assertFalse(repository.hasSession())
     }
 
+    @Test
+    fun `login persists the must-change flag the server sent`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        val api = TestAuthApi(
+            loginResult = Response.success(
+                LoginResponse(
+                    token = "access",
+                    refreshToken = "refresh",
+                    expiresIn = 900,
+                    user = LoginResponseUser(
+                        id = 7,
+                        username = "novo",
+                        role = "Trabalhador",
+                        mustChangePassword = true,
+                    ),
+                ),
+            ),
+        )
+        val repository = AuthRepository(api, tokenStore, json)
+
+        assertEquals(LoginResult.Success, repository.login("novo", "TempDoServidor123"))
+        assertEquals(true, repository.sessionMustChangePassword())
+        assertEquals(true, tokenStore.mustChangePassword())
+    }
+
+    @Test
+    fun `refresh persists the must-change flag from the response root`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        tokenStore.save("access", "refresh")
+        tokenStore.saveMustChangePassword(false)
+        val api = TestAuthApi(
+            refreshResult = Response.success(
+                RefreshResponse(
+                    token = "access-2",
+                    refreshToken = "refresh-2",
+                    expiresIn = 900,
+                    mustChangePassword = true,
+                ),
+            ),
+        )
+        val repository = AuthRepository(api, tokenStore, json)
+
+        assertTrue(repository.refresh())
+        assertEquals(true, repository.sessionMustChangePassword())
+    }
+
+    @Test
+    fun `legacy session without the flag hydrates it from me before entering`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        tokenStore.save("access", "refresh")
+        val api = TestAuthApi(
+            meResult = Response.success(
+                ProfileResponse(
+                    user = ProfileResponseUser(
+                        id = 7,
+                        username = "novo",
+                        displayName = "Novo",
+                        role = "Trabalhador",
+                        mustChangePassword = true,
+                    ),
+                ),
+            ),
+        )
+        val repository = AuthRepository(api, tokenStore, json)
+
+        assertNull(repository.sessionMustChangePassword())
+        assertTrue(repository.hydrateSessionIdentity())
+        assertEquals(1, api.meCalls)
+        assertEquals(true, repository.sessionMustChangePassword())
+        assertEquals("novo", tokenStore.username())
+        assertEquals("Trabalhador", tokenStore.role())
+    }
+
+    @Test
+    fun `legacy session stays closed when me cannot be reached`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        tokenStore.save("access", "refresh")
+        val api = TestAuthApi(transportFailure = IOException("offline"))
+        val repository = AuthRepository(api, tokenStore, json)
+
+        assertFalse(repository.hydrateSessionIdentity())
+        assertNull(repository.sessionMustChangePassword())
+    }
+
+    @Test
+    fun `complete identity with a known flag does not ask me again`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        tokenStore.save("access", "refresh")
+        tokenStore.saveUsername("novo")
+        tokenStore.saveRole("Trabalhador")
+        tokenStore.saveMustChangePassword(false)
+        val api = TestAuthApi()
+        val repository = AuthRepository(api, tokenStore, json)
+
+        assertTrue(repository.hydrateSessionIdentity())
+        assertEquals(0, api.meCalls)
+    }
+
     private class TestAuthApi(
         private val registerResult: Response<RegisterResponse> = Response.success(
             RegisterResponse(message = "ok"),
         ),
         private val transportFailure: Throwable? = null,
+        private val loginResult: Response<LoginResponse>? = null,
+        private val refreshResult: Response<RefreshResponse>? = null,
+        private val meResult: Response<ProfileResponse>? = null,
     ) : AuthApi {
+        var meCalls = 0
+            private set
         override suspend fun register(body: RegisterRequest): Response<RegisterResponse> {
             transportFailure?.let { throw it }
             return registerResult
         }
 
-        override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")
-        override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = error("unused")
+        override suspend fun login(body: LoginRequest): Response<LoginResponse> {
+            transportFailure?.let { throw it }
+            return loginResult ?: error("unused")
+        }
+        override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> {
+            transportFailure?.let { throw it }
+            return refreshResult ?: error("unused")
+        }
         override suspend fun logout(body: LogoutRequest): Response<Unit> = error("unused")
-        override suspend fun me(): Response<ProfileResponse> = error("unused")
+        override suspend fun me(): Response<ProfileResponse> {
+            meCalls++
+            transportFailure?.let { throw it }
+            return meResult ?: error("unused")
+        }
         override suspend fun profile(): Response<ProfileResponse> = error("unused")
         override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("unused")
         override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("unused")
@@ -281,10 +395,14 @@ class AuthRepositoryTest {
         private var access: String? = null
         private var refresh: String? = null
         private var role: String? = null
+        private var username: String? = null
+        private var mustChangePassword: Boolean? = null
 
         override fun accessToken(): String? = access
         override fun refreshToken(): String? = refresh
         override fun role(): String? = role
+        override fun username(): String? = username
+        override fun mustChangePassword(): Boolean? = mustChangePassword
 
         override fun save(accessToken: String, refreshToken: String) {
             access = accessToken
@@ -299,10 +417,20 @@ class AuthRepositoryTest {
             this.role = role
         }
 
+        override fun saveUsername(username: String) {
+            this.username = username
+        }
+
+        override fun saveMustChangePassword(mustChangePassword: Boolean) {
+            this.mustChangePassword = mustChangePassword
+        }
+
         override fun clear() {
             access = null
             refresh = null
             role = null
+            username = null
+            mustChangePassword = null
         }
     }
 

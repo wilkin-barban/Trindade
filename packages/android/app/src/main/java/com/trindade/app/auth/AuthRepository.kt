@@ -155,6 +155,9 @@ class AuthRepository @Inject constructor(
             // else: every surface that asks what this operator may open reads it from the store.
             tokenStore.saveRole(body.user.role)
             tokenStore.saveUsername(body.user.username)
+            // La puerta del primer acceso viaja con la sesión: si la cuenta entró con la temporal,
+            // la app no se muestra hasta cambiarla, y eso se decide con este dato guardado.
+            tokenStore.saveMustChangePassword(body.user.mustChangePassword)
             // A session begins here, whoever the operator is: see [sessionGeneration] for why this is the
             // only beginning that counts, and why the rotation in [refresh] is not a second one.
             sessionGeneration++
@@ -262,11 +265,17 @@ class AuthRepository @Inject constructor(
      * would say the same thing to every caller, so a result type would only give the screen a second way
      * to spell one sentence.
      */
-    suspend fun profile(): ProfileResponseUser? =
-        runCatchingCancellable { api.profile() }.getOrNull()
+    suspend fun profile(): ProfileResponseUser? {
+        val user = runCatchingCancellable { api.profile() }.getOrNull()
             ?.takeIf { it.isSuccessful }
             ?.body()
             ?.user
+        // El perfil trae la verdad del servidor sobre la puerta: si un administrador restableció la
+        // contraseña con la sesión abierta, el flag guardado se entera acá y la puerta se aplica al
+        // volver a primer plano o al reabrir, en vez de seguir creyendo el dato del login.
+        if (user != null) tokenStore.saveMustChangePassword(user.mustChangePassword)
+        return user
+    }
 
     /**
      * Saves the operator's display name, answering with the user the server stored.
@@ -341,6 +350,9 @@ class AuthRepository @Inject constructor(
         } else {
             tokenStore.saveAccessToken(body.token)
         }
+        // El refresh trae el flag en la raíz: una rotación también es una respuesta del servidor
+        // sobre si esta cuenta debe cambiar la contraseña.
+        tokenStore.saveMustChangePassword(body.mustChangePassword)
         return true
     }
 
@@ -378,6 +390,15 @@ class AuthRepository @Inject constructor(
     fun sessionUsername(): String? = tokenStore.username()
 
     /**
+     * Si la sesión guardada debe cambiar la contraseña antes de entrar, o null cuando no se sabe.
+     *
+     * Null es la sesión de una versión anterior: la puerta no se puede decidir con el dato guardado y
+     * hay que preguntarle al servidor antes de mostrar la app. Leer null como false dejaría entrar a
+     * una cuenta con la temporal vigente, que es exactamente lo que la puerta existe para impedir.
+     */
+    fun sessionMustChangePassword(): Boolean? = tokenStore.mustChangePassword()
+
+    /**
      * Completa la identidad de una sesión guardada antes de que la app la registrara.
      *
      * El nombre se escribe al iniciar sesión y viaja con el par de tokens; una sesión guardada por una versión
@@ -385,16 +406,25 @@ class AuthRepository @Inject constructor(
      * movimientos son de esta cuenta y esconde «Reenviar» en los propios: el operario ve su baja pendiente y no
      * tiene cómo mandarla. Se resuelve una sola vez, contra el servidor, que es quien tiene la verdad.
      *
+     * La misma lectura resuelve el flag de cambio obligatorio de una sesión legacy: sin ese dato la
+     * puerta no se puede decidir, y un `false` acá -- sin red, o el servidor no contestó -- es lo que
+     * mantiene la app cerrada con reintento y salida, en vez de entrar a ciegas.
+     *
      * Devuelve `true` cuando hay identidad disponible al terminar, sea porque ya estaba o porque se recuperó.
      */
     suspend fun hydrateSessionIdentity(): Boolean {
-        if (tokenStore.username() != null && tokenStore.role() != null) return true
+        if (tokenStore.username() != null && tokenStore.role() != null &&
+            tokenStore.mustChangePassword() != null
+        ) {
+            return true
+        }
         if (!hasSession()) return false
         val response = runCatchingCancellable { api.me() }.getOrNull() ?: return false
         val body = response.body() ?: return false
         if (!response.isSuccessful) return false
         tokenStore.saveUsername(body.user.username)
         tokenStore.saveRole(body.user.role)
+        tokenStore.saveMustChangePassword(body.user.mustChangePassword)
         return true
     }
 

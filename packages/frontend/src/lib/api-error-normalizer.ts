@@ -56,6 +56,10 @@ export function resolveApiErrorKey(status: number, rawMessage: string, code?: st
   if (semantic && Object.hasOwn(AERO_CODE_KEYS, semantic)) {
     return AERO_CODE_KEYS[semantic];
   }
+  // Compared before the upper-casing above would lose it: this code is dotted and lower-case by contract.
+  if ((code || '').trim() === 'auth.password_change_required') {
+    return 'auth.passwordChangeRequired';
+  }
 
   // The massas sentences, in the Portuguese the backend answers and in the English a cached client may
   // still hold. Matched before the generic branches so a 403 about a seat is not read as a plain denial.

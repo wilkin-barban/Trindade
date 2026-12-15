@@ -144,6 +144,7 @@ class MassasLaunchViewModelTest {
         username = "ana",
         displayName = "Ana",
         role = "Trabalhador",
+        mustChangePassword = false,
     )
 
     /** El administrador de la planta: ve y opera todas las filas. */
@@ -152,6 +153,7 @@ class MassasLaunchViewModelTest {
         username = "wilkin",
         displayName = "Wilkin",
         role = "Administrador",
+        mustChangePassword = false,
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1990,9 +1992,10 @@ class MassasLaunchViewModelTest {
                     roleId = 2,
                     roleName = "Trabalhador",
                     isActive = 1,
+                    mustChangePassword = false,
                     createdAt = "now",
                 )
-                return retrofit2.Response.success(AdminUserResponse(user))
+                return retrofit2.Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
             }
         }
         val usersRepo = UsersRepository(adminApi)
@@ -2021,9 +2024,17 @@ class MassasLaunchViewModelTest {
         val created = createdUsers.first()
         assertEquals("jefferson", created["username"]?.toString()?.trim('"'))
         assertEquals("Jefferson", created["display_name"]?.toString()?.trim('"'))
-        assertEquals("jefferson123456", created["password"]?.toString()?.trim('"'))
+        assertFalse("Create must not propose a password", created.containsKey("password"))
         assertEquals("2", created["role_id"]?.toString())
         assertEquals(R.string.massas_operator_created, testVm.state.value.noticeMessage?.resId)
+        // La temporal del servidor queda para el diálogo de un solo uso, y cerrar lo limpia.
+        assertEquals("TempDoServidor123", testVm.state.value.operatorTemporaryPassword)
+        assertEquals("jefferson", testVm.state.value.operatorTemporaryUsername)
+        assertEquals("Jefferson", testVm.state.value.operatorTemporaryDisplayName)
+        testVm.dismissOperatorTemporaryPassword()
+        assertNull(testVm.state.value.operatorTemporaryPassword)
+        assertNull(testVm.state.value.operatorTemporaryUsername)
+        assertNull(testVm.state.value.operatorTemporaryDisplayName)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

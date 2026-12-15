@@ -75,12 +75,16 @@
           },
           "role": {
             "type": "string"
+          },
+          "must_change_password": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "username",
-          "role"
+          "role",
+          "must_change_password"
         ],
         "additionalProperties": false
       },
@@ -98,13 +102,17 @@
           },
           "role": {
             "type": "string"
+          },
+          "must_change_password": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "username",
           "display_name",
-          "role"
+          "role",
+          "must_change_password"
         ],
         "additionalProperties": false
       },
@@ -132,12 +140,16 @@
               },
               "role": {
                 "type": "string"
+              },
+              "must_change_password": {
+                "type": "boolean"
               }
             },
             "required": [
               "id",
               "username",
-              "role"
+              "role",
+              "must_change_password"
             ],
             "additionalProperties": false
           }
@@ -161,11 +173,15 @@
           "expiresIn": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "must_change_password": {
+            "type": "boolean"
           }
         },
         "required": [
           "token",
-          "expiresIn"
+          "expiresIn",
+          "must_change_password"
         ],
         "additionalProperties": false
       },
@@ -186,13 +202,17 @@
               },
               "role": {
                 "type": "string"
+              },
+              "must_change_password": {
+                "type": "boolean"
               }
             },
             "required": [
               "id",
               "username",
               "display_name",
-              "role"
+              "role",
+              "must_change_password"
             ],
             "additionalProperties": false
           }
@@ -5258,6 +5278,9 @@
           "is_active": {
             "type": "integer"
           },
+          "must_change_password": {
+            "type": "boolean"
+          },
           "created_at": {
             "type": "string"
           }
@@ -5269,6 +5292,7 @@
           "role_id",
           "role_name",
           "is_active",
+          "must_change_password",
           "created_at"
         ],
         "additionalProperties": false
@@ -5297,6 +5321,9 @@
               "is_active": {
                 "type": "integer"
               },
+              "must_change_password": {
+                "type": "boolean"
+              },
               "created_at": {
                 "type": "string"
               }
@@ -5308,9 +5335,13 @@
               "role_id",
               "role_name",
               "is_active",
+              "must_change_password",
               "created_at"
             ],
             "additionalProperties": false
+          },
+          "temporary_password": {
+            "type": "string"
           }
         },
         "required": [
@@ -5344,6 +5375,9 @@
                 "is_active": {
                   "type": "integer"
                 },
+                "must_change_password": {
+                  "type": "boolean"
+                },
                 "created_at": {
                   "type": "string"
                 }
@@ -5355,6 +5389,7 @@
                 "role_id",
                 "role_name",
                 "is_active",
+                "must_change_password",
                 "created_at"
               ],
               "additionalProperties": false
@@ -5374,10 +5409,7 @@
             "minLength": 1
           },
           "password": {
-            "type": "string",
-            "minLength": 15,
-            "maxLength": 72,
-            "description": "At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged."
+            "type": "string"
           },
           "display_name": {
             "type": "string",
@@ -5393,7 +5425,6 @@
         },
         "required": [
           "username",
-          "password",
           "display_name",
           "role_id"
         ]
@@ -5406,10 +5437,7 @@
             "minLength": 1
           },
           "password": {
-            "type": "string",
-            "minLength": 15,
-            "maxLength": 72,
-            "description": "At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged."
+            "type": "string"
           },
           "display_name": {
             "type": "string",
@@ -7139,7 +7167,7 @@
         },
         "responses": {
           "200": {
-            "description": "Authenticated. The access token is returned in the body. The refresh token is the session: it is set as the HttpOnly `trindade_refresh` cookie (Path=/api/auth, SameSite=Strict, Secure over HTTPS) when the caller sends `X-Trindade-Client: web`, and returned in the body only for native clients, which have no cookie jar.",
+            "description": "Authenticated. The access token is returned in the body. The refresh token is the session: it is set as the HttpOnly `trindade_refresh` cookie (Path=/api/auth, SameSite=Strict, Secure over HTTPS) when the caller sends `X-Trindade-Client: web` or already presents the cookie, and returned in the body only for native clients presenting no cookie. `user.must_change_password` tells the client to force a password change before anything else.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7199,7 +7227,7 @@
         },
         "responses": {
           "200": {
-            "description": "The new access token. The presented refresh token is no longer valid: the web receives the rotated one as an updated cookie, native clients receive it in the body.",
+            "description": "The new access token and `must_change_password`. The presented refresh token is no longer valid: a request that presented the cookie (or declares itself web) receives the rotated one only as an updated cookie and never in the body; native body-only clients receive it in the body.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7452,7 +7480,7 @@
     "/api/auth/change-password": {
       "post": {
         "summary": "Change the authenticated user password",
-        "description": "Ends every session of that user, so other devices must authenticate again.",
+        "description": "Ends every session of that user, so other devices must authenticate again. The new password must differ from the current one; a successful change clears `must_change_password`.",
         "tags": [
           "auth"
         ],
@@ -10761,7 +10789,7 @@
       },
       "post": {
         "summary": "Create a user",
-        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. The password is stored hashed, and a duplicate username is refused with 400.",
+        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. The server generates a random temporary password, returned once as `temporary_password`; any `password` sent by an older client is ignored. The new account must change it at first login (`must_change_password: true`). A duplicate or reserved username is refused with 400.",
         "tags": [
           "admin"
         ],
@@ -10776,7 +10804,7 @@
         },
         "responses": {
           "201": {
-            "description": "The created user, without its password hash",
+            "description": "The created user and its one-time temporary password",
             "content": {
               "application/json": {
                 "schema": {
@@ -10821,7 +10849,7 @@
     "/api/admin/users/{id}": {
       "patch": {
         "summary": "Update a user",
-        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. An administrator editing their own account may change their details or password, but may not change their own `role_id` or `is_active`; that is refused with 403.",
+        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. Sending `password` for another user resets it to a server-generated temporary password returned once as `temporary_password` (the sent value is ignored) and forces a change at next login; prefer POST /users/{id}/reset-password. An administrator may not change their own password here (use change-password with the current password), nor their own `role_id` or `is_active` (403).",
         "tags": [
           "admin"
         ],
@@ -10946,6 +10974,77 @@
           },
           "403": {
             "description": "Administrador only, or an administrator deleting their own account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/reset-password": {
+      "post": {
+        "summary": "Reset a user password to a server-generated temporary password",
+        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. Generates a random temporary password returned once as `temporary_password`, revokes the user sessions and forces a change at next login. Refused on the administrator own account: use change-password.",
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user and its one-time temporary password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The identifier is not a number, or the administrator tried to reset their own password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrador only",
             "content": {
               "application/json": {
                 "schema": {
@@ -11213,7 +11312,7 @@
     "/api/salida/catalog": {
       "get": {
         "summary": "Read the fixed catalogue of products a baixa can give",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Answers the 21 products, in the plant's order, each with its four-digit code, its Portuguese name and its block (`embalagens`, `bobinas` or `materia-prima`). The list is invariable in this delivery and has no CRUD: a client renders it and does not invent a copy of its own.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Answers the 21 products, in the plant's order, each with its four-digit code, its Portuguese name and its block (`embalagens`, `bobinas` or `materia-prima`). The list is invariable in this delivery and has no CRUD: a client renders it and does not invent a copy of its own.",
         "tags": [
           "salida"
         ],
@@ -11239,7 +11338,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11254,7 +11353,7 @@
     "/api/salida": {
       "post": {
         "summary": "Launch one baixa movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Persists the movement in Trindade before any attempt against the ERP: a failed WebService leaves a pending movement in the history and never loses what the operator loaded. The date is the plant's current day in São Paulo and the operator is the session; neither is a field of the request. Each item stores the product name and block of that moment, so renaming the catalogue later cannot rewrite what was launched.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Persists the movement in Trindade before any attempt against the ERP: a failed WebService leaves a pending movement in the history and never loses what the operator loaded. The date is the plant's current day in São Paulo and the operator is the session; neither is a field of the request. Each item stores the product name and block of that moment, so renaming the catalogue later cannot rewrite what was launched.",
         "tags": [
           "salida"
         ],
@@ -11299,7 +11398,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11312,7 +11411,7 @@
       },
       "get": {
         "summary": "Read one plant day of baixas",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Answers the movements of the requested day, oldest launch first, each with its items, its photos and its reconciliation against the ERP. Without a `date` it answers the plant's current day rather than the server's. The reconciliation is computed on every read and never stored: the seats belong to the company and can arrive hours after the baixa.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Answers the movements of the requested day, oldest launch first, each with its items, its photos and its reconciliation against the ERP. Without a `date` it answers the plant's current day rather than the server's. The reconciliation is computed on every read and never stored: the seats belong to the company and can arrive hours after the baixa.",
         "tags": [
           "salida"
         ],
@@ -11358,7 +11457,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11373,7 +11472,7 @@
     "/api/salida/history": {
       "get": {
         "summary": "Read the days that carry baixas",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. One entry per day that has movements, newest first, with the day's total units and the movements themselves. Read-only: nothing in this module edits or deletes a movement, so this is the only form the past has here.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. One entry per day that has movements, newest first, with the day's total units and the movements themselves. Read-only: nothing in this module edits or deletes a movement, so this is the only form the past has here.",
         "tags": [
           "salida"
         ],
@@ -11399,7 +11498,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11414,7 +11513,7 @@
     "/api/salida/{id}/erp-result": {
       "post": {
         "summary": "Record the ERP transmission verdict of one movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Records the result of sending the movement to the ERP as its own state, independent of whether the ERP seat has been mirrored into Trindade yet. Calling this again overwrites the previous verdict, which is what a relaunch is. Only a movement of the plant's today accepts the verdict: any other day is refused and left exactly as it was.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Records the result of sending the movement to the ERP as its own state, independent of whether the ERP seat has been mirrored into Trindade yet. Calling this again overwrites the previous verdict, which is what a relaunch is. Only a movement of the plant's today accepts the verdict: any other day is refused and left exactly as it was.",
         "tags": [
           "salida"
         ],
@@ -11469,7 +11568,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11504,7 +11603,7 @@
     "/api/salida/{id}/dispatch-claim": {
       "post": {
         "summary": "Claim the ERP re-send of one baixa",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Takes the single claim that allows this movement to be written to the ERP. A movement already in flight is refused for every account until the claim expires, because a second write is a second exit document. Only the plant's today can be claimed: the past is read-only.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Takes the single claim that allows this movement to be written to the ERP. A movement already in flight is refused for every account until the claim expires, because a second write is a second exit document. Only the plant's today can be claimed: the past is read-only.",
         "tags": [
           "salida"
         ],
@@ -11550,7 +11649,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11585,7 +11684,7 @@
     "/api/salida/{id}/dispatch-release": {
       "post": {
         "summary": "Release the ERP re-send claim of one baixa",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Frees the claim because that trip wrote nothing to the company. The movement stays unconfirmed and the next attempt —same operator or an administrator— can take it immediately.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Frees the claim because that trip wrote nothing to the company. The movement stays unconfirmed and the next attempt —same operator or an administrator— can take it immediately.",
         "tags": [
           "salida"
         ],
@@ -11631,7 +11730,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11656,7 +11755,7 @@
     "/api/salida/{id}/photos": {
       "get": {
         "summary": "List the photos of one movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Answers the photos in upload order, each with the authenticated route and the tokenised one the share sheet hands to somebody without a session.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Answers the photos in upload order, each with the authenticated route and the tokenised one the share sheet hands to somebody without a session.",
         "tags": [
           "salida"
         ],
@@ -11702,7 +11801,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11725,7 +11824,7 @@
       },
       "post": {
         "summary": "Attach one optional photo to a movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Uploaded after the movement exists, so a launch is never held back by a camera. The file must be JPEG, PNG, WebP, HEIC or HEIF both in what it declares and in what its bytes are, at most 5 MB, and a movement carries at most three: without photos it is still a valid movement.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Uploaded after the movement exists, so a launch is never held back by a camera. The file must be JPEG, PNG, WebP, HEIC or HEIF both in what it declares and in what its bytes are, at most 5 MB, and a movement carries at most three: without photos it is still a valid movement.",
         "tags": [
           "salida"
         ],
@@ -11789,7 +11888,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11844,7 +11943,7 @@
     "/api/salida/{movementId}": {
       "delete": {
         "summary": "Delete a salida the ERP has not confirmed",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Only its owner -- or the Administrador -- may withdraw it, and only while the ERP has not confirmed it: a movement in `sent`, `partial` or reconciled state is a fact of the company and answers 409. The items, the photos (rows and files) and the movement are removed together.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Only its owner -- or the Administrador -- may withdraw it, and only while the ERP has not confirmed it: a movement in `sent`, `partial` or reconciled state is a fact of the company and answers 409. The items, the photos (rows and files) and the movement are removed together.",
         "tags": [
           "salida"
         ],
@@ -11925,7 +12024,7 @@
     "/api/salida/photos/{photoId}": {
       "get": {
         "summary": "Serve one photo to a signed-in client",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. The bytes, with the stored MIME type as the content type.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. The bytes, with the stored MIME type as the content type.",
         "tags": [
           "salida"
         ],
@@ -11984,7 +12083,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12007,7 +12106,7 @@
       },
       "delete": {
         "summary": "Delete one photo of a movement",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted; the read-only guest may read but not write. Removes the row and then the file, best effort. The movement itself is never touched: a baixa that already left the plant is a record of what happened, not a draft.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Removes the row and then the file, best effort. The movement itself is never touched: a baixa that already left the plant is a record of what happened, not a draft.",
         "tags": [
           "salida"
         ],
@@ -12053,7 +12152,7 @@
             }
           },
           "403": {
-            "description": "The read-only guest account cannot write; every other authenticated account is admitted",
+            "description": "The account must change its temporary password first (`auth.password_change_required`)",
             "content": {
               "application/json": {
                 "schema": {

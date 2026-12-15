@@ -134,7 +134,7 @@ describe('who sees the module', () => {
     assert.equal(isSalidaVisible({ username: 'wilkin' }), true);
     assert.equal(isSalidaVisible({ username: 'admin' }), true);
     assert.equal(isSalidaVisible({ username: 'worker' }), true);
-    assert.equal(isSalidaVisible({ username: 'invitado' }), true);
+    assert.equal(isSalidaVisible({ username: 'operador' }), true);
     // Un inicio de sesión sin nombre sigue siendo una sesión: el servidor decide qué puede escribir.
     assert.equal(isSalidaVisible({}), true);
     // Sin sesión, no.

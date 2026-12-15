@@ -39,6 +39,19 @@ interface TokenStore {
     fun username(): String? = null
 
     /**
+     * Si la sesión debe cambiar la contraseña antes de usar la app, o null cuando no se sabe.
+     *
+     * Null es la sesión guardada por una versión anterior, que no registró el dato: no es lo mismo que
+     * false, y quien pregunta no puede leerlo como «no hace falta cambiarla». Esa sesión se resuelve
+     * contra el servidor (`/me`) antes de mostrar la app, y sin respuesta no se entra: el servidor
+     * rechaza todo lo demás con `auth.password_change_required` mientras el flag esté activo.
+     *
+     * Con default para los fakes de test, como [username]: un store de prueba que no habla del flag
+     * responde «no se sabe» y no obliga a cada fake a declarar un dato que no le importa.
+     */
+    fun mustChangePassword(): Boolean? = null
+
+    /**
      * Replace both tokens. Called on login and on every refresh, because the server rotates the pair
      * and the old refresh token stops being valid the moment the new one is issued.
      */
@@ -67,6 +80,12 @@ interface TokenStore {
 
     /** El nombre de la sesión. El login lo escribe; `clear` lo borra con el resto. */
     fun saveUsername(username: String) = Unit
+
+    /**
+     * Registra si la sesión debe cambiar la contraseña. Lo escriben el login, el refresh y la
+     * hidratación contra `/me`: son las tres respuestas que traen `must_change_password`.
+     */
+    fun saveMustChangePassword(mustChangePassword: Boolean) = Unit
 
     /**
      * Forget the session. Called on logout, and whenever a refresh fails: a store holding a token

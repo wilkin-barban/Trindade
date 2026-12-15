@@ -65,7 +65,8 @@ class ShareModelsTest {
         assertTrue(msg.contains("🌐 *Acesso Web (iPhone e Navegador):*"))
         assertTrue(msg.contains("🔐 *Suas Credenciais:*"))
         assertTrue(msg.contains("Usuário: *joao.silva*"))
-        assertTrue(msg.contains("Senha: *CustomPassword123*"))
+        assertTrue(msg.contains("Senha temporária: *CustomPassword123*"))
+        assertTrue(msg.contains("deverá trocar esta senha"))
     }
 
     @Test
@@ -90,7 +91,8 @@ class ShareModelsTest {
         assertTrue(msg.contains("🌐 *Acceso Web (iPhone / Navegador):*"))
         assertTrue(msg.contains("🔐 *Tus Credenciales:*"))
         assertTrue(msg.contains("Usuario: *carlos.perez*"))
-        assertTrue(msg.contains("Contraseña: *987654321*"))
+        assertTrue(msg.contains("Contraseña temporal: *987654321*"))
+        assertTrue(msg.contains("deberá cambiar esta contraseña"))
         assertTrue(msg.contains("Cualquier duda o soporte, consulta a la administración."))
     }
 

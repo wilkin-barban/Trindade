@@ -89,6 +89,13 @@ interface AdminApi {
     @PATCH("api/admin/users/{id}")
     suspend fun updateUser(@Path("id") id: Int, @Body body: JsonObject): Response<AdminUserResponse>
 
+    /**
+     * Restablece la contraseña: el servidor genera la temporal y la devuelve una sola vez.
+     * Sin cuerpo: no hay contraseña que proponer, y la actual deja de valer en el acto.
+     */
+    @POST("api/admin/users/{id}/reset-password")
+    suspend fun resetUserPassword(@Path("id") id: Int): Response<AdminUserResponse>
+
     @DELETE("api/admin/users/{id}")
     suspend fun deleteUser(@Path("id") id: Int): Response<Unit>
 }

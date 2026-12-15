@@ -56,6 +56,7 @@ class UsersScreenTest {
         roleId: Int = 2,
         roleName: String = if (roleId == 1) "Administrador" else "Trabalhador",
         isActive: Int = 1,
+        mustChangePassword: Boolean = false,
         createdAt: String = "2026-01-01",
     ) = AdminUserResponseUser(
         id = id,
@@ -64,6 +65,7 @@ class UsersScreenTest {
         roleId = roleId,
         roleName = roleName,
         isActive = isActive,
+        mustChangePassword = mustChangePassword,
         createdAt = createdAt,
     )
 
@@ -84,7 +86,8 @@ class UsersScreenTest {
         roleId: Int = 2,
         isActive: Int = 1,
         deleteTarget: AdminUserResponseUser? = null,
-        hasPasswordWarning: Boolean = false,
+        resetTarget: AdminUserResponseUser? = null,
+        temporaryPassword: TemporaryPasswordNotice? = null,
     ) = UsersViewModel.UiState(
         loading = loading,
         saving = saving,
@@ -97,18 +100,17 @@ class UsersScreenTest {
         roleId = roleId,
         isActive = isActive,
         deleteTarget = deleteTarget,
+        resetTarget = resetTarget,
+        temporaryPassword = temporaryPassword,
         error = error,
         refusedStatus = refusedStatus,
-        hasPasswordWarning = hasPasswordWarning,
     )
 
     private fun render(
         state: UsersViewModel.UiState,
-        password: String = "",
-        onBack: () -> Unit = {},
+                onBack: () -> Unit = {},
         onUsernameChange: (String) -> Unit = {},
         onDisplayNameChange: (String) -> Unit = {},
-        onPasswordChange: (String) -> Unit = {},
         onRoleIdChange: (Int) -> Unit = {},
         onIsActiveChange: (Int) -> Unit = {},
         onSave: () -> Unit = {},
@@ -119,15 +121,17 @@ class UsersScreenTest {
         onConfirmDelete: () -> Unit = {},
         onDismissDelete: () -> Unit = {},
         onDismissOutcome: () -> Unit = {},
+        onRequestResetPassword: (AdminUserResponseUser) -> Unit = {},
+        onConfirmResetPassword: () -> Unit = {},
+        onDismissResetPassword: () -> Unit = {},
+        onDismissTemporaryPassword: () -> Unit = {},
     ) = composeRule.setContent {
         TrindadeTheme {
             UsersScreen(
                 state = state,
-                password = password,
                 onBack = onBack,
                 onUsernameChange = onUsernameChange,
                 onDisplayNameChange = onDisplayNameChange,
-                onPasswordChange = onPasswordChange,
                 onRoleIdChange = onRoleIdChange,
                 onIsActiveChange = onIsActiveChange,
                 onSave = onSave,
@@ -138,6 +142,10 @@ class UsersScreenTest {
                 onConfirmDelete = onConfirmDelete,
                 onDismissDelete = onDismissDelete,
                 onDismissOutcome = onDismissOutcome,
+                onRequestResetPassword = onRequestResetPassword,
+                onConfirmResetPassword = onConfirmResetPassword,
+                onDismissResetPassword = onDismissResetPassword,
+                onDismissTemporaryPassword = onDismissTemporaryPassword,
             )
         }
     }
@@ -198,9 +206,9 @@ class UsersScreenTest {
 
         // Username field must be disabled when editing self
         composeRule.onNodeWithText("Nome de usuário").assertIsDisplayed().assertIsNotEnabled()
-        // Display name and password remain editable
         composeRule.onNodeWithText("Nome de exibição").assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithText("Senha").assertIsDisplayed().assertIsEnabled()
+        // Sin campo de contraseña: la propia se cambia en el perfil.
+        composeRule.onNodeWithText("Senha").assertDoesNotExist()
 
         // Role and status selection controls must NOT be rendered when editing self
         composeRule.onNodeWithText("Função").assertDoesNotExist()
@@ -223,10 +231,10 @@ class UsersScreenTest {
             onIsActiveChange = { statusChanged = it },
         )
 
-        // Username, display name, and password are all editable for other user
         composeRule.onNodeWithText("Nome de usuário").assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithText("Nome de exibição").assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithText("Senha").assertIsDisplayed().assertIsEnabled()
+        // Sin campo de contraseña: la de otro se restablece con su botón.
+        composeRule.onNodeWithText("Senha").assertDoesNotExist()
 
         // Role and status selection controls are displayed
         composeRule.onNodeWithText("Função").assertIsDisplayed()
@@ -239,19 +247,16 @@ class UsersScreenTest {
         assertEquals(0, statusChanged)
     }
 
-    @Test fun `admin create form renders username display name password role and invokes save`() {
+    @Test fun `admin create form renders username display name role and invokes save without password`() {
         var userVal = ""
         var nameVal = ""
-        var passVal = ""
         var roleVal = 0
         var saved = 0
 
         render(
             state(users = emptyList(), editingId = null, username = "", displayName = "", roleId = 2),
-            password = "",
             onUsernameChange = { userVal = it },
             onDisplayNameChange = { nameVal = it },
-            onPasswordChange = { passVal = it },
             onRoleIdChange = { roleVal = it },
             onSave = { saved++ },
         )
@@ -263,8 +268,9 @@ class UsersScreenTest {
         composeRule.onNodeWithText("Nome de exibição").performTextInput("Alice Smith")
         assertEquals("Alice Smith", nameVal)
 
-        composeRule.onNodeWithText("Senha").performTextInput("secret123")
-        assertEquals("secret123", passVal)
+        // Sin campo de contraseña y con el aviso de que la genera el servidor.
+        composeRule.onNodeWithText("Senha").assertDoesNotExist()
+        composeRule.onNodeWithText(copy(R.string.admin_users_temporary_hint)).assertIsDisplayed()
 
         composeRule.onNodeWithText("Administrador").performClick()
         assertEquals(1, roleVal)
@@ -277,33 +283,49 @@ class UsersScreenTest {
         assertEquals(1, saved)
     }
 
-    @Test fun `advisory password warning is displayed without blocking save`() {
-        var saved = 0
+    @Test fun `must-change badge and reset button show on other rows only`() {
+        var resetTarget: AdminUserResponseUser? = null
         render(
-            state(editingId = null, hasPasswordWarning = true),
-            password = "weak",
-            onSave = { saved++ },
+            state(
+                currentUserId = 1,
+                users = listOf(
+                    user(1, "admin1", "Admin One", roleId = 1, mustChangePassword = true),
+                    user(2, "worker2", "Worker Two", mustChangePassword = true),
+                    user(3, "worker3", "Worker Three"),
+                ),
+            ),
+            onRequestResetPassword = { resetTarget = it },
         )
 
-        composeRule.onNodeWithText("Novo usuário").performClick()
-        // Warning is rendered
-        val expectedWarning = copy(R.string.admin_users_password_warning)
-        composeRule.onNodeWithText(expectedWarning).assertIsDisplayed()
-        // Save button remains enabled and clickable (warning is advisory only, non-blocking)
-        composeRule.onNodeWithText("Aceitar").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("Confirmar").performClick()
-        assertEquals(1, saved)
+        // El badge marca a quien debe cambiarla; el botón de restablecer es solo de filas ajenas.
+        composeRule.onAllNodesWithText(copy(R.string.admin_users_must_change_badge))
+            .assertCountEquals(2)
+        val resetButtons = composeRule.onAllNodesWithText(copy(R.string.admin_users_reset_password))
+        resetButtons.assertCountEquals(2)
+        resetButtons[0].performScrollTo().performClick()
+        assertEquals(2, resetTarget?.id)
     }
 
-    @Test fun `advisory password warning is absent when password is strong or not warned`() {
+    @Test fun `reset confirmation and temporary dialog forward their callbacks`() {
+        var confirmed = 0
+        var dismissedTemporary = 0
         render(
-            state(editingId = null, hasPasswordWarning = false),
-            password = "StrongPassword1",
+            state(
+                resetTarget = user(2, "worker2"),
+                temporaryPassword = TemporaryPasswordNotice("worker2", "TempDoServidor123"),
+            ),
+            onConfirmResetPassword = { confirmed++ },
+            onDismissTemporaryPassword = { dismissedTemporary++ },
         )
 
-        composeRule.onNodeWithText("Novo usuário").performClick()
-        val expectedWarning = copy(R.string.admin_users_password_warning)
-        composeRule.onNodeWithText(expectedWarning).assertDoesNotExist()
+        composeRule.onNodeWithText(
+            copy(R.string.admin_users_reset_confirm_body, "worker2"),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            copy(R.string.temporary_password_body, "worker2", "TempDoServidor123"),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.temporary_password_close)).performClick()
+        assertEquals(1, dismissedTemporary)
     }
 
     @Test fun `worker sees read-only catalog with somente leitura and no admin controls`() {
@@ -496,7 +518,8 @@ class UsersScreenTest {
         // Direct callbacks that MUST exist:
         assertTrue("Must declare onUsernameChange", d2Entries.contains("onUsernameChange"))
         assertTrue("Must declare onDisplayNameChange", d2Entries.contains("onDisplayNameChange"))
-        assertTrue("Must declare onPasswordChange", d2Entries.contains("onPasswordChange"))
+        assertFalse("Must not declare onPasswordChange", d2Entries.contains("onPasswordChange"))
+        assertTrue("Must declare onRequestResetPassword", d2Entries.contains("onRequestResetPassword"))
         assertTrue("Must declare onRoleIdChange", d2Entries.contains("onRoleIdChange"))
         assertTrue("Must declare onIsActiveChange", d2Entries.contains("onIsActiveChange"))
         assertTrue("Must declare onRequestDelete", d2Entries.contains("onRequestDelete"))
@@ -511,22 +534,6 @@ class UsersScreenTest {
         assertFalse("Must not declare onNameChange alias", d2Entries.contains("onNameChange"))
         assertFalse("Must not declare onNamePtChange alias", d2Entries.contains("onNamePtChange"))
         assertFalse("Must not declare onNameEsChange alias", d2Entries.contains("onNameEsChange"))
-    }
-
-    @Test fun `password input is masked with visual transformation and never rendered in plain text`() {
-        val secret = "SecretPass123!"
-        render(
-            state(users = emptyList(), editingId = null),
-            password = secret,
-        )
-
-        composeRule.onNodeWithText("Novo usuário").performClick()
-        // The password field has SemanticsProperties.Password set
-        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit)).assertCountEquals(1)
-        // The visual transformation masks the text with bullets
-        composeRule.onAllNodesWithText("\u2022".repeat(secret.length)).assertCountEquals(1)
-        // The secret password text must NOT be rendered anywhere outside the masked password field
-        composeRule.onNode(hasText(secret) and !SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit)).assertDoesNotExist()
     }
 
     @Test fun `critical user administration action controls meet 48dp touch target bounds`() {

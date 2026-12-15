@@ -136,6 +136,7 @@ export const AuthUserSchema = z
     id: z.number().int(),
     username: z.string(),
     role: z.string(),
+    must_change_password: z.boolean(),
   })
   .strict();
 
@@ -145,6 +146,7 @@ export const AuthProfileSchema = z
     username: z.string(),
     display_name: z.string(),
     role: z.string(),
+    must_change_password: z.boolean(),
   })
   .strict();
 
@@ -164,6 +166,7 @@ export const RefreshResponseSchema = z
     /** Rotated session token for native clients; the web receives the rotated cookie instead. */
     refreshToken: z.string().optional(),
     expiresIn: z.number().int().positive(),
+    must_change_password: z.boolean(),
   })
   .strict();
 

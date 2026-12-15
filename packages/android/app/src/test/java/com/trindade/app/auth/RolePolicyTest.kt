@@ -14,6 +14,9 @@ import org.junit.Test
 class RolePolicyTest {
 
     private val administratorOnly = setOf(
+        // Estoque no está operativo: solo el administrador lo ve, con su historial.
+        EntryPoint.STOCK_COUNTER,
+        EntryPoint.STOCK_HISTORY,
         EntryPoint.CATEGORIES,
         EntryPoint.VEHICLES,
         EntryPoint.TIME_SLOTS,
@@ -32,8 +35,6 @@ class RolePolicyTest {
                 EntryPoint.CATALOG_DRIVERS,
                 EntryPoint.ADMIN_PANEL,
                 EntryPoint.ASSAI_ORDER,
-                EntryPoint.STOCK_COUNTER,
-                EntryPoint.STOCK_HISTORY,
                 EntryPoint.SHARE_APP,
                 EntryPoint.MASSAS_LAUNCH,
                 EntryPoint.MASSAS_HISTORY,

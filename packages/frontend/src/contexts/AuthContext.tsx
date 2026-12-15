@@ -22,6 +22,25 @@ export interface User {
   id: number;
   username: string;
   role: string;
+  /** True while the server-issued temporary password is still in force: only changing it is allowed. */
+  mustChangePassword: boolean;
+}
+
+/** The user as the API names it; the flag arrives snake_case and is mapped once, here. */
+interface ApiUser {
+  id: number;
+  username: string;
+  role: string;
+  must_change_password?: boolean;
+}
+
+function mapApiUser(raw: ApiUser): User {
+  return {
+    id: raw.id,
+    username: raw.username,
+    role: raw.role,
+    mustChangePassword: raw.must_change_password === true,
+  };
 }
 
 export interface AuthState {
@@ -47,7 +66,12 @@ function readStoredUser(): User | null {
   const raw = localStorage.getItem(STORED_USER_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as User;
+    const parsed = JSON.parse(raw) as Partial<User>;
+    if (typeof parsed.id !== 'number' || typeof parsed.username !== 'string' || typeof parsed.role !== 'string') {
+      return null;
+    }
+    // A user cached by an older build has no flag: it paints as a normal session until `/auth/me` answers.
+    return { ...parsed, mustChangePassword: parsed.mustChangePassword === true } as User;
   } catch {
     return null;
   }
@@ -64,9 +88,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // event: it left JavaScript the moment the server set the cookie.
   useEffect(() => {
     const handleRefreshed = (event: Event) => {
-      const custom = event as CustomEvent<{ token?: string }>;
+      const custom = event as CustomEvent<{ token?: string; mustChangePassword?: boolean }>;
       if (custom.detail?.token) {
         setToken(custom.detail.token);
+      }
+      // A renewal also reports the flag: an administrator may have reset this account's password while
+      // the tab was open, and the guards should learn it from the renewal, not from the next refusal.
+      if (typeof custom.detail?.mustChangePassword === 'boolean') {
+        const flag = custom.detail.mustChangePassword;
+        setUser((current) => {
+          if (!current || current.mustChangePassword === flag) return current;
+          const next = { ...current, mustChangePassword: flag };
+          localStorage.setItem(STORED_USER_KEY, JSON.stringify(next));
+          return next;
+        });
       }
     };
 
@@ -108,11 +143,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const data = await api.get<{ user: User }>('/auth/me');
+        const data = await api.get<{ user: ApiUser }>('/auth/me');
         if (!cancelled) {
+          const restored = mapApiUser(data.user);
           setToken(getAccessToken());
-          setUser(data.user);
-          localStorage.setItem(STORED_USER_KEY, JSON.stringify(data.user));
+          setUser(restored);
+          localStorage.setItem(STORED_USER_KEY, JSON.stringify(restored));
           setIsLoading(false);
         }
       } catch {
@@ -140,16 +176,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string): Promise<User> => {
       // The client declares itself as the web on every call, so the server answers with the access token and
       // sets the session cookie instead of putting the refresh token in the body.
-      const response = await api.post<{ token: string; user: User }>(
+      const response = await api.post<{ token: string; user: ApiUser }>(
         '/auth/login',
         { username, password }
       );
 
-      localStorage.setItem(STORED_USER_KEY, JSON.stringify(response.user));
+      const signedIn = mapApiUser(response.user);
+      localStorage.setItem(STORED_USER_KEY, JSON.stringify(signedIn));
       setToken(response.token);
-      setUser(response.user);
+      setUser(signedIn);
 
-      return response.user;
+      return signedIn;
     },
     []
   );

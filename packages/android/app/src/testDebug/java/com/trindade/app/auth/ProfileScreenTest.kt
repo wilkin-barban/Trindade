@@ -43,6 +43,7 @@ class ProfileScreenTest {
         username = "operador",
         displayName = "Operador Silva",
         role = "Trabalhador",
+        mustChangePassword = false,
     )
 
     @Test

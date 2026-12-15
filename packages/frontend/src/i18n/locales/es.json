@@ -23,7 +23,17 @@
     "changePasswordError": "Error al cambiar la contraseña. Intente nuevamente.",
     "invalidCredentials": "Usuario o contraseña incorrectos.",
     "invalidCurrentPassword": "Contraseña actual incorrecta.",
-    "passwordChangedRelogin": "La contraseña o la cuenta ha cambiado; inicie sesión nuevamente."
+    "passwordChangedRelogin": "La contraseña o la cuenta ha cambiado; inicie sesión nuevamente.",
+    "changePasswordTitle": "Cambiá la contraseña temporal",
+    "changePasswordDesc": "Hola, {{username}}: la contraseña temporal que recibiste solo sirve para entrar una vez. Elegí tu contraseña para continuar.",
+    "temporaryPassword": "Contraseña temporal actual",
+    "confirmNewPassword": "Confirmar nueva contraseña",
+    "newPasswordHint": "Usá al menos 15 caracteres visibles, hasta 72 bytes y sin contraseñas comunes.",
+    "changingPassword": "Cambiando…",
+    "passwordMustDiffer": "La nueva contraseña no puede ser igual a la contraseña temporal actual.",
+    "passwordConfirmationMismatch": "La confirmación no coincide con la nueva contraseña.",
+    "passwordChangeRequired": "Tenés que cambiar la contraseña temporal antes de continuar.",
+    "passwordChangedSuccessRelogin": "Contraseña cambiada con éxito. Volvé a entrar con tu nueva contraseña."
   },
   "dashboard": {
     "activeSchedule": "Horario de Cargamento activo",
@@ -396,12 +406,22 @@
       "form": {
         "username": "Nombre de Usuario",
         "displayName": "Nombre para Mostrar",
-        "password": "Contraseña (mínimo 15 caracteres visibles)",
         "role": "Rol",
         "roleAdmin": "Administrador",
         "roleWorker": "Trabajador"
       },
-      "userAlreadyExists": "Este nombre de usuario ya está en uso."
+      "userAlreadyExists": "Este nombre de usuario ya está en uso.",
+      "temporaryOnCreate": "El servidor genera una contraseña temporal al crear la cuenta y la muestra una única vez. La persona deberá cambiarla al entrar.",
+      "ownPasswordInProfile": "Tu contraseña se cambia en la pestaña Perfil, con la contraseña actual.",
+      "resetPassword": "Restablecer contraseña temporal",
+      "resetPasswordHint": "Genera una nueva contraseña temporal en el servidor, cierra las sesiones de esta cuenta y la persona deberá cambiarla al entrar.",
+      "resetPasswordTitle": "¿Restablecer la contraseña de {{username}}?",
+      "resetPasswordConfirm": "Las sesiones de esta cuenta se cerrarán y la contraseña actual dejará de funcionar. La nueva contraseña temporal se mostrará una única vez.",
+      "resetPasswordError": "No fue posible restablecer la contraseña.",
+      "temporaryTitle": "Contraseña temporal generada",
+      "temporaryBody": "Usuario: {{username}}\nContraseña temporal: {{password}}\n\nAnotala o enviala ahora: solo se muestra esta vez y la persona deberá cambiarla al entrar.",
+      "temporaryMissing": "El servidor no devolvió la contraseña temporal. Restablecé la contraseña de esta cuenta para generar otra.",
+      "mustChangePassword": "Cambio de contraseña pendiente"
     },
     "limitedTitle": "Panel del Trabajador",
     "readOnly": "Solo lectura",
@@ -748,7 +768,9 @@
       "operatorInactive": "Operador inactivo: reactívelo en Admin › Operarios",
       "openBox": "incluye 1 caja abierta",
       "operatorCreatedDetail": "Operario registrado: {{name}} (usuario {{username}}), desde el asiento ERP #{{entLan}}.",
-      "operatorCreateErrorDetail": "No se pudo registrar a {{name}} (usuario {{username}}): {{detail}}"
+      "operatorCreateErrorDetail": "No se pudo registrar a {{name}} (usuario {{username}}): {{detail}}",
+      "operatorCreatedTemporaryDetail": "Operario registrado: {{name}} (usuario {{username}}), desde el asiento ERP #{{entLan}}.\nContraseña temporal: {{temporaryPassword}}\nAnotala o enviala ahora: solo se muestra esta vez y el operario deberá cambiarla al entrar.",
+      "operatorAlreadyExistsReset": "Este nombre de usuario ya está en uso. Restablecé la contraseña temporal en Admin › Operarios o en Compartir › Seleccionar Existente."
     },
     "syncHeader": {
       "action": "Sincronizar con ERP",
@@ -937,7 +959,7 @@
         },
         {
           "title": "2. Credenciales (Administrador)",
-          "description": "Los administradores pueden adjuntar usuario y contraseña para que el colaborador reciba sus accesos completos."
+          "description": "Registrá al operario o restablecé la contraseña de uno existente: el servidor genera la contraseña temporal, mostrada una única vez para enviarla junto con los enlaces. La persona deberá cambiarla al entrar."
         }
       ]
     },
@@ -1168,12 +1190,6 @@
     "historyShort": "Historial",
     "counterShort": "Contador"
   },
-  "guest": {
-    "readonlyTitle": "Modo Solo Lectura",
-    "readonlyDismiss": "Entendido",
-    "readonlyGoToLogin": "Ir al Login",
-    "readonlyBody": "Es necesario registrar un usuario en la página de inicio de sesión para realizar acciones."
-  },
   "admin.workers": {
     "userAlreadyExists": "Este nombre de usuario ya está en uso."
   },
@@ -1190,8 +1206,7 @@
     "displayName": "Nombre para Mostrar",
     "username": "Usuario de Login",
     "password": "Contraseña Temporal",
-    "passwordHint": "Precargada por defecto como 123456789. Puede modificarse libremente.",
-    "adminPasswordHint": "Generamos una contraseña temporal válida al elegir al trabajador. Podés editarla antes de compartir; solo entra en la cuenta cuando abrís el chat o compartís el APK.",
+    "adminPasswordHint": "Ninguna contraseña se precarga: restablecer genera una temporal en el servidor, mostrada aquí una única vez para enviar al trabajador.",
     "readOnlyAdminHint": "Datos en modo solo lectura para administradores.",
     "sendApkFile": "Compartir Archivo APK",
     "preparingApk": "Preparando archivo APK...",
@@ -1219,8 +1234,7 @@
     "sendWhatsApp": "Abrir Chat en WhatsApp",
     "enterPhoneToSend": "Ingresa el celular para enviar",
     "qrCodeTitle": "Escanear Código QR",
-    "qrWithPhone": "Apunta la cámara del celular para abrir la conversación con el mensaje completo.",
-    "qrWithoutPhone": "Apunta la cámara para acceder al enlace de descarga o aplicación web.",
+    "qrWithoutPhone": "Apunta la cámara para acceder al enlace de descarga o la aplicación web. El QR nunca lleva credenciales.",
     "qrCodeAlt": "Código QR de Acceso",
     "generatingQr": "Generando Código QR...",
     "modeCreate": "Crear Nuevo Operario",
@@ -1229,28 +1243,22 @@
     "role": "Función",
     "roleWorker": "Trabajador",
     "quickUsernameHint": "Sugerido a partir del nombre; puedes corregirlo.",
-    "quickPasswordHint": "La contraseña se genera con el usuario y se envía junto con las instrucciones.",
     "creatingWorker": "Creando operario...",
     "createNameRequired": "Informá el nombre de exibición del nuevo operario.",
     "createUsernameRequired": "Informá el nombre de usuario del nuevo operario.",
     "createError": "No se pudo crear el operario. Verificá si el usuario ya existe.",
     "createWorkerAction": "+ Registrar Operario",
-    "createSuccess": "¡Operario registrado con éxito! La cuenta está habilitada para usar.",
+    "createSuccess": "¡Operario registrado! Enviá la contraseña temporal de arriba: solo aparece ahora y deberá cambiarla al entrar.",
     "createRequiredBeforeSend": "Registre al operario antes de compartir el acceso.",
     "createUserAlreadyExists": "Este nombre de usuario ya está en uso. Elija otro login.",
     "createNetworkError": "Servidor inalcanzable. Verifique su conexión e intente nuevamente.",
     "createServerError": "No fue posible registrar al operario.",
-    "passwordPlaceholder": "Contraseña temporal",
-    "passwordRevokesSessions": "Abrir el chat cambia la contraseña de este trabajador y cierra sus sesiones.",
-    "passwordSaving": "Guardando contraseña…",
-    "passwordUpdated": "Contraseña actualizada. Las sesiones de este trabajador quedaron cerradas.",
+    "passwordRevokesSessions": "Restablecer cambia la contraseña de este trabajador, cierra sus sesiones y deberá cambiar la temporal al entrar.",
     "passwordNetworkError": "Servidor inalcanzable. Revisá tu conexión y reintentá.",
-    "passwordPolicyError": "La contraseña no cumple la política: 15 caracteres como mínimo, hasta 72 bytes y sin claves comunes.",
     "passwordForbiddenError": "No tenés permiso para cambiar la contraseña de este trabajador.",
     "passwordNotFoundError": "El trabajador ya no existe. Actualizá la lista.",
-    "passwordServerError": "No se pudo guardar la contraseña.",
+    "passwordServerError": "No fue posible generar la contraseña temporal.",
     "passwordUsersUnavailable": "No se pudieron cargar los trabajadores. Actualizá la página antes de compartir credenciales.",
-    "passwordEdgeSpaces": "La contraseña no puede empezar ni terminar con espacios: el trabajador recibiría una clave distinta de la guardada.",
     "feedbackWorkerTitle": "Registro de operario",
     "feedbackPasswordTitle": "Contraseña del trabajador",
     "feedbackWhatsAppTitle": "Abrir WhatsApp",
@@ -1259,11 +1267,22 @@
     "releaseError": "No se pudo consultar la última versión de la aplicación.",
     "qrError": "No se pudo generar el código QR.",
     "usersError": "No se pudieron cargar los usuarios registrados.",
-    "createOnSend": "La cuenta se crea al enviar por WhatsApp: ese botón es el que da de alta al operario o actualiza su contraseña.",
     "apkPrepareNotNewer": "La release publicada no es más nueva que el build que ya se sirve, así que no se reemplazó nada. Publicá un build mayor antes de preparar de nuevo.",
     "apkPrepareTargetBusy": "La carpeta de descarga ya tiene un archivo con el nombre de este binario y otro contenido, así que no se reemplazó nada. Alguien modificó el archivo servido: revisá la carpeta antes de preparar de nuevo.",
     "apkPrepareBusy": "Hay otra preparación en curso en esta carpeta. Esperá unos minutos y volvé a intentar; no se modificó nada.",
-    "photosFailed": "No se pudieron cargar las fotos. Revisá la conexión y volvé a intentarlo: el mensaje no se envió."
+    "photosFailed": "No se pudieron cargar las fotos. Revisá la conexión y volvé a intentarlo: el mensaje no se envió.",
+    "temporaryPending": "La generará el servidor al registrar",
+    "temporaryPendingReset": "La generará el servidor al restablecer",
+    "createBeforeSend": "Registrá primero al operario: el servidor genera la contraseña temporal y aparece aquí una única vez, para enviarla junto con las instrucciones.",
+    "createUserAlreadyExistsReset": "Este nombre de usuario ya está en uso. Seleccioná la cuenta existente y restablecé la contraseña temporal.",
+    "temporaryMissing": "La cuenta fue creada, pero el servidor no devolvió la contraseña temporal. Seleccioná la cuenta existente y restablecé la contraseña.",
+    "temporaryMissingReset": "El servidor no devolvió la contraseña temporal. Intentá restablecerla de nuevo.",
+    "resetSelectUser": "Seleccioná al trabajador antes de restablecer la contraseña.",
+    "resetPasswordAction": "Restablecer contraseña temporal",
+    "resettingPassword": "Restableciendo contraseña…",
+    "passwordResetSuccess": "Contraseña temporal generada. Enviala ahora: solo aparece esta vez.",
+    "resetRequiredBeforeSend": "Restablecé la contraseña temporal antes de compartir el acceso.",
+    "qrDownloadOnly": "Apunta la cámara para acceder al enlace de descarga o la aplicación web. El QR nunca lleva credenciales."
   },
   "aeroDevice": {
     "title": "Conexión con Aero32 ERP no disponible en {{os}}",
@@ -1302,7 +1321,8 @@
     "erpCheckError": "No fue posible sincronizar con el ERP.",
     "erpSyncSuccess": "Sincronización con el ERP completada con éxito ({{count}} movimientos leídos).",
     "erpSyncSaveFailed": "No fue posible guardar el espejo de movimientos del ERP.",
-    "loadError": "No fue posible cargar los datos de stock del día."
+    "loadError": "No fue posible cargar los datos de stock del día.",
+    "nonOperationalNotice": "Este módulo todavía no está operativo: está en investigación y los datos mostrados no deben usarse para decidir el stock."
   },
   "aeroFeedback": {
     "missingUrl": "Falta la URL del WebService del ERP. Abrí Admin → Integración y guardá la dirección de la planta.",

@@ -37,6 +37,7 @@ import kotlinx.serialization.Contextual
  * @param roleId 
  * @param roleName 
  * @param isActive 
+ * @param mustChangePassword 
  * @param createdAt 
  */
 @Serializable
@@ -60,6 +61,9 @@ data class AdminUser (
 
     @SerialName(value = "is_active")
     val isActive: kotlin.Int,
+
+    @SerialName(value = "must_change_password")
+    val mustChangePassword: kotlin.Boolean,
 
     @SerialName(value = "created_at")
     val createdAt: kotlin.String

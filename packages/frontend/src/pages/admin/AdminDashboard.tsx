@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
-import { api, ApiClientError } from '../../api/client';
+import { api, ApiClientError, markPasswordChangedNotice } from '../../api/client';
+import { MessageDialog } from '../../components/ui/message-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -88,6 +89,14 @@ interface User {
   role_id: number;
   role_name?: string;
   is_active: number;
+  /** True while the server-issued temporary password is still in force for this account. */
+  must_change_password?: boolean;
+}
+
+/** What creating or resetting an account answers: the user, and the one-time temporary password. */
+interface TemporaryPasswordResponse {
+  user: { id: number; username: string; must_change_password?: boolean };
+  temporary_password: string;
 }
 
 type TabKey = 'categories' | 'tasks' | 'drivers' | 'vehicles' | 'timeSlots' | 'workers' | 'integration' | 'profile';
@@ -249,14 +258,16 @@ function Badge({ active, activeLabel, inactiveLabel }: { active: number; activeL
 
 export function AdminDashboard() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const isSpanish = i18n.language?.startsWith('es');
 
   const isAdmin = user?.role === 'Administrador';
   const isWorker = user?.role === 'Trabalhador';
   // La integración la ve todo el mundo: el operario configura sus credenciales y el atajo desde su teléfono.
+  // Profile is for every signed-in account, administrators included: it is where a person changes
+  // their own password, and the workers tab no longer offers a password field for oneself.
   const TABS = getTabs(t).filter((tab) =>
-    isWorker ? ['tasks', 'drivers', 'integration', 'profile'].includes(tab.key) : tab.key !== 'profile'
+    isWorker ? ['tasks', 'drivers', 'integration', 'profile'].includes(tab.key) : true
   );
 
   // La pestaña puede llegar pedida por la URL: el atajo de iOS vuelve del ERP a `?tab=integration`, y si la
@@ -346,7 +357,6 @@ export function AdminDashboard() {
   // Worker form
   const [workerUsername, setWorkerUsername] = useState('');
   const [workerDisplayName, setWorkerDisplayName] = useState('');
-  const [workerPassword, setWorkerPassword] = useState('');
   const [workerRoleId, setWorkerRoleId] = useState(String(ROLE_ID.worker));
   const [workerIsActive, setWorkerIsActive] = useState('1');
 
@@ -362,6 +372,12 @@ export function AdminDashboard() {
   const [deleteEntity, setDeleteEntity] = useState<'categories' | 'tasks' | 'drivers' | 'vehicles' | 'users' | ''>('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [deleteLabel, setDeleteLabel] = useState('');
+
+  // The temporary password the server just issued, shown once in its dialog and kept nowhere else.
+  const [temporaryDialog, setTemporaryDialog] = useState<{ username: string; password: string } | null>(null);
+  // Resetting another account's password asks first: it revokes that person's sessions.
+  const [resetConfirm, setResetConfirm] = useState<{ id: number; username: string } | null>(null);
+  const [resettingPassword, setResettingPassword] = useState(false);
 
   // ---- Data Fetching ----
 
@@ -470,7 +486,6 @@ export function AdminDashboard() {
     setSlotInput('');
     setWorkerUsername('');
     setWorkerDisplayName('');
-    setWorkerPassword('');
     setWorkerRoleId('2');
     setWorkerIsActive('1');
     setProfileCurrentPassword('');
@@ -537,7 +552,6 @@ export function AdminDashboard() {
     setEditingId(w.id);
     setWorkerUsername(w.username);
     setWorkerDisplayName(w.display_name);
-    setWorkerPassword('');
     setWorkerRoleId(w.role_id.toString());
     setWorkerIsActive(w.is_active.toString());
     setShowForm(true);
@@ -752,7 +766,7 @@ export function AdminDashboard() {
     e.preventDefault();
     const trimmedUsername = workerUsername.trim();
     const trimmedDisplayName = workerDisplayName.trim();
-    if (!editingId && (!trimmedUsername || !trimmedDisplayName || !workerPassword)) {
+    if (!editingId && (!trimmedUsername || !trimmedDisplayName)) {
       setError(t('api.invalidInput'));
       return;
     }
@@ -776,20 +790,26 @@ export function AdminDashboard() {
           const isActive = parseInt(workerIsActive, 10);
           payload.is_active = isNaN(isActive) ? 1 : isActive;
         }
-        if (workerPassword) {
-          payload.password = workerPassword;
-        }
         await api.patch(`/admin/users/${editingId}`, payload);
+        reloadData();
       } else {
         const roleId = parseInt(workerRoleId, 10);
-        await api.post('/admin/users', {
+        // No password is chosen here: the server issues the temporary and returns it once.
+        const created = await api.post<TemporaryPasswordResponse>('/admin/users', {
           username: trimmedUsername,
           display_name: trimmedDisplayName,
-          password: workerPassword,
           role_id: isNaN(roleId) ? ROLE_ID.worker : roleId,
         });
+        reloadData();
+        if (created?.temporary_password) {
+          setTemporaryDialog({
+            username: created.user?.username || trimmedUsername,
+            password: created.temporary_password,
+          });
+        } else {
+          setError(t('admin.workers.temporaryMissing'));
+        }
       }
-      reloadData();
     } catch (err: any) {
       if (err instanceof ApiClientError) {
         if (
@@ -814,15 +834,60 @@ export function AdminDashboard() {
   }
 
 
-  async function handleProfileSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormLoading(true);
+  /**
+   * Resets another account's password after confirmation.
+   *
+   * The server issues the temporary, flags the account and revokes its sessions; the password comes
+   * back once and is shown in its dialog. One's own account is never reset from here -- the endpoint
+   * refuses it, and Profile is where a person changes their own password.
+   */
+  async function confirmResetPassword() {
+    if (!resetConfirm || resettingPassword) return;
+    setResettingPassword(true);
     setError('');
     setSuccess('');
     try {
-      const displayNameChanged = profileDisplayName.trim() !== profileOriginalDisplayName.trim();
-      const passwordChanged = Boolean(profileCurrentPassword || profileNewPassword);
+      const reset = await api.post<TemporaryPasswordResponse>(
+        `/admin/users/${resetConfirm.id}/reset-password`,
+      );
+      const username = reset?.user?.username || resetConfirm.username;
+      setResetConfirm(null);
+      reloadData();
+      if (reset?.temporary_password) {
+        setTemporaryDialog({ username, password: reset.temporary_password });
+      } else {
+        setError(t('admin.workers.temporaryMissing'));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('admin.workers.resetPasswordError'));
+    } finally {
+      setResettingPassword(false);
+    }
+  }
 
+  async function handleProfileSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    const displayNameChanged = profileDisplayName.trim() !== profileOriginalDisplayName.trim();
+    const passwordChanged = Boolean(profileCurrentPassword || profileNewPassword);
+    if (passwordChanged) {
+      if (!profileCurrentPassword || !profileNewPassword) {
+        setError(t('auth.changePasswordError'));
+        return;
+      }
+      if (profileNewPassword === profileCurrentPassword) {
+        setError(t('auth.passwordMustDiffer'));
+        return;
+      }
+      const issue = passwordIssue(profileNewPassword);
+      if (issue) {
+        setError(t(passwordIssueKey(issue)));
+        return;
+      }
+    }
+    setFormLoading(true);
+    try {
       if (displayNameChanged) {
         await api.patch('/auth/profile', {
           display_name: profileDisplayName,
@@ -849,6 +914,12 @@ export function AdminDashboard() {
       setProfileOriginalDisplayName(profileDisplayName);
       setProfileCurrentPassword('');
       setProfileNewPassword('');
+      if (passwordChanged) {
+        // The change revoked every session, this one included: sign out and let the login explain.
+        markPasswordChangedNotice();
+        logout();
+        return;
+      }
       setReloadCount((c) => c + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.profile.saveError'));
@@ -1179,19 +1250,31 @@ export function AdminDashboard() {
               required
             />
           </div>
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-gray-600">
-              {t('admin.workers.form.password')}
-            </label>
-            <Input
-              type="password"
-              value={workerPassword}
-              onChange={(e) => setWorkerPassword(e.target.value)}
-              required={!editingId}
-              placeholder={editingId ? '••••••••' : ''}
-            />
-            <PasswordHint password={workerPassword} />
-          </div>
+          {!editingId && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+              {t('admin.workers.temporaryOnCreate')}
+            </p>
+          )}
+          {editingId && isEditingOwnUser && (
+            <p className="rounded-md border border-gray-200 bg-gray-50 p-2 text-xs text-gray-600">
+              {t('admin.workers.ownPasswordInProfile')}
+            </p>
+          )}
+          {editingId && !isEditingOwnUser && (
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-[44px] w-full sm:min-h-0"
+                data-testid="admin-workers-reset-password"
+                onClick={() => setResetConfirm({ id: editingId, username: workerUsername })}
+              >
+                {t('admin.workers.resetPassword')}
+              </Button>
+              <p className="text-[11px] text-gray-500">{t('admin.workers.resetPasswordHint')}</p>
+            </div>
+          )}
           {!isEditingOwnUser && (
             <div className="space-y-1">
               <label className="block text-xs font-medium text-gray-600">{t('admin.workers.form.role')}</label>
@@ -1607,7 +1690,17 @@ export function AdminDashboard() {
                         {w.role_id === ROLE_ID.admin ? t('admin.workers.form.roleAdmin') : t('admin.workers.form.roleWorker')}
                       </td>
                       <td className="py-2 pr-2">
-                        <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
+                          {w.must_change_password && (
+                            <span
+                              data-testid={`admin-worker-must-change-${w.id}`}
+                              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800"
+                            >
+                              {t('admin.workers.mustChangePassword')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2">
                         <div className="flex items-center gap-2">
@@ -1656,6 +1749,53 @@ export function AdminDashboard() {
           )}
         </CardContent>
       </Card>
+
+      {/* The one-time temporary password, from a create or a reset. Closing it forgets it here. */}
+      <MessageDialog
+        open={temporaryDialog !== null}
+        tone="success"
+        title={t('admin.workers.temporaryTitle')}
+        message={temporaryDialog ? t('admin.workers.temporaryBody', {
+          username: temporaryDialog.username,
+          password: temporaryDialog.password,
+        }) : ''}
+        onClose={() => setTemporaryDialog(null)}
+        testId="admin-temporary-password"
+      />
+
+      {/* Reset confirmation: it revokes the other person's sessions, so it is never one stray click. */}
+      {resetConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl border" data-testid="admin-reset-password-confirm">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              {t('admin.workers.resetPasswordTitle', { username: resetConfirm.username })}
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              {t('admin.workers.resetPasswordConfirm')}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={resettingPassword}
+                onClick={() => setResetConfirm(null)}
+              >
+                {t('ui.cancel')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={resettingPassword}
+                data-testid="admin-reset-password-accept"
+                onClick={() => void confirmResetPassword()}
+              >
+                {resettingPassword ? t('admin.saving') : t('admin.workers.resetPassword')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete confirmation modal */}
       {deleteConfirmOpen && (

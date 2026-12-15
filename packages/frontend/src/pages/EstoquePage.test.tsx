@@ -146,6 +146,27 @@ describe('EstoquePage', () => {
     expect(screen.queryByTestId('estoque-card-1001')).not.toBeInTheDocument();
   });
 
+  it('shows the non-operational banner while loading and when the day is empty', async () => {
+    // Loading: the stock request never answers, and the banner is already there.
+    get.mockImplementation(() => new Promise(() => undefined));
+    const loadingView = renderComponent();
+    const banner = screen.getByTestId('estoque-non-operational');
+    expect(banner).toHaveAttribute('role', 'note');
+    expect(banner.textContent).toMatch(/não está operacional|no está operativo/i);
+    loadingView.unmount();
+
+    // Empty: no products, same banner.
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/stock')) return { date: '2026-11-13', products: [], totalBoxes: 0, totalUnits: 0 };
+      return null;
+    });
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByTestId('estoque-non-operational')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('estoque-card-1001')).not.toBeInTheDocument();
+  });
+
   it('treats a mirror from another day as not synced instead of subtracting different days', async () => {
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) return stockDay;

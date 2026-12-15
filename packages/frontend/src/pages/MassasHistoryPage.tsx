@@ -29,7 +29,6 @@ import {
 } from '../lib/massas-unified';
 import {
   deriveUsername,
-  quickWorkerPassword,
   QUICK_WORKER_ROLE_ID,
 } from '../lib/share-app';
 import { MassasWhatsAppShare } from './massas/MassasWhatsAppShare';
@@ -808,28 +807,37 @@ export function MassasHistoryPage() {
     const username = deriveUsername(row.operatorName);
     const display_name = deriveDisplayName(row.operatorName);
     try {
-      const password = quickWorkerPassword(username);
-
-      await api.post('/admin/users', {
+      // No password is chosen here: the server issues the temporary and returns it once, and this
+      // dialog is the one place it is shown -- the operator has to receive it from the administrator.
+      const created = await api.post<{
+        user: { username: string; must_change_password?: boolean };
+        temporary_password: string;
+      }>('/admin/users', {
         username,
         display_name,
-        password,
         role_id: QUICK_WORKER_ROLE_ID,
       });
 
       setNotice({
         type: 'success',
-        message: t('massas.unified.operatorCreatedDetail', {
-          name: display_name,
-          username,
-          entLan,
-        }),
+        message: created?.temporary_password
+          ? t('massas.unified.operatorCreatedTemporaryDetail', {
+              name: display_name,
+              username: created.user?.username || username,
+              entLan,
+              temporaryPassword: created.temporary_password,
+            })
+          : t('massas.unified.operatorCreatedDetail', {
+              name: display_name,
+              username,
+              entLan,
+            }),
       });
       await Promise.all([loadDay(date), loadMirror(date)]);
     } catch (err) {
       const detail =
         err instanceof ApiClientError && (err.status === 409 || err.message.includes('userAlreadyExists'))
-          ? t('admin.workers.userAlreadyExists')
+          ? t('massas.unified.operatorAlreadyExistsReset')
           : t('share.createServerError');
       setNotice({
         type: 'error',

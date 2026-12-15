@@ -9,7 +9,6 @@ import jwt from 'jsonwebtoken';
 import { buildTestApp, type TestFixtures } from '../../test-helper.js';
 import * as service from './salida.service.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 
 /**
@@ -27,7 +26,6 @@ describe('salida routes', () => {
   let fixtures: TestFixtures;
   let wilkinToken: string;
   let workerToken: string;
-  let guestToken: string;
 
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
   const wilkin = () => auth(wilkinToken);
@@ -130,11 +128,6 @@ describe('salida routes', () => {
 
     wilkinToken = sign(wilkinId, 'wilkin', 'Administrador');
     workerToken = sign(fixtures.worker.id, fixtures.worker.username, 'Trabalhador');
-    guestToken = sign(
-      (db.prepare('SELECT id FROM users WHERE username = ?').get(GUEST_USERNAME) as { id: number }).id,
-      GUEST_USERNAME,
-      'Trabalhador',
-    );
   });
 
   after(async () => {
@@ -691,7 +684,7 @@ describe('salida routes', () => {
       });
     }
 
-    // La beta terminó: un trabajador y el invitado ya no reciben 403. Lo que cambia es el permiso, no la regla del
+    // La beta terminó: un trabajador ya no recibe 403. Lo que cambia es el permiso, no la regla del
     // recurso, así que cada ruta contesta lo suyo -- 200 en las lecturas, 400 en un alta inválida, 404 donde el id
     // no existe.
     it('gives a worker the catalogue and the history', async () => {
@@ -703,13 +696,6 @@ describe('salida routes', () => {
       assert.equal(history.statusCode, 200, history.body);
     });
 
-    it('gives the guest the catalogue and the history', async () => {
-      const catalog = await app.inject({ method: 'GET', url: '/api/salida/catalog', headers: auth(guestToken) });
-      assert.equal(catalog.statusCode, 200, catalog.body);
-
-      const history = await app.inject({ method: 'GET', url: '/api/salida/history', headers: auth(guestToken) });
-      assert.equal(history.statusCode, 200, history.body);
-    });
 
     it('lets a worker launch a movement and read the day back', async () => {
       const created = await app.inject({
@@ -739,18 +725,10 @@ describe('salida routes', () => {
       });
       assert.equal(empty.statusCode, 400, empty.body);
 
-      // El invitado sigue siendo de solo lectura: no es la beta de Salida, es la regla de la cuenta.
-      const guestWrite = await app.inject({
-        method: 'POST',
-        url: '/api/salida',
-        headers: { ...auth(guestToken), 'content-type': 'application/json' },
-        payload: { items: [{ code: '1357', quantity: 1 }] },
-      });
-      assert.equal(guestWrite.statusCode, 403, guestWrite.body);
     });
 
     it('answers 404 instead of 401 for a photo id that does not exist', async () => {
-      for (const token of [wilkinToken, workerToken, guestToken]) {
+      for (const token of [wilkinToken, workerToken]) {
         const response = await app.inject({ method: 'GET', url: '/api/salida/photos/999999', headers: auth(token) });
         assert.equal(response.statusCode, 404, response.body);
       }

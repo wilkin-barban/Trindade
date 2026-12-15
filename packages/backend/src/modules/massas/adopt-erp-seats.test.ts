@@ -78,12 +78,13 @@ describe('adopting the seats the plant could not attribute', () => {
     assert.equal(launchOwner(35952), jefferson);
 
     const joaoRow = db
-      .prepare('SELECT display_name, role_id, is_active, password_hash FROM users WHERE id = ?')
-      .get(joao) as { display_name: string; role_id: number; is_active: number; password_hash: string };
+      .prepare('SELECT display_name, role_id, is_active, password_hash, must_change_password FROM users WHERE id = ?')
+      .get(joao) as { display_name: string; role_id: number; is_active: number; password_hash: string; must_change_password: number };
     assert.equal(joaoRow.display_name, 'Joao H');
     assert.equal(joaoRow.role_id, 2);
     assert.equal(joaoRow.is_active, 1);
-    assert.ok(bcrypt.compareSync('joaoh1234567890', joaoRow.password_hash), 'the generated password signs in');
+    assert.equal(bcrypt.compareSync('joaoh1234567890', joaoRow.password_hash), false, 'no deterministic password');
+    assert.equal(joaoRow.must_change_password, 1);
 
     // The owner's own launches are untouched: the correction credits instead of blaming.
     seedLaunch(35900, aliceId);
