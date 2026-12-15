@@ -32,9 +32,9 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param username 
- * @param password At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged.
  * @param displayName 
  * @param roleId 
+ * @param password 
  */
 @Serializable
 
@@ -43,15 +43,14 @@ data class CreateAdminUserRequest (
     @SerialName(value = "username")
     val username: kotlin.String,
 
-    /* At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged. */
-    @SerialName(value = "password")
-    val password: kotlin.String,
-
     @SerialName(value = "display_name")
     val displayName: kotlin.String,
 
     @SerialName(value = "role_id")
-    val roleId: CreateAdminUserRequest.RoleId
+    val roleId: CreateAdminUserRequest.RoleId,
+
+    @SerialName(value = "password")
+    val password: kotlin.String? = null
 
 ) {
 

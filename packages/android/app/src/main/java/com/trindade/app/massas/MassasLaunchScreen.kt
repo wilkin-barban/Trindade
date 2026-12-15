@@ -330,6 +330,43 @@ fun MassasLaunchScreen(
             },
         )
 
+        // La temporal del operario recién creado, una sola vez: copiarla o anotarla acá, porque
+        // al cerrar el diálogo se limpia del estado y el servidor no la vuelve a mostrar.
+        val operatorTemporary = state.operatorTemporaryPassword
+        if (operatorTemporary != null) {
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissOperatorTemporaryPassword() },
+                title = { Text(stringResource(R.string.temporary_password_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            R.string.massas_operator_temporary_body,
+                            state.operatorTemporaryDisplayName.orEmpty(),
+                            state.operatorTemporaryUsername.orEmpty(),
+                            operatorTemporary,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(
+                                androidx.compose.ui.text.AnnotatedString(operatorTemporary),
+                            )
+                        },
+                    ) {
+                        Text(stringResource(R.string.temporary_password_copy))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissOperatorTemporaryPassword() }) {
+                        Text(stringResource(R.string.temporary_password_close))
+                    }
+                },
+            )
+        }
+
         if (state.errorMessage != null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),

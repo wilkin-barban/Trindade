@@ -60,7 +60,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"created_at":"2026-01-01T00:00:00Z"}]}"""),
+                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"}]}"""),
             )
 
             val response = runBlocking { wireApi(server).users() }
@@ -95,13 +95,12 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(201)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":102,"username":"novo_admin","display_name":"Novo Admin","role_id":1,"role_name":"Administrador","is_active":1,"created_at":"2026-01-01T00:00:00Z"}}"""),
+                    .setBody("""{"user":{"id":102,"username":"novo_admin","display_name":"Novo Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
                 put("username", "novo_admin")
                 put("display_name", "Novo Admin")
-                put("password", "adminpassword")
                 put("role_id", 1)
             }
             val response = runBlocking { wireApi(server).createUser(payload) }
@@ -112,7 +111,7 @@ class UsersApiPayloadTest {
 
             val sentBody = appJson.parseToJsonElement(sent.body.readUtf8()).jsonObject
             assertEquals("novo_admin", sentBody["username"]?.jsonPrimitive?.content)
-            assertEquals("adminpassword", sentBody["password"]?.jsonPrimitive?.content)
+            assertFalse("Create must not propose a password", sentBody.containsKey("password"))
             assertEquals("Novo Admin", sentBody["display_name"]?.jsonPrimitive?.content)
             val roleIdPrimitive = sentBody["role_id"]?.jsonPrimitive
             assertNotNull(roleIdPrimitive)
@@ -129,6 +128,8 @@ class UsersApiPayloadTest {
             assertEquals(1, body?.user?.roleId)
             assertEquals("Administrador", body?.user?.roleName)
             assertEquals(1, body?.user?.isActive)
+            assertEquals(true, body?.user?.mustChangePassword)
+            assertEquals("TempDoServidor123", body?.temporaryPassword)
         } finally {
             server.shutdown()
         }
@@ -143,13 +144,12 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(201)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":101,"username":"novo_operador","display_name":"Novo Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"created_at":"2026-01-01T00:00:00Z"}}"""),
+                    .setBody("""{"user":{"id":101,"username":"novo_operador","display_name":"Novo Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
                 put("username", "novo_operador")
                 put("display_name", "Novo Operador")
-                put("password", "secretpassword")
                 put("role_id", 2)
             }
             val response = runBlocking { wireApi(server).createUser(payload) }
@@ -160,7 +160,7 @@ class UsersApiPayloadTest {
 
             val sentBody = appJson.parseToJsonElement(sent.body.readUtf8()).jsonObject
             assertEquals("novo_operador", sentBody["username"]?.jsonPrimitive?.content)
-            assertEquals("secretpassword", sentBody["password"]?.jsonPrimitive?.content)
+            assertFalse("Create must not propose a password", sentBody.containsKey("password"))
             assertEquals("Novo Operador", sentBody["display_name"]?.jsonPrimitive?.content)
             val roleIdPrimitive = sentBody["role_id"]?.jsonPrimitive
             assertNotNull(roleIdPrimitive)
@@ -191,7 +191,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker Atualizado","role_id":1,"role_name":"Administrador","is_active":1,"created_at":"2026-01-01T00:00:00Z"}}"""),
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker Atualizado","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -244,7 +244,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":0,"created_at":"2026-01-01T00:00:00Z"}}"""),
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":0,"must_change_password":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -340,6 +340,32 @@ class UsersApiPayloadTest {
             assertEquals(403, response.code())
             assertFalse(response.isSuccessful)
             assertNull(response.body())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
+    fun `resetUserPassword posts without body and parses the temporary on wire`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+            )
+
+            val response = runBlocking { wireApi(server).resetUserPassword(USER_ID) }
+
+            val sent = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "Timed out waiting for request" }
+            assertEquals("POST", sent.method)
+            assertEquals("/api/admin/users/$USER_ID/reset-password", sent.path)
+            assertEquals("", sent.body.readUtf8())
+            assertTrue(response.isSuccessful)
+            assertEquals(true, response.body()?.user?.mustChangePassword)
+            assertEquals("TempDoServidor123", response.body()?.temporaryPassword)
         } finally {
             server.shutdown()
         }

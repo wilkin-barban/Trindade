@@ -37,8 +37,15 @@ globalThis.window = {
 } as any;
 
 // Dynamic import of client after globals are configured
-const { api, consumeSessionExpiredNotice, handleUnauthorizedRedirect, getAccessToken, setAccessToken } =
-  await import('./client');
+const {
+  api,
+  consumeSessionExpiredNotice,
+  consumePasswordChangedNotice,
+  markPasswordChangedNotice,
+  handleUnauthorizedRedirect,
+  getAccessToken,
+  setAccessToken,
+} = await import('./client');
 
 interface RecordedRequest {
   url: string;
@@ -506,6 +513,74 @@ test('session rotation and cookie renewal', async (t) => {
     assert.equal(uploadCallCount, 2, 'upload should retry once after refresh');
     assert.equal(refreshCallCount, 1);
     assert.equal(getAccessToken(), 'fresh-access-token');
+  });
+
+  await t.test('a 403 password-change-required refusal redirects to the change screen, keeping the session', async () => {
+    resetEnvironment();
+    setAccessToken('valid-access-token');
+    mockLocalStorage.setItem('auth_user', JSON.stringify({ id: 2, username: 'ana' }));
+
+    globalThis.fetch = async (input, init) => {
+      record(input, init);
+      return json(
+        { error: 'Password change required', code: 'auth.password_change_required' },
+        403,
+      );
+    };
+
+    await assert.rejects(
+      async () => {
+        await api.get('/reports');
+      },
+      (err: any) => {
+        assert.equal(err.status, 403);
+        assert.equal(err.code, 'auth.password_change_required');
+        return true;
+      },
+    );
+
+    assert.equal(globalThis.window.location.href, '/change-password');
+    // The session is still valid -- only the password is temporary -- so nothing is cleared.
+    assert.equal(getAccessToken(), 'valid-access-token');
+    assert.notEqual(mockLocalStorage.getItem('auth_user'), null);
+  });
+
+  await t.test('another 403 does not redirect anywhere', async () => {
+    resetEnvironment();
+    setAccessToken('valid-access-token');
+
+    globalThis.fetch = async (input, init) => {
+      record(input, init);
+      return json({ error: 'Insufficient permissions', code: 'FORBIDDEN' }, 403);
+    };
+
+    await assert.rejects(async () => {
+      await api.get('/admin/users');
+    });
+    assert.equal(globalThis.window.location.href, '/dashboard');
+  });
+
+  await t.test('a post with no body sends no body and no JSON content type', async () => {
+    resetEnvironment();
+    setAccessToken('valid-access-token');
+
+    globalThis.fetch = async (input, init) => {
+      record(input, init);
+      return json({ user: { id: 7, username: 'ana' }, temporary_password: 'Temporal-123456789' });
+    };
+
+    await api.post('/admin/users/7/reset-password');
+
+    assert.equal(recordedRequests[0].body, null);
+    assert.equal(recordedRequests[0].headers['Content-Type'], undefined);
+  });
+
+  await t.test('the password-changed notice is consumed once and is not a session expiry', () => {
+    resetEnvironment();
+    markPasswordChangedNotice();
+    assert.equal(consumeSessionExpiredNotice(), false);
+    assert.equal(consumePasswordChangedNotice(), true);
+    assert.equal(consumePasswordChangedNotice(), false);
   });
 
   resetEnvironment();

@@ -157,11 +157,12 @@ class TimeSlotsAdminViewModelTest {
         override suspend fun users(): Response<AdminUsersResponse> = error("unused")
         override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("unused")
         override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("unused")
+        override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
         override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     }
 
     private fun profileSuccess(role: String = RolePolicy.ADMIN) = Response.success(
-        ProfileResponse(user = ProfileResponseUser(id = 1, username = "test", displayName = "Test", role = role))
+        ProfileResponse(user = ProfileResponseUser(id = 1, username = "test", displayName = "Test", role = role, mustChangePassword = false))
     )
 
     private fun createAuthRepository(

@@ -12,16 +12,55 @@ const API = 'http://localhost:3099/api';
  */
 export const AERO_OWNER = { username: 'wilkin', password: 'wilkin-result-dialogs-2026' } as const;
 
-/** Creates the owner if this run did not, through the fixture admin. A 400 means it already existed. */
+/**
+ * Creates the owner if this run did not, through the fixture admin.
+ *
+ * Creation now returns a server-generated temporary password and forces a change, so the helper
+ * completes that first-login change to the owner's known e2e password. If the account already
+ * exists with that password, it is left alone; if it exists in another state, the fixture admin
+ * resets it and the same change is completed.
+ */
 export async function ensureAeroOwner(page: Page): Promise<void> {
+  const existing = await page.request.post(`${API}/auth/login`, { data: AERO_OWNER });
+  if (existing.ok()) return;
+
   const identities = await getE2EIdentities(page);
   const login = await page.request.post(`${API}/auth/login`, { data: identities.admin });
   const token = (await login.json()).token as string;
   const created = await page.request.post(`${API}/admin/users`, {
     headers: { authorization: `Bearer ${token}` },
-    data: { ...AERO_OWNER, display_name: 'Wilkin', role_id: 1 },
+    data: { username: AERO_OWNER.username, display_name: 'Wilkin', role_id: 1 },
   });
   expect([201, 400]).toContain(created.status());
+
+  let temporaryPassword: string | undefined;
+  if (created.status() === 201) {
+    temporaryPassword = ((await created.json()) as { temporary_password?: string }).temporary_password;
+  } else {
+    const users = await page.request.get(`${API}/admin/users`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const owner = ((await users.json()) as { users: { id: number; username: string }[] }).users
+      .find((user) => user.username === AERO_OWNER.username);
+    expect(owner).toBeTruthy();
+    const reset = await page.request.post(`${API}/admin/users/${owner!.id}/reset-password`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(reset.status()).toBe(200);
+    temporaryPassword = ((await reset.json()) as { temporary_password?: string }).temporary_password;
+  }
+  expect(temporaryPassword).toBeTruthy();
+
+  const temporaryLogin = await page.request.post(`${API}/auth/login`, {
+    data: { username: AERO_OWNER.username, password: temporaryPassword },
+  });
+  expect(temporaryLogin.status()).toBe(200);
+  const temporaryToken = ((await temporaryLogin.json()) as { token: string }).token;
+  const changed = await page.request.post(`${API}/auth/change-password`, {
+    headers: { authorization: `Bearer ${temporaryToken}` },
+    data: { currentPassword: temporaryPassword, newPassword: AERO_OWNER.password },
+  });
+  expect(changed.status()).toBe(200);
 }
 
 /** The owner, created if needed and logged in for the next page. */

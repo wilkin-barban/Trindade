@@ -33,13 +33,17 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param user 
+ * @param temporaryPassword 
  */
 @Serializable
 
 data class AdminUserResponse (
 
     @SerialName(value = "user")
-    val user: AdminUserResponseUser
+    val user: AdminUserResponseUser,
+
+    @SerialName(value = "temporary_password")
+    val temporaryPassword: kotlin.String? = null
 
 ) {
 

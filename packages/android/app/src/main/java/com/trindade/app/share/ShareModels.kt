@@ -15,24 +15,6 @@ enum class ShareCredentialMode {
 /** The role a worker created from this screen gets, and nothing else. */
 const val QUICK_WORKER_ROLE_ID = 2
 
-/** The digits a generated password is padded with, in order, as long as they are needed. */
-internal const val PASSWORD_SEQUENCE = "1234567890123456789012345678901234567890"
-
-/** The floor every generated password meets. */
-internal const val PASSWORD_MIN_LENGTH = 15
-
-/**
- * The temporary password handed to a new operator: the login plus the running digit sequence.
- *
- * Written out rather than randomized so the same login always yields the same password, which is what lets the
- * screen show the value before the account exists. It mirrors the web screen character for character.
- */
-fun quickWorkerPassword(username: String): String {
-    val base = username.trim().lowercase().take(PASSWORD_MIN_LENGTH)
-    if (base.length >= PASSWORD_MIN_LENGTH) return base
-    return base + PASSWORD_SEQUENCE.take(PASSWORD_MIN_LENGTH - base.length)
-}
-
 /**
  * The login a display name suggests: lower-case, no accents, words joined with dots.
  *
@@ -55,6 +37,7 @@ enum class ShareCreateError {
     REFUSED,
     UNREACHABLE,
     CREATION_REQUIRED,
+    ALREADY_EXISTS,
 }
 
 enum class SharePlatform {
@@ -73,27 +56,17 @@ data class ShareReleaseInfo(
 )
 
 /**
- * Where the QR code points.
+ * Where the QR code points: the download of the chosen platform, and nothing else.
  *
- * The web's rule, character for character (`ShareAppPage.tsx`: `waLink || (platform === 'android' ?
- * release.apkUrl : release.webUrl)`): a written phone hands the camera the conversation with the message
- * already loaded, and a blank one hands it the download link of the chosen platform. Only Android takes the
- * binary; the other two answers are the address an iPhone opens, since an APK is not something an iPhone can
- * install.
- *
- * It takes the platform, the release and the link -- and nothing else. Credentials and the worker are not
- * parameters here because they are not inputs to this decision: tying the code to them is what once left the
- * web screen with an empty square while the administrator typed a name, and the download link never needed a
- * worker to exist.
+ * Never the WhatsApp conversation and never credentials. The message with the temporary password
+ * travels by the send button to a number the administrator wrote; a code on the screen can be
+ * photographed by anyone standing next to the phone, so what it carries is only what is already
+ * public -- the APK for Android, the web address for the rest.
  */
 fun qrTarget(
     platform: SharePlatform,
     release: ShareReleaseInfo,
-    whatsappLink: String?,
-): String {
-    if (!whatsappLink.isNullOrBlank()) return whatsappLink
-    return if (platform == SharePlatform.ANDROID) release.apkUrl else release.webUrl
-}
+): String = if (platform == SharePlatform.ANDROID) release.apkUrl else release.webUrl
 
 data class ShareCredentials(
     val enabled: Boolean = true,
@@ -160,9 +133,14 @@ fun buildShareMessage(params: ShareMessageParams): String {
     if (credentials?.enabled == true && !credentials.username.isNullOrBlank()) {
         val credTitle = if (isEs) "🔐 *Tus Credenciales:*" else "🔐 *Suas Credenciais:*"
         val userLabel = if (isEs) "Usuario" else "Usuário"
-        val passLabel = if (isEs) "Contraseña" else "Senha"
+        val passLabel = if (isEs) "Contraseña temporal" else "Senha temporária"
+        val mustChangeLine = if (isEs) {
+            "\n⚠️ En el primer acceso deberá cambiar esta contraseña."
+        } else {
+            "\n⚠️ No primeiro acesso, você deverá trocar esta senha."
+        }
         val passLine = credentials.password?.trim()?.takeIf { it.isNotEmpty() }
-            ?.let { "\n$passLabel: *$it*" }
+            ?.let { "\n$passLabel: *$it*$mustChangeLine" }
             .orEmpty()
 
         parts.add("$credTitle\n$userLabel: *${credentials.username.trim()}*$passLine")

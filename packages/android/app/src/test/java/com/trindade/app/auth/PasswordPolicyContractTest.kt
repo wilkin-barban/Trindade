@@ -38,11 +38,11 @@ class PasswordPolicyContractTest {
 
     @Test
     fun `every password the contract documents carries the bounds the client applies`() {
+        // Crear ya no propone contraseña (la temporal la genera el servidor) y en el PATCH su
+        // presencia es un reset que ignora el valor: ninguna de las dos documenta ya la regla.
         val documented = listOf(
             "RegisterRequest" to "password",
             "ChangePasswordRequest" to "newPassword",
-            "CreateAdminUserRequest" to "password",
-            "UpdateAdminUserRequest" to "password",
         )
         for ((schema, property) in documented) {
             val (minimum, maximum) = documentedBounds(schema, property)

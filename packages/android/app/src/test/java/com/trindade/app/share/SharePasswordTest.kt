@@ -1,36 +1,18 @@
 package com.trindade.app.share
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The temporary password a new worker gets, and the login it is built from.
+ * El login que el nombre sugiere y el mensaje que lleva la temporal del servidor.
  *
- * The web screen derives both the same way; this file pins the same examples so the two clients cannot answer
- * with different credentials for the same name.
+ * Ya no hay contraseña derivada del login: la genera el servidor al crear o restablecer, y este
+ * cliente solo la transporta en el mensaje, con la línea de cambio obligatorio. Sin temporal, el
+ * mensaje no promete ninguna contraseña.
  */
 class SharePasswordTest {
-
-    @Test
-    fun `pads the username with the running digit sequence up to fifteen characters`() {
-        assertEquals("pedro1234567890", quickWorkerPassword("pedro"))
-        assertEquals("ana123456789012", quickWorkerPassword("ana"))
-        assertEquals("maria.silva1234", quickWorkerPassword("maria.silva"))
-    }
-
-    @Test
-    fun `keeps a username that already reaches the floor, cut to it`() {
-        assertEquals("usuarioquincecd", quickWorkerPassword("usuarioquincecd"))
-        assertEquals("usuarioquincecd", quickWorkerPassword("usuarioquincecdx"))
-    }
-
-    @Test
-    fun `never answers with fewer than fifteen characters`() {
-        for (username in listOf("a", "ab", "joao.da.silva", "administrador")) {
-            assertTrue(username, quickWorkerPassword(username).length >= 15)
-        }
-    }
 
     @Test
     fun `derives the login from the name, without accents, capitals or dots`() {
@@ -45,8 +27,32 @@ class SharePasswordTest {
     }
 
     @Test
-    fun `builds the password from the derived login`() {
-        assertEquals("pedro1234567890", quickWorkerPassword(deriveUsername("Pedro")))
-        assertEquals("joaoh1234567890", quickWorkerPassword(deriveUsername("JOAO H")))
+    fun `the message carries the server temporary and the mandatory change line`() {
+        val message = buildShareMessage(
+            ShareMessageParams(
+                credentials = ShareCredentials(
+                    enabled = true,
+                    displayName = "Pedro",
+                    username = "pedro",
+                    password = "TempDoServidor123",
+                ),
+            ),
+        )
+
+        assertTrue(message.contains("Usuário: *pedro*"))
+        assertTrue(message.contains("Senha temporária: *TempDoServidor123*"))
+        assertTrue(message.contains("No primeiro acesso, você deverá trocar esta senha."))
+    }
+
+    @Test
+    fun `without a temporary the message promises no password`() {
+        val message = buildShareMessage(
+            ShareMessageParams(
+                credentials = ShareCredentials(enabled = false, displayName = "Pedro"),
+            ),
+        )
+
+        assertFalse(message.contains("Senha"))
+        assertFalse(message.contains("Credenciais"))
     }
 }

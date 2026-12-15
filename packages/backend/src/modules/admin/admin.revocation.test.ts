@@ -122,7 +122,10 @@ describe('admin user update revocation', () => {
 
       // The replacement is the credential the account now authenticates with; the old one is dead.
       assert.equal((await login(ctx, username, password)).statusCode, 401);
-      const reissued = await login(ctx, username, 'admin-reset-secret');
+      const temporary = JSON.parse(reset.body).temporary_password;
+      assert.ok(temporary && temporary !== 'admin-reset-secret');
+      assert.equal((await login(ctx, username, 'admin-reset-secret')).statusCode, 401);
+      const reissued = await login(ctx, username, temporary);
       assert.equal(reissued.statusCode, 200, reissued.body);
       assert.equal(liveSessions(ctx, id), 1, 'the fresh login must establish exactly one new session');
       assert.equal(liveSessions(ctx, ctx.fixtures.admin.id), 1, 'the reset must not sign the administrator out');
@@ -242,7 +245,9 @@ describe('admin user update revocation', () => {
       assert.equal(versionOf(ctx, id), 6, 'the version bump did not build on the competing write');
       const row = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(id) as { display_name: string };
       assert.equal(row.display_name, 'Competing Write', 'the interleaved write was clobbered');
-      assert.equal((await login(ctx, ctx.fixtures.worker.username, 'raced-new-secret')).statusCode, 200);
+      const temporary = JSON.parse(response.body).temporary_password;
+      assert.ok(temporary && temporary !== 'raced-new-secret');
+      assert.equal((await login(ctx, ctx.fixtures.worker.username, temporary)).statusCode, 200);
     });
   });
 });

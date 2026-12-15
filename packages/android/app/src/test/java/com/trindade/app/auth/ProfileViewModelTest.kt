@@ -982,6 +982,7 @@ private fun profileUser(username: String = "ana", displayName: String = "Ana Sou
     username = username,
     displayName = displayName,
     role = "Trabalhador",
+    mustChangePassword = false,
 )
 
 
@@ -1030,7 +1031,7 @@ private class StubAuthApi(
             token = "token",
             refreshToken = "refresh",
             expiresIn = 900,
-            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador"),
+            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador", mustChangePassword = false),
         ),
     ),
     private val failChangePasswordWithTransport: Boolean = false,
@@ -1100,7 +1101,7 @@ private class StubAuthApi(
      * false before doing anything.
      */
     override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> =
-        Response.success(RefreshResponse(token = "rotated", refreshToken = "rotated-refresh", expiresIn = 900))
+        Response.success(RefreshResponse(token = "rotated", refreshToken = "rotated-refresh", expiresIn = 900, mustChangePassword = false))
 
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = loginResponse
     override suspend fun me(): Response<ProfileResponse> = error(NOT_USED)

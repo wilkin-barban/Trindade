@@ -20,7 +20,8 @@ import type {
 import bcrypt from 'bcryptjs';
 import { translateText } from '../../utils/translator.js';
 import { revokeUserSessions } from '../auth/auth.sessions.service.js';
-import { GUEST_IMMUTABLE_MESSAGE, GUEST_USERNAME } from '../../guest-user.js';
+import { generateTemporaryPassword } from '../auth/temporary-password.js';
+import { normalizeUsername } from '../auth/auth.rate-limiter.js';
 
 async function translateOrCopy(text: string, fromLang: 'es' | 'pt'): Promise<string> {
   const cleaned = text.trim();
@@ -561,136 +562,100 @@ export function updateTimeSlots(
 // Users
 // ============================================================
 
-export function listUsers(db: Database.Database): UserRow[] {
-  return db
-    .prepare(
-      `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active, u.created_at
-       FROM users u
-       JOIN roles r ON u.role_id = r.id
-       WHERE u.username != ?
-       ORDER BY u.display_name ASC`
-    )
-    .all(GUEST_USERNAME) as UserRow[];
+const USER_SELECT = `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active,
+  u.must_change_password, u.created_at
+  FROM users u JOIN roles r ON u.role_id = r.id`;
+
+type UserDbRow = Omit<UserRow, 'must_change_password'> & { must_change_password: number };
+
+function toUserRow(row: UserDbRow): UserRow {
+  return { ...row, must_change_password: row.must_change_password === 1 };
 }
 
-export function createUser(
-  db: Database.Database,
-  data: CreateUserBody
-): UserRow {
-  const passwordHash = bcrypt.hashSync(data.password, 10);
+function getUser(db: Database.Database, id: number): UserRow {
+  return toUserRow(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(id) as UserDbRow);
+}
+
+function assertUsernameAvailable(username: string): void {
+  if (normalizeUsername(username) === 'invitado') {
+    throw Object.assign(new Error('El nombre de usuario invitado está reservado y no puede reutilizarse.'), { statusCode: 400 });
+  }
+}
+
+export function listUsers(db: Database.Database): UserRow[] {
+  return (db.prepare(`${USER_SELECT} ORDER BY u.display_name ASC`).all() as UserDbRow[]).map(toUserRow);
+}
+
+export interface UserCredentialResult {
+  user: UserRow;
+  temporaryPassword?: string;
+}
+
+export function createUser(db: Database.Database, data: CreateUserBody): UserCredentialResult {
+  assertUsernameAvailable(data.username);
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = bcrypt.hashSync(temporaryPassword, 10);
   let result: Database.RunResult;
   try {
-    result = db
-      .prepare(
-        `INSERT INTO users (username, password_hash, display_name, role_id, is_active)
-         VALUES (?, ?, ?, ?, 1)`
-      )
-      .run(data.username, passwordHash, data.display_name, data.role_id);
+    result = db.prepare(
+      `INSERT INTO users (username, password_hash, display_name, role_id, is_active, must_change_password)
+       VALUES (?, ?, ?, ?, 1, 1)`
+    ).run(data.username, passwordHash, data.display_name, data.role_id);
   } catch (err: any) {
     if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
       throw Object.assign(new Error('Violação de restrição de banco de dados (Nome de usuário já existe ou role_id inválido).'), { statusCode: 400 });
     }
     throw err;
   }
-
-  return db
-    .prepare(
-      `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active, u.created_at
-       FROM users u
-       JOIN roles r ON u.role_id = r.id
-       WHERE u.id = ?`
-    )
-    .get(result.lastInsertRowid as number) as UserRow;
+  return { user: getUser(db, result.lastInsertRowid as number), temporaryPassword };
 }
 
 export function updateUser(
   db: Database.Database,
   id: number,
-  data: UpdateUserBody
-): UserRow | null {
-  // Hashing happens before the transaction on purpose: bcrypt is deliberately slow, and holding
-  // SQLite's write lock for its whole duration would serialize every other writer behind one
-  // password reset. The hash is a pure function of the request, so computing it first changes
-  // nothing about which row the transaction later reads.
-  const passwordHash = data.password === undefined ? undefined : bcrypt.hashSync(data.password, 10);
+  data: UpdateUserBody,
+  actorId?: number
+): UserCredentialResult | null {
+  const resetRequested = data.password !== undefined;
+  if (resetRequested && actorId === id) {
+    throw Object.assign(new Error('Cambiá tu propia contraseña desde tu perfil, con la contraseña actual.'), { statusCode: 400 });
+  }
+  if (data.username !== undefined) assertUsernameAvailable(data.username);
+  const temporaryPassword = resetRequested ? generateTemporaryPassword() : undefined;
+  const passwordHash = temporaryPassword === undefined ? undefined : bcrypt.hashSync(temporaryPassword, 10);
 
   try {
-    return db
-      .transaction((): UserRow | null => {
-        // Read inside the immediate transaction, not before it: what the row holds when the write
-        // lock is held is the only state this decision and this UPDATE may agree on.
-        const existing = db
-          .prepare('SELECT * FROM users WHERE id = ?')
-          .get(id) as UserRow | undefined;
-        if (!existing) return null;
-        // El invitado no se edita ni se desactiva: si se lo desactivara, la cuenta de solo lectura que
-        // la directiva pide dejaría de poder entrar, y su fila la administra la semilla, no un panel.
-        if (existing.username === GUEST_USERNAME) {
-          throw Object.assign(new Error(GUEST_IMMUTABLE_MESSAGE), { statusCode: 403 });
-        }
+    return db.transaction((): UserCredentialResult | null => {
+      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as (UserDbRow & { password_hash: string; security_version: number }) | undefined;
+      if (!existing) return null;
 
-        // "Effective" means the request would change how the account authenticates or what it may
-        // do. A display-name edit, or a value identical to the one already stored, leaves the
-        // credential and its sessions alone: signing every device out over a cosmetic change is a
-        // self-inflicted outage, not a security win.
-        const effective =
-          (data.username !== undefined && data.username !== existing.username) ||
-          passwordHash !== undefined ||
-          (data.role_id !== undefined && data.role_id !== existing.role_id) ||
-          (data.is_active !== undefined && data.is_active !== existing.is_active);
+      const effective =
+        (data.username !== undefined && data.username !== existing.username) ||
+        passwordHash !== undefined ||
+        (data.role_id !== undefined && data.role_id !== existing.role_id) ||
+        (data.is_active !== undefined && data.is_active !== existing.is_active);
 
-        const updates: string[] = [];
-        const params: unknown[] = [];
+      const updates: string[] = [];
+      const params: unknown[] = [];
+      if (data.username !== undefined) { updates.push('username = ?'); params.push(data.username); }
+      if (passwordHash !== undefined) {
+        updates.push('password_hash = ?', 'must_change_password = 1');
+        params.push(passwordHash);
+      }
+      if (data.display_name !== undefined) { updates.push('display_name = ?'); params.push(data.display_name); }
+      if (data.role_id !== undefined) { updates.push('role_id = ?'); params.push(data.role_id); }
+      if (data.is_active !== undefined) { updates.push('is_active = ?'); params.push(data.is_active); }
 
-        if (data.username !== undefined) {
-          updates.push('username = ?');
-          params.push(data.username);
-        }
-        if (passwordHash !== undefined) {
-          updates.push('password_hash = ?');
-          params.push(passwordHash);
-        }
-        if (data.display_name !== undefined) {
-          updates.push('display_name = ?');
-          params.push(data.display_name);
-        }
-        if (data.role_id !== undefined) {
-          updates.push('role_id = ?');
-          params.push(data.role_id);
-        }
-        if (data.is_active !== undefined) {
-          updates.push('is_active = ?');
-          params.push(data.is_active);
-        }
-
-        if (updates.length > 0) {
-          // The version bump and the session revocation commit together. A reader that could see
-          // one without the other -- a token still valid after its sessions were killed, or live
-          // sessions behind a token whose role was already revoked -- is the partial state SEC-03
-          // exists to close. If revocation throws, the whole transaction rolls back and neither
-          // the new hash nor the new role survives.
-          if (effective) updates.push('security_version = security_version + 1');
-          updates.push("updated_at = datetime('now')");
-          params.push(id);
-          db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-          if (effective) revokeUserSessions(db, id);
-        }
-
-        return db
-          .prepare(
-            `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active, u.created_at
-             FROM users u
-             JOIN roles r ON u.role_id = r.id
-             WHERE u.id = ?`
-          )
-          .get(id) as UserRow;
-      })
-      .immediate();
+      if (updates.length > 0) {
+        if (effective) updates.push('security_version = security_version + 1');
+        updates.push("updated_at = datetime('now')");
+        params.push(id);
+        db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+        if (effective) revokeUserSessions(db, id);
+      }
+      return { user: getUser(db, id), temporaryPassword };
+    }).immediate();
   } catch (err: any) {
-    // Only the two constraint failures a schema-validated request can actually cause are the
-    // caller's fault: a username that already exists, and a role_id with no matching role. Any
-    // other constraint error is a server-side defect, so it must surface as one instead of being
-    // disguised as a client-input response.
     if (err && (err.code === 'SQLITE_CONSTRAINT_UNIQUE' || err.code === 'SQLITE_CONSTRAINT_FOREIGNKEY')) {
       throw Object.assign(new Error('Violação de restrição de banco de dados (Nome de usuário já existe ou role_id inválido).'), { statusCode: 400 });
     }
@@ -698,17 +663,18 @@ export function updateUser(
   }
 }
 
+export function resetUserPassword(db: Database.Database, id: number, actorId: number): UserCredentialResult | null {
+  if (actorId === id) {
+    throw Object.assign(new Error('Cambiá tu propia contraseña desde tu perfil, con la contraseña actual.'), { statusCode: 400 });
+  }
+  return updateUser(db, id, { password: 'reset-requested' }, actorId);
+}
+
 export function deleteUser(db: Database.Database, id: number): boolean {
   const existing = db
     .prepare('SELECT id, username FROM users WHERE id = ?')
     .get(id) as { id: number; username: string } | undefined;
   if (!existing) return false;
-  // El invitado no se borra: borrarlo haría desaparecer la cuenta de solo lectura y volvería a
-  // aparecer en el siguiente arranque, que es peor que rechazarlo.
-  if (existing.username === GUEST_USERNAME) {
-    throw Object.assign(new Error(GUEST_IMMUTABLE_MESSAGE), { statusCode: 403 });
-  }
-
   try {
     const deleteTransaction = db.transaction((userId: number) => {
       db.prepare('UPDATE audit_logs SET user_id = NULL WHERE user_id = ?').run(userId);

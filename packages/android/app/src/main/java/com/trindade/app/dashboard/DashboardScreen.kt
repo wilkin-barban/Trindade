@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.auth.RolePolicy
 import com.trindade.app.contract.models.DashboardSummary
 import com.trindade.app.loading.saoPauloToday
 import com.trindade.app.ui.components.HelpSection
@@ -95,6 +96,8 @@ fun DashboardScreen(
     // pestaña existe y la tarjeta solo tiene que llevar a ella.
     onOpenShare: () -> Unit,
     onShareActiveSchedule: () -> Unit,
+    /** El rol de la sesión: Estoque es solo del administrador mientras no esté operativo. */
+    role: String? = null,
     modifier: Modifier = Modifier,
     // Los tres accesos directos: la pantalla los ofrece y la ruta los entrega.
 ) {
@@ -325,17 +328,19 @@ fun DashboardScreen(
                     }
                 }
 
-                // La tarjeta lleva a la misma pestaña que su texto nombra: el acceso directo y el menú
-                // dicen lo mismo porque usan la misma cadena.
-                DashboardCard(
-                    label = stringResource(R.string.nav_stock_counter),
-                    onClick = onOpenStock,
-                ) {
-                    Text(
-                        text = stringResource(R.string.dashboard_stock_counter),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                // Estoque no está operativo: la tarjeta es solo del administrador, como la pestaña y
+                // el cajón. Al trabajador no se le ofrece una puerta que el menú ya no tiene.
+                if (RolePolicy.EntryPoint.STOCK_COUNTER in RolePolicy.visibleEntryPoints(role)) {
+                    DashboardCard(
+                        label = stringResource(R.string.nav_stock_counter),
+                        onClick = onOpenStock,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dashboard_stock_counter),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
                 // La tarjeta lleva a la misma pestaña que su texto nombra: el acceso directo y el menú
                 // dicen lo mismo porque usan la misma cadena.
@@ -466,6 +471,7 @@ fun DashboardRoute(
     onOpenStock: () -> Unit,
     onOpenAssai: () -> Unit,
     onOpenShare: () -> Unit,
+    role: String? = null,
     viewModel: DashboardViewModel = hiltViewModel(key = sessionKey),
 ) {
     val state by viewModel.state.collectAsState()
@@ -491,6 +497,7 @@ fun DashboardRoute(
         onOpenAssai = onOpenAssai,
         onOpenShare = onOpenShare,
         onShareActiveSchedule = viewModel::shareActiveSchedule,
+        role = role,
     )
 }
 

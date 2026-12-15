@@ -3,7 +3,6 @@ package com.trindade.app.share
 import com.trindade.app.R
 import com.trindade.app.admin.UsersRepository
 import com.trindade.app.auth.AuthRepository
-import com.trindade.app.auth.PasswordPolicy
 import com.trindade.app.auth.TokenStore
 import com.trindade.app.contract.models.AdminCategoriesResponse
 import com.trindade.app.contract.models.AdminCategoryResponse
@@ -68,8 +67,8 @@ import retrofit2.Response
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShareAppViewModelTest {
 
-    private val user1 = AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, "now")
-    private val user2 = AdminUserResponseUser(2, "joao.silva", "João Silva", 2, "Trabalhador", 1, "now")
+    private val user1 = AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, "now")
+    private val user2 = AdminUserResponseUser(2, "joao.silva", "João Silva", 2, "Trabalhador", 1, false, "now")
     private val fixtureUsers = listOf(user1, user2)
 
     @Before
@@ -102,17 +101,22 @@ class ShareAppViewModelTest {
         assertEquals(2, vm.state.value.selectedUserId)
         assertEquals("João Silva", vm.state.value.displayName)
         assertEquals("joao.silva", vm.state.value.username)
-        assertEquals(quickWorkerPassword("joao.silva"), vm.state.value.password)
-        assertNull(PasswordPolicy.violationOf(vm.state.value.password))
+        // Sin precarga: antes de restablecer no hay contraseña que el mensaje pueda prometer.
+        assertNull(vm.currentTemporaryPassword())
+        assertFalse(vm.canShareCredentials())
+        assertFalse(vm.message().contains("Senha"))
 
-        // Password change
-        vm.onPasswordChange("NovaSenha123456")
-        assertEquals("NovaSenha123456", vm.state.value.password)
+        // El restablecimiento explícito genera la temporal del servidor, ligada a este usuario.
+        vm.resetExistingPassword()
+        assertEquals(listOf(2), adminApi.resets)
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+        assertTrue(vm.canShareCredentials())
 
         val message = vm.message()
         assertTrue(message.contains("Olá, *João Silva*!"))
         assertTrue(message.contains("Usuário: *joao.silva*"))
-        assertTrue(message.contains("Senha: *NovaSenha123456*"))
+        assertTrue(message.contains("Senha temporária: *TempDoServidor123*"))
+        assertTrue(message.contains("No primeiro acesso, você deverá trocar esta senha."))
 
         // Disabling credentials hides them from message
         vm.onIncludeCredentialsToggle(false)
@@ -179,7 +183,7 @@ class ShareAppViewModelTest {
         assertTrue(link!!.startsWith("https://api.whatsapp.com/send?phone=5511988887777&text="))
     }
     @Test
-    fun `a new worker is explicitly created with the derived login, generated password, worker role, and success feedback`() {
+    fun `a new worker is explicitly created without a password and shares the server temporary`() {
         val adminApi = FakeAdminApi(fixtureUsers)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
@@ -189,13 +193,12 @@ class ShareAppViewModelTest {
 
         vm.onQuickNameChange("Pedro")
         assertEquals("pedro", vm.quickLogin())
-        assertEquals("pedro1234567890", vm.quickPassword())
 
-        // The message already carries the credentials that will exist once the account is created.
+        // Antes de crear, la vista previa no promete usuario ni contraseña.
         val preview = vm.message()
         assertTrue(preview.contains("Olá, *Pedro*!"))
-        assertTrue(preview.contains("Usuário: *pedro*"))
-        assertTrue(preview.contains("Senha: *pedro1234567890*"))
+        assertFalse(preview.contains("Senha"))
+        assertFalse(vm.canShareCredentials())
 
         // Explicit creation via button (S9, S11)
         vm.createWorker()
@@ -204,18 +207,21 @@ class ShareAppViewModelTest {
         val body = adminApi.created.first()
         assertEquals("pedro", body["username"]?.toString()?.trim('"'))
         assertEquals("Pedro", body["display_name"]?.toString()?.trim('"'))
-        assertEquals("pedro1234567890", body["password"]?.toString()?.trim('"'))
+        // Sin contraseña en el pedido: la genera el servidor.
+        assertNull(body["password"])
         // The role travels as a JSON number, which is what the backend schema refuses to read otherwise.
         assertEquals("2", body["role_id"]?.toString())
         assertEquals("pedro", vm.state.value.createdUsername)
         assertTrue(vm.state.value.createSuccess)
-        assertTrue(vm.isWorkerRegistered())
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+        assertTrue(vm.canShareCredentials())
+        assertTrue(vm.message().contains("Senha temporária: *TempDoServidor123*"))
     }
 
     @Test
-    fun `a worker the company already has counts as registered and is not created again`() {
+    fun `a worker the company already has is not created again and shares nothing until reset`() {
         // The login the derivation produces for "Joao Silva" is joaosilva, and this plant already has it.
-        val known = AdminUserResponseUser(3, "joaosilva", "Joao Silva", 2, "Trabalhador", 1, "now")
+        val known = AdminUserResponseUser(3, "joaosilva", "Joao Silva", 2, "Trabalhador", 1, false, "now")
         val adminApi = FakeAdminApi(fixtureUsers + known)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
@@ -223,15 +229,15 @@ class ShareAppViewModelTest {
         // Joao Silva already works here: the login exists, so the credentials in the message work too.
         vm.onQuickNameChange("Joao Silva")
 
-        assertTrue(vm.isWorkerRegistered())
-        assertTrue(kotlinx.coroutines.runBlocking { vm.ensureWorkerCreated() })
+        // Ya existe: no hay temporal que compartir hasta restablecerla en el modo existente.
+        assertFalse(vm.canShareCredentials())
+        assertFalse(kotlinx.coroutines.runBlocking { vm.ensureWorkerCreated() })
         assertEquals(0, adminApi.created.size)
 
         vm.createWorker()
 
-        // Asking to register a login that exists answers with the green confirmation instead of a 409.
-        assertTrue(vm.state.value.createSuccess)
-        assertEquals("joaosilva", vm.state.value.createdUsername)
+        assertFalse(vm.state.value.createSuccess)
+        assertEquals(ShareCreateError.ALREADY_EXISTS, vm.state.value.createError)
         assertEquals(0, adminApi.created.size)
     }
 
@@ -243,7 +249,7 @@ class ShareAppViewModelTest {
 
         vm.onQuickNameChange("Pedro")
         // Did not call vm.createWorker() yet!
-        assertFalse(vm.isWorkerRegistered())
+        assertFalse(vm.canShareCredentials())
 
         val canProceed = kotlinx.coroutines.runBlocking { vm.ensureWorkerCreated() }
 
@@ -255,7 +261,7 @@ class ShareAppViewModelTest {
         // Now register explicitly
         vm.createWorker()
         assertEquals(1, adminApi.created.size)
-        assertTrue(vm.isWorkerRegistered())
+        assertTrue(vm.canShareCredentials())
 
         // Now sharing/copying succeeds without re-creating
         val proceedAfter = kotlinx.coroutines.runBlocking { vm.ensureWorkerCreated() }
@@ -421,7 +427,7 @@ class ShareAppViewModelTest {
         vm.prepareApk()
 
         assertTrue("Only the WhatsApp send creates the worker; preparing the APK must not", adminApi.created.isEmpty())
-        assertTrue("Preparing the APK must not rewrite anyone's password", adminApi.updated.isEmpty())
+        assertTrue("Preparing the APK must not reset anyone's password", adminApi.resets.isEmpty())
         assertNull(vm.state.value.createdUsername)
     }
 
@@ -450,40 +456,77 @@ class ShareAppViewModelTest {
     )
 
     @Test
-    fun `existing user password is validated and synced via PATCH before sharing`() = runTest {
+    fun `existing user shares only after an explicit reset, never via PATCH`() = runTest {
         val adminApi = FakeAdminApi(fixtureUsers)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
 
         vm.onCredentialModeSelect(ShareCredentialMode.EXISTING)
         vm.onUserSelect(2)
-        vm.onPasswordChange("short")
-        assertFalse("short password must block sharing", vm.ensureWorkerCreated())
-        assertTrue("short password must not hit backend", adminApi.updated.isEmpty())
+        assertFalse("sin temporal no se comparte", vm.ensureWorkerCreated())
+        assertTrue("nada se restableció por detrás", adminApi.resets.isEmpty())
+        assertTrue("ningún PATCH silencioso", adminApi.updated.isEmpty())
 
-        vm.onPasswordChange("SenhaSegura123456")
+        vm.resetExistingPassword()
+        assertEquals(listOf(2), adminApi.resets)
         assertTrue(vm.ensureWorkerCreated())
-        assertEquals(1, adminApi.updated.size)
-        assertEquals(2, adminApi.updated.first().first)
-        assertEquals("SenhaSegura123456", adminApi.updated.first().second["password"]?.toString()?.trim('"'))
+        assertTrue(vm.message().contains("Senha temporária: *TempDoServidor123*"))
 
-        // Repeating share with unchanged user+password reuses the already synced credential
+        // Repetir el compartir no vuelve a restablecer: la temporal sigue siendo la de este usuario.
         assertTrue(vm.ensureWorkerCreated())
-        assertEquals(1, adminApi.updated.size)
+        assertEquals(1, adminApi.resets.size)
     }
 
     @Test
-    fun `failed PATCH on existing user password blocks sharing`() = runTest {
-        val adminApi = FakeAdminApi(fixtureUsers, updateStatus = 500)
+    fun `failed reset on existing user blocks sharing`() = runTest {
+        val adminApi = FakeAdminApi(fixtureUsers, resetStatus = 500)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
 
         vm.onCredentialModeSelect(ShareCredentialMode.EXISTING)
         vm.onUserSelect(2)
-        vm.onPasswordChange("SenhaSegura123456")
+        vm.resetExistingPassword()
 
+        assertNull(vm.currentTemporaryPassword())
         assertFalse(vm.ensureWorkerCreated())
         assertEquals(false, vm.state.value.actionFeedback?.isSuccess)
+    }
+
+    @Test
+    fun `changing name mode user or credentials invalidates the temporary`() {
+        val adminApi = FakeAdminApi(fixtureUsers)
+        val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
+        val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
+
+        vm.onQuickNameChange("Pedro")
+        vm.createWorker()
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+
+        // Cambiar el nombre invalida la temporal del anterior.
+        vm.onQuickNameChange("Maria")
+        assertNull(vm.currentTemporaryPassword())
+        assertFalse(vm.message().contains("TempDoServidor123"))
+
+        // Y en el modo existente, cambiar de usuario o de modo también.
+        vm.onCredentialModeSelect(ShareCredentialMode.EXISTING)
+        vm.onUserSelect(2)
+        vm.resetExistingPassword()
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+        vm.onUserSelect(null)
+        assertNull(vm.currentTemporaryPassword())
+
+        vm.onUserSelect(2)
+        vm.resetExistingPassword()
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+        vm.onCredentialModeSelect(ShareCredentialMode.CREATE)
+        assertNull(vm.currentTemporaryPassword())
+
+        vm.onCredentialModeSelect(ShareCredentialMode.EXISTING)
+        vm.onUserSelect(2)
+        vm.resetExistingPassword()
+        assertEquals("TempDoServidor123", vm.currentTemporaryPassword())
+        vm.onIncludeCredentialsToggle(false)
+        assertNull(vm.currentTemporaryPassword())
     }
 
     @Test
@@ -517,22 +560,8 @@ class ShareAppViewModelTest {
     }
 
     @Test
-    fun `existing user rejects whitespace-only password so PATCH and shared message never diverge`() = runTest {
-        val adminApi = FakeAdminApi(fixtureUsers)
-        val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
-        val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
-
-        vm.onCredentialModeSelect(ShareCredentialMode.EXISTING)
-        vm.onUserSelect(2)
-        vm.onPasswordChange("               ")
-
-        assertFalse(vm.ensureWorkerCreated())
-        assertTrue(adminApi.updated.isEmpty())
-    }
-
-    @Test
-    fun `existing user selector excludes Administrador and inactive accounts from password sync`() {
-        val inactiveWorker = AdminUserResponseUser(3, "inativo", "Inativo", 2, "Trabalhador", 0, "now")
+    fun `existing user selector excludes Administrador and inactive accounts from reset`() {
+        val inactiveWorker = AdminUserResponseUser(3, "inativo", "Inativo", 2, "Trabalhador", 0, false, "now")
         val adminApi = FakeAdminApi(fixtureUsers + inactiveWorker)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
@@ -548,8 +577,10 @@ private class FakeAdminApi(
     /** What `POST /api/admin/users` gets, so the test can read the role and password that were sent. */
     val created: MutableList<JsonObject> = mutableListOf(),
     val updated: MutableList<Pair<Int, JsonObject>> = mutableListOf(),
+    val resets: MutableList<Int> = mutableListOf(),
     private val createStatus: Int = 201,
     private val updateStatus: Int = 200,
+    private val resetStatus: Int = 200,
 ) : AdminApi {
     override suspend fun users(): Response<AdminUsersResponse> = Response.success(AdminUsersResponse(rows))
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> {
@@ -563,7 +594,17 @@ private class FakeAdminApi(
             )
         }
         created.add(body)
-        return Response.success(AdminUserResponse(rows.first()))
+        val user = AdminUserResponseUser(
+            id = 99,
+            username = body["username"]?.toString()?.trim('"') ?: "nuevo",
+            displayName = body["display_name"]?.toString()?.trim('"') ?: "Nuevo",
+            roleId = 2,
+            roleName = "Trabalhador",
+            isActive = 1,
+            mustChangePassword = true,
+            createdAt = "now",
+        )
+        return Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
     }
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> {
         if (updateStatus != 200) {
@@ -578,6 +619,20 @@ private class FakeAdminApi(
         updated.add(id to body)
         val user = rows.find { it.id == id } ?: rows.first()
         return Response.success(AdminUserResponse(user))
+    }
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> {
+        if (resetStatus != 200) {
+            return Response.error(
+                resetStatus,
+                okhttp3.ResponseBody.Companion.create(
+                    "application/json".toMediaTypeOrNull(),
+                    "{\"error\":\"SERVER_ERROR\"}",
+                ),
+            )
+        }
+        resets.add(id)
+        val user = rows.find { it.id == id } ?: rows.first()
+        return Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
     }
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     override suspend fun categories(): Response<AdminCategoriesResponse> = error("unused")
@@ -601,7 +656,7 @@ private class FakeAdminApi(
 
 private class FakeAuthApi(val role: String, val userId: Int) : AuthApi {
     override suspend fun profile(): Response<ProfileResponse> = Response.success(
-        ProfileResponse(user = ProfileResponseUser(userId, "username", "Display", role)),
+        ProfileResponse(user = ProfileResponseUser(userId, "username", "Display", role, false)),
     )
     override suspend fun me(): Response<ProfileResponse> = profile()
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")

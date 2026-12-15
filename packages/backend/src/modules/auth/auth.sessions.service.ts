@@ -31,7 +31,7 @@ export type RotateSessionResult =
    * session, so the caller can sign the new access token from that state rather than from a
    * later query or from the previous token's claims.
    */
-  | { outcome: 'rotated'; userId: number; username: string; role: string; securityVersion: number; refreshToken: string }
+  | { outcome: 'rotated'; userId: number; username: string; role: string; securityVersion: number; mustChangePassword: boolean; refreshToken: string }
   | { outcome: 'unknown' }
   | { outcome: 'expired' }
   | { outcome: 'reused' }
@@ -41,7 +41,7 @@ export type RotateSessionResult =
    * authority -- refusing it with 401 is what signed a browser out in the middle of a screen, because the
    * losing request of a double refresh looked exactly like a stolen token.
    */
-  | { outcome: 'reused-within-grace'; userId: number; username: string; role: string; securityVersion: number }
+  | { outcome: 'reused-within-grace'; userId: number; username: string; role: string; securityVersion: number; mustChangePassword: boolean }
   | { outcome: 'revoked' }
   | { outcome: 'inactive-user' };
 
@@ -169,9 +169,9 @@ export function rotateSession(
       if (row.is_recently_rotated) {
         // The retry gets an access token and no new refresh token: the successor is the live session, and the
         // caller keeps whatever cookie the winning request already stored.
-        const retried = db.prepare(`SELECT u.is_active, u.username, u.security_version, r.name AS role
+        const retried = db.prepare(`SELECT u.is_active, u.username, u.security_version, u.must_change_password, r.name AS role
           FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`).get(row.user_id) as
-          | { is_active: number; username: string; security_version: number; role: string }
+          | { is_active: number; username: string; security_version: number; role: string; must_change_password: number }
           | undefined;
         if (!retried || retried.is_active !== 1 || retried.security_version <= 0) {
           revokeFamily(db, row.family_id);
@@ -183,6 +183,7 @@ export function rotateSession(
           username: retried.username,
           role: retried.role,
           securityVersion: retried.security_version,
+          mustChangePassword: retried.must_change_password === 1,
         };
       }
       revokeFamily(db, row.family_id);
@@ -197,9 +198,9 @@ export function rotateSession(
       return { outcome: 'expired' };
     }
 
-    const user = db.prepare(`SELECT u.is_active, u.username, u.security_version, r.name AS role
+    const user = db.prepare(`SELECT u.is_active, u.username, u.security_version, u.must_change_password, r.name AS role
       FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`).get(row.user_id) as
-      | { is_active: number; username: string; security_version: number; role: string }
+      | { is_active: number; username: string; security_version: number; role: string; must_change_password: number }
       | undefined;
     if (!user || user.is_active !== 1 || !Number.isSafeInteger(user.security_version) || user.security_version <= 0) {
       revokeFamily(db, row.family_id);
@@ -216,7 +217,7 @@ export function rotateSession(
     ).run(nextHash, row.id);
 
     return { outcome: 'rotated', userId: row.user_id, username: user.username,
-      role: user.role, securityVersion: user.security_version, refreshToken };
+      role: user.role, securityVersion: user.security_version, mustChangePassword: user.must_change_password === 1, refreshToken };
   });
 
   // `immediate` takes the write lock before the lookup rather than upgrading mid-transaction:

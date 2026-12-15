@@ -147,8 +147,8 @@ class MainActivityNavigationTest {
     }
 
     @Test
-    fun `all eight default tabs are displayed and only dashboard is selected by default`() {
-        render(currentTab = MainActivity.Tab.DASHBOARD)
+    fun `all default tabs are displayed for admin and only dashboard is selected by default`() {
+        render(role = RolePolicy.ADMIN, currentTab = MainActivity.Tab.DASHBOARD)
 
         // Las ocho de la fila, en el orden de la web: la fila deslizable trae cada una a la vista.
         MainActivity.TAB_DESTINATIONS.forEach { destination ->
@@ -194,6 +194,7 @@ class MainActivityNavigationTest {
     fun `clicking each tab invokes onSelectTab with corresponding destination`() {
         var selectedDestination: MainActivity.Tab? = null
         render(
+            role = RolePolicy.ADMIN,
             currentTab = MainActivity.Tab.DASHBOARD,
             onSelectTab = { selectedDestination = it },
         )
@@ -392,9 +393,9 @@ class MainActivityNavigationTest {
     }
 
     @Test
-    fun `every tab is readable at Pixel 8 width`() {
+    fun `every worker tab is readable at Pixel 8 width`() {
         renderAtPhoneWidth(RolePolicy.WORKER)
-        assertReadableTabs(MainActivity.TAB_DESTINATIONS)
+        assertReadableTabs(MainActivity.TAB_DESTINATIONS.filter { it.entryPoint in RolePolicy.visibleEntryPoints(RolePolicy.WORKER) })
     }
     @Test
     fun `administrator can reach the last tab at Pixel 8 width`() {
@@ -741,16 +742,14 @@ class MainActivityNavigationTest {
 
         composeRule.onNodeWithTag("navigation_drawer_sheet").assertIsDisplayed()
 
-        // Las trece, en el orden de la web: los cuatro históricos viven acá aunque no estén en la fila.
+        // En el orden de la web, sin Estoque: no está operativo y solo lo ve administración.
         listOf(
             R.string.nav_dashboard,
             R.string.nav_reports,
             R.string.nav_loading,
             R.string.massas_title,
             R.string.nav_assai,
-            R.string.nav_stock_counter,
             R.string.massas_history_title,
-            R.string.nav_stock_history,
             R.string.history_title,
             R.string.loading_history_title,
             R.string.nav_share,
@@ -759,6 +758,12 @@ class MainActivityNavigationTest {
             composeRule.onNode(
                 hasText(copy(label)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
             ).assertExists()
+        }
+
+        listOf(R.string.nav_stock_counter, R.string.nav_stock_history).forEach { label ->
+            composeRule.onNode(
+                hasText(copy(label)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+            ).assertDoesNotExist()
         }
 
         // Los dos encabezados de grupo, tal como los escribe la barra lateral de la web.
@@ -1065,7 +1070,7 @@ class MainActivityNavigationTest {
 
     @Test
     fun `the counter keeps the row selection while its history is open`() {
-        render(role = RolePolicy.WORKER, currentTab = MainActivity.Tab.STOCK_COUNTER)
+        render(role = RolePolicy.ADMIN, currentTab = MainActivity.Tab.STOCK_COUNTER)
 
         composeRule.onNodeWithText(copy(R.string.nav_stock_counter)).performScrollTo().assertIsSelected()
         composeRule.onNodeWithText(copy(R.string.nav_dashboard)).assertIsNotSelected()

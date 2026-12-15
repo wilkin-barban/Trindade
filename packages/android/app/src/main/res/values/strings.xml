@@ -513,11 +513,43 @@
     <string name="dashboard_share_app">Envie o aplicativo e os acessos para o próximo celular.</string>
     <string name="dashboard_stock_history">Os dias já contados, só com o que foi contado</string>
     <string name="dashboard_assai">Monte o pedido de compra em caixas inteiras</string>
-    <string name="guest_readonly_title">Modo Somente Leitura</string>
-    <!-- O corpo do aviso: o que a sessão de convidado é, em uma linha. -->
-    <string name="guest_readonly_intro">Você está no acesso de convidado: dá para ver tudo, mas não para alterar.</string>
-    <string name="guest_readonly_dismiss">Entendi</string>
-    <string name="guest_readonly_go_to_login">Ir para Login</string>
+    <string name="must_change_title">Troque sua senha</string>
+    <string name="must_change_intro">Você entrou com uma senha temporária. Defina uma senha nova para continuar; depois você entra de novo com ela.</string>
+    <string name="must_change_current">Senha temporária atual</string>
+    <string name="must_change_new">Nova senha</string>
+    <string name="must_change_confirm">Confirmar nova senha</string>
+    <string name="must_change_submit">Trocar senha</string>
+    <string name="must_change_logout">Sair</string>
+    <string name="must_change_same_as_current">A nova senha não pode ser igual à temporária.</string>
+    <string name="must_change_mismatch">A confirmação não confere com a nova senha.</string>
+    <string name="must_change_unreachable">Sem conexão com o servidor. Tente de novo.</string>
+    <string name="must_change_done_notice">Senha alterada. Entre de novo com a sua nova senha.</string>
+    <string name="session_check_title">Verificando sua sessão</string>
+    <string name="session_check_intro">Precisamos confirmar sua conta com o servidor antes de entrar.</string>
+    <string name="session_check_failed">Não foi possível confirmar sua sessão. Verifique a conexão e tente de novo.</string>
+    <string name="session_check_retry">Tentar de novo</string>
+    <string name="temporary_password_title">Senha temporária</string>
+    <string name="temporary_password_body">Usuário: %1$s\nSenha temporária: %2$s\n\nAnote ou copie agora: ela não será mostrada de novo. No primeiro acesso, a pessoa deverá trocar esta senha.</string>
+    <string name="temporary_password_copy">Copiar</string>
+    <string name="temporary_password_copied">Senha temporária copiada.</string>
+    <string name="temporary_password_close">Fechar</string>
+    <string name="admin_users_must_change_badge">Troca de senha pendente</string>
+    <string name="admin_users_reset_password">Redefinir senha</string>
+    <string name="admin_users_reset_confirm_title">Redefinir a senha?</string>
+    <string name="admin_users_reset_confirm_body">A senha atual de %1$s deixa de valer e o servidor gera uma temporária, que você verá uma única vez. No próximo acesso, a pessoa deverá trocá-la.</string>
+    <string name="admin_users_password_reset">Senha redefinida com sucesso.</string>
+    <string name="admin_users_temporary_hint">O servidor gera uma senha temporária ao criar; você a verá uma única vez para entregar à pessoa.</string>
+    <string name="share_temporary_password_hint">A senha temporária é gerada pelo servidor ao cadastrar o operário; antes disso, a mensagem não promete nenhuma senha.</string>
+    <string name="share_reset_password_button">Redefinir senha e gerar temporária</string>
+    <string name="share_reset_confirm_title">Redefinir a senha?</string>
+    <string name="share_reset_confirm_body">A senha atual deixa de valer e o servidor gera uma temporária para compartilhar. No próximo acesso, a pessoa deverá trocá-la.</string>
+    <string name="share_reset_required">Redefina a senha para gerar a temporária antes de compartilhar as credenciais.</string>
+    <string name="share_reset_success">Senha temporária gerada. Agora você pode compartilhar.</string>
+    <string name="share_reset_refused">Não foi possível redefinir a senha.</string>
+    <string name="share_create_already_exists">Esse login já existe. Selecione o usuário existente e redefina a senha para gerar uma temporária.</string>
+    <string name="massas_operator_temporary_body">Operário %1$s criado.\nUsuário: %2$s\nSenha temporária: %3$s\n\nAnote ou copie agora: ela não será mostrada de novo. No primeiro acesso, a pessoa deverá trocar esta senha.</string>
+    <string name="stock_not_operational_title">Módulo não operativo</string>
+    <string name="stock_not_operational_body">O Estoque ainda não está em operação na empresa. Esta tela é só para administradores e os dados daqui não devem ser usados como contagem oficial.</string>
     <string name="dashboard_view_schedule">Ver cronograma</string>
     <string name="dashboard_create_schedule">Criar cronograma</string>
     <string name="dashboard_share_schedule">Enviar pelo WhatsApp</string>
@@ -633,11 +665,11 @@
     <string name="help_dashboard_desc">Acesso rápido a todos os módulos operacionais da fábrica Trindade. Navegue pelos cards para lançamentos, cronogramas, estoque e relatórios.</string>
 
     <string name="help_stock_title">Calculadora de Estoque</string>
-    <string name="help_stock_desc">Controle de estoque e sobras diárias por produto terceirizado e massas. Consulta por operadores e fechamento por administradores.</string>
+    <string name="help_stock_desc">Módulo ainda não operativo, visível só para administradores. Controle de estoque e sobras diárias por produto terceirizado e massas, em preparação.</string>
     <string name="help_stock_counting_title">Contagem por Caixas</string>
     <string name="help_stock_counting_desc">Insira as caixas contadas em cada produto. As unidades são calculadas automaticamente conforme o padrão de embalagem.</string>
     <string name="help_stock_permissions_title">Fechamento e Permissões</string>
-    <string name="help_stock_permissions_desc">Operadores podem consultar o estoque e compartilhar o resumo por WhatsApp ou e-mail. Apenas administradores podem registrar contagens e realizar o fechamento oficial.</string>
+    <string name="help_stock_permissions_desc">O Estoque ainda não está em operação: só administradores veem este módulo, e nada daqui vale como contagem oficial enquanto ele não entrar em operação.</string>
 
     <string name="help_stock_history_title">Histórico de Estoque</string>
     <string name="help_stock_history_desc">Consulte as contagens de estoque registradas em datas anteriores para fechamento de fábrica e conferência de sobras.</string>
@@ -897,7 +929,7 @@
     <string name="share_create_required">Cadastre o operário antes de compartilhar.</string>
     <string name="share_select_user">Selecionar usuário</string>
     <string name="share_select_user_placeholder">Selecione um usuário</string>
-    <string name="share_initial_password">Senha inicial</string>
+    <string name="share_initial_password">Senha temporária</string>
     <string name="share_target_whatsapp">WhatsApp de destino</string>
     <string name="share_preview_label">Pré-visualização da Mensagem</string>
     <string name="share_send_whatsapp">Enviar WhatsApp</string>
@@ -910,7 +942,7 @@
          escolhida. As frases são as de `share.qrWithPhone`, `share.qrWithoutPhone`, `share.qrCodeAlt` e
          `share.qrError`, para as duas telas dizerem o mesmo. -->
     <string name="share_qr_code_title">Escanear Código QR</string>
-    <string name="share_qr_with_phone">Aponte a câmera do celular para abrir a conversa com mensagem preenchida.</string>
+    <string name="share_qr_with_phone">Aponte a câmera para acessar o link de download ou aplicativo web. O código nunca leva credenciais.</string>
     <string name="share_qr_without_phone">Aponte a câmera para acessar o link de download ou aplicativo web.</string>
     <string name="share_qr_code_alt">Código QR de Acesso</string>
     <string name="share_qr_code_error">Não foi possível gerar o código QR.</string>

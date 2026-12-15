@@ -23,7 +23,17 @@
     "changePasswordError": "Erro ao alterar a senha. Tente novamente.",
     "invalidCredentials": "Usuário ou senha incorretos.",
     "invalidCurrentPassword": "Senha atual incorreta.",
-    "passwordChangedRelogin": "A senha ou a conta foi alterada; entre novamente."
+    "passwordChangedRelogin": "A senha ou a conta foi alterada; entre novamente.",
+    "changePasswordTitle": "Troque a senha temporária",
+    "changePasswordDesc": "Olá, {{username}}: a senha temporária que você recebeu só serve para entrar uma vez. Escolha a sua senha para continuar.",
+    "temporaryPassword": "Senha temporária atual",
+    "confirmNewPassword": "Confirmar nova senha",
+    "newPasswordHint": "Use pelo menos 15 caracteres visíveis, até 72 bytes e sem senhas comuns.",
+    "changingPassword": "Alterando…",
+    "passwordMustDiffer": "A nova senha não pode ser igual à senha temporária atual.",
+    "passwordConfirmationMismatch": "A confirmação não coincide com a nova senha.",
+    "passwordChangeRequired": "Você precisa trocar a senha temporária antes de continuar.",
+    "passwordChangedSuccessRelogin": "Senha alterada com sucesso. Entre novamente com a sua nova senha."
   },
   "dashboard": {
     "activeSchedule": "Horário de Carregamento ativo",
@@ -396,12 +406,22 @@
       "form": {
         "username": "Nome de Usuário",
         "displayName": "Nome de Exibição",
-        "password": "Senha (mínimo 15 caracteres visíveis)",
         "role": "Função",
         "roleAdmin": "Administrador",
         "roleWorker": "Trabalhador"
       },
-      "userAlreadyExists": "Este nome de usuário já está em uso."
+      "userAlreadyExists": "Este nome de usuário já está em uso.",
+      "temporaryOnCreate": "O servidor gera uma senha temporária ao criar a conta e a mostra uma única vez. A pessoa deverá trocá-la ao entrar.",
+      "ownPasswordInProfile": "A sua senha é alterada na aba Perfil, com a senha atual.",
+      "resetPassword": "Restabelecer senha temporária",
+      "resetPasswordHint": "Gera uma nova senha temporária no servidor, encerra as sessões desta conta e a pessoa deverá trocá-la ao entrar.",
+      "resetPasswordTitle": "Restabelecer a senha de {{username}}?",
+      "resetPasswordConfirm": "As sessões desta conta serão encerradas e a senha atual deixará de funcionar. A nova senha temporária será mostrada uma única vez.",
+      "resetPasswordError": "Não foi possível restabelecer a senha.",
+      "temporaryTitle": "Senha temporária gerada",
+      "temporaryBody": "Usuário: {{username}}\nSenha temporária: {{password}}\n\nAnote ou envie agora: ela só é mostrada desta vez e a pessoa deverá trocá-la ao entrar.",
+      "temporaryMissing": "O servidor não devolveu a senha temporária. Restabeleça a senha desta conta para gerar outra.",
+      "mustChangePassword": "Troca de senha pendente"
     },
     "limitedTitle": "Painel do Trabalhador",
     "readOnly": "Somente leitura",
@@ -748,7 +768,9 @@
       "operatorInactive": "Operador inativo: reative em Admin › Operários",
       "openBox": "inclui 1 caixa aberta",
       "operatorCreatedDetail": "Operário cadastrado: {{name}} (usuário {{username}}), a partir do lançamento ERP #{{entLan}}.",
-      "operatorCreateErrorDetail": "Não foi possível cadastrar {{name}} (usuário {{username}}): {{detail}}"
+      "operatorCreateErrorDetail": "Não foi possível cadastrar {{name}} (usuário {{username}}): {{detail}}",
+      "operatorCreatedTemporaryDetail": "Operário cadastrado: {{name}} (usuário {{username}}), a partir do lançamento ERP #{{entLan}}.\nSenha temporária: {{temporaryPassword}}\nAnote ou envie agora: ela só é mostrada desta vez e o operário deverá trocá-la ao entrar.",
+      "operatorAlreadyExistsReset": "Este nome de usuário já está em uso. Restabeleça a senha temporária em Admin › Operários ou em Compartilhar › Selecionar Existente."
     },
     "syncHeader": {
       "action": "Sincronizar com ERP",
@@ -937,7 +959,7 @@
         },
         {
           "title": "2. Credenciais (Administrador)",
-          "description": "Administradores podem anexar usuário e senha para que o colaborador já receba os dados de acesso."
+          "description": "Cadastre o operário ou restabeleça a senha de um existente: o servidor gera a senha temporária, mostrada uma única vez para enviar junto com os links. A pessoa deverá trocá-la ao entrar."
         }
       ]
     },
@@ -1168,12 +1190,6 @@
     "historyShort": "Histórico",
     "counterShort": "Contador"
   },
-  "guest": {
-    "readonlyTitle": "Modo Somente Leitura",
-    "readonlyDismiss": "Entendi",
-    "readonlyGoToLogin": "Ir para Login",
-    "readonlyBody": "É necessário cadastrar um usuário na página de login para realizar ações."
-  },
   "admin.workers": {
     "userAlreadyExists": "Este nome de usuário já está em uso."
   },
@@ -1190,8 +1206,7 @@
     "displayName": "Nome de Exibição",
     "username": "Usuário de Login",
     "password": "Senha Temporária",
-    "passwordHint": "Pré-carregada por padrão como 123456789. Pode ser alterada livremente.",
-    "adminPasswordHint": "Geramos uma senha temporária válida ao escolher o trabalhador. Você pode editá-la antes de compartilhar; ela só entra na conta quando você abre o chat ou compartilha o APK.",
+    "adminPasswordHint": "Nenhuma senha é pré-carregada: restabelecer gera uma temporária no servidor, mostrada aqui uma única vez para enviar ao trabalhador.",
     "readOnlyAdminHint": "Dados em modo somente leitura para administradores.",
     "sendApkFile": "Compartilhar Arquivo APK",
     "preparingApk": "Preparando arquivo APK...",
@@ -1219,8 +1234,7 @@
     "sendWhatsApp": "Abrir Chat no WhatsApp",
     "enterPhoneToSend": "Informe o celular para enviar",
     "qrCodeTitle": "Escanear Código QR",
-    "qrWithPhone": "Aponte a câmera do celular para abrir a conversa com mensagem preenchida.",
-    "qrWithoutPhone": "Aponte a câmera para acessar o link de download ou aplicativo web.",
+    "qrWithoutPhone": "Aponte a câmera para acessar o link de download ou o aplicativo web. O QR nunca leva credenciais.",
     "qrCodeAlt": "Código QR de Acesso",
     "generatingQr": "Gerando QR Code...",
     "modeCreate": "Criar Novo Operário",
@@ -1229,28 +1243,22 @@
     "role": "Função",
     "roleWorker": "Trabalhador",
     "quickUsernameHint": "Sugerido a partir do nome; você pode corrigir.",
-    "quickPasswordHint": "A senha é gerada com o usuário e enviada junto com as instruções.",
     "creatingWorker": "Criando operário...",
     "createNameRequired": "Informe o nome de exibição do novo operário.",
     "createUsernameRequired": "Informe o nome de usuário do novo operário.",
     "createError": "Não foi possível criar o operário. Verifique se o usuário já existe.",
     "createWorkerAction": "+ Cadastrar Operário",
-    "createSuccess": "Operário cadastrado com sucesso! A conta está habilitada para uso.",
+    "createSuccess": "Operário cadastrado! Envie a senha temporária acima: ela só aparece agora e deverá ser trocada ao entrar.",
     "createRequiredBeforeSend": "Cadastre o operário antes de compartilhar o acesso.",
     "createUserAlreadyExists": "Este nome de usuário já está em uso. Escolha outro login.",
     "createNetworkError": "Servidor inalcançável. Verifique sua conexão e tente novamente.",
     "createServerError": "Não foi possível cadastrar o operário.",
-    "passwordPlaceholder": "Senha temporária",
-    "passwordRevokesSessions": "Abrir o chat altera a senha deste trabalhador e encerra as sessões dele.",
-    "passwordSaving": "Guardando senha…",
-    "passwordUpdated": "Senha atualizada. As sessões deste trabalhador foram encerradas.",
+    "passwordRevokesSessions": "Restabelecer altera a senha deste trabalhador, encerra as sessões dele e ele deverá trocar a temporária ao entrar.",
     "passwordNetworkError": "Servidor inalcançável. Verifique sua conexão e tente novamente.",
-    "passwordPolicyError": "A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.",
     "passwordForbiddenError": "Sem permissão para alterar a senha deste trabalhador.",
     "passwordNotFoundError": "O trabalhador não existe mais. Atualize a lista.",
-    "passwordServerError": "Não foi possível guardar a senha.",
+    "passwordServerError": "Não foi possível gerar a senha temporária.",
     "passwordUsersUnavailable": "Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.",
-    "passwordEdgeSpaces": "A senha não pode começar nem terminar com espaços: o trabalhador receberia uma senha diferente da guardada.",
     "feedbackWorkerTitle": "Registro de operário",
     "feedbackPasswordTitle": "Senha do trabalhador",
     "feedbackWhatsAppTitle": "Abrir WhatsApp",
@@ -1259,11 +1267,22 @@
     "releaseError": "Não foi possível consultar a última versão do aplicativo.",
     "qrError": "Não foi possível gerar o código QR.",
     "usersError": "Não foi possível carregar os usuários cadastrados.",
-    "createOnSend": "A conta é criada ao enviar por WhatsApp: esse botão é o que cadastra o operário ou atualiza a senha.",
     "apkPrepareNotNewer": "A release publicada não é mais nova que o build já servido, então nada foi substituído. Publique um build maior antes de preparar de novo.",
     "apkPrepareTargetBusy": "A pasta de download já tem um arquivo com o nome deste binário e outro conteúdo, então nada foi substituído. Alguém alterou o arquivo servido: confira a pasta antes de preparar de novo.",
     "apkPrepareBusy": "Outra preparação está em andamento nesta pasta. Espere alguns minutos e tente novamente; nada foi alterado.",
-    "photosFailed": "Não foi possível carregar as fotos. Verifique a conexão e tente de novo: o relatório não foi enviado."
+    "photosFailed": "Não foi possível carregar as fotos. Verifique a conexão e tente de novo: o relatório não foi enviado.",
+    "temporaryPending": "Será gerada pelo servidor ao cadastrar",
+    "temporaryPendingReset": "Será gerada pelo servidor ao restabelecer",
+    "createBeforeSend": "Cadastre o operário primeiro: o servidor gera a senha temporária e ela aparece aqui uma única vez, para enviar junto com as instruções.",
+    "createUserAlreadyExistsReset": "Este nome de usuário já está em uso. Selecione a conta existente e restabeleça a senha temporária.",
+    "temporaryMissing": "A conta foi criada, mas o servidor não devolveu a senha temporária. Selecione a conta existente e restabeleça a senha.",
+    "temporaryMissingReset": "O servidor não devolveu a senha temporária. Tente restabelecer novamente.",
+    "resetSelectUser": "Selecione o trabalhador antes de restabelecer a senha.",
+    "resetPasswordAction": "Restabelecer senha temporária",
+    "resettingPassword": "Restabelecendo senha…",
+    "passwordResetSuccess": "Senha temporária gerada. Envie-a agora: ela só aparece desta vez.",
+    "resetRequiredBeforeSend": "Restabeleça a senha temporária antes de compartilhar o acesso.",
+    "qrDownloadOnly": "Aponte a câmera para acessar o link de download ou o aplicativo web. O QR nunca leva credenciais."
   },
   "aeroDevice": {
     "title": "Conexão com o Aero32 ERP indisponível no {{os}}",
@@ -1302,7 +1321,8 @@
     "erpCheckError": "Não foi possível sincronizar com o ERP.",
     "erpSyncSuccess": "Sincronização com o ERP concluída com sucesso ({{count}} movimentos lidos).",
     "erpSyncSaveFailed": "Não foi possível salvar o espelho de movimentos do ERP.",
-    "loadError": "Não foi possível carregar os dados de estoque do dia."
+    "loadError": "Não foi possível carregar os dados de estoque do dia.",
+    "nonOperationalNotice": "Este módulo ainda não está operacional: está em investigação e os dados mostrados não devem ser usados para decidir o estoque."
   },
   "aeroFeedback": {
     "missingUrl": "Falta a URL do WebService do ERP. Abra Admin → Integração e salve o endereço da planta.",

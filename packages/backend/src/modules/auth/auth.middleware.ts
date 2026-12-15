@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
-import { GUEST_MUTATION_MESSAGE, GUEST_USERNAME } from '../../guest-user.js';
-
-/** El invitado es de solo lectura y este es el mensaje que la directiva fija para él. */
-
-
-/** Los métodos que no cambian nada: el invitado puede usarlos con la visibilidad del Administrador. */
-const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'auth.password_change_required';
+const PASSWORD_CHANGE_ALLOWED = new Set([
+  'GET /api/auth/me',
+  'GET /api/auth/profile',
+  'POST /api/auth/change-password',
+  'POST /api/auth/logout',
+]);
 
 // --------------- Type Declarations ---------------
 
@@ -20,6 +20,7 @@ export interface JwtPayload {
   username: string;
   role: string;
   security_version: number;
+  must_change_password?: boolean;
 }
 
 /** Fastify instance augmentation — adds db and authenticate */
@@ -73,26 +74,21 @@ export function createAuthenticate(jwtSecret: string) {
       // Authority comes from the database, never from the token body, so a stale role in the
       // token is harmless and a version that no longer matches means the credential changed.
       const user = request.server.db
-        .prepare(`SELECT u.is_active, u.security_version, u.username, r.name AS role
+        .prepare(`SELECT u.is_active, u.security_version, u.username, u.must_change_password, r.name AS role
                   FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`)
-        .get(decoded.sub) as { is_active: number; security_version: number; username: string; role: string } | undefined;
+        .get(decoded.sub) as { is_active: number; security_version: number; username: string; role: string; must_change_password: number } | undefined;
       if (!user || user.is_active !== 1 || user.security_version !== decoded.security_version) {
         return reply.status(401).send({ error: 'Invalid or expired token' });
       }
 
       request.user = { sub: decoded.sub, username: user.username, role: user.role,
-        security_version: user.security_version };
+        security_version: user.security_version, must_change_password: user.must_change_password === 1 };
 
-      // La guarda del invitado: es una lista de permitos —solo las rutas de autenticación— para que
-      // un endpoint nuevo quede protegido por omisión en vez de por acordarse de decorarlo. Vive acá
-      // porque este es el punto por el que pasa toda ruta protegida, y del lado del servidor: el
-      // cliente no es la frontera.
-      if (
-        user.username === GUEST_USERNAME &&
-        !READ_ONLY_METHODS.has(request.method) &&
-        !request.url.startsWith('/api/auth/')
-      ) {
-        return reply.code(403).send({ message: GUEST_MUTATION_MESSAGE });
+      if (user.must_change_password === 1) {
+        const path = request.url.split('?')[0];
+        if (!PASSWORD_CHANGE_ALLOWED.has(`${request.method} ${path}`)) {
+          return reply.code(403).send({ error: 'Password change required', code: PASSWORD_CHANGE_REQUIRED_CODE });
+        }
       }
     } catch {
       return reply.status(401).send({ error: 'Invalid or expired token' });

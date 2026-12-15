@@ -416,11 +416,12 @@ private class DriverApi(var rows: List<AdminDriverResponseDriver> = emptyList())
     override suspend fun users(): Response<AdminUsersResponse> = error("user API is not used by driver tests")
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("user API is not used by driver tests")
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("user API is not used by driver tests")
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("user API is not used by driver tests")
 }
 
 private class DriverProfileApi(role: String) : AuthApi {
-    private val data = ProfileResponse(user = ProfileResponseUser(42, "ana", "Ana", role))
+    private val data = ProfileResponse(user = ProfileResponseUser(42, "ana", "Ana", role, false))
     var failProfile = false
     override suspend fun profile(): Response<ProfileResponse> =
         if (failProfile) Response.error(500, okhttp3.ResponseBody.create(null, "")) else Response.success(data)

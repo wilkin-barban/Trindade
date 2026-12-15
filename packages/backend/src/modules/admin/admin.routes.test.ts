@@ -1064,7 +1064,11 @@ describe('Admin Routes', () => {
         headers: { authorization: `Bearer ${adminToken}` },
         payload: { username: 'security-edit', password: 'password1234567', display_name: 'Original', role_id: 1 } });
       assert.strictEqual(created.statusCode, 201);
-      const id = JSON.parse(created.body).user.id;
+      const createdBody = JSON.parse(created.body);
+      const id = createdBody.user.id;
+      const initialPassword = createdBody.temporary_password as string;
+      assert.ok(initialPassword && initialPassword !== 'password1234567', 'client password must be ignored');
+      assert.strictEqual(createdBody.user.must_change_password, true);
       const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/admin/users/${id}`,
         headers: { authorization: `Bearer ${adminToken}` }, payload });
       const login = async (username: string, password: string) => {
@@ -1078,22 +1082,25 @@ describe('Admin Routes', () => {
         assert.strictEqual((await app.inject({ method: 'POST', url: '/api/auth/refresh',
           payload: { refreshToken: session.refreshToken } })).statusCode, 401);
       };
-      let session = await login('security-edit', 'password1234567');
+      let session = await login('security-edit', initialPassword);
       assert.strictEqual((await patch({ display_name: 'Renamed' })).statusCode, 200);
       assert.strictEqual((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${session.token}` } })).statusCode, 200);
       assert.strictEqual((await patch({ role_id: 2 })).statusCode, 200);
       await rejected(session);
-      session = await login('security-edit', 'password1234567');
+      session = await login('security-edit', initialPassword);
       assert.strictEqual((await patch({ username: 'security-renamed' })).statusCode, 200);
       await rejected(session);
-      session = await login('security-renamed', 'password1234567');
-      assert.strictEqual((await patch({ password: 'replacement1234567' })).statusCode, 200);
+      session = await login('security-renamed', initialPassword);
+      const reset = await patch({ password: 'replacement1234567' });
+      assert.strictEqual(reset.statusCode, 200);
+      const resetPassword = JSON.parse(reset.body).temporary_password as string;
+      assert.ok(resetPassword && resetPassword !== 'replacement1234567');
       await rejected(session);
-      session = await login('security-renamed', 'replacement1234567');
+      session = await login('security-renamed', resetPassword);
       assert.strictEqual((await patch({ is_active: 0 })).statusCode, 200);
       await rejected(session);
       assert.strictEqual((await patch({ is_active: 1 })).statusCode, 200);
-      assert.strictEqual((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'security-renamed', password: 'replacement1234567' } })).statusCode, 200);
+      assert.strictEqual((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'security-renamed', password: resetPassword } })).statusCode, 200);
       const deleted = await app.inject({ method: 'DELETE', url: `/api/admin/users/${id}`,
         headers: { authorization: `Bearer ${adminToken}` } });
       assert.strictEqual(deleted.statusCode, 200);

@@ -494,7 +494,7 @@ class AuditViewModelTest {
         deferredProfile.complete(
             Response.success(
                 ProfileResponse(
-                    user = ProfileResponseUser(99, "worker", "Worker", "Trabalhador"),
+                    user = ProfileResponseUser(99, "worker", "Worker", "Trabalhador", false),
                 ),
             ),
         )
@@ -603,7 +603,7 @@ private class FakeAuthApi(var role: String? = AuditViewModel.ADMIN) : AuthApi {
         if (deferred != null) return deferred.await()
         if (failProfile) return Response.error(500, "".toResponseBody(null))
         val currentRole = role ?: return Response.error(404, "".toResponseBody(null))
-        return Response.success(ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", currentRole)))
+        return Response.success(ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", currentRole, false)))
     }
 
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")

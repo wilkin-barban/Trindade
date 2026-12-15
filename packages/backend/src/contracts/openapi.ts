@@ -330,12 +330,12 @@ const ADMINISTRATOR_OR_WORKER =
  * The sentence every baixa operation carries.
  *
  * The surface used to be a private beta of one account; it is open to every authenticated account now, and the
- * only refusal left is a missing or invalid token. The guest keeps its platform-wide read-only rule for writes,
- * which is a rule of the account and not of this module -- the suite asserts both against the running server.
+ * only refusal left is a missing or invalid token. An account still holding a temporary password is
+ * refused everywhere except the password-change surface (`auth.password_change_required`).
  */
 const SALIDA_AUTH_ONLY =
   'Requires an authenticated account: a missing or invalid token answers 401. Every role of this API ' +
-  '(Administrador and Trabalhador) is admitted; the read-only guest may read but not write.';
+  '(Administrador and Trabalhador) is admitted, unless it must change a temporary password first.';
 
 /** The public photo is a different contract: the token is its credential, so there is no session to ask for. */
 
@@ -536,8 +536,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       200: jsonResponse(
         'Authenticated. The access token is returned in the body. The refresh token is the session: it is set as '
           + 'the HttpOnly `trindade_refresh` cookie (Path=/api/auth, SameSite=Strict, Secure over HTTPS) when the '
-          + 'caller sends `X-Trindade-Client: web`, and returned in the body only for native clients, which have no '
-          + 'cookie jar.',
+          + 'caller sends `X-Trindade-Client: web` or already presents the cookie, and returned in the body only '
+          + 'for native clients presenting no cookie. `user.must_change_password` tells the client to force a '
+          + 'password change before anything else.',
         LoginResponseSchema,
       ),
       400: INVALID_INPUT,
@@ -562,8 +563,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     request: { ...jsonRequest(refreshSessionSchema) },
     responses: {
       200: jsonResponse(
-        'The new access token. The presented refresh token is no longer valid: the web receives the rotated one '
-          + 'as an updated cookie, native clients receive it in the body.',
+        'The new access token and `must_change_password`. The presented refresh token is no longer valid: a '
+          + 'request that presented the cookie (or declares itself web) receives the rotated one only as an '
+          + 'updated cookie and never in the body; native body-only clients receive it in the body.',
         RefreshResponseSchema,
       ),
       400: INVALID_INPUT,
@@ -633,7 +635,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     method: 'post',
     path: '/api/auth/change-password',
     summary: 'Change the authenticated user password',
-    description: 'Ends every session of that user, so other devices must authenticate again.',
+    description: 'Ends every session of that user, so other devices must authenticate again. The new password must differ from the current one; a successful change clears `must_change_password`.',
     tags: ['auth'],
     request: { ...jsonRequest(changePasswordSchema) },
     responses: {
@@ -1570,11 +1572,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Create a user',
     description:
       `${ADMINISTRATOR_ONLY} ` +
-      'The password is stored hashed, and a duplicate username is refused with 400.',
+      'The server generates a random temporary password, returned once as `temporary_password`; any '
+      + '`password` sent by an older client is ignored. The new account must change it at first login '
+      + '(`must_change_password: true`). A duplicate or reserved username is refused with 400.',
     tags: ['admin'],
     request: { ...jsonRequest(CreateAdminUserSchema) },
     responses: {
-      201: jsonResponse('The created user, without its password hash', AdminUserResponseSchema),
+      201: jsonResponse('The created user and its one-time temporary password', AdminUserResponseSchema),
       400: errorResponse('The body failed validation, or the username is already taken'),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only'),
@@ -1587,8 +1591,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Update a user',
     description:
       `${ADMINISTRATOR_ONLY} ` +
-      'An administrator editing their own account may change their details or password, but may not ' +
-      'change their own `role_id` or `is_active`; that is refused with 403.',
+      'Sending `password` for another user resets it to a server-generated temporary password returned '
+      + 'once as `temporary_password` (the sent value is ignored) and forces a change at next login; '
+      + 'prefer POST /users/{id}/reset-password. An administrator may not change their own password here '
+      + '(use change-password with the current password), nor their own `role_id` or `is_active` (403).',
     tags: ['admin'],
     request: {
       params: ADMIN_ID_PARAMS,
@@ -1599,6 +1605,25 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: errorResponse('The identifier is not a number, the body failed validation, or the username is taken'),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only, or an administrator changing their own role or active flag'),
+      404: errorResponse('No such user'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/admin/users/{id}/reset-password',
+    summary: 'Reset a user password to a server-generated temporary password',
+    description:
+      `${ADMINISTRATOR_ONLY} ` +
+      'Generates a random temporary password returned once as `temporary_password`, revokes the user sessions ' +
+      'and forces a change at next login. Refused on the administrator own account: use change-password.',
+    tags: ['admin'],
+    request: { params: ADMIN_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The user and its one-time temporary password', AdminUserResponseSchema),
+      400: errorResponse('The identifier is not a number, or the administrator tried to reset their own password'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Administrador only'),
       404: errorResponse('No such user'),
     },
   });
@@ -1705,10 +1730,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
    * The baixa surface, open to every account with a session.
    *
    * Every operation but the tokenised photo is behind the authentication guard, so the only refusal it declares
-   * is 401 without a session. The read-only guest may read and is refused on writes by the account's own rule.
+   * is 401 without a session; an account that must change a temporary password is refused with 403.
    */
   const SALIDA_FORBIDDEN = errorResponse(
-    'The read-only guest account cannot write; every other authenticated account is admitted',
+    'The account must change its temporary password first (`auth.password_change_required`)',
   );
 
   registry.registerPath({

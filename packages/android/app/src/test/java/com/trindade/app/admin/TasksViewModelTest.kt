@@ -495,11 +495,12 @@ private class CatalogApi(
     override suspend fun users(): Response<AdminUsersResponse> = error("user API is not used by task tests")
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("user API is not used by task tests")
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("user API is not used by task tests")
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("user API is not used by task tests")
 }
 
 private class ProfileApi(role: String) : AuthApi {
-    private val profile = ProfileResponse(user = ProfileResponseUser(42, "ana", "Ana", role))
+    private val profile = ProfileResponse(user = ProfileResponseUser(42, "ana", "Ana", role, false))
     override suspend fun profile() = Response.success(profile)
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("not expected")
     override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = error("not expected")

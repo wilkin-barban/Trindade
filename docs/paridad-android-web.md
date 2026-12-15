@@ -299,7 +299,7 @@ de lanzamiento; el pasado se consulta en el histórico. En Android, lo mismo: si
   movementCount }`, cada operario con `{ name, username, units, products[{ code, name, block, units }], erpOnly }`.
 - **Salida abierta (2026-11-18)**: la web admite a cualquier cuenta autenticada en Salida / Baixa y su histórico; la
   beta de `wilkin` terminó y el servidor ya no filtra por nombre. Android sigue la misma regla: el módulo nació sin
-  beta y su histórico tampoco muestra `Conferir no ERP`, porque el sync del ERP es del Relatório. El invitado
+  beta y su histórico tampoco muestra `Conferir no ERP`, porque el sync del ERP es del Relatório. La cuenta invitado ya no existe (Fase 1);
   conserva su regla de solo lectura, que es de la cuenta y no del módulo.
 - **Administración en diálogo (normativa)**: el alta y la edición de `categories`, `tasks`, `drivers`, `vehicles`,
   `timeSlots` y `workers` usan un diálogo modal con `Aceptar` / `Cancelar`, nunca un formulario inline. El trabajador
@@ -399,7 +399,7 @@ documento sigue vigente; si una sección anterior contradice esta, mandan esta s
 ### 1. Salida / Baixa abierta y reglas de rol
 
 - **Sin beta por nombre**: `/salida`, `/salida-history` y las nueve rutas de `/api/salida*` aceptan cualquier cuenta
-  autenticada. Un anónimo sigue recibiendo **401**; el invitado conserva la regla de solo lectura de su cuenta.
+  autenticada. Un anónimo sigue recibiendo **401**; no hay cuenta invitado.
 - **Puente**: la acción `saida` del ticket también acepta cualquier usuario autenticado. Se eliminaron
   `SAIDA_BETA_USERNAME`, `SAIDA_FORBIDDEN_MESSAGE` y el `403` por nombre. `entrada`, `entrada_lote`, `movimentos` y
   `test` no cambian.
@@ -409,7 +409,7 @@ documento sigue vigente; si una sección anterior contradice esta, mandan esta s
 - **Contrato**: el OpenAPI describe la superficie como autenticada y `SalidaReportOperator` lleva `erpOnly`; el
   artefacto `packages/contracts/openapi.json` y el cliente Kotlin se regeneran en el mismo commit. Android debe
   consumir esos modelos generados, no copiarlos a mano.
-- **Android**: nace sin beta, sin `Conferir no ERP` y con el mismo reparto de acciones. El invitado sigue siendo
+- **Android**: nace sin beta, sin `Conferir no ERP` y con el mismo reparto de acciones. Sin cuenta invitado;
   solo lectura.
 
 ### 2. Administración: alta y edición en diálogo
@@ -606,7 +606,7 @@ Antes de dar una pantalla por terminada, verificar:
   de hoy** y solo si el servidor lo permite (`canEdit` en el informe; día activo y de hoy en el cargamento). El pasado
   no se edita: es el registro de lo que la planta hizo. El editor sigue siendo el único lugar con Salvar.
 - [ ] **Días pasados**: sin compartir por tarjeta individual; el compartir del día completo sigue disponible.
-- [ ] **Roles**: Salida/Baixa para toda cuenta autenticada; invitado solo lectura; sin beta por nombre; Administración
+- [ ] **Roles**: Salida/Baixa para toda cuenta autenticada; sin cuenta invitado; sin beta por nombre; Administración
   con el mismo alcance por rol.
 - [ ] **ERP**: sync del espejo solo desde el Relatório; sin `Conferir no ERP`; `Reenviar ao ERP` solo si
   `canRelaunchSalida`.

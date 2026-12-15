@@ -79,14 +79,17 @@ describe('Compartir App: el QR es el código de descarga', () => {
     expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a');
   });
 
-  it('con número, apunta a la conversación con el mensaje', async () => {
+  it('con número, sigue apuntando a la descarga y nunca a la conversación', async () => {
     render(<ShareAppPage />);
     typePhone();
 
-    await waitFor(() => {
-      expect(String(qr.toDataURL.mock.calls.at(-1)?.[0]))
-        .toContain('https://api.whatsapp.com/send?phone=5511988887777&text=');
-    });
+    await waitFor(() => expect(screen.getByAltText('share.qrCodeAlt')).toBeTruthy());
+    // La conversación lleva el mensaje, y el mensaje puede llevar la temporal: el QR no es una credencial.
+    for (const call of qr.toDataURL.mock.calls) {
+      expect(String(call[0])).not.toContain('whatsapp');
+      expect(String(call[0])).not.toContain('text=');
+    }
+    expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a');
   });
 });
 
@@ -101,6 +104,12 @@ describe('Compartir App: WhatsApp sin número', () => {
 
     typePhone();
 
+    // Con número pero sin operario creado, sigue deshabilitado: enviar no crea la cuenta.
+    await waitFor(() => expect(button.textContent).toBe('share.createRequiredBeforeSend'));
+    expect(button).toBeDisabled();
+
+    // Sin credenciales en el mensaje, el número es lo único que hacía falta.
+    fireEvent.click(screen.getByLabelText('share.includeCredentials'));
     await waitFor(() => expect(button).not.toBeDisabled());
     expect(button.textContent).toBe('share.openTextChat');
   });
@@ -124,7 +133,8 @@ describe('Compartir App: WhatsApp sin número', () => {
 });
 
 describe('Compartir App: los avisos van por el diálogo', () => {
-  it('un rechazo de la contraseña aparece en el diálogo, no como texto suelto', async () => {
+  it('un rechazo del restablecimiento aparece en el diálogo, no como texto suelto', async () => {
+    post.mockRejectedValue(new ApiClientError(404, 'not found'));
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
 
@@ -132,15 +142,48 @@ describe('Compartir App: los avisos van por el diálogo', () => {
     const select = screen.getByRole('combobox');
     await waitFor(() => expect(within(select).getByText(/Ana/)).toBeTruthy());
     fireEvent.change(select, { target: { value: '7' } });
-    // La contraseña generada al elegir el trabajador es válida; ésta no cumple la política.
-    fireEvent.change(screen.getByLabelText('share.password'), { target: { value: 'corta' } });
-    typePhone();
-    fireEvent.click(screen.getByTestId('share-open-whatsapp'));
+    // Elegir no precarga ninguna contraseña: el campo espera a que el servidor la genere.
+    expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByTestId('share-reset-password-btn'));
 
     const dialog = await screen.findByTestId('share-message');
-    // El rechazo se lee en el diálogo, con su frase, y no queda dibujado dentro de la página.
-    expect((dialog.textContent ?? '').trim().length).toBeGreaterThan(0);
+    expect(dialog.textContent).toContain('share.passwordNotFoundError');
     expect(screen.queryByTestId('share-quick-error')).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('restablecer muestra la temporal del servidor una vez y habilita el envío con ella', async () => {
+    post.mockResolvedValue({
+      user: { id: 7, username: 'ana', display_name: 'Ana', must_change_password: true },
+      temporary_password: 'Temporal-Servidor-123',
+    });
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.click(screen.getByTestId('share-credential-mode-existing'));
+    const select = screen.getByRole('combobox');
+    await waitFor(() => expect(within(select).getByText(/Ana/)).toBeTruthy());
+    fireEvent.change(select, { target: { value: '7' } });
+    typePhone();
+    // Antes de restablecer no se promete contraseña ni se puede enviar con credenciales.
+    expect(screen.getByTestId('share-open-whatsapp')).toBeDisabled();
+    expect(document.body.textContent).not.toContain('Temporal-Servidor-123');
+
+    fireEvent.click(screen.getByTestId('share-reset-password-btn'));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/admin/users/7/reset-password'));
+    expect(patch).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value)
+        .toBe('Temporal-Servidor-123'));
+    expect(screen.getByTestId('share-reset-success')).toBeTruthy();
+    expect(screen.getByTestId('share-open-whatsapp')).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('share-open-whatsapp'));
+    expect(whatsappLinks()).toHaveLength(1);
+    const sent = decodeURIComponent(whatsappLinks()[0]!);
+    expect(sent).toContain('Temporal-Servidor-123');
+    expect(sent).toContain('Deberás cambiar esta contraseña temporal al entrar.');
   });
 });
 
@@ -219,44 +262,84 @@ describe('los rechazos del canal interno también se leen en el idioma de la pan
 });
 
 describe('un solo creador de cuentas', () => {
-  it('no ofrece un botón suelto para crear el operario', async () => {
+  it('ofrece el botón de crear y dice que la cuenta va antes de enviar', async () => {
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
 
-    // Crear la cuenta y cambiar la contraseña ocurren al enviar por WhatsApp, no en una acción aparte.
-    expect(screen.queryByTestId('share-create-worker-btn')).toBeNull();
-    expect(screen.getByTestId('share-create-on-send')).toBeTruthy();
+    expect(screen.getByTestId('share-create-worker-btn')).toBeTruthy();
+    expect(screen.getByTestId('share-create-before-send')).toBeTruthy();
   });
 });
 
 describe('Compartir App en modo crear', () => {
-  it('actualiza la cuenta existente sin crearla antes de abrir WhatsApp', async () => {
+  it('crea sin contraseña del cliente y muestra la temporal que devuelve el servidor', async () => {
+    post.mockResolvedValue({
+      user: { id: 9, username: 'beto', display_name: 'Beto', must_change_password: true },
+      temporary_password: 'Temporal-Creada-456',
+    });
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
 
-    fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Beto' } });
     typePhone();
-    fireEvent.click(screen.getByTestId('share-open-whatsapp'));
+    // Antes de crear: ni contraseña prometida en la vista previa ni envío con credenciales.
+    expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('share-open-whatsapp')).toBeDisabled();
 
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/users/7', { password: 'ana123456789012' }));
-    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('share-create-worker-btn'));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/admin/users', {
+      username: 'beto',
+      display_name: 'Beto',
+      role_id: 2,
+    }));
+    expect(patch).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value)
+        .toBe('Temporal-Creada-456'));
+    expect(screen.getByTestId('share-create-success')).toBeTruthy();
+    expect(screen.getByTestId('share-open-whatsapp')).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('share-open-whatsapp'));
     expect(whatsappLinks()).toHaveLength(1);
-    expect(decodeURIComponent(whatsappLinks()[0]!)).toContain('ana123456789012');
+    expect(decodeURIComponent(whatsappLinks()[0]!)).toContain('Temporal-Creada-456');
   });
 
-  it('no abre la conversación si falla la actualización, y lo explica en el diálogo', async () => {
-    patch.mockRejectedValue(new Error('falló'));
+  it('cambiar el nombre invalida la temporal emitida', async () => {
+    post.mockResolvedValue({
+      user: { id: 9, username: 'beto', display_name: 'Beto', must_change_password: true },
+      temporary_password: 'Temporal-Creada-456',
+    });
+    render(<ShareAppPage />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
+
+    fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Beto' } });
+    typePhone();
+    fireEvent.click(screen.getByTestId('share-create-worker-btn'));
+    await waitFor(() =>
+      expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value)
+        .toBe('Temporal-Creada-456'));
+
+    fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Beto Silva' } });
+
+    expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('share-open-whatsapp')).toBeDisabled();
+    expect(document.body.textContent).not.toContain('Temporal-Creada-456');
+  });
+
+  it('un login que ya existe guía a restablecer, sin PATCH silencioso ni envío', async () => {
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));
 
     fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Ana' } });
     typePhone();
-    fireEvent.click(screen.getByTestId('share-open-whatsapp'));
+    fireEvent.click(screen.getByTestId('share-create-worker-btn'));
 
-    await waitFor(() => expect(patch).toHaveBeenCalled());
-    expect(whatsappLinks()).toEqual([]);
     const dialog = await screen.findByTestId('share-message');
-    expect(within(dialog).getByText(/share\.passwordServerError/)).toBeTruthy();
+    expect(dialog.textContent).toContain('share.createUserAlreadyExistsReset');
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(whatsappLinks()).toEqual([]);
   });
 });
 
@@ -300,7 +383,7 @@ describe('Compartir App: preparar el APK en el servidor', () => {
     expect(within(dialog).getByText('share.apkPrepareChecksumMissing')).toBeTruthy();
   });
 
-  it('preparar no crea el operario ni reescribe su contraseña', async () => {
+  it('preparar no crea el operario ni restablece su contraseña', async () => {
     post.mockResolvedValue(PREPARED);
     render(<ShareAppPage />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/users'));

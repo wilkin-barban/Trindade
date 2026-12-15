@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import QRCode from 'qrcode';
 import {
@@ -25,20 +25,11 @@ import {
   toWhatsAppNumber,
   buildShareMessage,
   deriveUsername,
-  quickWorkerPassword,
   QUICK_WORKER_ROLE_ID,
   type SharePlatform,
   type ShareReleaseInfo,
 } from '../lib/share-app';
-import {
-  activeWorkerCandidates,
-  generateTemporaryPassword,
-  needsPasswordSave,
-  passwordHasEdgeSpaces,
-  patchWorkerPassword,
-  type SavedPassword,
-} from '../lib/share-credentials';
-import { passwordIssue } from '../lib/password-policy';
+import { activeWorkerCandidates } from '../lib/share-credentials';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 
@@ -49,6 +40,28 @@ interface UserOptionItem {
   /** Returned by `/api/admin/users`; the existing mode filters on these two. */
   role_name?: string;
   is_active?: number;
+  must_change_password?: boolean;
+}
+
+/**
+ * The temporary password the server just issued, bound to the account it belongs to.
+ *
+ * It exists only in this state, only after a create or a reset returned it, and only for the exact
+ * name/mode/worker it was issued to: touching any of those clears it, so the message can never carry
+ * a password for a different person than the one on screen.
+ */
+interface IssuedTemporary {
+  mode: 'create' | 'existing';
+  userId: number;
+  username: string;
+  displayName: string;
+  password: string;
+}
+
+/** What creating or resetting answers: the account, and the one-time temporary password. */
+interface TemporaryPasswordResponse {
+  user: { id: number; username: string; display_name?: string; must_change_password?: boolean };
+  temporary_password: string;
 }
 
 const DEFAULT_RELEASE: ShareReleaseInfo = {
@@ -171,11 +184,9 @@ export function ShareAppPage() {
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [displayName, setDisplayName] = useState<string>('');
   const [username, setUsername] = useState<string>('');
-  // Sin valor por defecto: la contraseña del trabajador existente se genera al elegirlo y tiene que ser válida.
-  const [password, setPassword] = useState<string>('');
-  /** El par (trabajador, contraseña) que el servidor ya confirmó; evita revocar sesiones dos veces. */
-  const [savedPassword, setSavedPassword] = useState<SavedPassword | null>(null);
-  const [savingPassword, setSavingPassword] = useState<boolean>(false);
+  /** La temporal que el servidor devolvió, ligada a su cuenta; sin ella no hay credenciales que enviar. */
+  const [temporary, setTemporary] = useState<IssuedTemporary | null>(null);
+  const [resetting, setResetting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<ShareFeedback | null>(null);
   const [includeCredentials, setIncludeCredentials] = useState<boolean>(true);
   /**
@@ -250,19 +261,27 @@ export function ShareAppPage() {
   }, [isAdmin]);
 
   const quickLogin = quickUsername || deriveUsername(quickName);
-  const quickPassword = quickWorkerPassword(quickLogin);
+
+  /** Any change to who the credentials are for retires the issued temporary password. */
+  const invalidateTemporary = () => {
+    setTemporary(null);
+    setCreatedUsername(null);
+  };
 
   const handleQuickNameChange = (value: string) => {
+    invalidateTemporary();
     setQuickName(value);
     if (!usernameEdited) setQuickUsername(deriveUsername(value));
   };
 
   const handleQuickUsernameChange = (value: string) => {
+    invalidateTemporary();
     setUsernameEdited(true);
     setQuickUsername(deriveUsername(value));
   };
 
   const handleSelectUser = (idStr: string) => {
+    invalidateTemporary();
     setSelectedUserId(idStr);
     if (!idStr) {
       setDisplayName('');
@@ -274,8 +293,8 @@ export function ShareAppPage() {
       setDisplayName(found.display_name);
       const derived = found.username || found.display_name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '.');
       setUsername(derived);
-      // Una contraseña temporal válida, visible y editable: la anterior por defecto no cumplía la política.
-      setPassword(generateTemporaryPassword());
+      // No password is preloaded or invented here: the account keeps its current one until the
+      // administrator explicitly resets it and the server answers with the temporary.
     }
   };
 
@@ -289,14 +308,36 @@ export function ShareAppPage() {
     apk: t('share.feedbackApkTitle', 'Arquivo APK'),
   };
 
+  /**
+   * The issued temporary, only while it still names the person on screen.
+   *
+   * Invalidation on every edit should already guarantee this; checking the binding again here is what
+   * makes a stale state unable to put one worker's password in another worker's message.
+   */
+  const validTemporary: IssuedTemporary | null =
+    temporary &&
+    includeCredentials &&
+    temporary.mode === credentialMode &&
+    (credentialMode === 'create'
+      ? temporary.username === quickLogin.trim().toLowerCase() &&
+        temporary.displayName === quickName.trim()
+      : temporary.userId === Number(selectedUserId) && temporary.username === username)
+      ? temporary
+      : null;
+
+  /** Without credentials, or with the issued temporary in hand, the message may leave. Not before. */
+  const credentialsReady = !isAdmin || !includeCredentials || validTemporary !== null;
+
   const message = useMemo(() => buildShareMessage({
     platform,
     release,
     credentials: isAdmin && includeCredentials ? {
-      enabled: true,
+      // Before the server issues a temporary there is no credentials block to preview: the greeting
+      // may name the person, but no username/password pair is promised.
+      enabled: validTemporary !== null,
       displayName: credentialMode === 'create' ? quickName : displayName,
-      username: credentialMode === 'create' ? quickLogin : username,
-      password: credentialMode === 'create' ? quickPassword : password,
+      username: validTemporary?.username,
+      password: validTemporary?.password,
     } : { enabled: false },
     locale: currentLocale,
   }), [
@@ -306,150 +347,106 @@ export function ShareAppPage() {
     includeCredentials,
     credentialMode,
     quickName,
-    quickLogin,
-    quickPassword,
     displayName,
-    username,
-    password,
+    validTemporary,
     currentLocale,
   ]);
 
-  /** Solo trabajadores activos: ni administradores, ni inactivos, ni el invitado. */
+  /** Solo trabajadores activos: ni administradores ni inactivos. */
   const candidates = useMemo(() => activeWorkerCandidates(users), [users]);
-
-  /** El próximo abrir o compartir tiene que persistir esta contraseña antes de salir. */
-  const passwordPending =
-    isAdmin &&
-    needsPasswordSave({
-      mode: credentialMode,
-      includeCredentials,
-      selectedUserId,
-      password,
-      saved: savedPassword,
-    });
-
-  /** Una contraseña vacía o fuera de política no puede llegar al servidor ni al mensaje. */
-  const passwordUnusable =
-    isAdmin &&
-    includeCredentials &&
-    credentialMode === 'existing' &&
-    Boolean(selectedUserId) &&
-    (password.trim() === '' || passwordHasEdgeSpaces(password) || passwordIssue(password) !== null);
-
-  /** Un ref, y no el estado: dos clics en el mismo tick ven el mismo `savingPassword`. */
-  const savingRef = useRef(false);
 
   const describePasswordError = (err: unknown): string => {
     if (isNetworkError(err)) return t('share.passwordNetworkError', 'Servidor inalcançável. Verifique sua conexão e tente novamente.');
     if (err instanceof ApiClientError) {
-      if (err.status === 400) return t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.');
       if (err.status === 403) return t('share.passwordForbiddenError', 'Sem permissão para alterar a senha deste trabalhador.');
       if (err.status === 404) return t('share.passwordNotFoundError', 'O trabalhador não existe mais. Atualize a lista.');
     }
     const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
-    return t('share.passwordServerError', 'Não foi possível guardar a senha.') + detail;
-  };
-
-  /**
-   * Persiste la contraseña del trabajador existente antes de cualquier salida.
-   *
-   * Devuelve `false` cuando el servidor no la aceptó: quien llama tiene que abortar sin abrir WhatsApp ni compartir
-   * el APK, porque un mensaje con una clave que la cuenta no tiene es peor que no enviar nada. Toda negativa abre el
-   * diálogo antes de responder: un `false` sin frase deja al administrador sin saber qué pasó.
-   */
-  const ensurePasswordSaved = async (workerId = selectedUserId, workerPassword = password, pending = passwordPending): Promise<boolean> => {
-    if (!pending) return true;
-    if (savingRef.current) return false;
-    // La política se valida acá para no hacer el viaje: el servidor sigue siendo la autoridad, pero un 400
-    // anunciado se evita en origen.
-    if (passwordHasEdgeSpaces(workerPassword)) {
-      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordEdgeSpaces', 'La contraseña no puede empezar ni terminar con espacios: el trabajador recibiría una clave distinta de la guardada.') });
-      return false;
-    }
-    if (passwordIssue(workerPassword) !== null) {
-      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
-      return false;
-    }
-    savingRef.current = true;
-    setSavingPassword(true);
-    setFeedback(null);
-    try {
-      await patchWorkerPassword(api, workerId, workerPassword);
-      setSavedPassword({ userId: workerId, password: workerPassword });
-      setFeedback({ tone: 'ok', title: titles.password, text: t('share.passwordUpdated', 'Senha atualizada. As sessões deste trabalhador foram encerradas.') });
-      return true;
-    } catch (err) {
-      setFeedback({ tone: 'error', title: titles.password, text: describePasswordError(err) });
-      return false;
-    } finally {
-      savingRef.current = false;
-      setSavingPassword(false);
-    }
+    return t('share.passwordServerError', 'Não foi possível gerar a senha temporária.') + detail;
   };
 
   const rawDialDigits = toWhatsAppNumber(phone);
   const waLink = useMemo(() => rawDialDigits ? waMeLink(rawDialDigits, message) : null, [rawDialDigits, message]);
 
   /**
-   * El QR, sin credenciales: es el código de descarga.
+   * El QR es solo el código de descarga.
    *
-   * Su destino es la conversación cuando hay número y el enlace de la plataforma elegida cuando no lo hay, y ninguno
-   * de los dos lleva una contraseña. Por eso no espera a que exista el operario ni a que la clave esté guardada:
-   * atarlo a esas condiciones dejaba el código en blanco justo mientras el administrador escribía el nombre.
+   * Su destino es siempre el enlace de la plataforma -- el APK o la web --, nunca la conversación de
+   * WhatsApp: esa conversación lleva el mensaje, y el mensaje puede llevar la contraseña temporal.
+   * Un QR pegado en la pared no puede ser una credencial.
    */
   useEffect(() => {
     let active = true;
-    const qrTarget = waLink || (platform === 'android' ? release.apkUrl : release.webUrl);
+    const qrTarget = platform === 'android' ? release.apkUrl : release.webUrl;
     setQrError(false);
     setQrDataUrl('');
     void QRCode.toDataURL(qrTarget, { width: 220, margin: 2 })
       .then((url) => { if (active) setQrDataUrl(url); })
       .catch(() => { if (active) setQrError(true); });
     return () => { active = false; };
-  }, [waLink, platform, release, reloadToken]);
+  }, [platform, release, reloadToken]);
 
   /**
-   * Creates the worker explicitly when the administrator clicks "+ Cadastrar Operário".
+   * Creates the worker when the administrator clicks the create button, and only then.
    *
-   * The role is fixed: this screen hands out workers, and a select here would be a quiet way to grant an admin.
+   * No password travels from here: the server issues the temporary and returns it once, bound to the
+   * account it just made. The role is fixed -- this screen hands out workers, and a select here would
+   * be a quiet way to grant an admin.
    */
-  const handleCreateWorker = async (): Promise<boolean> => {
-    if (!isAdmin || !includeCredentials || credentialMode !== 'create') return true;
+  const handleCreateWorker = async (): Promise<void> => {
+    if (!isAdmin || !includeCredentials || credentialMode !== 'create' || creating) return;
     const display_name = quickName.trim();
     const username = quickLogin.trim().toLowerCase();
     if (!display_name) {
       setFeedback({ tone: 'error', title: titles.worker, text: t('share.createNameRequired', 'Informe o nome de exibição do novo operário.') });
-      return false;
+      return;
     }
     if (!username) {
       setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUsernameRequired', 'Informe o nome de usuário do novo operário.') });
-      return false;
+      return;
     }
     if (usersError || !usersLoaded) {
       setFeedback({ tone: 'error', title: titles.worker, text: t('share.passwordUsersUnavailable') });
-      return false;
+      return;
     }
     const existing = users.find((u) => u.username?.toLowerCase() === username);
     if (existing) {
-      if (!candidates.some((u) => u.id === existing.id)) {
-        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExists') });
-        return false;
-      }
-      // Si el guardado falla, `ensurePasswordSaved` ya abrió el diálogo con la causa: otra frase la taparía.
-      const saved = await ensurePasswordSaved(String(existing.id), quickPassword, savedPassword?.userId !== String(existing.id) || savedPassword.password !== quickPassword);
-      if (saved) setCreatedUsername(username);
-      return saved;
+      // Never a silent reset behind a create: an account that already exists gets its temporary from
+      // the existing mode, where resetting is the explicit action.
+      setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExistsReset', 'Este nome de usuário já está em uso. Selecione a conta existente e restabeleça a senha temporária.') });
+      return;
     }
     setCreating(true);
+    setFeedback(null);
     try {
-      await api.post('/admin/users', {
+      const created = await api.post<TemporaryPasswordResponse>('/admin/users', {
         username,
         display_name,
-        password: quickPassword,
         role_id: QUICK_WORKER_ROLE_ID,
       });
+      if (!created?.temporary_password || !created.user) {
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.temporaryMissing', 'A conta foi criada, mas o servidor não devolveu a senha temporária. Selecione a conta existente e restabeleça a senha.') });
+        return;
+      }
+      setTemporary({
+        mode: 'create',
+        userId: created.user.id,
+        username: created.user.username || username,
+        displayName: display_name,
+        password: created.temporary_password,
+      });
       setCreatedUsername(username);
-      return true;
+      setUsers((current) => [
+        ...current,
+        {
+          id: created.user.id,
+          display_name,
+          username: created.user.username || username,
+          role_name: 'Trabalhador',
+          is_active: 1,
+          must_change_password: true,
+        },
+      ]);
     } catch (err) {
       if (isNetworkError(err)) {
         setFeedback({ tone: 'error', title: titles.worker, text: t('share.createNetworkError', 'Servidor inalcançável. Verifique sua conexão e tente novamente.') });
@@ -461,64 +458,77 @@ export function ShareAppPage() {
           err.message.includes('UNIQUE') ||
           err.message.toLowerCase().includes('already'))
       ) {
-        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExists', 'Este nome de usuário já está em uso. Escolha outro login.') });
+        setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExistsReset', 'Este nome de usuário já está em uso. Selecione a conta existente e restabeleça a senha temporária.') });
       } else {
         const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
         setFeedback({ tone: 'error', title: titles.worker, text: t('share.createServerError', 'Não foi possível cadastrar o operário.') + detail });
       }
-      return false;
     } finally {
       setCreating(false);
     }
   };
 
   /**
-   * Verifies that the worker account was explicitly created before sharing credentials (S12).
-   * WhatsApp and Share APK do not create accounts on their own.
+   * Resets an existing worker's password when the administrator clicks the reset button, and only then.
+   *
+   * The server issues the temporary, revokes the worker's sessions and returns the password once; it
+   * is kept bound to this worker until anything about the recipient changes.
    */
-  const checkWorkerCreatedBeforeAction = async (): Promise<boolean> => {
-    if (!isAdmin || !includeCredentials || credentialMode !== 'create') return true;
-    const username = quickLogin.trim().toLowerCase();
-    if (createdUsername !== username && users.some((u) => u.username?.toLowerCase() === username)) {
-      return handleCreateWorker();
+  const handleResetPassword = async (): Promise<void> => {
+    if (!isAdmin || !includeCredentials || credentialMode !== 'existing' || resetting) return;
+    if (!selectedUserId) {
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.resetSelectUser', 'Selecione o trabalhador antes de restabelecer a senha.') });
+      return;
     }
-    if (createdUsername !== username) {
-      setFeedback({ tone: 'error', title: titles.worker, text: t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.') });
-      return false;
+    if (usersError) {
+      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
+      return;
     }
-    return true;
+    setResetting(true);
+    setFeedback(null);
+    try {
+      const reset = await api.post<TemporaryPasswordResponse>(`/admin/users/${selectedUserId}/reset-password`);
+      if (!reset?.temporary_password || !reset.user) {
+        setFeedback({ tone: 'error', title: titles.password, text: t('share.temporaryMissingReset', 'O servidor não devolveu a senha temporária. Tente restabelecer novamente.') });
+        return;
+      }
+      setTemporary({
+        mode: 'existing',
+        userId: reset.user.id,
+        username: reset.user.username || username,
+        displayName: reset.user.display_name || displayName,
+        password: reset.temporary_password,
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', title: titles.password, text: describePasswordError(err) });
+    } finally {
+      setResetting(false);
+    }
   };
 
-  const handleOpenWhatsApp = async () => {
-    // El error de /admin/users solo cierra el flujo de credenciales existentes: crear un operario no depende
-    // de esa lista.
+  const handleOpenWhatsApp = () => {
     if (usersError && credentialMode === 'existing' && includeCredentials) {
       setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
       return;
     }
-    if (passwordUnusable) {
-      setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordPolicyError', 'A senha não cumpre a política: 15 caracteres no mínimo, até 72 bytes e sem senhas comuns.') });
-      return;
-    }
-    // El botón se deshabilita sin número, pero si igual se llega acá sin enlace, la frase reemplaza al silencio.
+    // The button is disabled without a number, but reaching here without a link still gets a sentence.
     if (!waLink) {
       setFeedback({ tone: 'error', title: titles.whatsapp, text: t('share.waNoLink', 'Informe o celular do destinatário para abrir o chat do WhatsApp.') });
       return;
     }
-    // Abrir durante el gesto; cerrar si no se puede guardar la contraseña.
-    const popup = typeof window === 'undefined' ? null : window.open('', '_blank');
-    if (popup) popup.opener = null;
-    if (!(await checkWorkerCreatedBeforeAction())) {
-      popup?.close();
+    // Sending never creates an account or resets a password: without the issued temporary there are
+    // no credentials to send, and inventing the step here would hide it inside a share button.
+    if (!credentialsReady) {
+      setFeedback({
+        tone: 'error',
+        title: titles.whatsapp,
+        text: credentialMode === 'create'
+          ? t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.')
+          : t('share.resetRequiredBeforeSend', 'Restabeleça a senha temporária antes de compartilhar o acesso.'),
+      });
       return;
     }
-    const saved = await ensurePasswordSaved();
-    if (!saved) {
-      popup?.close();
-      return;
-    }
-    if (popup) popup.location.href = waLink;
-    else window.open(waLink, '_blank', 'noopener,noreferrer');
+    window.open(waLink, '_blank', 'noopener,noreferrer');
   };
 
   /** Mega bytes with one decimal: the size the operator compares against what the phone reports. */
@@ -554,9 +564,9 @@ export function ShareAppPage() {
    * Prepara el APK en el servidor: no descarga, no comparte y no toca ninguna cuenta.
    *
    * El botón decía «compartir» y por detrás creaba el operario y reescribía su contraseña, porque el archivo viajaba
-   * junto al mensaje con credenciales. Preparar no comparte nada: quien crea la cuenta y cambia la clave es el botón
-   * de WhatsApp, y dejar esos efectos acá sería un reinicio silencioso de contraseñas detrás de una acción que no lo
-   * anuncia.
+   * junto al mensaje con credenciales. Preparar no comparte nada: crear la cuenta y restablecer la clave son sus
+   * propios botones, y dejar esos efectos acá sería un reinicio silencioso de contraseñas detrás de una acción
+   * que no lo anuncia.
    */
   const handlePrepareApk = async () => {
     if (preparingApk) return;
@@ -682,7 +692,7 @@ export function ShareAppPage() {
                   id={credToggleId}
                   type="checkbox"
                   checked={includeCredentials}
-                  onChange={(e) => setIncludeCredentials(e.target.checked)}
+                  onChange={(e) => { invalidateTemporary(); setIncludeCredentials(e.target.checked); }}
                   className="h-5 w-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                 />
               </div>
@@ -695,7 +705,7 @@ export function ShareAppPage() {
                       type="button"
                       role="radio"
                       aria-checked={credentialMode === 'create'}
-                      onClick={() => setCredentialMode('create')}
+                      onClick={() => { if (credentialMode !== 'create') invalidateTemporary(); setCredentialMode('create'); }}
                       className={`min-h-[44px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         credentialMode === 'create'
                           ? 'border-blue-600 bg-blue-50/70 text-blue-800'
@@ -709,7 +719,7 @@ export function ShareAppPage() {
                       type="button"
                       role="radio"
                       aria-checked={credentialMode === 'existing'}
-                      onClick={() => setCredentialMode('existing')}
+                      onClick={() => { if (credentialMode !== 'existing') invalidateTemporary(); setCredentialMode('existing'); }}
                       className={`min-h-[44px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         credentialMode === 'existing'
                           ? 'border-blue-600 bg-blue-50/70 text-blue-800'
@@ -776,18 +786,28 @@ export function ShareAppPage() {
                             id={quickPasswordInputId}
                             type="text"
                             readOnly
-                            value={quickPassword}
+                            value={validTemporary?.password ?? ''}
+                            placeholder={t('share.temporaryPending', 'Será gerada pelo servidor ao cadastrar')}
                             className="h-11 text-sm font-mono bg-gray-50 text-gray-700 cursor-not-allowed border-gray-200"
-                            data-testid="share-quick-password"
+                            data-testid="share-temporary-password"
                           />
                         </div>
                       </div>
-                      <p className="text-[11px] text-gray-500" data-testid="share-create-on-send">
-                        {t('share.createOnSend', 'A conta é criada ao enviar por WhatsApp: é o mesmo botão que cadastra o operário ou atualiza a senha.')}
+                      <p className="text-[11px] text-gray-500" data-testid="share-create-before-send">
+                        {t('share.createBeforeSend', 'Cadastre o operário primeiro: o servidor gera a senha temporária e ela aparece aqui uma única vez, para enviar junto com as instruções.')}
                       </p>
-                      <p className="text-[11px] text-gray-500">
-                        {t('share.quickPasswordHint', 'A senha é gerada com o usuário e enviada junto com as instruções.')}
-                      </p>
+                      <Button
+                        type="button"
+                        onClick={() => void handleCreateWorker()}
+                        disabled={creating || validTemporary !== null || !quickName.trim() || !quickLogin.trim()}
+                        className="min-h-[44px] w-full"
+                        data-testid="share-create-worker-btn"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        {creating
+                          ? t('share.creatingWorker', 'Criando operário...')
+                          : t('share.createWorkerAction', '+ Cadastrar Operário')}
+                      </Button>
 
 
                       {createdUsername === quickLogin.trim().toLowerCase() && (
@@ -797,7 +817,7 @@ export function ShareAppPage() {
                           data-testid="share-create-success"
                         >
                           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                          <span>{t('share.createSuccess', 'Operário cadastrado com sucesso! A conta está habilitada para uso.')}</span>
+                          <span>{t('share.createSuccess', 'Operário cadastrado! Envie a senha temporária acima: ela só aparece agora e deverá ser trocada ao entrar.')}</span>
                         </div>
                       )}
                     </div>
@@ -862,21 +882,40 @@ export function ShareAppPage() {
                     <Input
                       id={passwordInputId}
                       type="text"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={t('share.passwordPlaceholder', 'Senha temporária')}
-                      className="h-10 text-sm font-mono border-gray-300"
+                      readOnly
+                      value={validTemporary?.password ?? ''}
+                      placeholder={t('share.temporaryPendingReset', 'Será gerada pelo servidor ao restabelecer')}
+                      className="h-10 text-sm font-mono bg-gray-50 text-gray-700 cursor-not-allowed border-gray-200"
+                      data-testid="share-temporary-password"
                     />
                     <p className="text-[11px] text-gray-500 mt-1">
-                      {t('share.adminPasswordHint', 'Geramos uma senha temporária válida ao escolher o trabalhador. Você pode editá-la antes de compartilhar; ela só entra na conta quando você abre o chat ou compartilha o APK.')}
+                      {t('share.adminPasswordHint', 'Nenhuma senha é pré-carregada: restabelecer gera uma temporária no servidor, mostrada aqui uma única vez para enviar ao trabalhador.')}
                     </p>
                     <p className="text-[11px] text-amber-700 mt-1">
-                      {t('share.passwordRevokesSessions', 'Abrir o chat altera a senha deste trabalhador e encerra as sessões dele.')}
+                      {t('share.passwordRevokesSessions', 'Restabelecer altera a senha deste trabalhador, encerra as sessões dele e ele deverá trocar a temporária ao entrar.')}
                     </p>
-                    {savingPassword && (
-                      <p className="text-[11px] text-blue-700 mt-1" role="status">
-                        {t('share.passwordSaving', 'Guardando senha…')}
-                      </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleResetPassword()}
+                      disabled={resetting || validTemporary !== null || !selectedUserId}
+                      className="mt-2 min-h-[44px] w-full"
+                      data-testid="share-reset-password-btn"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      {resetting
+                        ? t('share.resettingPassword', 'Restabelecendo senha…')
+                        : t('share.resetPasswordAction', 'Restabelecer senha temporária')}
+                    </Button>
+                    {validTemporary && (
+                      <div
+                        role="status"
+                        className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800"
+                        data-testid="share-reset-success"
+                      >
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <span>{t('share.passwordResetSuccess', 'Senha temporária gerada. Envie-a agora: ela só aparece desta vez.')}</span>
+                      </div>
                     )}
                   </div>
                   </>
@@ -924,13 +963,13 @@ export function ShareAppPage() {
                 </Button>
               )}
 
-              {/* A button, not a link: when the credentials belong to a worker this screen is about to create,
-                  the account has to exist before WhatsApp opens, and an anchor cannot wait. Without a number the
-                  button is disabled, as on Android, and the label says why. */}
+              {/* Sending is only sending: creating the account and resetting the password are their own
+                  buttons above, so this one stays disabled until the server-issued temporary exists --
+                  and without a number, as on Android. The label says which is missing. */}
               <button
                 type="button"
-                onClick={() => void handleOpenWhatsApp()}
-                disabled={creating || !waLink}
+                onClick={handleOpenWhatsApp}
+                disabled={creating || resetting || !waLink || !credentialsReady}
                 className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                   waLink && platform === 'ios'
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
@@ -939,11 +978,13 @@ export function ShareAppPage() {
                 data-testid="share-open-whatsapp"
               >
                 <MessageCircle className="h-4 w-4" />
-                {creating
-                  ? t('share.creatingWorker', 'Criando operário...')
-                  : waLink
-                    ? t('share.openTextChat', 'Abrir Chat no WhatsApp')
-                    : t('share.enterPhoneToSend', 'Informe o celular para abrir chat')}
+                {!waLink
+                  ? t('share.enterPhoneToSend', 'Informe o celular para abrir chat')
+                  : !credentialsReady
+                    ? credentialMode === 'create'
+                      ? t('share.createRequiredBeforeSend', 'Cadastre o operário antes de compartilhar o acesso.')
+                      : t('share.resetRequiredBeforeSend', 'Restabeleça a senha temporária antes de compartilhar o acesso.')
+                    : t('share.openTextChat', 'Abrir Chat no WhatsApp')}
               </button>
             </div>
           </div>
@@ -954,9 +995,7 @@ export function ShareAppPage() {
               <span>{t('share.qrCodeTitle', 'Escanear Código QR')}</span>
             </div>
             <p className="text-xs text-gray-500 max-w-xs mx-auto">
-              {waLink
-                ? t('share.qrWithPhone', 'Aponte a câmera do celular para abrir a conversa com mensagem preenchida.')
-                : t('share.qrWithoutPhone', 'Aponte a câmera para acessar o link de download ou aplicativo web.')}
+              {t('share.qrDownloadOnly', 'Aponte a câmera para acessar o link de download ou o aplicativo web. O QR nunca leva credenciais.')}
             </p>
 
             <div className="flex justify-center py-1">

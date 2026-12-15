@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   deriveOperatorUsername,
   operatorDisplayName,
-  quickWorkerPassword,
 } from './operator-account.js';
 
 describe('operator account', () => {
@@ -15,12 +14,6 @@ describe('operator account', () => {
     assert.equal(deriveOperatorUsername('JOSÉ'), 'jose');
   });
 
-  it('gives every derived login a password of at least fifteen characters', () => {
-    assert.equal(quickWorkerPassword(deriveOperatorUsername('JOAO H')), 'joaoh1234567890');
-    assert.equal(quickWorkerPassword(deriveOperatorUsername('JEFFERSON')), 'jefferson123456'.slice(0, 15));
-    assert.ok(quickWorkerPassword('a').length >= 15);
-    assert.equal(quickWorkerPassword('umloginbemgrande'), 'umloginbemgrand');
-  });
 
   it('presents the operator as a person, not as a shouted seat name', () => {
     assert.equal(operatorDisplayName('JOAO H'), 'Joao H');

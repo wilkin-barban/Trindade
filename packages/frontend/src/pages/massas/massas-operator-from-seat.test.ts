@@ -27,13 +27,19 @@ describe('operator creation from ERP seat (S16-S19)', () => {
     assert.ok(table.includes('creatingOperatorEntLan === row.entLans[0]'));
   });
 
-  it('wires creation in MassasHistoryPage with username, display name, deterministic password and role 2', () => {
+  it('wires creation in MassasHistoryPage with username, display name and role 2, and no client password', () => {
     assert.ok(page.includes('handleCreateOperator'));
     assert.ok(page.includes('deriveUsername'));
     assert.ok(page.includes('deriveDisplayName'));
-    assert.ok(page.includes('quickWorkerPassword'));
+    assert.equal(page.includes('quickWorkerPassword'), false, 'no password is derived in the browser');
     assert.ok(page.includes('QUICK_WORKER_ROLE_ID'));
-    assert.ok(page.includes("api.post('/admin/users'"));
+    assert.ok(page.includes("api.post<"));
+    assert.ok(page.includes("'/admin/users'"));
+    // The temporary comes back from the server and is shown once, in the success dialog.
+    assert.ok(page.includes('temporary_password'));
+    assert.ok(page.includes('massas.unified.operatorCreatedTemporaryDetail'));
+    // A 409 guides to resetting the existing account instead of retrying the create.
+    assert.ok(page.includes('massas.unified.operatorAlreadyExistsReset'));
   });
 
   it('never offers creation on a deactivated operator, and says what to do instead (S19)', () => {

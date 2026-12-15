@@ -82,6 +82,8 @@ fun LoginScreen(
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onRegisterClick: () -> Unit = {},
+    /** El aviso de vuelta tras el cambio obligatorio: la contraseña ya es la nueva, falta entrar. */
+    noticeRes: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     // The scroll container is the column's own `verticalScroll`: that modifier is what clips and
@@ -136,6 +138,23 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(32.dp))
+
+            if (noticeRes != null) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(noticeRes),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             OutlinedTextField(
                 value = state.username,
@@ -284,6 +303,7 @@ fun LoginScreen(
 fun LoginRoute(
     onSignedIn: () -> Unit,
     onNavigateToRegister: () -> Unit = {},
+    noticeRes: Int? = null,
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -303,6 +323,7 @@ fun LoginRoute(
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
         onRegisterClick = onNavigateToRegister,
+        noticeRes = noticeRes,
     )
 }
 

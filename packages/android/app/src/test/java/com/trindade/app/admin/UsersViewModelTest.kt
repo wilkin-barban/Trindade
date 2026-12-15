@@ -108,7 +108,6 @@ class UsersViewModelTest {
         worker.confirmDelete()
         worker.onUsernameChange("hacker")
         worker.onDisplayNameChange("Hacker")
-        worker.onPasswordChange("senha1234567890")
         worker.save()
         assertEquals(0, workerApi.creates + workerApi.updates + workerApi.deletes)
 
@@ -167,7 +166,6 @@ class UsersViewModelTest {
         // 3. Mutation attempts issue NO repository calls
         model.onUsernameChange("hacker")
         model.onDisplayNameChange("Hacker")
-        model.onPasswordChange("senha1234567890")
         model.save()
         assertEquals(0, api.creates)
         assertEquals(0, api.updates)
@@ -266,7 +264,7 @@ class UsersViewModelTest {
         assertEquals(1, admin.state.value.isActive)
     }
 
-    @Test fun `create validation enforces required username, display name, password and the fifteen-grapheme minimum`() {
+    @Test fun `create validation enforces required username and display name and sends no password`() {
         val api = UserAdminApi(rows = fixtureUsers)
         val model = viewModel(api, role = "Administrador", userId = 42)
         model.load()
@@ -274,7 +272,6 @@ class UsersViewModelTest {
         // Missing username
         model.onUsernameChange("   ")
         model.onDisplayNameChange("Novo Usuário")
-        model.onPasswordChange("senha1234567890")
         model.save()
         assertEquals(UsersViewModel.USERNAME.resId, model.state.value.error?.resId)
         assertEquals(0, api.creates)
@@ -286,77 +283,29 @@ class UsersViewModelTest {
         assertEquals(UsersViewModel.DISPLAY_NAME.resId, model.state.value.error?.resId)
         assertEquals(0, api.creates)
 
-        // Missing password on create
+        // Valid create without any password field: the server generates the temporary.
+        api.writeResult = UserWriteResult.Saved(
+            user = user(200, "novousuario", "Novo Usuário", 2, "Trabalhador", 1),
+            temporaryPassword = "TempDoServidor123",
+        )
         model.onDisplayNameChange("Novo Usuário")
-        model.onPasswordChange("")
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD.resId, model.state.value.error?.resId)
-        assertEquals(0, api.creates)
-
-        // Password below the server's fifteen visible graphemes
-        model.onPasswordChange("123")
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(0, api.creates)
-
-        model.onPasswordChange("12345678901234")
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(0, api.creates)
-
-        // Valid create: fifteen visible characters are the server's minimum
-        assertEquals(15, UsersViewModel.MIN_PASSWORD_LENGTH)
-        model.onPasswordChange("123456789012345")
         model.onRoleIdChange(2)
         model.save()
         assertEquals(1, api.creates)
         assertNotNull(api.lastCreateBody)
         assertEquals("novousuario", api.lastCreateBody!!["username"]?.jsonPrimitive?.content)
         assertEquals("Novo Usuário", api.lastCreateBody!!["display_name"]?.jsonPrimitive?.content)
-        assertEquals("123456789012345", api.lastCreateBody!!["password"]?.jsonPrimitive?.content)
+        assertFalse("Create must not propose a password", api.lastCreateBody!!.containsKey("password"))
         assertEquals("2", api.lastCreateBody!!["role_id"]?.jsonPrimitive?.content)
+        // La temporal se muestra una vez, en su diálogo, en vez del aviso genérico de éxito.
+        assertEquals("novousuario", model.state.value.temporaryPassword?.username)
+        assertEquals("TempDoServidor123", model.state.value.temporaryPassword?.password)
+        assertNull(model.state.value.outcome)
+        model.dismissTemporaryPassword()
+        assertNull(model.state.value.temporaryPassword)
     }
 
-    @Test fun `password minimum validation aligns with the published fifteen-grapheme contract on edit as well`() {
-        val api = UserAdminApi(rows = fixtureUsers)
-        val model = viewModel(api, role = "Administrador", userId = 42)
-        model.load()
-
-        // 1. Self edit below fifteen visible characters fails with PASSWORD_TOO_SHORT
-        model.edit(adminUser)
-        model.onDisplayNameChange("Admin")
-        model.onPasswordChange("123")
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(0, api.updates)
-
-        model.onPasswordChange("12345678901234")
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(0, api.updates)
-
-        // Self edit with exactly fifteen visible characters succeeds
-        model.onPasswordChange("123456789012345")
-        model.save()
-        assertEquals(1, api.updates)
-        assertEquals("123456789012345", api.lastUpdateBody!!["password"]?.jsonPrimitive?.content)
-
-        // 2. Edit other user below the minimum fails, and graphemes are counted, not code points:
-        // sixteen code points that carry eight visible characters are eight characters here too.
-        model.edit(workerUser)
-        model.onPasswordChange("e\u0301".repeat(8))
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(1, api.updates) // No new update issued
-
-        // Edit other user with fifteen visible characters succeeds
-        model.onPasswordChange("abcdefghijklmno")
-        model.save()
-        assertEquals(2, api.updates)
-        assertEquals("abcdefghijklmno", api.lastUpdateBody!!["password"]?.jsonPrimitive?.content)
-    }
-
-    @Test fun `edit self updates display name and password while omitting username, role and status`() {
+    @Test fun `edit self updates display name while omitting username, role, status and password`() {
         val api = UserAdminApi(rows = fixtureUsers)
         val model = viewModel(api, role = "Administrador", userId = 42)
         model.load()
@@ -364,16 +313,14 @@ class UsersViewModelTest {
         model.edit(adminUser)
         assertTrue(model.state.value.isSelfEditing)
 
-        // Update display name and password
         model.onDisplayNameChange("Admin Atualizado")
-        model.onPasswordChange("novaSenhaSegura1")
         model.save()
 
         assertEquals(1, api.updates)
         assertEquals(42, api.lastUpdateId)
         assertNotNull(api.lastUpdateBody)
         assertEquals("Admin Atualizado", api.lastUpdateBody!!["display_name"]?.jsonPrimitive?.content)
-        assertEquals("novaSenhaSegura1", api.lastUpdateBody!!["password"]?.jsonPrimitive?.content)
+        assertFalse("Self edit must not carry a password", api.lastUpdateBody!!.containsKey("password"))
         // Self-protection: username, role_id, and is_active must not be sent
         val usernameVal = api.lastUpdateBody!!["username"]
         assertTrue(usernameVal == null || usernameVal is JsonNull)
@@ -383,7 +330,7 @@ class UsersViewModelTest {
         assertTrue(isActiveVal == null || isActiveVal is JsonNull)
     }
 
-    @Test fun `edit other user sends updated fields and omits password when empty`() {
+    @Test fun `edit other user sends updated fields and never a password`() {
         val api = UserAdminApi(rows = fixtureUsers)
         val model = viewModel(api, role = "Administrador", userId = 42)
         model.load()
@@ -398,8 +345,6 @@ class UsersViewModelTest {
         model.onDisplayNameChange("Carlos Silva")
         model.onRoleIdChange(1)
         model.onIsActiveChange(0)
-        // Password left empty
-        assertEquals("", model.password.value)
         model.save()
 
         assertEquals(1, api.updates)
@@ -409,100 +354,46 @@ class UsersViewModelTest {
         assertEquals("Carlos Silva", api.lastUpdateBody!!["display_name"]?.jsonPrimitive?.content)
         assertEquals("1", api.lastUpdateBody!!["role_id"]?.jsonPrimitive?.content)
         assertEquals("0", api.lastUpdateBody!!["is_active"]?.jsonPrimitive?.content)
-        assertFalse("Unchanged password must be omitted from update payload", api.lastUpdateBody!!.containsKey("password"))
+        assertFalse("Update must never carry a password", api.lastUpdateBody!!.containsKey("password"))
     }
 
-    @Test fun `password is kept out of public UiState and state textual representation`() {
+    @Test fun `reset password is for other rows, confirms first and shows the temporary once`() {
         val api = UserAdminApi(rows = fixtureUsers)
         val model = viewModel(api, role = "Administrador", userId = 42)
         model.load()
 
-        // 1. Assert UiState has no field named 'password'
-        val declaredFieldNames = UsersViewModel.UiState::class.java.declaredFields.map { it.name }
-        assertFalse(
-            "UiState must not contain a password field",
-            declaredFieldNames.contains("password"),
+        // La propia fila no se restablece desde acá: la propia contraseña se cambia en el perfil.
+        assertTrue(model.state.value.canResetPassword(workerUser))
+        assertFalse(model.state.value.canResetPassword(adminUser))
+        model.requestResetPassword(adminUser)
+        assertNull(model.state.value.resetTarget)
+        model.confirmResetPassword()
+        assertEquals(0, api.resets)
+
+        // Pedir no restablece: primero la confirmación, porque la actual deja de valer.
+        model.requestResetPassword(workerUser)
+        assertEquals(workerUser, model.state.value.resetTarget)
+        assertEquals(0, api.resets)
+        model.cancelResetPassword()
+        assertNull(model.state.value.resetTarget)
+        assertEquals(0, api.resets)
+
+        api.writeResult = UserWriteResult.Saved(
+            user = workerUser,
+            temporaryPassword = "TempDoServidor123",
         )
+        model.requestResetPassword(workerUser)
+        model.confirmResetPassword()
+        assertNull(model.state.value.resetTarget)
+        assertEquals(1, api.resets)
+        assertEquals(101, api.lastResetId)
+        assertEquals("carlos", model.state.value.temporaryPassword?.username)
+        assertEquals("TempDoServidor123", model.state.value.temporaryPassword?.password)
 
-        // 2. Type secret password and assert it is exposed via narrow accessor but absent from UiState toString
-        val secret = "SecretP@ssword987!"
-        model.onPasswordChange(secret)
-        assertEquals(secret, model.password.value)
-
-        val stateDump = model.state.value.toString()
-        assertFalse(
-            "State dump must not contain the plaintext password",
-            stateDump.contains(secret),
-        )
-
-        // 3. Clear on cancel
-        model.cancelEdit()
-        assertEquals("", model.password.value)
-        assertFalse(model.state.value.toString().contains(secret))
-    }
-
-    @Test fun `password is cleared from state after successful write and on cancel`() {
-        val api = UserAdminApi(rows = fixtureUsers)
-        val model = viewModel(api, role = "Administrador", userId = 42)
-        model.load()
-
-        // 1. Password cleared after successful create
-        model.onUsernameChange("novousuario")
-        model.onDisplayNameChange("Novo")
-        model.onPasswordChange("segredo123456789")
-        assertEquals("segredo123456789", model.password.value)
-
-        model.save()
-        assertEquals("", model.password.value)
-        assertNull(model.state.value.editingId)
-
-        // 2. Password cleared on cancelEdit
-        model.edit(workerUser)
-        model.onPasswordChange("novaSenha456789")
-        assertEquals("novaSenha456789", model.password.value)
-
-        model.cancelEdit()
-        assertEquals("", model.password.value)
-        assertNull(model.state.value.editingId)
-    }
-
-    @Test fun `advisory warning surfaces on weak password but does not block saving when minimum length met`() {
-        val api = UserAdminApi(rows = fixtureUsers)
-        val model = viewModel(api, role = "Administrador", userId = 42)
-        model.load()
-
-        model.onUsernameChange("testuser")
-        model.onDisplayNameChange("Test User")
-
-        // 1. Empty password: no warning
-        model.onPasswordChange("")
-        assertFalse(model.state.value.hasPasswordWarning)
-        assertNull(model.state.value.passwordWarning)
-
-        // 2. Below the server's minimum: warning active AND save is blocked
-        model.onPasswordChange("abc")
-        assertTrue(model.state.value.hasPasswordWarning)
-        assertEquals(UsersViewModel.PASSWORD_WARNING.resId, model.state.value.passwordWarning?.resId)
-        model.save()
-        assertEquals(UsersViewModel.PASSWORD_TOO_SHORT.resId, model.state.value.error?.resId)
-        assertEquals(0, api.creates)
-
-        // 3. Fifteen visible characters, all lowercase: meets the server's minimum, the advisory stays
-        // active, and the save is NOT blocked, because the advisory is advice and the minimum is a rule.
-        model.onPasswordChange("passwordpassword")
-        assertTrue(model.state.value.hasPasswordWarning)
-        model.save()
-        assertNull(model.state.value.error)
-        assertEquals(1, api.creates)
-
-        // 4. Another weak password above the minimum: warning active, save succeeds
-        model.onPasswordChange("outrasenhabemfraca")
-        assertTrue(model.state.value.hasPasswordWarning)
-
-        // 5. Strong password (>= 15 chars, uppercase, digit): warning is cleared!
-        model.onPasswordChange("Password12345678")
-        assertFalse(model.state.value.hasPasswordWarning)
-        assertNull(model.state.value.passwordWarning)
+        // Cerrar el diálogo borra la temporal del estado.
+        model.dismissTemporaryPassword()
+        assertNull(model.state.value.temporaryPassword)
+        assertFalse(model.state.value.toString().contains("TempDoServidor123"))
     }
 
     @Test fun `delete confirmation sequence prevents direct delete bypass`() {
@@ -548,7 +439,6 @@ class UsersViewModelTest {
 
         model.onUsernameChange("novo")
         model.onDisplayNameChange("Nome")
-        model.onPasswordChange("pass1234567890123")
 
         // Refusal 403
         api.writeResult = UserWriteResult.Refused(403)
@@ -583,7 +473,6 @@ class UsersViewModelTest {
         model.load()
         model.onUsernameChange("novousuario")
         model.onDisplayNameChange("Novo")
-        model.onPasswordChange("senha12345678901")
 
         api.writeResult = UserWriteResult.Refused(400)
         model.save()
@@ -646,7 +535,6 @@ class UsersViewModelTest {
 
         model.onUsernameChange("user")
         model.onDisplayNameChange("Name")
-        model.onPasswordChange("passwordlongenough")
 
         api.writeResult = UserWriteResult.Refused(400)
         model.save()
@@ -685,7 +573,7 @@ class UsersViewModelTest {
         roleId: Int,
         roleName: String,
         active: Int,
-    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, "now")
+    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, "now")
 }
 
 private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) : AdminApi {
@@ -693,6 +581,8 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     var creates = 0
     var updates = 0
     var deletes = 0
+    var resets = 0
+    var lastResetId: Int? = null
     var lastCreateBody: JsonObject? = null
     var lastUpdateBody: JsonObject? = null
     var lastUpdateId: Int? = null
@@ -700,7 +590,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     var firstRead: CompletableDeferred<List<AdminUserResponseUser>>? = null
     var failRead = false
     var writeResult: UserWriteResult = UserWriteResult.Saved(
-        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, "now")
+        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, false, "now")
     )
 
     override suspend fun users(): Response<AdminUsersResponse> {
@@ -723,6 +613,11 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
         return userResponse()
     }
 
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> {
+        resets++
+        lastResetId = id
+        return userResponse()
+    }
     override suspend fun deleteUser(id: Int): Response<Unit> {
         deletes++
         lastDeleteId = id
@@ -735,7 +630,10 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
 
     private fun userResponse(): Response<AdminUserResponse> = when (val result = writeResult) {
         is UserWriteResult.Saved -> Response.success(
-            AdminUserResponse(result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, "now"))
+            AdminUserResponse(
+                result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, false, "now"),
+                temporaryPassword = result.temporaryPassword,
+            )
         )
         is UserWriteResult.Refused -> Response.error(result.status, "".toResponseBody(null))
         UserWriteResult.Unreachable -> throw java.io.IOException("offline")
@@ -772,7 +670,7 @@ private class UserProfileApi(
         if (fail) throw java.io.IOException("offline")
         val r = role ?: return Response.error(401, "".toResponseBody(null))
         val id = userId ?: return Response.error(401, "".toResponseBody(null))
-        return Response.success(ProfileResponse(user = ProfileResponseUser(id, "admin", "Admin", r)))
+        return Response.success(ProfileResponse(user = ProfileResponseUser(id, "admin", "Admin", r, false)))
     }
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")
     override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = error("unused")

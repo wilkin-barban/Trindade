@@ -85,6 +85,7 @@ interface UserRow {
   is_active: number;
   role: string;
   security_version: number;
+  must_change_password?: number;
 }
 
 export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOptions) {
@@ -147,7 +148,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
 
       const selectByUsername = db.prepare(
         `SELECT u.id, u.username, u.password_hash, u.display_name,
-                u.is_active, u.security_version, r.name AS role
+                u.is_active, u.security_version, u.must_change_password, r.name AS role
          FROM users u
          JOIN roles r ON u.role_id = r.id
          WHERE u.username = ?`
@@ -189,7 +190,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
       const issued = db.transaction(() => {
         const current = db
           .prepare(
-            `SELECT u.id, u.username, u.password_hash, u.is_active, u.security_version,
+            `SELECT u.id, u.username, u.password_hash, u.is_active, u.security_version, u.must_change_password,
                     r.name AS role
              FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`
           )
@@ -219,7 +220,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
 
       // The browser gets the session as a cookie it cannot read; the phone gets it in the body, which is the
       // only channel it has. Sending both to the browser would put the token back within reach of any script.
-      const webClient = clientKindOf(request) === 'web';
+      const webClient = clientKindOf(request) === 'web' || Boolean(refreshCookieFrom(request));
       if (webClient) setRefreshCookie(reply, refreshToken, cookieSettings);
 
       try {
@@ -243,6 +244,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
           id: current.id,
           username: current.username,
           role: current.role,
+          must_change_password: current.must_change_password === 1,
         },
       });
     }
@@ -301,7 +303,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
             options.jwtSecret,
             { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
           );
-          return reply.send({ token: retried, expiresIn: ACCESS_TOKEN_TTL_SECONDS });
+          return reply.send({ token: retried, expiresIn: ACCESS_TOKEN_TTL_SECONDS, must_change_password: result.mustChangePassword });
         }
         // Every failure answers identically so a caller cannot probe whether a token
         // existed, had expired, or had been revoked. The reason is logged, not written to
@@ -324,7 +326,8 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
       // A browser session stays in the browser's cookie: either it presented that cookie, or it declared
       // itself and is migrating out of the body. Re-setting it is also what drops the old cookie value, so the
       // rotated token replaces the one the browser held.
-      if (cookieToken || clientKindOf(request) === 'web') {
+      const cookieSession = Boolean(cookieToken) || clientKindOf(request) === 'web';
+      if (cookieSession) {
         setRefreshCookie(reply, result.refreshToken, cookieSettings);
       }
 
@@ -346,8 +349,9 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
         token,
         // The browser's new session token travels in the cookie and nowhere else. The phone, which presents
         // the token in the body, receives the rotated one the same way: it has no other place to keep it.
-        ...(clientKindOf(request) === 'web' ? {} : { refreshToken: result.refreshToken }),
+        ...(cookieSession ? {} : { refreshToken: result.refreshToken }),
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        must_change_password: result.mustChangePassword,
       });
     }
   );
@@ -362,20 +366,20 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
 
       const user = db
         .prepare(
-          `SELECT u.id, u.username, u.display_name, r.name AS role
+          `SELECT u.id, u.username, u.display_name, u.must_change_password, r.name AS role
            FROM users u
            JOIN roles r ON u.role_id = r.id
            WHERE u.id = ?`
         )
         .get(sub) as
-        | { id: number; username: string; display_name: string; role: string }
+        | { id: number; username: string; display_name: string; role: string; must_change_password: number }
         | undefined;
 
       if (!user) {
         return reply.status(404).send({ error: 'User not found' });
       }
 
-      return reply.send({ user });
+      return reply.send({ user: { ...user, must_change_password: user.must_change_password === 1 } });
     }
   );
 
@@ -386,20 +390,20 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = fastify.db
         .prepare(
-          `SELECT u.id, u.username, u.display_name, r.name AS role
+          `SELECT u.id, u.username, u.display_name, u.must_change_password, r.name AS role
            FROM users u
            JOIN roles r ON u.role_id = r.id
            WHERE u.id = ?`
         )
         .get(request.user!.sub) as
-        | { id: number; username: string; display_name: string; role: string }
+        | { id: number; username: string; display_name: string; role: string; must_change_password: number }
         | undefined;
 
       if (!user) {
         return reply.status(404).send({ error: 'User not found' });
       }
 
-      return reply.send({ user });
+      return reply.send({ user: { ...user, must_change_password: user.must_change_password === 1 } });
     }
   );
 
@@ -446,20 +450,20 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
 
       const user = fastify.db
         .prepare(
-          `SELECT u.id, u.username, u.display_name, r.name AS role
+          `SELECT u.id, u.username, u.display_name, u.must_change_password, r.name AS role
            FROM users u
            JOIN roles r ON u.role_id = r.id
            WHERE u.id = ?`
         )
         .get(request.user!.sub) as
-        | { id: number; username: string; display_name: string; role: string }
+        | { id: number; username: string; display_name: string; role: string; must_change_password: number }
         | undefined;
 
       if (!user) {
         return reply.status(404).send({ error: 'User not found' });
       }
 
-      return reply.send({ user });
+      return reply.send({ user: { ...user, must_change_password: user.must_change_password === 1 } });
     }
   );
 
@@ -498,6 +502,9 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
       if (!valid) {
         return reply.status(400).send({ error: 'Invalid current password' });
       }
+      if (newPassword === currentPassword) {
+        return reply.status(400).send({ error: 'New password must differ from the current password', code: 'auth.password_same_as_current' });
+      }
 
       const newHash = bcrypt.hashSync(newPassword, 10);
 
@@ -525,7 +532,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
         // new credential; the revocation alone would leave the old access token valid. If
         // revocation throws, the transaction rolls back and the old password survives intact.
         db.prepare(
-          "UPDATE users SET password_hash = ?, security_version = security_version + 1, updated_at = datetime('now') WHERE id = ?"
+          "UPDATE users SET password_hash = ?, must_change_password = 0, security_version = security_version + 1, updated_at = datetime('now') WHERE id = ?"
         ).run(newHash, userId);
         // Other devices must re-authenticate instead of riding a token minted under the password
         // that was just replaced.

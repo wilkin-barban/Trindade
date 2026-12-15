@@ -34,7 +34,6 @@ import com.trindade.app.network.CreateMassasLaunchItem
 import com.trindade.app.network.MassaIndividualLaunch
 import com.trindade.app.network.MassasLaunchDayView
 import com.trindade.app.share.deriveUsername
-import com.trindade.app.share.quickWorkerPassword
 import com.trindade.app.ui.UiText
 import com.trindade.app.ui.filterPhoneDigits
 import com.trindade.app.ui.whatsAppShareLink
@@ -142,6 +141,13 @@ class MassasLaunchViewModel @Inject constructor(
         val dispatchedLaunchIds: Set<Int> = emptySet(),
         val verifyingLaunchIds: Set<Int> = emptySet(),
         val verifiedMissingLaunchIds: Set<Int> = emptySet(),
+        /**
+         * La temporal del operario recién creado desde un asiento, para mostrarla una sola vez en
+         * su diálogo. Al cerrarlo se limpia: el servidor no la vuelve a entregar.
+         */
+        val operatorTemporaryPassword: String? = null,
+        val operatorTemporaryUsername: String? = null,
+        val operatorTemporaryDisplayName: String? = null,
     ) {
         /** True when a launch can be sent to the plant without asking the operator anything else. */
         val aeroReady: Boolean get() = aeroSettings.ready
@@ -1260,22 +1266,22 @@ class MassasLaunchViewModel @Inject constructor(
     /**
      * Creates an operator account from an unlinked ERP seat in 1 click (S16-S19).
      *
-     * Derives login without dots, display name and deterministic password, assigns role 2 (Trabalhador),
-     * and refreshes the mirror immediately so the row transforms into [ Importar ].
+     * Derives the login without dots and the display name, assigns role 2 (Trabalhador), and sends
+     * no password: the server generates the temporary one and returns it once, which the screen
+     * shows in a single-use dialog so it can be handed to the operator. It refreshes the mirror
+     * immediately so the row transforms into [ Importar ].
      */
     fun createOperatorFromSeat(row: MassasUnifiedRow) {
         val usersRepo = usersRepository ?: return
         val rawName = row.operatorName
         val username = deriveUsername(rawName)
         val displayName = deriveDisplayName(rawName)
-        val password = quickWorkerPassword(username)
 
         viewModelScope.launch {
             _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
             val result = usersRepo.create(
                 CreateAdminUserRequest(
                     username = username,
-                    password = password,
                     displayName = displayName,
                     roleId = CreateAdminUserRequest.RoleId._2,
                 ),
@@ -1285,6 +1291,9 @@ class MassasLaunchViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         isSubmitting = false,
                         noticeMessage = UiText.of(R.string.massas_operator_created, displayName),
+                        operatorTemporaryPassword = result.temporaryPassword,
+                        operatorTemporaryUsername = result.user?.username ?: username,
+                        operatorTemporaryDisplayName = displayName,
                     )
                     silentRefresh()
                     refreshMirror(state.value.date)
@@ -1313,6 +1322,15 @@ class MassasLaunchViewModel @Inject constructor(
         }
     }
 
+    /** Cerrar el diálogo de la temporal la borra del estado: era de un solo uso. */
+    fun dismissOperatorTemporaryPassword() {
+        _state.value = _state.value.copy(
+            operatorTemporaryPassword = null,
+            operatorTemporaryUsername = null,
+            operatorTemporaryDisplayName = null,
+        )
+    }
+
     /** The universal filter: an operator key, or empty for the whole plant. */
     fun setOperatorFilter(operatorKey: String) {
         _state.value = _state.value.copy(operatorFilter = operatorKey)
@@ -1334,6 +1352,9 @@ class MassasLaunchViewModel @Inject constructor(
             resultDialogMessage = null,
             resultDialogIsSuccess = false,
             launchJustStored = false,
+            operatorTemporaryPassword = null,
+            operatorTemporaryUsername = null,
+            operatorTemporaryDisplayName = null,
         )
     }
 

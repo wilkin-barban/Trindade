@@ -27,6 +27,7 @@ const EXPECTED_PATHS = [
   '/api/admin/time-slots',
   '/api/admin/users',
   '/api/admin/users/{id}',
+  '/api/admin/users/{id}/reset-password',
   '/api/admin/vehicles',
   '/api/admin/vehicles/{id}',
   '/api/app/download-apk',

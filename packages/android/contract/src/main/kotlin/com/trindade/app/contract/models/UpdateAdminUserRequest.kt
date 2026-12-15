@@ -32,7 +32,7 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param username 
- * @param password At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged.
+ * @param password 
  * @param displayName 
  * @param roleId 
  * @param isActive 
@@ -44,7 +44,6 @@ data class UpdateAdminUserRequest (
     @SerialName(value = "username")
     val username: kotlin.String? = null,
 
-    /* At least 15 Unicode graphemes (Intl.Segmenter), at most 72 original UTF-8 bytes; input unchanged. */
     @SerialName(value = "password")
     val password: kotlin.String? = null,
 

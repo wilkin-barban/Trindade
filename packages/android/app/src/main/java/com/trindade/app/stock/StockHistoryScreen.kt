@@ -129,6 +129,8 @@ internal fun StockHistoryContent(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        StockNotOperationalBanner()
+
         HistoryHeader(
             title = stringResource(R.string.nav_stock_history),
             subtitle = stringResource(R.string.stock_history_subtitle_readonly),

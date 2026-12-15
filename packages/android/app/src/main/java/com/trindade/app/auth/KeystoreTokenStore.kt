@@ -54,6 +54,19 @@ class KeystoreTokenStore @Inject constructor(
 
     override fun username(): String? = prefs.getString(KEY_USERNAME, null)
 
+    // En claro, como el nombre: no es un secreto, es una puerta. La ausencia de la clave es el dato
+    // «no se sabe» de la sesión legacy, así que se pregunta por la clave y no por un default.
+    override fun mustChangePassword(): Boolean? =
+        if (prefs.contains(KEY_MUST_CHANGE_PASSWORD)) {
+            prefs.getBoolean(KEY_MUST_CHANGE_PASSWORD, false)
+        } else {
+            null
+        }
+
+    override fun saveMustChangePassword(mustChangePassword: Boolean) {
+        prefs.edit().putBoolean(KEY_MUST_CHANGE_PASSWORD, mustChangePassword).apply()
+    }
+
     override fun saveUsername(username: String) {
         prefs.edit().putString(KEY_USERNAME, username).apply()
     }
@@ -123,6 +136,7 @@ class KeystoreTokenStore @Inject constructor(
         // is read or cleared.
         private const val KEY_ROLE = "role"
         private const val KEY_USERNAME = "username"
+        private const val KEY_MUST_CHANGE_PASSWORD = "must_change_password"
 
         const val KEY_ALIAS = "trindade.session.key"
         const val PROVIDER = "AndroidKeyStore"

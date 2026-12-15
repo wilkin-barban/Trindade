@@ -1,7 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { ApiClientError, consumeSessionExpiredNotice } from '../api/client';
+import { ApiClientError, consumePasswordChangedNotice, consumeSessionExpiredNotice } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
@@ -13,10 +13,14 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (consumeSessionExpiredNotice()) {
+    // Changing the password revoked the session on purpose: that is a success to announce, not an expiry.
+    if (consumePasswordChangedNotice()) {
+      setNotice(t('auth.passwordChangedSuccessRelogin'));
+    } else if (consumeSessionExpiredNotice()) {
       setError(t('auth.sessionExpired'));
     }
   }, [t]);
@@ -74,6 +78,15 @@ export function LoginPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
+              {notice && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3 text-sm text-green-700 bg-green-50 border border-green-200 rounded-md"
+                >
+                  {notice}
+                </div>
+              )}
               {error && (
                 <div
                   role="alert"

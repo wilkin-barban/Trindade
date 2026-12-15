@@ -95,6 +95,8 @@ fun StockCalculatorScreen(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        StockNotOperationalBanner()
+
         // Las acciones en las esquinas -- el histórico a la izquierda, la ayuda a la derecha -- y la
         // frase del módulo debajo, con su propio aire: compartiendo la fila se apretaba contra los dos
         // botones y se leía como parte del control en vez de como lo que la pantalla hace.

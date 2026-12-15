@@ -5,13 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.trindade.app.network.GuestReadonlyNotice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import com.trindade.app.admin.AdminPanelRoute
 import com.trindade.app.auth.AuthRepository
 import com.trindade.app.auth.LoginRoute
+import com.trindade.app.auth.MustChangePasswordRoute
+import com.trindade.app.auth.SessionCheckScreen
 import com.trindade.app.auth.ProfileRoute
 import com.trindade.app.auth.RegisterRoute
 import com.trindade.app.auth.RolePolicy
@@ -362,10 +362,42 @@ class MainActivity : ComponentActivity() {
                     // no sabe qué bajas son de esta cuenta y esconde «Reenviar» en las propias. Se completa una
                     // vez contra el servidor y se vuelve a leer lo que quedó guardado.
                     var identityVersion by rememberSaveable { mutableStateOf(0) }
-                    LaunchedEffect(signedIn) {
-                        if (signedIn && authRepository.hydrateSessionIdentity()) identityVersion += 1
+                    // La puerta del primer acceso: true entra a cambiar la temporal, false entra a la
+                    // app y null es la sesión legacy que todavía no lo sabe. Null no entra: se le
+                    // pregunta al servidor antes de mostrar nada, y sin respuesta queda la pantalla
+                    // de verificación con reintento y salida (fail-closed).
+                    var passwordChangedNotice by rememberSaveable { mutableStateOf(false) }
+                    var gateRetry by rememberSaveable { mutableStateOf(0) }
+                    var gateChecking by rememberSaveable { mutableStateOf(false) }
+                    var gateFailed by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(signedIn, gateRetry) {
+                        if (!signedIn) return@LaunchedEffect
+                        if (authRepository.sessionMustChangePassword() == null) {
+                            gateChecking = true
+                            gateFailed = false
+                            val hydrated = authRepository.hydrateSessionIdentity()
+                            gateChecking = false
+                            gateFailed = !hydrated
+                            if (hydrated) identityVersion += 1
+                        } else if (authRepository.hydrateSessionIdentity()) {
+                            identityVersion += 1
+                        }
                     }
                     val role = remember(signedIn, identityVersion) { authRepository.sessionRole() }
+                    val mustChangePassword = remember(signedIn, identityVersion) {
+                        if (signedIn) authRepository.sessionMustChangePassword() else null
+                    }
+                    // Una pestaña restaurada no manda sobre el rol: si la sesión que volvió es de
+                    // trabajador y la pestaña guardada era Estoque (solo administrador), se cae al
+                    // tablero en vez de dibujar el módulo que el menú ya no ofrece.
+                    LaunchedEffect(signedIn, role, tab) {
+                        if (signedIn && tab == Tab.STOCK_COUNTER &&
+                            RolePolicy.EntryPoint.STOCK_COUNTER !in RolePolicy.visibleEntryPoints(role)
+                        ) {
+                            stockHistoryOpen = false
+                            tab = Tab.DASHBOARD
+                        }
+                    }
                     // El nombre viaja al ERP en cada documento: se guarda con la sesión, como el rol.
                     val sessionUsername = remember(signedIn, identityVersion) { authRepository.sessionUsername() }
                     val sessionKey = remember(signedIn) { authRepository.sessionGeneration.toString() }
@@ -398,6 +430,10 @@ class MainActivity : ComponentActivity() {
                     DisposableEffect(lifecycleOwner, signedIn) {
                         val observer = LifecycleEventObserver { _, event ->
                             if (event == Lifecycle.Event.ON_RESUME && signedIn) {
+                                // Volver a primer plano relee la sesión guardada: un refresh o un
+                                // perfil pudieron registrar que la contraseña fue restablecida, y
+                                // la puerta tiene que enterarse sin esperar a reabrir la app.
+                                identityVersion += 1
                                 sessionScope.launch {
                                     checkAppUpdate()
                                 }
@@ -433,6 +469,8 @@ class MainActivity : ComponentActivity() {
                         loadingDayFromHistory = false
                         adminRequestedSection = null
                         tab = Tab.DASHBOARD
+                        gateChecking = false
+                        gateFailed = false
                         signedIn = false
                         updateAvailable = false
                         showMandatoryUpdateDialog = false
@@ -542,8 +580,31 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         !signedIn -> LoginRoute(
-                            onSignedIn = { signedIn = true },
+                            onSignedIn = {
+                                passwordChangedNotice = false
+                                signedIn = true
+                            },
                             onNavigateToRegister = { registerOpen = true },
+                            noticeRes = if (passwordChangedNotice) {
+                                R.string.must_change_done_notice
+                            } else {
+                                null
+                            },
+                        )
+                        mustChangePassword == true -> MustChangePasswordRoute(
+                            onPasswordChanged = {
+                                endSession()
+                                passwordChangedNotice = true
+                            },
+                            onSignedOut = { endSession() },
+                        )
+                        mustChangePassword == null -> SessionCheckScreen(
+                            checking = gateChecking || !gateFailed,
+                            onRetry = { gateRetry += 1 },
+                            onLogout = {
+                                endSession()
+                                sessionScope.launch { authRepository.logout() }
+                            },
                         )
                         updateAvailable -> {
                             BackHandler(enabled = true) {
@@ -707,13 +768,6 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectTab = { tab = it },
                             onOpenProfile = { profileOpen = true },
-                            onGoToLogin = {
-                                // El aviso manda al login y la sesión se cierra de verdad: endSession limpia
-                                // el estado de la pantalla y el repositorio borra el token del dispositivo, que
-                                // es lo que el botón promete.
-                                endSession()
-                                sessionScope.launch { authRepository.logout() }
-                            },
                             updateAvailable = updateAvailable,
                             tabDestinations = TAB_DESTINATIONS,
                             drawerEntries = DRAWER_ENTRIES,
@@ -825,6 +879,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Tab.DASHBOARD -> DashboardRoute(
                                     sessionKey = sessionKey,
+                                    role = role,
                                     onOpenReport = { openReportTarget = OpenReportTarget(it, mode = null) },
                                     // La tarjeta abre la tarjeta de compartir del último reporte; Editar lleva al
                                     // editor, y el permiso ya lo decidió el servidor en el resumen.
@@ -1000,9 +1055,6 @@ fun MainAppShell(
      */
     onSelectDestination: (MainActivity.Destination) -> Unit = { onSelectTab(it.target.tab) },
     onOpenProfile: () -> Unit,
-    // El aviso del invitado ofrece ir al login, y el login vive en MainActivity, no acá: el callback
-    // entra por parámetro. Con default para que las pruebas del armazón no tengan que saber de sesiones.
-    onGoToLogin: () -> Unit = {},
     updateAvailable: Boolean = false,
     modifier: Modifier = Modifier,
     // La superposición que ocupa la pantalla, si hay una: sin esto el cajón marcaría como elegido el
@@ -1017,76 +1069,6 @@ fun MainAppShell(
     drawerState: DrawerState = rememberDrawerState(initialValue = DrawerValue.Closed),
     content: @Composable () -> Unit,
 ) {
-    // El aviso del invitado, en un solo lugar: puede intentar una mutación desde cualquier pantalla,
-    // así que el rechazo no puede depender de que cada pantalla se acuerde de mostrarlo. Se atienden
-    // los dos momentos -- el aviso que llega en vivo y el que esperó a que esto se montara -- porque
-    // un rechazo ocurrido durante el arranque no puede perderse en silencio.
-    var guestReadonlyNotice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        guestReadonlyNotice = GuestReadonlyNotice.takePending()
-        GuestReadonlyNotice.messages.collect { guestReadonlyNotice = it }
-    }
-    guestReadonlyNotice?.let { message ->
-        AlertDialog(
-            onDismissRequest = { guestReadonlyNotice = null },
-            // El candado en el color primario: el aviso se lee de un vistazo, sin depender del texto.
-            icon = {
-                Icon(
-                    // painterResource y no Icons.Filled.Lock: el proyecto no depende de
-                    // material-icons, y sumar una librería entera por un candado sería pagar para
-                    // siempre por un adorno. El vector vive en res/drawable/ic_lock.xml.
-                    painter = painterResource(R.drawable.ic_lock),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.guest_readonly_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.guest_readonly_intro),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    // El mensaje es el del servidor, sin traducir: es el literal de la directiva y una
-                    // sola cadena para los dos lados. Va en su propio contenedor suave, como en la web.
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.medium,
-                    ) {
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { guestReadonlyNotice = null }) {
-                    Text(stringResource(R.string.guest_readonly_dismiss))
-                }
-            },
-            // El secundario lleva al login: limpia el aviso antes de salir, si no reaparecería al llegar.
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        guestReadonlyNotice = null
-                        onGoToLogin()
-                    },
-                ) {
-                    Text(stringResource(R.string.guest_readonly_go_to_login))
-                }
-            },
-        )
-    }
-
     val visibleTabs = remember(role, tabDestinations) {
         val allowed = RolePolicy.visibleEntryPoints(role)
         tabDestinations.filter { it.entryPoint in allowed }

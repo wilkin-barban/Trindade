@@ -625,7 +625,7 @@ class LoginScreenTest {
                 token = "jwt_access_token",
                 refreshToken = "jwt_refresh_token",
                 expiresIn = 900,
-                user = LoginResponseUser(id = 1, username = "operador", role = "Trabalhador"),
+                user = LoginResponseUser(id = 1, username = "operador", role = "Trabalhador", mustChangePassword = false),
             )
         )
         override suspend fun refresh(body: RefreshRequest) = Response.error<RefreshResponse>(500, "".toResponseBody())

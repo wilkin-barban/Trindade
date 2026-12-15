@@ -27,10 +27,12 @@ import type Database from 'better-sqlite3';
  * - 14: adds `result` and `result_at` to `aero_bridge_tickets`. The shortcut POSTs the ERP response
  *   back to the server so large payloads don't exceed URL limits. The columns are additive and nullable (no rebuild).
  *
+ * - 19: adds `users.must_change_password` and removes the public guest account.
+ *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -154,7 +156,7 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 18) return SCHEMA_TABLES;
+  if (version >= 18) return SCHEMA_TABLES; // 18 and 19 share the table inventory; 19 only widens users and removes a row.
   if (version >= 17) return [...SCHEMA_TABLES, ...REVISION_FIFTEEN_TABLES].sort();
   if (version >= 16)
     return [

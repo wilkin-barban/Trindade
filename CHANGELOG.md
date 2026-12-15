@@ -35,6 +35,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 1: cuentas, credenciales y sesión
+
+- **Sin cuenta invitado**: la migración a revisión 19 borra la fila `invitado`, sus sesiones y tickets,
+  anula su atribución en historiales y aborta si posee filas de negocio. La directiva usa cuentas propias;
+  el nombre `invitado` queda reservado. Desplegar exige parar, backup, `db:migrate` a 19 y recién arrancar:
+  la build nueva no arranca sobre una base 18.
+- **Contraseñas temporales aleatorias generadas por el servidor** al crear o restablecer una cuenta, devueltas
+  una sola vez, con cambio obligatorio al primer ingreso en web y Android (`must_change_password`). Las cuentas
+  existentes que todavía usan la contraseña determinista derivada del login quedan marcadas para cambiarla;
+  el resto no se toca. El QR de Compartir nunca lleva credenciales: apunta a la descarga/web.
+- **Refresh por cookie nunca en JSON**: si la petición presenta la cookie, el token rotado viaja solo en
+  `Set-Cookie`, aunque falte el encabezado de cliente web. El cliente nativo sin cookie sigue recibiéndolo en el cuerpo.
+- **Estoque solo Administrador con aviso de módulo no operativo** en web y Android; su lógica interna no cambió.
+
 ### Mensajes ERP veraces y auto-lectura de Salida
 
 - **Salida se concilia en el mismo viaje cuando el asiento aparece**: el ticket web `saida` ahora escribe en
