@@ -124,7 +124,8 @@ test.describe('result dialogs on a phone screen', () => {
     // The panel is the page in its own tab, so the fields are already there: no accordion to open first.
     const urlField = page.locator('[data-testid="aero-ws-url"]');
     await expect(urlField).toBeVisible();
-    await urlField.fill('http://192.168.25.250:1453/api');
+    await expect(urlField).toHaveValue('http://192.168.25.250:1453/api');
+    await expect(urlField).toBeDisabled();
     await page.locator('[data-testid="aero-ws-user"]').fill('wilkin');
     await page.locator('[data-testid="aero-ws-pass"]').fill('segredo');
     await page.locator('[data-testid="aero-current-password"]').fill(AERO_OWNER.password);

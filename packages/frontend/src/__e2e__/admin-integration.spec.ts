@@ -12,7 +12,7 @@ import { AERO_OWNER, acceptVaultReauth, loginAeroOwnerForApi, resetAeroVault } f
 test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 
 test.describe('integration tab in the admin panel', () => {
-  test('the owner finds the plant address already written and may change it', async ({ page }) => {
+  test('every account finds the plant address written and locked', async ({ page }) => {
     // The vault is one row in the server, shared by the whole run: «already written» means an empty vault
     // where the panel starts from the plant's own default.
     await resetAeroVault(page);
@@ -24,7 +24,7 @@ test.describe('integration tab in the admin panel', () => {
     const url = page.locator('[data-testid="aero-ws-url"]');
     await expect(url).toBeVisible();
     await expect(url).toHaveValue('http://192.168.25.250:1453/api');
-    await expect(url).toBeEditable();
+    await expect(url).toBeDisabled();
 
     // The shortcut recipe and the connection test live here too, at thumb size.
     await expect(page.getByRole('button', { name: /Cómo instalar Scriptable|Como instalar o Scriptable/ })).toBeVisible();
@@ -45,7 +45,7 @@ test.describe('integration tab in the admin panel', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test('a worker sees the credentials read-only and never the plant address', async ({ page }) => {
+  test('a worker edits only their own ERP credential; the plant address stays locked', async ({ page }) => {
     const identities = await getE2EIdentities(page);
     await loginViaApi(page, identities.worker);
     await page.goto('/admin');
@@ -57,12 +57,11 @@ test.describe('integration tab in the admin panel', () => {
     await expect(url).toBeDisabled();
     await expect(url).toHaveValue('http://192.168.25.250:1453/api');
 
-    // Fase 3: la credencial ERP solo la cambia un Administrador con reauth;
-    // un operario la ve de solo lectura y se le dice por qué.
-    await expect(page.locator('[data-testid="aero-ws-user"]')).toBeDisabled();
-    await expect(page.locator('[data-testid="aero-ws-pass"]')).toBeDisabled();
-    await expect(page.locator('[data-testid="aero-admin-only-credentials"]')).toBeVisible();
-    await expect(page.locator('[data-testid="aero-current-password"]')).toHaveCount(0);
+    // Fase 4: cada trabajador configura su propio usuario/senha Aero32 tras
+    // reauth; el administrador no la coloca y el host sigue fijado.
+    await expect(page.locator('[data-testid="aero-ws-user"]')).toBeEditable();
+    await expect(page.locator('[data-testid="aero-ws-pass"]')).toBeEditable();
+    await expect(page.locator('[data-testid="aero-current-password"]')).toBeVisible();
 
     // Production no longer carries the technical settings.
     await page.goto('/massas-launch');
@@ -70,7 +69,7 @@ test.describe('integration tab in the admin panel', () => {
     await expect(page.locator('[data-testid="massas-sync-erp"]')).toHaveCount(0);
   });
 
-  test('the owner account is the only one that can move the address', async ({ page }) => {
+  test('no account can move the plant address', async ({ page }) => {
     // The rule is the username, not the role: an administrator who is not the owner keeps it locked.
     const identities = await getE2EIdentities(page);
     await loginViaApi(page, identities.admin);
@@ -81,7 +80,7 @@ test.describe('integration tab in the admin panel', () => {
     await loginViaApi(page, AERO_OWNER);
     await page.goto('/admin');
     await page.locator('[data-testid="admin-tab-integration"]').click();
-    await expect(page.locator('[data-testid="aero-ws-url"]')).toBeEditable();
+    await expect(page.locator('[data-testid="aero-ws-url"]')).toBeDisabled();
   });
 
   /**

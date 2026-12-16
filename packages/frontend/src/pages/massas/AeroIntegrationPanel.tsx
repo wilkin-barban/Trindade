@@ -707,7 +707,7 @@ export function AeroIntegrationPanel({
         ) : (
           <p
             className="text-[11px] text-gray-500 leading-relaxed"
-            data-testid="aero-admin-only-credentials"
+            data-testid="aero-own-credentials"
           >
             {t('massas.aero.adminOnlyCredentials')}
           </p>

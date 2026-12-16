@@ -218,7 +218,7 @@ describe('AeroIntegrationPanel', () => {
     renderPanel({ canEditCredentials: false });
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
-    expect(screen.getByTestId('aero-admin-only-credentials')).toBeInTheDocument();
+    expect(screen.getByTestId('aero-own-credentials')).toBeInTheDocument();
     expect(screen.queryByTestId('aero-current-password')).not.toBeInTheDocument();
     expect(screen.getByTestId('aero-ws-pass')).toHaveValue('');
     expect(screen.getByTestId('aero-save')).toBeDisabled();
