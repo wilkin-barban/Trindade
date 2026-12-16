@@ -71,6 +71,24 @@ describe('Fase 3: Salida lock + multi-trip progress', () => {
     expect(screen.queryByTestId('salida-delete-7')).not.toBeInTheDocument();
   });
 
+  it('a reconciled movement shows no normal Excluir, only admin override, and keeps photo/share', () => {
+    render(
+      <SalidaMovementCard
+        movement={{ ...movement, reconciliation: { status: 'reconciled', ent_lans: [1], matched_item_ids: [1] }, erp: { status: 'sent', message: null, sentAt: '2026-11-13T11:01:00.000Z' } }}
+        timeLabel="11:00"
+        onShare={vi.fn()}
+        onDelete={vi.fn()}
+        onLockedOverrideDelete={vi.fn()}
+        canManagePhotos
+        lockState="reconciled"
+      />,
+    );
+    expect(screen.queryByTestId('salida-delete-7')).not.toBeInTheDocument();
+    expect(screen.getByTestId('salida-delete-override-7')).toHaveTextContent('erpLock.overrideAction');
+    expect(screen.getByTestId('salida-share-7')).toBeInTheDocument();
+    expect(screen.getByTestId('salida-photo-picker-7')).toBeInTheDocument();
+  });
+
   it('an uncertain trip offers verify-first and no resend', () => {
     render(
       <SalidaMovementCard

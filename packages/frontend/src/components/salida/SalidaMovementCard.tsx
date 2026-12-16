@@ -54,6 +54,7 @@ export function SalidaMovementCard({
    * Administrador, y el ERP sin confirmar -- y abre la confirmación.
    */
   onDelete,
+  onLockedOverrideDelete,
   lockState = null,
 }: {
   movement: SalidaMovement;
@@ -76,6 +77,8 @@ export function SalidaMovementCard({
   readOnly?: boolean;
   canManagePhotos?: boolean;
   onDelete?: (movement: SalidaMovement) => void;
+  /** Bloqueado por ERP: solo admin, acción explícita aparte (nunca «Excluir» normal). */
+  onLockedOverrideDelete?: (movement: SalidaMovement) => void;
   /**
    * Fase 3 (8A): bloqueo ERP conocido. La tarjeta lo dice; el borrado solo se
    * ofrece si la pantalla pasa onDelete (admin, vía override con motivo).
@@ -462,7 +465,7 @@ export function SalidaMovementCard({
                 </span>
               </Button>
             )}
-            {onDelete && (
+            {onDelete && !lockState && (
               <Button
                 type="button"
                 variant="outline"
@@ -473,6 +476,19 @@ export function SalidaMovementCard({
               >
                 <Trash2 className="h-4 w-4" />
                 {t('salida.delete')}
+              </Button>
+            )}
+            {onLockedOverrideDelete && lockState && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onLockedOverrideDelete(movement)}
+                className="min-h-[44px] w-full justify-center px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
+                data-testid={`salida-delete-override-${movement.id}`}
+              >
+                <Trash2 className="h-4 w-4" />
+                {t('erpLock.overrideAction')}
               </Button>
             )}
           </div>

@@ -1539,6 +1539,7 @@ class MassasLaunchViewModel @Inject constructor(
         if (state.value.isReadOnly) return false
         val user = state.value.currentUser ?: return false
         if (launch.id in state.value.sendingLaunchIds) return false
+        if (launch.erpDispatchState != null) return false
         // Bloqueado/conciliado no se edita ni se borra por el camino normal, ni siendo
         // Administrador: el override es una acción explícita aparte, con motivo.
         return canEditOrDeleteLaunch(

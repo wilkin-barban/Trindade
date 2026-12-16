@@ -329,8 +329,17 @@ export function MassasUnifiedTable({
                                         {lockState && (
                                           <span data-testid={`massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5" />{t('erpLock.lockedLabel')}</span>
                                         )}
-                                        <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
-                                        <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
+                                        {lockState ? (
+                                          <>
+                                            <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="min-h-[44px] px-2 text-xs text-red-600" data-testid={`massas-override-edit-${launch.id}`}>{t('erpLock.overrideEdit')}</Button>
+                                            <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="min-h-[44px] px-2 text-xs text-red-600" data-testid={`massas-override-delete-${launch.id}`}>{t('erpLock.overrideDelete')}</Button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
+                                            <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
+                                          </>
+                                        )}
                                       </div>
                                     ) : lockState ? (
                                       <span data-testid={reconciled ? `massas-settled-${launch.id}` : `massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex max-w-full items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5 shrink-0" /><span>{t(erpLockMessageKey(lockState))}</span></span>

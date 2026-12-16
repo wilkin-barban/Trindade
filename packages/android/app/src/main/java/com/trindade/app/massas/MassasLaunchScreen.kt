@@ -1186,6 +1186,28 @@ internal fun MassasLaunchRowActions(
                 }
             }
         }
+    } else if (launch.erpDispatchState != null) {
+        // Incierto/confirmado en el servidor: sin editar/excluir normal; solo
+        // el desbloqueo administrativo explícito con motivo.
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.erp_locked_title),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (isAdmin) {
+                TextButton(
+                    onClick = { onLockedOverride(launch) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                ) {
+                    Text(
+                        stringResource(R.string.erp_locked_override_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
     } else if (canEdit(launch)) {
         // Segunda fila de la rejilla de acciones de la fila: Editar | Excluir, cada uno en su columna de
         // igual ancho, compactos (48 dp, sin el relleno vertical de la pastilla suelta), para que la

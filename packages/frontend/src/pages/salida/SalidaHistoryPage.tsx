@@ -1578,15 +1578,19 @@ export function SalidaHistoryPage() {
               // no tiene acciones y el envío al ERP conserva su propia regla de propiedad.
               canManagePhotos={!isReadOnly}
               onDelete={
-                salidaOffersDelete(movement, user?.username, isAdmin)
+                salidaOffersDelete(movement, user?.username, isAdmin) &&
+                !salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
                   ? setDeleteTarget
-                  : isAdmin && salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
-                    ? (target) =>
-                        setOverrideTarget({
-                          movement: target,
-                          lockState: salidaLockState(target, readSalidaOutbox(undefined, target.id)),
-                        })
-                    : undefined
+                  : undefined
+              }
+              onLockedOverrideDelete={
+                isAdmin && salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
+                  ? (target) =>
+                      setOverrideTarget({
+                        movement: target,
+                        lockState: salidaLockState(target, readSalidaOutbox(undefined, target.id)),
+                      })
+                  : undefined
               }
             />
           ))}

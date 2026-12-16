@@ -226,6 +226,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   la app; el bloqueo queda para versión mayor o `buildNumber` mayor comprobable.
 - Con el sistema en modo oscuro, los iconos de la barra de estado siguen visibles sobre el tema claro.
 
+- Un registro ya lanzado/conciliado en el ERP ya no muestra «Excluir» ni editar normales
+  en web ni Android (Masas y Salida): solo el desbloqueo administrativo explícito con
+  motivo auditado para Administrador. Foto y compartir de Salida siguen permitidos y el
+  backend sigue rechazando editar/borrar sin override (`409 erp.locked`).
+
 ### Credencial ERP colocada por el Administrador
 
 - En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del
