@@ -83,9 +83,56 @@ describe('Fase 3: Salida lock + multi-trip progress', () => {
         lockState="claim_active"
       />,
     );
-    expect(screen.getByTestId('salida-trip-uncertain-7')).toHaveTextContent('salida.tripUncertain');
-    expect(screen.getByTestId('salida-verify-7')).toHaveTextContent('salida.tripVerifyFirst');
+    const panel = screen.getByTestId('salida-trip-uncertain-7');
+    expect(panel).toHaveTextContent('salida.uncertainTitle');
+    expect(panel).toHaveTextContent('salida.uncertainBody');
+    expect(panel.className).toContain('bg-amber-50');
+    expect(panel.className).toContain('text-amber-950');
+    // Un solo aviso: el bloqueo genérico no duplica el mensaje incierto.
+    expect(screen.queryByTestId('salida-locked-7')).not.toBeInTheDocument();
+    const verify = screen.getByTestId('salida-verify-7');
+    expect(verify).toHaveTextContent('salida.verifyErp');
+    expect(verify.className).toContain('col-span-2');
+    expect(verify.className).toContain('whitespace-normal');
     expect(screen.queryByTestId('salida-resend-7')).not.toBeInTheDocument();
+  });
+});
+
+
+describe('Salida verificada ausente', () => {
+  it('shows one clear panel and a full-width Enviar ao ERP for the same movement', () => {
+    render(
+      <SalidaMovementCard
+        movement={{
+          ...movement,
+          id: 66,
+          items: [{
+            id: 660,
+            product_code: '1673',
+            product_name: 'GORDURA VEGETAL',
+            block: 'materia-prima' as const,
+            quantity: 6,
+            position: 0,
+          }],
+          total_units: 6,
+          reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] },
+          erp: { status: 'failed', message: 'deadlock', sentAt: '2026-12-16T11:27:23.000Z' },
+          erp_uncertain_item_ids: [],
+          erp_blocked_item_ids: [],
+          erp_verified_absent_item_ids: [660],
+        }}
+        timeLabel="08:27"
+        onShare={vi.fn()}
+        onResend={vi.fn()}
+        verifiedMissing
+      />,
+    );
+    expect(screen.getByTestId('salida-verified-absent-66')).toHaveTextContent('salida.verifiedAbsentTitle');
+    const send = screen.getByTestId('salida-resend-66');
+    expect(send).toHaveTextContent('salida.sendErp');
+    expect(send.className).toContain('col-span-2');
+    expect(send.className).toContain('whitespace-normal');
+    expect(screen.queryByTestId('salida-trip-uncertain-66')).not.toBeInTheDocument();
   });
 });
 

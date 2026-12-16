@@ -66,6 +66,7 @@ class SalidaMovementCardTest {
         erp = null,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 
@@ -255,6 +256,54 @@ class SalidaMovementCardTest {
         assertEquals(1, resent)
     }
 
+
+    @Test
+    fun `uncertain movement shows one panel and full width verify`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 66,
+                        erpUncertainItemIds = listOf(1),
+                        erpBlockedItemIds = listOf(1),
+                    ),
+                    onShare = {},
+                    onVerify = {},
+                    uncertain = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("salida-uncertain-panel-66").assertIsDisplayed()
+        composeRule.onNodeWithText("Envio não confirmado").assertIsDisplayed()
+        val verify = composeRule.onNodeWithTag("salida-verify-66").fetchSemanticsNode()
+        org.junit.Assert.assertTrue(verify.boundsInRoot.width > 300f)
+        composeRule.onNodeWithTag("salida-resend-66").assertDoesNotExist()
+    }
+
+    @Test
+    fun `verified absent movement offers Enviar ao ERP full width`() {
+        var sent = 0
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 66,
+                        erpVerifiedAbsentItemIds = listOf(1),
+                    ),
+                    onShare = {},
+                    onResend = { sent += 1 },
+                    verifiedMissing = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("salida-verified-absent-66").assertIsDisplayed()
+        composeRule.onNodeWithText("Enviar ao ERP").assertIsDisplayed()
+        val send = composeRule.onNodeWithTag("salida-resend-66").fetchSemanticsNode()
+        org.junit.Assert.assertTrue(send.boundsInRoot.width > 300f)
+        composeRule.onNodeWithTag("salida-resend-66").performClick()
+        assertEquals(1, sent)
+    }
+
     @Test
     fun `a movement without photos shows no photo block but still offers the picker`() {
         composeRule.setContent {
@@ -394,7 +443,7 @@ class SalidaMovementCardTest {
      * conjunto se veía desalineado. Ahora son dos filas con dos botones de peso igual, con el mismo alto.
      */
     @Test
-    fun `the actions are a two by two grid with equal columns`() {
+    fun `send is full width and secondary actions keep equal columns`() {
         composeRule.setContent {
             TrindadeTheme {
                 SalidaMovementCard(
@@ -415,10 +464,10 @@ class SalidaMovementCardTest {
         // Misma fila y mismo ancho por par.
         assertEquals(photo.top, share.top, 0.5f)
         assertEquals(photo.width, share.width, 0.5f)
-        assertEquals(resend.top, delete.top, 0.5f)
-        assertEquals(resend.width, delete.width, 0.5f)
-        // La segunda fila va debajo de la primera, y ambas empiezan en el mismo borde.
-        assertEquals(true, resend.top > photo.bottom)
+        assertEquals(true, resend.width > delete.width)
+        assertEquals(true, delete.top > resend.bottom)
+        // Enviar es la acción principal: va antes de foto/compartir, a ancho completo y en el mismo borde.
+        assertEquals(true, photo.top > resend.bottom)
         assertEquals(photo.left, resend.left, 0.5f)
         // Mismo alto mínimo en los cuatro.
         assertEquals(48f * composeRule.density.density, photo.height, 2f)

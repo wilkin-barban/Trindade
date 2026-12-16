@@ -32,6 +32,7 @@ class SalidaOptimisticDeleteTest {
         erp = null,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 

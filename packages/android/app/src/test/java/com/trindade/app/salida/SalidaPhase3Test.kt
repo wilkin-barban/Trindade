@@ -112,6 +112,7 @@ class SalidaPhase3Test {
         erp = null,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 

@@ -361,6 +361,8 @@ export interface SalidaMovement {
   erp_uncertain_item_ids?: number[];
   /** Items bloqueados para reenvío: inciertos más confirmados/conciliados. */
   erp_blocked_item_ids?: number[];
+  /** Items cuya ausencia probó una lectura completa: este movimiento se puede enviar. */
+  erp_verified_absent_item_ids?: number[];
 }
 
 /**
@@ -1294,7 +1296,7 @@ export function salidaReadRequestedEvent(args: {
       phase: 'requested',
       destinationUrl: args.destinationUrl ?? SALIDA_AUDIT_DESTINATION,
       client: 'web',
-      payload: args.payload ?? { action: 'movimentos', date: args.date, sides: ['E', 'S'] },
+      payload: args.payload ?? { action: 'movimentos', date: args.date, sides: ['S'] },
       note: `date=${args.date} · entrySaida=S${args.error ? ' not sent' : ''} · via=bridge`,
       error: args.error ?? null,
       ...attemptFields(args.attempt),

@@ -7,6 +7,7 @@ import com.trindade.app.network.IdempotencyInterceptor
 import com.trindade.app.network.IdempotencyKeyStore
 import com.trindade.app.network.AdminApi
 import com.trindade.app.network.AuditApi
+import com.trindade.app.network.AeroVaultApi
 import com.trindade.app.network.AuthApi
 import com.trindade.app.network.BigDecimalSerializer
 import com.trindade.app.network.LoadingApi
@@ -192,6 +193,11 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideAuthApi(@BackendClient retrofit: Retrofit): AuthApi = retrofit.create(AuthApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideAeroVaultApi(@BackendClient retrofit: Retrofit): AeroVaultApi =
+        retrofit.create(AeroVaultApi::class.java)
 
     @Provides
     @Singleton

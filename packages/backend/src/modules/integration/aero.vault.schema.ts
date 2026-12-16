@@ -51,6 +51,14 @@ export const AeroVaultSettingsBodySchema = z.object({
 }).strict();
 export type AeroVaultSettingsBody = z.infer<typeof AeroVaultSettingsBodySchema>;
 
+/** Admin coloca/cambia la credencial ERP de un trabajador: host fijado por servidor. */
+export const AeroAdminVaultSettingsBodySchema = z.object({
+  username: z.string().trim().min(1).max(AERO_VAULT_USERNAME_MAX_LENGTH),
+  password: z.string().max(AERO_VAULT_PASSWORD_MAX_LENGTH).optional(),
+  current_password: z.string().min(1).max(256),
+}).strict();
+export type AeroAdminVaultSettingsBody = z.infer<typeof AeroAdminVaultSettingsBodySchema>;
+
 export const AERO_BRIDGE_ACTIONS = ['entrada', 'entrada_lote', 'saida', 'movimentos', 'test'] as const;
 export type AeroBridgeActionName = (typeof AERO_BRIDGE_ACTIONS)[number];
 export const AeroBridgeActionSchema = z.enum(AERO_BRIDGE_ACTIONS);
@@ -109,7 +117,14 @@ export const AeroBridgeTicketBodySchema = z.discriminatedUnion('action', [
       password: z.string().min(1).max(256),
       current_password: z.string().min(1).max(256),
     }).strict().optional(),
-  }).strict(),
+    // Admin prueba la credencial guardada de un trabajador sin verla: reauth
+    // admin en el cuerpo y ticket efímero; el valor nunca vuelve al navegador.
+    targetUserId: PositiveIdSchema.optional(),
+    current_password: z.string().min(1).max(256).optional(),
+  }).strict().refine(
+    (body) => body.targetUserId === undefined || body.testCredential !== undefined || body.current_password !== undefined,
+    { message: 'targetUserId requires admin reauth' },
+  ),
 ]);
 
 export type AeroBridgeTicketBody = z.infer<typeof AeroBridgeTicketBodySchema>;

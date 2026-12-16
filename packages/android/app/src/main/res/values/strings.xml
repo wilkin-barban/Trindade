@@ -1302,4 +1302,10 @@
     <string name="admin_integration_test_rate_limited">Muitos testes seguidos. Aguarde alguns minutos e tente de novo.</string>
     <string name="admin_users_erp_configured">ERP configurado</string>
     <string name="admin_users_erp_not_configured">ERP não configurado</string>
+    <string name="salida_uncertain_title">Envio não confirmado</string>
+    <string name="salida_uncertain_body">O ERP pode já ter gravado esta saída. Verifique no ERP antes de enviar de novo para não duplicar.</string>
+    <string name="salida_verified_absent_title">Não está no ERP</string>
+    <string name="salida_verified_absent_body">A verificação completa não encontrou esta saída. Você já pode enviar este mesmo movimento.</string>
+    <string name="salida_send_erp">Enviar ao ERP</string>
+    <string name="salida_verify_incomplete">A leitura do ERP ficou incompleta (%2$d lançamento(s) ilegível(is)) e não prova que %1$s não entrou. Verifique de novo antes de enviar.</string>
 </resources>

@@ -46,6 +46,24 @@ export type AeroBridgeTicketRequest = z.infer<typeof AeroBridgeTicketRequestSche
 export type AeroBridgeTicketResponse = z.infer<typeof AeroBridgeTicketResponseSchema>;
 export type AeroBridgeEnvelopeContract = z.infer<typeof AeroBridgeEnvelopeSchema>;
 
+export const AeroAdminVaultSettingsRequestSchema = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().max(256).optional(),
+  current_password: z.string().min(1).max(256),
+}).strict();
+export type AeroAdminVaultSettingsRequest = z.infer<typeof AeroAdminVaultSettingsRequestSchema>;
+
+/** Solo para Android del propio trabajador: entrega su credencial por HTTPS autenticado. */
+export const AeroVaultCredentialSyncResponseSchema = z.object({
+  configured: z.boolean(),
+  wsUrl: z.string().nullable(),
+  username: z.string().nullable(),
+  password: z.string().nullable(),
+  vaultVersion: z.number().int().positive().nullable(),
+  updatedAt: z.string().nullable(),
+}).strict();
+export type AeroVaultCredentialSyncResponse = z.infer<typeof AeroVaultCredentialSyncResponseSchema>;
+
 export const AeroVaultSettingsDeleteRequestSchema = z.object({
   current_password: z.string().min(1).max(256),
 }).strict();

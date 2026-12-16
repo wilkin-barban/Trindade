@@ -35,6 +35,29 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Credencial ERP colocada por el Administrador
+
+- En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del
+  trabajador está configurada y puede colocarla, cambiarla, probarla con **Testar conexão ERP**
+  o borrarla tras reautenticarse con su contraseña de cuenta. Se guarda cifrada en el vault del
+  trabajador; la senha guardada nunca se muestra ni entra en auditoría/logs.
+- Android recibe la credencial propia al login y al sincronizar la pantalla de integración, la
+  guarda cifrada local en el namespace del usuario y reemplaza/limpia la anterior si el admin la
+  cambia o borra. El trabajador sigue pudiendo configurar, editar, probar y borrar la suya; desde
+  Android ese cambio también se guarda en su vault servidor.
+
+### Histórico de Salida: verificar solo salidas y enviar tras ausencia probada
+
+- Verificar un movimiento de Salida en web y Android lee solo el lado **S** del ERP; asientos
+  ilegibles de entradas ya no bloquean probar que una salida no entró (caso #66, verificación
+  E+S con `skipped=5`). Los descartados se atribuyen por lado y una lectura incompleta del lado
+  S sigue sin probar ausencia.
+- Las unidades inciertas creadas por backfill se resuelven contra snapshots completos ya
+  guardados del mismo día/lado: asiento coincidente concilia sin reenviar; sin asiento y con
+  lectura completa posterior pasa a `verified_absent`. El DTO expone
+  `erp_verified_absent_item_ids` y web/Android muestran un solo panel claro con botón a ancho
+  completo **Enviar ao ERP** para el mismo movimiento, sin duplicar el aviso incierto.
+
 ### Fase 4: DB/recovery/reporte único, un solo mensaje Masas, credencial ERP propia, Testar conexão y foto visual de Salida
 
 - **Migración 22**: índice único parcial `uq_reports_active_date_turno` sobre

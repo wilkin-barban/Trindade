@@ -57,6 +57,7 @@ class AuthRepository @Inject constructor(
     // where the binding is proven, not this declaration.
     private val logger: AppLogger = NoOpAppLogger,
     private val localStateCleaner: SessionLocalStateCleaner = SessionLocalStateCleaner { },
+    private val aeroCredentialSyncer: AeroCredentialSyncer = AeroCredentialSyncer { },
 ) {
 
     /**
@@ -164,6 +165,9 @@ class AuthRepository @Inject constructor(
             // A session begins here, whoever the operator is: see [sessionGeneration] for why this is the
             // only beginning that counts, and why the rotation in [refresh] is not a second one.
             sessionGeneration++
+            // Credencial ERP propia desde el vault servidor (admin puede haberla
+            // colocado/cambiado): queda cifrada local en el namespace del usuario.
+            runCatchingCancellable { aeroCredentialSyncer.sync() }
             return LoginResult.Success
         }
 

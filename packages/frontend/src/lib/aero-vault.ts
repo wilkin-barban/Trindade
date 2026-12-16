@@ -50,6 +50,8 @@ export type AeroBridgeTicketIntent =
       action: 'test';
       callbackPath?: string;
       testCredential?: { username: string; password: string; current_password: string };
+      targetUserId?: number;
+      current_password?: string;
     };
 
 export interface AeroBridgeTicket {
@@ -155,6 +157,38 @@ export async function deleteAeroVaultSettings(
   });
 }
 
+export async function fetchAdminAeroVaultSettings(
+  userId: number,
+  client: AeroVaultClient = api,
+): Promise<AeroVaultSettings> {
+  const raw = await client.get<AeroVaultSettings>(`${AERO_VAULT_SETTINGS_PATH}/users/${userId}`);
+  return toAeroVaultSettings(raw);
+}
+
+export async function saveAdminAeroVaultSettings(
+  userId: number,
+  input: { username: string; password?: string; currentPassword: string },
+  client: AeroVaultClient = api,
+): Promise<AeroVaultSettings> {
+  const body: { username: string; password?: string; current_password: string } = {
+    username: input.username,
+    current_password: input.currentPassword,
+  };
+  if (typeof input.password === 'string' && input.password.trim() !== '') body.password = input.password;
+  const raw = await client.put<AeroVaultSettings>(`${AERO_VAULT_SETTINGS_PATH}/users/${userId}`, body);
+  return toAeroVaultSettings(raw);
+}
+
+export async function deleteAdminAeroVaultSettings(
+  userId: number,
+  currentPassword: string,
+  client: AeroVaultClient = api,
+): Promise<void> {
+  await client.del(`${AERO_VAULT_SETTINGS_PATH}/users/${userId}`, {
+    body: JSON.stringify({ current_password: currentPassword }),
+  });
+}
+
 export interface AeroTicketValidationOptions {
   /** Production builds pin the production origin and ignore any dev origin. */
   production?: boolean;
@@ -236,6 +270,10 @@ function ticketBody(intent: AeroBridgeTicketIntent): Record<string, unknown> {
   }
   if (intent.action === 'test' && intent.testCredential) {
     body.testCredential = { ...intent.testCredential };
+  }
+  if (intent.action === 'test' && intent.targetUserId !== undefined) {
+    body.targetUserId = intent.targetUserId;
+    if (intent.current_password) body.current_password = intent.current_password;
   }
   if (intent.callbackPath !== undefined) body.callbackPath = intent.callbackPath;
   return body;

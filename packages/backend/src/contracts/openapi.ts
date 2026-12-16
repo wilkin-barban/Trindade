@@ -157,8 +157,10 @@ import {
   AeroLogResponseSchema,
 } from '../modules/integration/aero.schema.js';
 import {
+  AeroAdminVaultSettingsRequestSchema,
   AeroBridgeTicketRequestSchema,
   AeroBridgeTicketResponseSchema,
+  AeroVaultCredentialSyncResponseSchema,
   AeroVaultSettingsDeleteRequestSchema,
   AeroVaultSettingsRequestSchema,
   AeroVaultSettingsResponseSchema,
@@ -434,6 +436,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AeroVaultSettings', AeroVaultSettingsResponseSchema);
   registerComponent(registry, 'AeroVaultSettingsRequest', AeroVaultSettingsRequestSchema);
   registerComponent(registry, 'AeroVaultSettingsDeleteRequest', AeroVaultSettingsDeleteRequestSchema);
+  registerComponent(registry, 'AeroAdminVaultSettingsRequest', AeroAdminVaultSettingsRequestSchema);
+  registerComponent(registry, 'AeroVaultCredentialSync', AeroVaultCredentialSyncResponseSchema);
   registerComponent(registry, 'AeroBridgeTicketRequest', AeroBridgeTicketRequestSchema);
   registerComponent(registry, 'AeroBridgeTicketResponse', AeroBridgeTicketResponseSchema);
   registerComponent(registry, 'AeroBridgeStep', AeroBridgeStepSchema);
@@ -2376,7 +2380,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       'Cada cuenta guarda solo su propia credencial Aero32 con `current_password` (contraseña de cuenta ' +
       'actual) en el cuerpo; una contraseña de cuenta incorrecta responde 401 `auth.reauth_failed`. ' +
-      'El Administrador no conoce ni coloca la del trabajador. ' +
+      'El Administrador también puede colocarla desde Editar usuario con su reauth. ' +
       'A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty ' +
       '`password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api ' +
       '(trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. ' +
@@ -2409,6 +2413,65 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       204: { description: 'Deleted' },
       401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
       429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/settings/credential',
+    summary: 'Sync my own ERP credential to my Android device',
+    description:
+      'Solo la credencial propia del trabajador autenticado, por HTTPS, no-store y con rate limit. ' +
+      'Android la guarda cifrada local en el namespace del usuario al login/sync; si el admin la cambia ' +
+      'o la borra, el próximo sync reemplaza o limpia la local. Auditoría sin valores.',
+    tags: ['integration'],
+    responses: {
+      200: jsonResponse('Own credential or configured=false', AeroVaultCredentialSyncResponseSchema),
+      401: UNAUTHORIZED,
+      403: errorResponse('The caller is not an authenticated plant operator'),
+      429: errorResponse('Too many credential syncs; Retry-After gives seconds to wait'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin reads whether a worker ERP credential is configured',
+    description: 'Solo Administrador. Devuelve estado y usuario ERP, nunca la senha.',
+    tags: ['integration'],
+    request: { params: z.object({ userId: z.string() }) },
+    responses: {
+      200: jsonResponse('Worker vault status, never the secret', AeroVaultSettingsResponseSchema),
+      400: errorResponse('Invalid user ID'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin sets a worker ERP credential after admin reauth',
+    description:
+      'Administrador reautenticado coloca/cambia usuario+senha Aero32 del trabajador. Se guarda cifrada ' +
+      'en el vault del trabajador con host fijado; senha vacía conserva la guardada y la primera vez exige. ' +
+      'Sube vaultVersion e invalida tickets pendientes. Auditoría sin valores; nunca devuelve la senha.',
+    tags: ['integration'],
+    request: {
+      params: z.object({ userId: z.string() }),
+      ...jsonRequest(AeroAdminVaultSettingsRequestSchema),
+    },
+    responses: {
+      200: jsonResponse('Worker vault status, never the secret', AeroVaultSettingsResponseSchema),
+      400: errorResponse('Invalid user ID, username, or first save without password'),
+      401: errorResponse('Missing/invalid token, or wrong admin account password (`auth.reauth_failed`)'),
+      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
     },
   });
 

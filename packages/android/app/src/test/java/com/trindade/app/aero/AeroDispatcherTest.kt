@@ -570,6 +570,16 @@ class AeroDispatcherTest {
     }
 
     @Test
+    fun `verifying one exit reads only side S`() = runTest {
+        val recorder = Recorder()
+        val outcome = dispatcher(recorder).syncDay(settings, "2026-12-16", sides = listOf("S"))
+
+        assertTrue(outcome is AeroSyncOutcome.Synced)
+        assertTrue(recorder.calls.contains("mirror:read-attempt:2026-12-16:S"))
+        assertEquals(1, recorder.calls.count { it.startsWith("erp:movements:") })
+    }
+
+    @Test
     fun `sync with exits sends both raw envelopes in side order`() = runTest {
         val recorder = Recorder()
         val outcome = dispatcher(recorder).syncDay(settings, "2026-10-30", includeExits = true)

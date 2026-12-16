@@ -403,6 +403,7 @@ describe('salida routes', () => {
           'erp',
           'erp_blocked_item_ids',
           'erp_uncertain_item_ids',
+          'erp_verified_absent_item_ids',
           'id',
           'items',
           'movement_date',

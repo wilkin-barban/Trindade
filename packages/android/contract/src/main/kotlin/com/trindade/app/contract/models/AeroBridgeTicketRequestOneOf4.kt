@@ -35,6 +35,8 @@ import kotlinx.serialization.Contextual
  * @param action 
  * @param callbackPath 
  * @param testCredential 
+ * @param targetUserId 
+ * @param currentPassword 
  */
 @Serializable
 
@@ -47,7 +49,13 @@ data class AeroBridgeTicketRequestOneOf4 (
     val callbackPath: kotlin.String? = null,
 
     @SerialName(value = "testCredential")
-    val testCredential: AeroBridgeTicketRequestOneOf4TestCredential? = null
+    val testCredential: AeroBridgeTicketRequestOneOf4TestCredential? = null,
+
+    @SerialName(value = "targetUserId")
+    val targetUserId: kotlin.Int? = null,
+
+    @SerialName(value = "current_password")
+    val currentPassword: kotlin.String? = null
 
 ) {
 

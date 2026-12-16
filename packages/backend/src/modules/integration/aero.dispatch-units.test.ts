@@ -355,7 +355,11 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     const list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
     assert.equal(list.statusCode, 200, list.body);
     const dto = (
-      list.json().movements as Array<{ id: number; erp_uncertain_item_ids: number[] }>
+      list.json().movements as Array<{
+        id: number;
+        erp_uncertain_item_ids: number[];
+        erp_verified_absent_item_ids: number[];
+      }>
     ).find((row) => row.id === movementId);
     assert.deepEqual(dto?.erp_uncertain_item_ids, itemIds);
 
@@ -501,6 +505,119 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     const relaunch = await issueTicket({ action: 'saida', movementId, itemIds });
     assert.equal(relaunch.statusCode, 409, relaunch.body);
     assert.equal(relaunch.json().code, 'AERO_BRIDGE_UNCERTAIN');
+  });
+
+
+  it('caso #66: verificar E+S con descartados solo en E prueba la ausencia en S y permite enviar', async () => {
+    const { movementId, itemIds } = salidaMovement(1);
+    const issued = await issueTicket({ action: 'saida', movementId, itemIds });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [{ success: false, code: 'erp_http_error', uncertain: true, message: 'deadlock SQLSTATE -913' }],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    // La verificación vieja leía E+S: cinco ilegibles de entrada no pueden
+    // bloquear la prueba de ausencia de la salida, que vino completa.
+    const verify = await issueTicket({ action: 'movimentos', date: today, sides: ['E', 'S'] });
+    assert.equal(verify.statusCode, 201, verify.body);
+    const verifyTicket = (verify.json() as { ticket: string }).ticket;
+    assert.equal((await redeem(verifyTicket)).statusCode, 200);
+    const discardedEntry = (entLan: number) => ({
+      ENT_LAN: entLan,
+      PRO_COD: '000039',
+      PRO_DES: '',
+      PRO_QTD: 528,
+      ENT_DTA: today,
+      ENT_USU: 'JOSIANE',
+      ENTSAI: 'E',
+    });
+    const verified = await storeResult(verifyTicket, [
+      { success: true, data: [36813, 36814, 36815, 36816, 36817].map(discardedEntry) },
+      { success: true, data: [] },
+    ]);
+    assert.equal(verified.statusCode, 200, verified.body);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+
+    const list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    const dto = (
+      list.json().movements as Array<{
+        id: number;
+        erp_uncertain_item_ids: number[];
+        erp_verified_absent_item_ids: number[];
+      }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_uncertain_item_ids, []);
+    assert.deepEqual(dto?.erp_verified_absent_item_ids, itemIds);
+
+    const relaunch = await issueTicket({ action: 'saida', movementId, itemIds });
+    assert.equal(relaunch.statusCode, 201, relaunch.body);
+  });
+
+  it('caso #66 backfill: snapshot S completo ya guardado resuelve la unidad incierta sin reenviar', async () => {
+    const { movementId, itemIds } = salidaMovement(1);
+    const issued = await issueTicket({ action: 'saida', movementId, itemIds });
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [{ success: false, code: 'erp_http_error', uncertain: true, message: 'deadlock SQLSTATE -913' }],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    const now = new Date().toISOString();
+    const insertSnapshot = (
+      attempt: string,
+      sides: string[],
+      skipped: number,
+    ) => {
+      db.prepare(
+        `INSERT INTO aero_movement_read_attempts
+           (attempt_id, user_id, movement_date, sides, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(attempt, fixtures.admin.id, today, JSON.stringify(sides), now, now, now);
+      db.prepare(
+        `INSERT INTO aero_movement_snapshots
+           (source_kind, attempt_id, user_id, movement_date, sides, saved_count, skipped_count, created_at)
+         VALUES ('android_read_attempt', ?, ?, ?, ?, 0, ?, ?)`,
+      ).run(attempt, fixtures.admin.id, today, JSON.stringify(sides), skipped, now);
+    };
+
+    // La verificación E+S incompleta de las 10:26 no prueba nada.
+    insertSnapshot('stored-verify-es-incomplete', ['E', 'S'], 5);
+    let list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    let dto = (
+      list.json().movements as Array<{
+        id: number;
+        erp_uncertain_item_ids: number[];
+        erp_verified_absent_item_ids: number[];
+      }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_uncertain_item_ids, itemIds);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    // Las lecturas S completas posteriores al intento sí prueban ausencia,
+    // aunque la unidad haya nacido después en el backfill.
+    insertSnapshot('stored-verify-s-complete', ['S'], 0);
+    list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    dto = (
+      list.json().movements as Array<{
+        id: number;
+        erp_uncertain_item_ids: number[];
+        erp_verified_absent_item_ids: number[];
+      }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_uncertain_item_ids, []);
+    assert.deepEqual(dto?.erp_verified_absent_item_ids, itemIds);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+
+    const relaunch = await issueTicket({ action: 'saida', movementId, itemIds });
+    assert.equal(relaunch.statusCode, 201, relaunch.body);
   });
 
   it('backfill 22→23: ticket canjeado sin resultado y claim huérfano nacen inciertos y bloquean', () => {

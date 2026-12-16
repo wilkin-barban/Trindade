@@ -89,6 +89,20 @@ describe('triggering the ERP movements sync', () => {
     assert.equal(launched[0]!.includes('shortcuts://'), false);
   });
 
+
+  it('verifying one exit asks only for side S, never E+S', async () => {
+    const { client, posts } = vaultClient(ticket);
+    const fired = await triggerAeroMovementsSync(ready, {
+      date: '2026-12-16',
+      sides: ['S'],
+      callbackPath: '/salida-history?date=2026-12-16',
+      navigate: () => undefined,
+      client,
+    });
+    assert.equal(fired, true);
+    assert.deepEqual((posts[0]!.body as { sides: string[] }).sides, ['S']);
+  });
+
   it('answers false and launches nothing when the device has no company access', async () => {
     const launched: string[] = [];
     const { client, posts } = vaultClient(ticket);

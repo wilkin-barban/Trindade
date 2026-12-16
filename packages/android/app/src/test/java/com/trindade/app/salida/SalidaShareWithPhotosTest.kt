@@ -73,6 +73,7 @@ class SalidaShareWithPhotosTest {
         erp = null,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 

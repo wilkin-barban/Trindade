@@ -96,6 +96,7 @@ class SalidaHistoryPhotoPickerTest {
             erp = null,
 
             erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
             erpBlockedItemIds = emptyList(),
 )
         val movements = if (manyPhotos) (1..40).map { id ->

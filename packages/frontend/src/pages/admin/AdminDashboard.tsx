@@ -12,6 +12,7 @@ import { passwordIssue, passwordIssueKey } from '../../lib/password-policy';
 import { cleanPhone, filterPhoneInput } from '../../lib/phone';
 import { ROLE_ID } from '../../lib/roles';
 import { AeroIntegrationPanel } from '../massas/AeroIntegrationPanel';
+import { AdminWorkerErpCredentialSection } from './AdminWorkerErpCredentialSection';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import {
   aeroSettingsEditable,
@@ -1335,6 +1336,17 @@ export function AdminDashboard() {
               </Button>
               <p className="text-[11px] text-gray-500">{t('admin.workers.resetPasswordHint')}</p>
             </div>
+          )}
+          {editingId && !isEditingOwnUser && isAdmin && (
+            <AdminWorkerErpCredentialSection
+              userId={editingId}
+              initialConfigured={workers.find((w) => w.id === editingId)?.erp_credential_configured ?? false}
+              onConfiguredChange={(configured) =>
+                setWorkers((current) =>
+                  current.map((w) => (w.id === editingId ? { ...w, erp_credential_configured: configured } : w)),
+                )
+              }
+            />
           )}
           {!isEditingOwnUser && (
             <div className="space-y-1">

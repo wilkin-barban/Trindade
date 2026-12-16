@@ -428,7 +428,26 @@
       "erpResetConfirm": "¿Resetear la credencial ERP de {{username}}? No verás su valor; la persona deberá configurar de nuevo su propio usuario y contraseña Aero32.",
       "erpResetPasswordPrompt": "Confirma tu contraseña actual de Trindade para resetearla:",
       "erpResetDone": "Credencial ERP reseteada. La persona debe configurar la suya.",
-      "erpResetError": "No fue posible resetear la credencial ERP."
+      "erpResetError": "No fue posible resetear la credencial ERP.",
+      "erpCredential": {
+        "title": "Credencial ERP (Aero32)",
+        "hint": "Usuario y contraseña Aero32 de esta persona. Queda cifrada en el servidor y su teléfono la recibe al entrar/sincronizar. La contraseña guardada nunca se muestra.",
+        "username": "Usuario Aero32",
+        "password": "Contraseña Aero32",
+        "passwordKeep": "Déjala vacía para conservar la actual",
+        "currentPassword": "Tu contraseña de administrador de Trindade",
+        "save": "Guardar credencial ERP",
+        "delete": "Borrar credencial ERP",
+        "deleteConfirm": "¿Borrar la credencial ERP de esta persona? Su teléfono limpiará la copia en la próxima sincronización.",
+        "saved": "Credencial ERP guardada. El teléfono de la persona la recibe al entrar/sincronizar.",
+        "deleted": "Credencial ERP borrada.",
+        "incomplete": "Informa usuario Aero32, contraseña Aero32 (la primera vez o al cambiarla) y tu contraseña de administrador.",
+        "currentRequired": "Informa tu contraseña de administrador para continuar.",
+        "loadError": "No fue posible leer el estado de la credencial ERP.",
+        "saveError": "No fue posible guardar la credencial ERP. Revisa tu contraseña de administrador.",
+        "deleteError": "No fue posible borrar la credencial ERP. Revisa tu contraseña de administrador.",
+        "testError": "No fue posible iniciar la prueba de conexión. Revisa tu contraseña de administrador."
+      }
     },
     "limitedTitle": "Panel del Trabajador",
     "readOnly": "Solo lectura",
@@ -1172,7 +1191,14 @@
     "shareMovementWhat": "la salida de {{products}} · {{operator}} · {{date}}",
     "shareDayWhat": "las salidas de {{date}}",
     "launchSavedPendingDetail": "Registrado en Trindade: {{products}} · {{operator}} · {{date}}. Todavía no hay respuesta del ERP; esperá el regreso del puente.",
-    "launchErrorDetail": "No se pudo registrar en Trindade: {{products}} · {{operator}} · {{date}}. Intentá otra vez; nada se envió al ERP."
+    "launchErrorDetail": "No se pudo registrar en Trindade: {{products}} · {{operator}} · {{date}}. Intentá otra vez; nada se envió al ERP.",
+    "uncertainTitle": "Envío no confirmado",
+    "uncertainBody": "El ERP puede ya haber grabado esta salida. Verifica en el ERP antes de enviarla de nuevo para no duplicarla.",
+    "verifiedAbsentTitle": "No está en el ERP",
+    "verifiedAbsentBody": "La verificación completa no encontró esta salida. Ya puedes enviar este mismo movimiento.",
+    "sendErp": "Enviar al ERP",
+    "verifyIncomplete": "La lectura del ERP quedó incompleta ({{skipped}} asiento(s) ilegible(s)) y no prueba que {{products}} no entró. Verifica de nuevo antes de enviar.",
+    "verifyIncompleteNoCount": "La lectura del ERP quedó incompleta y no prueba que {{products}} no entró. Verifica de nuevo antes de enviar."
   },
   "stock": {
     "add": "Agregar",

@@ -23,6 +23,8 @@ data class AeroSettings(
     val password: String = "",
     /** Código legado guardado por compatibilidad; desde Fase 2 el operador lo nombra el payload del servidor. */
     val userCode: String = "",
+    /** Versión del vault servidor sincronizada; null si solo local/legacy. */
+    val vaultVersion: Int? = null,
 ) {
     /**
      * The address to actually call: the pinned plant base, or null when what is stored is not it.
@@ -51,6 +53,7 @@ private data class StoredAeroSettings(
     @SerialName("username") val username: String = "",
     @SerialName("password") val password: String = "",
     @SerialName("user_code") val userCode: String = "",
+    @SerialName("vault_version") val vaultVersion: Int? = null,
 )
 
 /** The JSON codec for the stored settings, kept pure so the round trip is testable on a JVM. */
@@ -68,6 +71,7 @@ object AeroSettingsCodec {
             username = settings.username,
             password = settings.password,
             userCode = settings.userCode,
+            vaultVersion = settings.vaultVersion,
         ),
     )
 
@@ -86,6 +90,7 @@ object AeroSettingsCodec {
             username = stored.username,
             password = stored.password,
             userCode = stored.userCode,
+            vaultVersion = stored.vaultVersion,
         )
     }
 }
