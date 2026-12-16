@@ -18,6 +18,7 @@ import {
   DuplicateActiveReportsError,
   SchemaShapeMigrationError,
   duplicateActiveReports,
+  legacyDriftIssues,
   migrateReportUniqueAndShape,
 } from './report-unique-shape-migration.js';
 import { SCHEMA_VERSION, readSchemaReport, stampSchemaVersion, type SchemaReport } from './schema-version.js';
@@ -260,6 +261,22 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
       reason: new DuplicateActiveReportsError(duplicates).message,
       report: before,
     };
+  }
+
+  // Revision 22 normalizes only the known legacy drift (seven plain indexes
+  // schema.sql never declares and the dispatch table revision 16 created
+  // without its user foreign key). A look-alike index or an orphan dispatch
+  // row refuses here, before any step writes, instead of being dropped or
+  // deleted at revision 22 after earlier steps already ran.
+  if (before.version < 22) {
+    const driftIssues = legacyDriftIssues(db);
+    if (driftIssues.length > 0) {
+      return {
+        outcome: 'refused',
+        reason: new SchemaShapeMigrationError(driftIssues).message,
+        report: before,
+      };
+    }
   }
 
   let rebuiltTemperatures = false;

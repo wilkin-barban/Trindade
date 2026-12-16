@@ -42,7 +42,12 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   historia inactiva repetida permitida. Si ya existen duplicados activos, la migración se niega
   (`refused`, sin escribir ni borrar/desactivar nada) y nombra fecha/turno e IDs para resolverlos a
   mano antes de reintentar. Crear/reactivar hacia un turno ya activo responde 400 accionable en vez
-  de 500.
+  de 500. La misma migración normaliza la deriva legacy que producción traía en la revisión 21 y que
+  bloqueó el primer despliegue de la Fase 4: dropea solo los siete índices planos conocidos que
+  `schema.sql` no declara (verificados no únicos en el snapshot de backup aprobado) y reconstruye
+  `massa_launch_dispatches` con la FK `user_id REFERENCES users(id)` que la revisión 16 no creó,
+  preservando filas y `attempt_id`. Un índice homónimo con otra definición o un claim huérfano se
+  niega sin escribir ni borrar nada; el resto de la validación de forma queda intacta.
 - **Anti-duplicado por timeout/incertidumbre ERP (casos #546 y Salida #66)**: migración **23**
   crea `aero_dispatch_units`, una fila durable por cuerpo ERP (grupo de Masas o item de Salida),
   porque el ticket canjeado sin resultado se purga a los 15 minutos y el claim vence a los 10:
