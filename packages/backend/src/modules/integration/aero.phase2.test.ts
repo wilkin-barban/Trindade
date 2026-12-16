@@ -77,12 +77,15 @@ describe('Fase 2 migration 19->20', () => {
     db.close();
   });
 
-  it('DB19 classifies outdated (build does not start), DB20 current inventory', () => {
+  it('DB19/DB20 classify outdated for the Fase 3 build, DB21 current inventory', () => {
     const report19 = classifySchema({ version: 19, integrity: 'ok', tables: [...requiredTablesFor(19)] });
     assert.equal(report19.verdict, 'outdated');
     assert.deepEqual(report19.missingTables, []);
     const report20 = classifySchema({ version: 20, integrity: 'ok', tables: [...requiredTablesFor(20)] });
-    assert.equal(report20.verdict, 'current');
+    assert.equal(report20.verdict, 'outdated');
+    assert.deepEqual(report20.missingTables, []);
+    const report21 = classifySchema({ version: 21, integrity: 'ok', tables: [...requiredTablesFor(21)] });
+    assert.equal(report21.verdict, 'current');
   });
 });
 

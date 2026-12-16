@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandl
 import { existsSync } from 'node:fs';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { apiError } from '../../utils/api-error.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
@@ -14,6 +14,19 @@ import { appendLocalAeroLog } from '../integration/aero.log.service.js';
 import { AeroPayloadError, buildAutoReadBody, buildSalidaPayloadPlan } from '../integration/aero.payloads.service.js';
 import { issueAeroReadAttempt } from '../integration/aero.movements.service.js';
 import { newAeroAttemptId } from '../integration/aero.tickets.service.js';
+import {
+  findIdempotentReplay,
+  IdempotencyConflictError,
+  parseIdempotencyKey,
+  runIdempotent,
+} from '../idempotency/idempotency.service.js';
+import {
+  assertErpUnlocked,
+  auditErpLockOverride,
+  ERP_LOCK_ERROR_CODES,
+  ErpLockedError,
+  parseAdminOverride,
+} from '../erp-lock/erp-lock.service.js';
 
 /**
  * The salida (baixa) endpoints, mounted at /api/salida.
@@ -97,6 +110,19 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
   const invalidId = (reply: FastifyReply) =>
     reply.status(400).send(apiError('Identificador inválido', SALIDA_ERROR_CODES.INVALID_ID));
 
+  const idempotencyConflict = (reply: FastifyReply) =>
+    reply.status(409).send(apiError(
+      'Esta chave de idempotência já foi usada com outra intenção. Gere uma nova chave para uma nova intenção.',
+      'idempotency.conflict',
+    ));
+
+  const erpLocked = (reply: FastifyReply, reasons: readonly string[]) =>
+    reply.status(409).send(apiError(
+      'Este movimento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
+      ERP_LOCK_ERROR_CODES.LOCKED,
+      { reasons: [...reasons] },
+    ));
+
   // ---- Catalog ----
 
   /**
@@ -135,11 +161,35 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
           { code: unknown.code }));
     }
 
-    const movement = service.createSalidaMovement(fastify.db, {
-      items: parsed.data.items,
-      userId: request.user!.sub,
-      publicBaseUrl,
-    });
+    const idempotencyKey = parseIdempotencyKey(request.headers);
+    if (!idempotencyKey.ok) {
+      return reply.status(400).send(apiError(
+        'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+        idempotencyKey.code,
+      ));
+    }
+    let outcome;
+    try {
+      outcome = runIdempotent(fastify.db, {
+        userId: request.user!.sub,
+        action: 'salida.create',
+        key: idempotencyKey.key,
+        payload: parsed.data,
+        status: 201,
+        create: () => ({
+          movement: service.createSalidaMovement(fastify.db, {
+            items: parsed.data.items,
+            userId: request.user!.sub,
+            publicBaseUrl,
+          }),
+        }),
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) return idempotencyConflict(reply);
+      throw error;
+    }
+    const movement = outcome.body.movement;
+    if (outcome.replayed) return reply.status(outcome.status).send(outcome.body);
 
     // The movement is already stored, so the line records a fact. A log that cannot be written is a warning:
     // turning a saved baixa into a 500 would tell the operator to launch it again and duplicate the movement.
@@ -162,7 +212,7 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       request.log.warn(`Failed to append the salida_create audit line: ${String(error)}`);
     }
 
-    return reply.status(201).send({ movement });
+    return reply.status(outcome.status).send(outcome.body);
   });
 
   /**
@@ -471,6 +521,14 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         .send(apiError('Movimento de outro dia: fotos só podem ser anexadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
+    const idempotencyKey = parseIdempotencyKey(request.headers);
+    if (!idempotencyKey.ok) {
+      return reply.status(400).send(apiError(
+        'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+        idempotencyKey.code,
+      ));
+    }
+
     let data: Buffer | undefined;
     let mimeType: string | undefined;
     let fileTooLarge = false;
@@ -529,6 +587,37 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         );
     }
 
+    // La intención es movimiento + bytes: la misma foto reintentada con la misma
+    // clave devuelve la fila guardada aunque el movimiento ya se haya bloqueado.
+    const photoPayload = {
+      movementId,
+      mimeType: detected,
+      sha256: createHash('sha256').update(data).digest('hex'),
+    };
+    try {
+      const replay = findIdempotentReplay<{ photo: unknown }>(fastify.db, {
+        userId: request.user!.sub,
+        action: 'salida.photo.create',
+        key: idempotencyKey.key,
+        payload: photoPayload,
+      });
+      if (replay) return reply.status(replay.status).send(replay.body);
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) return idempotencyConflict(reply);
+      throw error;
+    }
+
+    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
+    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
+    const lockReasons = service.salidaMovementLockReasons(fastify.db, movementId);
+    let bypassed = false;
+    try {
+      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
+    } catch (error) {
+      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
+      throw error;
+    }
+
     if (service.countSalidaPhotos(fastify.db, movementId) >= service.MAX_SALIDA_PHOTOS) {
       return reply
         .status(409)
@@ -544,15 +633,58 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     }
 
     let photo;
+    let replayedPhoto = false;
     try {
-      photo = service.saveSalidaPhoto(fastify.db, {
-        movementId,
-        filePath: storedName,
-        fileSize: data.length,
-        mimeType: detected,
-        publicBaseUrl,
+      const outcome = runIdempotent(fastify.db, {
+        userId: request.user!.sub,
+        action: 'salida.photo.create',
+        key: idempotencyKey.key,
+        payload: photoPayload,
+        status: 201,
+        create: () => {
+          const saved = service.saveSalidaPhoto(fastify.db, {
+            movementId,
+            filePath: storedName,
+            fileSize: data!.length,
+            mimeType: detected,
+            publicBaseUrl,
+          });
+          if (bypassed && override.override) {
+            auditErpLockOverride(fastify.db, {
+              userId: request.user!.sub,
+              entityType: 'salida_movement',
+              entityId: movementId,
+              operation: 'photo_create',
+              reason: override.override.reason,
+              lockReasons,
+              ipAddress: request.ip,
+            });
+          }
+          return { photo: saved };
+        },
       });
+      photo = outcome.body.photo;
+      replayedPhoto = outcome.replayed;
+      if (replayedPhoto) {
+        // Carrera con el mismo reintento: el archivo de esta copia sobra.
+        try {
+          const written = join(photosDir, storedName);
+          if (existsSync(written)) await unlink(written);
+        } catch {
+          fastify.log.warn(`Failed to delete duplicate salida photo: ${storedName}`);
+        }
+        return reply.status(outcome.status).send(outcome.body);
+      }
     } catch (error) {
+      if (error instanceof IdempotencyConflictError) {
+        try {
+          const written = join(photosDir, storedName);
+          if (existsSync(written)) await unlink(written);
+        } catch {
+          fastify.log.warn(`Failed to delete orphan salida photo: ${storedName}`);
+        }
+        return idempotencyConflict(reply);
+      }
       // A file with no row is a file nobody will ever read: it is removed before the failure is reported.
       try {
         const written = join(photosDir, storedName);
@@ -646,7 +778,32 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         .send(apiError('Movimento de outro dia: fotos só podem ser apagadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
-    const deleted = service.deleteSalidaPhoto(fastify.db, photoId);
+    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
+    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
+    const lockReasons = service.salidaMovementLockReasons(fastify.db, stored.movement_id);
+    let bypassed = false;
+    try {
+      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
+    } catch (error) {
+      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
+      throw error;
+    }
+
+    const deleted = fastify.db.transaction(() => {
+      const row = service.deleteSalidaPhoto(fastify.db, photoId);
+      if (row && bypassed && override.override) {
+        auditErpLockOverride(fastify.db, {
+          userId: request.user!.sub,
+          entityType: 'salida_movement',
+          entityId: stored.movement_id,
+          operation: 'photo_delete',
+          reason: override.override.reason,
+          lockReasons,
+          ipAddress: request.ip,
+        });
+      }
+      return row;
+    }).immediate();
     if (!deleted) {
       return reply.status(404).send(apiError('Foto não encontrada', SALIDA_ERROR_CODES.NOT_FOUND));
     }
@@ -682,11 +839,16 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         .send(apiError('Movimento de outro dia: só o de hoje pode ser excluído.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
+    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
+    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
+
     try {
       const { photos } = service.deleteSalidaMovement(fastify.db, {
         id: movementId,
         userId: request.user!.sub,
         userRole: request.user?.role,
+        override: override.override,
+        ipAddress: request.ip,
       });
 
       for (const filePath of photos) {
@@ -712,6 +874,7 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
 
       return reply.send({ success: true });
     } catch (error) {
+      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
       const code = (error as unknown as { code?: string })?.code;
       if (code === 'NOT_FOUND') {
         return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));
@@ -720,11 +883,6 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         return reply
           .status(403)
           .send(apiError('Este movimento pertence a outro operário', SALIDA_ERROR_CODES.NOT_OWNER));
-      }
-      if (code === 'ERP_CONFIRMED') {
-        return reply
-          .status(409)
-          .send(apiError('Esta saída já foi confirmada pelo ERP e não pode ser excluída', SALIDA_ERROR_CODES.ERP_CONFIRMED));
       }
       fastify.log.error(error);
       return reply.status(400).send(apiError('Não foi possível excluir o movimento', SALIDA_ERROR_CODES.DELETE_FAILED));

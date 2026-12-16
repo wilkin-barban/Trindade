@@ -4,6 +4,11 @@ import { MASSAS, type StockProduct } from '../stock/stock.catalog.js';
 import { normalizeOperatorName, resolveOperatorLink, resolveOperatorUserId } from './massas-operator.js';
 import { reconcileMassasDay } from './massas-reconcile.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
+import {
+  assertErpUnlocked,
+  auditErpLockOverride,
+  type ErpLockReason,
+} from '../erp-lock/erp-lock.service.js';
 
 export interface MassaProductTotal {
   code: string;
@@ -329,20 +334,39 @@ function assertDayStillOpen(launchDate: string): void {
   throw err;
 }
 
-function assertLaunchNotReconciled(db: Database.Database, launchId: number, launchDate: string): void {
-  if (!aeroMovementsTableExists(db)) return;
-  const seats = listAeroMovements(db, launchDate);
-  if (seats.length === 0) return;
-  const launches = massasLaunchDayView(db, launchDate).launches;
-  if (launches.length === 0) return;
-  // La conciliación se decide para el día, no para una fila: los asientos se consumen uno a uno y en orden. Preguntar
-  // por un lanzamiento aislado hacía que dos lanzamientos idénticos reclamaran el mismo asiento y los dos quedaran
-  // congelados, con la caja duplicada imposible de corregir.
-  const { matchedLaunchIds } = reconcileMassasDay(launches, seats);
-  if (!matchedLaunchIds.includes(launchId)) return;
-  const err = new Error('Esta produção já foi conciliada com o ERP e não pode ser alterada');
-  (err as unknown as { code: string }).code = 'RECONCILED';
-  throw err;
+/**
+ * Causas por las que un lanzamiento ya tocó el ERP y no se edita ni se borra
+ * sin override de Administrador (Fase 3, 8A):
+ * - `claim-active`: un viaje de despacho está en curso (claim sin vencer);
+ *   editar las cajas a mitad de viaje dejaría el asiento con otra cantidad.
+ * - `erp-sent`: el lanzamiento nació de un asiento importado (`ent_lan`); es la
+ *   copia local de un registro de la empresa, aunque el espejo ya no lo traiga.
+ * - `reconciled`: el espejo del día ya trae el asiento que describe estas cajas.
+ *   La conciliación se decide para el día, no para una fila: los asientos se
+ *   consumen uno a uno y en orden. Preguntar por un lanzamiento aislado hacía
+ *   que dos lanzamientos idénticos reclamaran el mismo asiento y los dos
+ *   quedaran congelados, con la caja duplicada imposible de corregir.
+ */
+export function massaLaunchLockReasons(
+  db: Database.Database,
+  launch: { id: number; launch_date: string; ent_lan: number | null },
+  now: Date = new Date(),
+): ErpLockReason[] {
+  const reasons: ErpLockReason[] = [];
+  const claim = db
+    .prepare('SELECT expires_at FROM massa_launch_dispatches WHERE launch_id = ?')
+    .get(launch.id) as { expires_at: string } | undefined;
+  if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
+  if (launch.ent_lan !== null) reasons.push('erp-sent');
+  if (aeroMovementsTableExists(db)) {
+    const seats = listAeroMovements(db, launch.launch_date);
+    if (seats.length > 0) {
+      const launches = massasLaunchDayView(db, launch.launch_date).launches;
+      const { matchedLaunchIds } = reconcileMassasDay(launches, seats);
+      if (matchedLaunchIds.includes(launch.id)) reasons.push('reconciled');
+    }
+  }
+  return reasons;
 }
 
 export function updateMassaLaunch(
@@ -352,6 +376,9 @@ export function updateMassaLaunch(
     userId: number;
     boxes: number;
     userRole?: string;
+    /** Override de Administrador ya validado por la ruta; solo sortea el bloqueo ERP. */
+    override?: { reason: string } | null;
+    ipAddress?: string;
   },
 ): MassaIndividualLaunch {
   if (!Number.isInteger(params.boxes) || params.boxes <= 0) {
@@ -359,8 +386,8 @@ export function updateMassaLaunch(
   }
 
   const existing = db
-    .prepare('SELECT id, user_id, product_code, launch_date, created_at FROM massa_launches WHERE id = ?')
-    .get(params.id) as { id: number; user_id: number; product_code: string; launch_date: string; created_at: string } | undefined;
+    .prepare('SELECT id, user_id, product_code, launch_date, ent_lan, created_at FROM massa_launches WHERE id = ?')
+    .get(params.id) as { id: number; user_id: number; product_code: string; launch_date: string; ent_lan: number | null; created_at: string } | undefined;
 
   if (!existing) {
     const err = new Error('Launch not found');
@@ -377,10 +404,24 @@ export function updateMassaLaunch(
     throw err;
   }
 
-  assertLaunchNotReconciled(db, params.id, existing.launch_date);
+  const lockReasons = massaLaunchLockReasons(db, existing);
+  const { bypassed } = assertErpUnlocked(lockReasons, params.override ?? null);
 
   const now = nowIso();
-  db.prepare('UPDATE massa_launches SET boxes = ?, updated_at = ? WHERE id = ?').run(params.boxes, now, params.id);
+  db.transaction(() => {
+    db.prepare('UPDATE massa_launches SET boxes = ?, updated_at = ? WHERE id = ?').run(params.boxes, now, params.id);
+    if (bypassed && params.override) {
+      auditErpLockOverride(db, {
+        userId: params.userId,
+        entityType: 'massa_launch',
+        entityId: params.id,
+        operation: 'update',
+        reason: params.override.reason,
+        lockReasons,
+        ipAddress: params.ipAddress,
+      });
+    }
+  }).immediate();
 
   const row = db
     .prepare(
@@ -424,11 +465,14 @@ export function deleteMassaLaunch(
     id: number;
     userId: number;
     userRole?: string;
+    /** Override de Administrador ya validado por la ruta; solo sortea el bloqueo ERP. */
+    override?: { reason: string } | null;
+    ipAddress?: string;
   },
 ): void {
   const existing = db
-    .prepare('SELECT id, user_id, launch_date FROM massa_launches WHERE id = ?')
-    .get(params.id) as { id: number; user_id: number; launch_date: string } | undefined;
+    .prepare('SELECT id, user_id, launch_date, ent_lan FROM massa_launches WHERE id = ?')
+    .get(params.id) as { id: number; user_id: number; launch_date: string; ent_lan: number | null } | undefined;
 
   if (!existing) {
     const err = new Error('Launch not found');
@@ -445,9 +489,26 @@ export function deleteMassaLaunch(
     throw err;
   }
 
-  assertLaunchNotReconciled(db, params.id, existing.launch_date);
+  const lockReasons = massaLaunchLockReasons(db, existing);
+  const { bypassed } = assertErpUnlocked(lockReasons, params.override ?? null);
 
-  db.prepare('DELETE FROM massa_launches WHERE id = ?').run(params.id);
+  db.transaction(() => {
+    // El claim muere con el lanzamiento aunque la conexión no tenga FK activas:
+    // un claim huérfano bloquearía un id reciclado que nunca viajó.
+    db.prepare('DELETE FROM massa_launch_dispatches WHERE launch_id = ?').run(params.id);
+    db.prepare('DELETE FROM massa_launches WHERE id = ?').run(params.id);
+    if (bypassed && params.override) {
+      auditErpLockOverride(db, {
+        userId: params.userId,
+        entityType: 'massa_launch',
+        entityId: params.id,
+        operation: 'delete',
+        reason: params.override.reason,
+        lockReasons,
+        ipAddress: params.ipAddress,
+      });
+    }
+  }).immediate();
 }
 
 export interface MassaHistoryDay {

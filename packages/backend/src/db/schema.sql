@@ -435,3 +435,21 @@ CREATE TABLE IF NOT EXISTS salida_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_salida_photos_movement ON salida_photos(movement_id);
 
+
+-- Revision 21: idempotencia de servidor de las creaciones críticas (Fase 3). Una fila por
+-- intención ya creada: clave del cliente, hash del payload y respuesta de éxito guardada,
+-- para que el reintento con la misma Idempotency-Key la repita sin duplicar el registro.
+-- Retención de 7 días (expires_at); la limpieza vive en idempotency.service.ts.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  action          TEXT    NOT NULL,
+  idempotency_key TEXT    NOT NULL,
+  payload_hash    TEXT    NOT NULL,
+  response_status INTEGER NOT NULL,
+  response_body   TEXT    NOT NULL,
+  created_at      TEXT    NOT NULL,
+  expires_at      TEXT    NOT NULL,
+  UNIQUE(user_id, action, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
