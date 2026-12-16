@@ -285,7 +285,7 @@ describe('ReportEditPage — the phone, 390 px', () => {
 
     const saveBar = screen.getByTestId('report-save-bar');
     expect(saveBar.className).toContain('fixed');
-    expect(saveBar.className).toContain('bottom-0');
+    expect(saveBar.className).toContain('bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]');
     expect(saveBar.className).toContain('pt-3');
     expect(saveBar.className).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]');
   });
