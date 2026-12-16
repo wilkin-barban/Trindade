@@ -51,6 +51,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   aprobado, `db:migrate` 23→24, confirmar `current` en revisión 24 con 30 tablas; rollback
   con backup previo e imagen anterior, nunca binario viejo contra DB24.
 
+- Un registro ya lanzado/conciliado en el ERP ya no muestra «Excluir» ni editar normales
+  en web ni Android (Masas y Salida): solo el desbloqueo administrativo explícito con
+  motivo auditado para Administrador. Foto y compartir de Salida siguen permitidos y el
+  backend sigue rechazando editar/borrar sin override (`409 erp.locked`).
+
 ### Credencial ERP colocada por el Administrador
 
 - En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del

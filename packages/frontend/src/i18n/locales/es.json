@@ -583,7 +583,10 @@
     "overrideReasonLabel": "Motivo (obligatorio, queda en auditoría)",
     "overrideReasonPlaceholder": "Ej.: corrección acordada con la planta",
     "overrideConfirm": "Confirmar con motivo",
-    "overrideRequired": "Escribe el motivo para continuar."
+    "overrideRequired": "Escribe el motivo para continuar.",
+    "overrideAction": "Desbloqueo administrativo",
+    "overrideEdit": "Editar con desbloqueo",
+    "overrideDelete": "Excluir con desbloqueo"
   },
   "assai": {
     "blocked": "Corregí las cantidades para poder enviar.",
