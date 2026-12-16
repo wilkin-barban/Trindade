@@ -94,7 +94,8 @@ test.describe('unified massas day on a phone screen', () => {
     // The same fifteen units Jefferson recorded on the tablet, launched here by the worker: same product,
     // same quantity, same day and still two different rows, because the operator is not the same.
     const local = await page.request.post(`${API}/massas-launch`, {
-      headers: { authorization: `Bearer ${token}` },
+      // Fase 3: la creación sembrada lleva su Idempotency-Key UUID, como la UI.
+      headers: { authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
       data: { date, items: [{ product_code: '5000', boxes: 1 }] },
     });
     const localBody = await local.text();
@@ -192,7 +193,7 @@ test.describe('the day balance on a phone screen', () => {
 
     // One launch of fifteen units that never reached Delphi, and one company seat of ninety.
     const local = await page.request.post(`${API}/massas-launch`, {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
       data: { date, items: [{ product_code: '5000', boxes: 1 }] },
     });
     const localBody = await local.text();

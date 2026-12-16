@@ -7,7 +7,9 @@ async function apiPost(page: Page, url: string, body: unknown) {
   const token = await apiToken(page);
   const response = await page.request.post(`${API_BASE}${url}`, {
     data: body,
-    headers: { Authorization: `Bearer ${token}` },
+    // Fase 3: crear un schedule exige Idempotency-Key (UUID nuevo por creación
+    // sembrada); en el resto de altas la cabecera es inocua.
+    headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
   });
   return { status: response.status(), data: await response.json() };
 }
@@ -24,12 +26,13 @@ async function seedBatch(page: Page) {
     name: `Row ${stamp}`,
     license_plate: `R${stamp % 10000}`,
   });
-  await apiPost(page, '/loading/schedules', {
+  const seeded = await apiPost(page, '/loading/schedules', {
     schedule_date: date,
     time_slot: '06:00',
     driver_type: 'fletero',
     driver_id: driver.data.driver.id,
   });
+  expect(seeded.status).toBe(201);
   return date;
 }
 
@@ -92,12 +95,13 @@ test.describe('Loading History — Filters and pagination', () => {
       name: `Hist ${stamp}`,
       license_plate: `H${stamp % 10000}`,
     });
-    await apiPost(page, '/loading/schedules', {
+    const seeded = await apiPost(page, '/loading/schedules', {
       schedule_date: date,
       time_slot: '06:00',
       driver_type: 'fletero',
       driver_id: driver.data.driver.id,
     });
+    expect(seeded.status).toBe(201);
 
     await page.goto('/loading/history');
     const card = page.locator(`[data-testid="loading-history-card-${date}"]`);

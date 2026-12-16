@@ -96,8 +96,10 @@ export async function loginAeroOwnerForApi(page: Page): Promise<string> {
 export async function resetAeroVault(page: Page): Promise<void> {
   await loginAsAeroOwner(page);
   const token = await loginAeroOwnerForApi(page);
+  // Fase 3: borrar la credencial exige Administrador reautenticado, igual que guardarla.
   const removed = await page.request.delete(`${API}/integration/aero/settings`, {
     headers: { authorization: `Bearer ${token}` },
+    data: { current_password: AERO_OWNER.password },
   });
   expect(removed.status()).toBe(204);
 }
@@ -116,7 +118,8 @@ export async function saveAeroVault(
   const token = await loginAeroOwnerForApi(page);
   const saved = await page.request.put(`${API}/integration/aero/settings`, {
     headers: { authorization: `Bearer ${token}` },
-    data: input,
+    // Fase 3: el PUT exige reauth de Administrador con la contraseña de la cuenta.
+    data: { ...input, current_password: AERO_OWNER.password },
   });
   expect(saved.status()).toBe(200);
   // The server answers with the fact and never with the secret (I1): the helper proves the password landed
@@ -134,10 +137,11 @@ export async function saveAeroVault(
  * screen that accepts a new password.
  */
 /**
- * Fase 3: el PUT del vault lleva `current_password` (reauth admin). El
- * servidor e2e local es la base Fase 2 y rechaza campos desconocidos; la spec
- * verifica que la reauth viaja y la retira antes de entregar el cuerpo, sin
- * tocar el contrato que el backend Fase 3 va a aceptar.
+ * Fase 3: el PUT del vault lleva `current_password` (reauth admin) y el
+ * servidor lo exige. La spec verifica que la reauth viaja en el cuerpo y lo
+ * deja pasar tal cual: retirarla era el andamiaje contra el backend Fase 2 y
+ * contra Fase 3 cada guardado sin reauth cuenta como fallo (401, y 429 tras
+ * diez fallos de la cuenta).
  */
 export async function acceptVaultReauth(page: Page): Promise<void> {
   await page.route('**/api/integration/aero/settings', async (route) => {
@@ -145,8 +149,7 @@ export async function acceptVaultReauth(page: Page): Promise<void> {
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
     expect(typeof body.current_password).toBe('string');
     expect(String(body.current_password).length).toBeGreaterThan(0);
-    const { current_password: _reauth, ...rest } = body;
-    await route.continue({ postData: JSON.stringify(rest) });
+    await route.continue();
   });
 }
 
