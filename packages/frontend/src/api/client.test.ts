@@ -392,6 +392,49 @@ test('session rotation and cookie renewal', async (t) => {
     assert.equal(getAccessToken(), null);
   });
 
+  await t.test('a rejected reauth is not a session expiry: no refresh, no retry, no logout', async () => {
+    resetEnvironment();
+    setAccessToken('valid-access-token');
+    mockLocalStorage.setItem('auth_user', JSON.stringify({ id: 1, username: 'test' }));
+
+    let putCount = 0;
+    let refreshCount = 0;
+    globalThis.fetch = async (input, init) => {
+      const req = record(input, init);
+      if (req.url.endsWith('/api/integration/aero/settings')) {
+        putCount++;
+        return json(
+          { error: 'Senha da conta incorreta.', code: 'auth.reauth_failed' },
+          401,
+        );
+      }
+      if (req.url.endsWith('/api/auth/refresh')) {
+        refreshCount++;
+        return json({ token: 'fresh-access-token', expiresIn: 7200 });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    await assert.rejects(
+      async () => {
+        await api.put('/integration/aero/settings', { current_password: 'errada' });
+      },
+      (err: any) => {
+        assert.equal(err.name, 'ApiClientError');
+        assert.equal(err.status, 401);
+        assert.equal(err.code, 'auth.reauth_failed');
+        return true;
+      },
+    );
+
+    // One attempt only: a retry would count a second reauth failure, and the
+    // session the operator is using stays exactly where it was.
+    assert.equal(putCount, 1);
+    assert.equal(refreshCount, 0);
+    assert.equal(getAccessToken(), 'valid-access-token');
+    assert.notEqual(mockLocalStorage.getItem('auth_user'), null);
+  });
+
   await t.test('login 401 with Invalid credentials never triggers refresh', async () => {
     resetEnvironment();
 

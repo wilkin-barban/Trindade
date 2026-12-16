@@ -86,9 +86,10 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   un Administrador solo procede por confirmación explícita con motivo, que viaja en
   `X-Admin-Override: true` + `X-Override-Reason` para auditoría. Un `409 erp.locked` revelado por el
   servidor sigue el mismo flujo. Una cuenta no admin nunca envía esos headers.
-- **Credencial ERP**: cambiarla exige Administrador y reauth con la contraseña actual de la cuenta
-  (`current_password` en el PUT del vault); el secreto nunca se muestra ni se precarga y el campo de
-  reauth nace vacío y se limpia tras cada intento.
+- **Credencial ERP**: cambiarla o borrarla exige Administrador y reauth con la contraseña actual de la
+  cuenta (`current_password` en el PUT y en el DELETE del vault); el secreto nunca se muestra ni se
+  precarga y el campo de reauth nace vacío y se limpia tras cada intento. Una reauth errada
+  (`401 auth.reauth_failed`) avisa en la pantalla y no cierra la sesión ni se reintenta sola.
 - **Estado local por usuario (9A)**: colas, outbox, marcadores de verificación, attempts, ajustes Aero y
   preferencias sensibles viven bajo `trindade.user.<id>.<clave>`; las claves legacy compartidas se purgan
   sin migrar (sin dueño no se heredan) y al salir se limpia el estado sensible de esa cuenta. Solo se

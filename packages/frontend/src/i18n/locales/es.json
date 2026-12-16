@@ -542,6 +542,7 @@
     "forbidden": "No tienes permiso para realizar esta acción.",
     "invalidInput": "Verifique los datos ingresados e intente nuevamente.",
     "idempotencyConflict": "Este envío ya quedó registrado o está en curso con los mismos datos. Revisa el resultado antes de intentarlo de nuevo; no se duplicó nada.",
+    "idempotencyKeyRequired": "Falta la clave de idempotencia del envío. Actualiza la aplicación e inténtalo de nuevo; no se creó nada.",
     "erpLocked": "Este registro está bloqueado por el ERP y no se puede modificar ni eliminar ahora."
   },
   "erpLock": {

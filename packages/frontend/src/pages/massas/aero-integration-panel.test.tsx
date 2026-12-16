@@ -18,7 +18,7 @@ const vault = vi.hoisted(() => ({
   fetched: { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null } as AeroVaultSettings,
   fetchError: null as Error | null,
   saves: [] as Array<{ wsUrl: string; username: string; password?: string; currentPassword?: string }>,
-  deletes: 0,
+  deletes: [] as string[],
   tickets: [] as Array<{ action: string; callbackPath?: string }>,
   ticketError: null as Error | null,
 }));
@@ -44,8 +44,8 @@ vi.mock('../../lib/aero-vault', async () => {
       vault.fetched = { configured: true, wsUrl: body.wsUrl, username: body.username, hasPassword: true, updatedAt: null, vaultVersion: 1 };
       return vault.fetched;
     },
-    deleteAeroVaultSettings: async () => {
-      vault.deletes += 1;
+    deleteAeroVaultSettings: async (currentPassword: string) => {
+      vault.deletes.push(currentPassword);
       vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
     },
     requestAeroBridgeTicket: async (input: { action: string; callbackPath?: string }) => {
@@ -116,7 +116,7 @@ beforeEach(async () => {
   vault.fetchError = null;
   vault.ticketError = null;
   vault.saves.length = 0;
-  vault.deletes = 0;
+  vault.deletes.length = 0;
   vault.tickets.length = 0;
 });
 
@@ -230,9 +230,17 @@ describe('AeroIntegrationPanel', () => {
     const { onSettingsSaved } = renderPanel();
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
+    // Fase 3: borrar exige la reauth escrita; sin ella el panel avisa y no llama.
+    fireEvent.click(screen.getByText('Borrar'));
+    await waitFor(() =>
+      expect(screen.getByTestId('aero-notice')).toHaveTextContent('contraseña actual de Trindade'),
+    );
+    expect(vault.deletes).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
     fireEvent.click(screen.getByText('Borrar'));
 
-    await waitFor(() => expect(vault.deletes).toBe(1));
+    await waitFor(() => expect(vault.deletes).toEqual(['mi-clave']));
     expect(onSettingsSaved).toHaveBeenCalledWith(DEFAULT_AERO_SETTINGS);
     expect(screen.getByTestId('aero-state')).toHaveTextContent(/Falta la URL/);
     confirm.mockRestore();

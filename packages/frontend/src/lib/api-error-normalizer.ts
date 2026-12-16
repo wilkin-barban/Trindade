@@ -25,6 +25,7 @@ const MASSAS_CODE_KEYS: Record<string, string> = {
   MASSAS_DELETE_FAILED: 'massas.error.deleteFailed',
   MASSAS_OPERATOR_NOT_LINKED: 'massas.error.operatorNotLinked',
   MASSAS_OPERATOR_INACTIVE: 'massas.error.operatorInactive',
+  MASSAS_SEAT_MISMATCH: 'aeroFeedback.movements.seatMismatch',
 };
 
 /**
@@ -62,6 +63,9 @@ export function resolveApiErrorKey(status: number, rawMessage: string, code?: st
   }
   // Fase 3: dotted lower-case codes, read before the upper-cased maps.
   const dotted = (code || '').trim().toLowerCase();
+  if (dotted === 'idempotency.key_required' || dotted === 'idempotency.key_invalid') {
+    return 'api.idempotencyKeyRequired';
+  }
   if (status === 409 && dotted.startsWith('idempotency.')) {
     return 'api.idempotencyConflict';
   }
@@ -69,7 +73,8 @@ export function resolveApiErrorKey(status: number, rawMessage: string, code?: st
     return 'api.erpLocked';
   }
   if (dotted.includes('current_password') || dotted.includes('current-password') || dotted.includes('reauth')) {
-    return dotted.includes('invalid') || dotted.includes('incorrect')
+    // `auth.reauth_failed` es la contraseña actual errada, no ausente.
+    return dotted.includes('invalid') || dotted.includes('incorrect') || dotted.endsWith('reauth_failed')
       ? 'auth.invalidCurrentPassword'
       : 'massas.aero.currentPasswordRequired';
   }

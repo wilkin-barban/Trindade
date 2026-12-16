@@ -826,7 +826,9 @@ export function MassasHistoryPage() {
       request.date,
     );
     try {
-      await api.post('/massas-launch', payload, intent.headersFor(payload));
+      // La clave viaja en `headers`: pasar el objeto suelto como init lo
+      // descarta fetch y el servidor rechaza la importación sin clave (400).
+      await api.post('/massas-launch', payload, { headers: intent.headersFor(payload) });
       intent.succeed();
       void postAeroAuditEvent(aeroImportAuditEvent(audit));
       setNotice({
@@ -877,11 +879,13 @@ export function MassasHistoryPage() {
         username,
         display_name,
         role_id: QUICK_WORKER_ROLE_ID,
-      }, creationIntents(`massas-operator:${entLan}`).headersFor({
-        username,
-        display_name,
-        role_id: QUICK_WORKER_ROLE_ID,
-      }));
+      }, {
+        headers: creationIntents(`massas-operator:${entLan}`).headersFor({
+          username,
+          display_name,
+          role_id: QUICK_WORKER_ROLE_ID,
+        }),
+      });
       creationIntents(`massas-operator:${entLan}`).succeed();
 
       setNotice({

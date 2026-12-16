@@ -59,7 +59,7 @@ export interface AeroVaultClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
   put<T>(path: string, body: unknown): Promise<T>;
-  del<T = void>(path: string): Promise<T>;
+  del<T = void>(path: string, init?: RequestInit): Promise<T>;
 }
 
 export const AERO_VAULT_SETTINGS_PATH = '/integration/aero/settings';
@@ -137,8 +137,18 @@ export async function saveAeroVaultSettings(
   return toAeroVaultSettings(raw);
 }
 
-export async function deleteAeroVaultSettings(client: AeroVaultClient = api): Promise<void> {
-  await client.del(AERO_VAULT_SETTINGS_PATH);
+/**
+ * Borra el cofre. Fase 3: también es un cambio de credencial, así que viaja la
+ * reauth (`current_password`) en el cuerpo, igual que en el PUT; sin ella el
+ * servidor responde 401 y el botón «Borrar» nunca vaciaba el cofre.
+ */
+export async function deleteAeroVaultSettings(
+  currentPassword: string,
+  client: AeroVaultClient = api,
+): Promise<void> {
+  await client.del(AERO_VAULT_SETTINGS_PATH, {
+    body: JSON.stringify({ current_password: currentPassword }),
+  });
 }
 
 export interface AeroTicketValidationOptions {

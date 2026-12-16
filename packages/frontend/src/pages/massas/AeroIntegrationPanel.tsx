@@ -472,13 +472,19 @@ export function AeroIntegrationPanel({
       setNotice({ tone: 'error', text: t('massas.aero.adminOnlyCredentials') });
       return;
     }
+    // Fase 3: borrar la credencial exige la misma reauth que guardarla; sin
+    // ella no se confirma ni se llama, y el aviso dice qué falta.
+    if (!currentPassword) {
+      setNotice({ tone: 'error', text: t('massas.aero.currentPasswordRequired') });
+      return;
+    }
     if (!actionGuard.tryAcquire()) return;
     try {
     if (!window.confirm(t('massas.aero.clearConfirm'))) return;
     setBusy('clear');
     setNotice(null);
     try {
-      await deleteAeroVaultSettings();
+      await deleteAeroVaultSettings(currentPassword);
       setVault({ status: 'ready', settings: EMPTY_VAULT });
       clearAeroSettings();
       setDraft({ wsUrl: '', username: '', password: '' });
@@ -488,6 +494,7 @@ export function AeroIntegrationPanel({
       setNotice({ tone: 'error', text: t('massas.aero.vaultClearError') });
     } finally {
       setBusy(null);
+      setCurrentPassword('');
     }
     } finally {
       actionGuard.release();
