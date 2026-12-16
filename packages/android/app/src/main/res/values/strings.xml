@@ -518,7 +518,7 @@
     <string name="nav_share">Compartilhar App</string>
     <string name="nav_salida">Saída / Baixa</string>
     <string name="nav_salida_history">Histórico de Saídas</string>
-    <string name="dashboard_stock_counter">Conte e some as caixas do dia</string>
+    <string name="dashboard_stock_counter">Em preparação, só para administradores: ainda não vale como contagem oficial.</string>
     <string name="dashboard_share_app">Envie o aplicativo e os acessos para o próximo celular.</string>
     <string name="dashboard_stock_history">Os dias já contados, só com o que foi contado</string>
     <string name="dashboard_assai">Monte o pedido de compra em caixas inteiras</string>
@@ -671,7 +671,7 @@
     <string name="help_massas_history_desc">Consulte lançamentos de dias anteriores, verifique totais consolidados e operadores que registraram produção.</string>
 
     <string name="help_dashboard_title">Visão Geral do Painel</string>
-    <string name="help_dashboard_desc">Acesso rápido a todos os módulos operacionais da fábrica Trindade. Navegue pelos cards para lançamentos, cronogramas, estoque e relatórios.</string>
+    <string name="help_dashboard_desc">Acesso rápido aos módulos operacionais da fábrica Trindade. Navegue pelos cards para lançamentos, cronogramas e relatórios.</string>
 
     <string name="help_stock_title">Calculadora de Estoque</string>
     <string name="help_stock_desc">Módulo ainda não operativo, visível só para administradores. Controle de estoque e sobras diárias por produto terceirizado e massas, em preparação.</string>
@@ -819,7 +819,7 @@
     <string name="help_massas_history_section2_desc">Cada cartão exibe a soma de caixas e unidades produzidas na fábrica naquele dia.</string>
 
     <string name="help_dashboard_section1_title">Módulos Operacionais</string>
-    <string name="help_dashboard_section1_desc">Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas, Estoque e Calculadoras.</string>
+    <string name="help_dashboard_section1_desc">Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas e Calculadoras.</string>
     <string name="help_dashboard_section2_title">Lançamento de Massas</string>
     <string name="help_dashboard_section2_desc">Acesse a 3ª posição do painel para lançar as caixas produzidas do dia ou consultar o histórico de produção.</string>
 

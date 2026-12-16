@@ -27,9 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +66,7 @@ import com.trindade.app.ui.components.ActionResultDialog
 import com.trindade.app.ui.components.ModuleHelpDialog
 import androidx.compose.runtime.setValue
 import com.trindade.app.ui.components.HistoryHeader
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * El histórico de la baja: lo que este operario lanzó, por día.
@@ -533,7 +532,7 @@ fun SalidaHistoryScreen(
 
     // La confirmación del borrado: una acción que quita una baja se pregunta antes, y la frase dice qué se va.
     state.deleteCandidate?.let { movement ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = viewModel::cancelDeleteMovement,
             title = { Text(stringResource(R.string.salida_delete_confirm_title)) },
             text = {
@@ -566,7 +565,7 @@ fun SalidaHistoryScreen(
 
     state.lockedDeleteCandidate?.let { movement ->
         var overrideReason by remember(movement.id) { mutableStateOf("") }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = viewModel::dismissLockedDelete,
             title = { Text(stringResource(R.string.erp_locked_override_title)) },
             text = {
@@ -965,7 +964,7 @@ internal fun SalidaMovementCard(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Text(
@@ -1044,7 +1043,7 @@ internal fun SalidaMovementCard(
             if (erpAttempt != null && !uncertain) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().testTag("salida-failed-panel-${movement.id}"),
                 ) {
                     Column(
@@ -1091,7 +1090,7 @@ internal fun SalidaMovementCard(
             if (uncertain) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().testTag("salida-uncertain-panel-${movement.id}"),
                 ) {
                     Column(
@@ -1114,7 +1113,7 @@ internal fun SalidaMovementCard(
             } else if (verifiedMissing && onResend != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().testTag("salida-verified-absent-${movement.id}"),
                 ) {
                     Column(

@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * The credit that travels with the application.
@@ -18,8 +17,9 @@ import androidx.compose.ui.unit.sp
  * One composable rather than a line repeated in three screens, for the same reason the web keeps it in one
  * component: a credit written twice goes stale in one of the two places.
  *
- * It is deliberately small and quiet -- ten sp, the theme's own on-surface variant at a little over half
- * opacity, and centred -- because it stands at the foot of a screen somebody is working in. The colour
+ * It is deliberately small and quiet -- the theme's `labelSmall` (12sp, the D3 microtext floor;
+ * it was 10sp at 60% opacity, which failed contrast in plant light) in on-surface variant,
+ * centred -- because it stands at the foot of a screen somebody is working in. The colour
  * comes from the theme and not from a fixed grey: in a dark theme a fixed grey either disappears or shouts,
  * which is the opposite of what a credit should do.
  */
@@ -33,14 +33,14 @@ fun DeveloperCredit(modifier: Modifier = Modifier) {
     ) {
         Text(
             text = "Desenvolvido por Wilkin Barban Rosabal",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Text(
             text = "E-mail: wilkin.barban@gmail.com",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
     }

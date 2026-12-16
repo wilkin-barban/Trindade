@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.trindade.app.R
 import com.trindade.app.ui.theme.HelpAmber
+import com.trindade.app.ui.theme.TrindadeElevation
 
 data class HelpSection(
     val title: String,
@@ -187,11 +188,11 @@ fun ModuleHelpDialog(
         modifier = Modifier.padding(16.dp),
     ) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             // A dialog sits above the screen it covers, and in Material 3 that height is a tonal surface
             // plus elevation level 3 -- not plain white on a warm background, which read as a hole.
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            tonalElevation = TrindadeElevation.dialog,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 24.dp),

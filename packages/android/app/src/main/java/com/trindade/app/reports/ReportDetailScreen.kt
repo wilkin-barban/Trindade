@@ -49,6 +49,7 @@ import com.trindade.app.ui.components.NavigationActionButton
 import com.trindade.app.ui.components.ShareCard
 import com.trindade.app.ui.components.ShareCardMode
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.displayDate
 import java.io.File
 
 /**
@@ -143,7 +144,7 @@ fun ReportDetailScreen(
         state.report?.let { report ->
             item {
                 Text(
-                    text = "${report.turno.value} • ${report.reportDate}",
+                    text = "${report.turno.value} • ${displayDate(report.reportDate)}",
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(text = report.user.displayName, style = MaterialTheme.typography.bodyMedium)

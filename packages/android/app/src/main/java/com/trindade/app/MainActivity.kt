@@ -3,7 +3,6 @@ package com.trindade.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +87,7 @@ import com.trindade.app.share.ShareAppScreen
 import com.trindade.app.stock.StockCalculatorScreen
 import com.trindade.app.stock.StockHistoryScreen
 import com.trindade.app.ui.components.DeveloperCredit
+import com.trindade.app.ui.components.AppAlertDialog
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -994,7 +994,7 @@ class MainActivity : ComponentActivity() {
 
                     }
                     if (mandatoryUpdate && showMandatoryUpdateDialog) {
-                        AlertDialog(
+                        AppAlertDialog(
                             onDismissRequest = { /* Bloqueo obligatorio: tocar fuera no descarta */ },
                             title = {
                                 Text(
@@ -1021,7 +1021,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (!mandatoryUpdate && updateAvailable && showOptionalUpdateDialog) {
-                        AlertDialog(
+                        AppAlertDialog(
                             onDismissRequest = {
                                 optionalUpdateDismissed = true
                                 showOptionalUpdateDialog = false

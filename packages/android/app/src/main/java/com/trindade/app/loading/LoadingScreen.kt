@@ -70,6 +70,8 @@ import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.components.NavigationActionButton
+import com.trindade.app.ui.theme.TrindadeElevation
+import com.trindade.app.ui.displayDate
 
 /**
  * The loading schedule for one day.
@@ -104,7 +106,7 @@ internal fun LoadingSaveBar(
             .fillMaxWidth()
             .testTag(LOADING_SAVE_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
         AdminPrimaryButton(
             onClick = onSave,
@@ -187,7 +189,7 @@ fun LoadingScreen(
         }
 
         item {
-            Text(text = state.date, style = MaterialTheme.typography.bodyMedium)
+            Text(text = displayDate(state.date), style = MaterialTheme.typography.bodyMedium)
         }
 
         if (state.readOnly) {
@@ -492,11 +494,11 @@ private fun DriverPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             // The same height every other dialog in the app is drawn at: a tonal surface plus elevation
             // level 3 rather than plain white on a warm background, which reads as a hole in the screen.
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            tonalElevation = TrindadeElevation.dialog,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) {
             Column(

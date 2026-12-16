@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import com.trindade.app.ui.components.NavigationActionButton
@@ -175,7 +174,7 @@ fun ShareCard(
                 Button(
                     onClick = onShare,
                     enabled = actionsEnabled,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = com.trindade.app.ui.theme.BrandWhatsApp,
                         contentColor = com.trindade.app.ui.theme.BrandOnPrimary,

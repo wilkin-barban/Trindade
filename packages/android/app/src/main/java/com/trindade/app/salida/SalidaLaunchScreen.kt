@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.trindade.app.ui.components.ModuleHistoryButton
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * Los nombres de los bloques, como los lee la planta.
@@ -305,7 +305,7 @@ fun SalidaLaunchScreen(
 
     if (state.confirmOpen) {
         val selection = state.selection
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissConfirmation() },
             title = { Text(stringResource(R.string.salida_confirm_title)) },
             text = {

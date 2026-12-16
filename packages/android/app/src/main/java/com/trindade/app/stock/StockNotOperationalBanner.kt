@@ -1,5 +1,6 @@
 package com.trindade.app.stock
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,10 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /**
  * El aviso que abre las dos pantallas de Estoque: el módulo no está operativo en la empresa.
@@ -27,7 +30,9 @@ fun StockNotOperationalBanner(modifier: Modifier = Modifier) {
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
         ),
-        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+        elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
+        modifier = modifier.fillMaxWidth().testTag(STOCK_NOT_OPERATIONAL_BANNER_TAG),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
@@ -44,3 +49,6 @@ fun StockNotOperationalBanner(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** La insignia que abre las dos pantallas de Estoque, para que un test la nombre. */
+const val STOCK_NOT_OPERATIONAL_BANNER_TAG = "stock-not-operational-banner"
