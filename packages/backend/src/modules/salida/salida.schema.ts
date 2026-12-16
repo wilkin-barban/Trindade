@@ -23,6 +23,7 @@ export const SALIDA_ERROR_CODES = {
   INVALID_ERP_RESULT: 'SALIDA_INVALID_ERP_RESULT',
   ERP_CONFIRMED: 'SALIDA_ERP_CONFIRMED',
   DISPATCH_IN_FLIGHT: 'SALIDA_DISPATCH_IN_FLIGHT',
+  ERP_UNCERTAIN: 'SALIDA_ERP_UNCERTAIN',
   ERP_RESULT_ATTEMPT_MISMATCH: 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH',
   DELETE_FAILED: 'SALIDA_DELETE_FAILED',
   HISTORY_FROZEN: 'SALIDA_HISTORY_FROZEN',
@@ -132,6 +133,10 @@ export const SalidaMovementSchema = z
     total_units: z.number().int(),
     reconciliation: SalidaReconciliationSchema,
     erp: SalidaErpSchema.nullable(),
+    /** Items cuyo último viaje pudo grabar en el ERP sin desenlace cierto: verificar antes de reenviar. */
+    erp_uncertain_item_ids: z.array(z.number().int()),
+    /** Items que no se pueden reenviar todavía (inciertos, confirmados sin espejo o reconciliados). */
+    erp_blocked_item_ids: z.array(z.number().int()),
   })
   .strict();
 
@@ -152,8 +157,29 @@ export const SalidaErpResultBodySchema = z
     status: SalidaErpStatusSchema,
     message: z.string().max(512).nullable().optional(),
     attemptId: SalidaAttemptIdSchema,
+    /**
+     * Desenlace por item del viaje (anti-duplicado): qué items confirmó el
+     * ERP, cuáles rechazó con certeza y cuáles quedaron inciertos por
+     * timeout/sin respuesta. Sin estos campos el servidor no puede saber qué
+     * item de un parcial es seguro reenviar y todos quedan inciertos hasta
+     * verificar el espejo. Deben ser disjuntos y pertenecer al claim vigente.
+     */
+    sentItemIds: z.array(z.number().int().positive()).max(64).optional(),
+    failedItemIds: z.array(z.number().int().positive()).max(64).optional(),
+    uncertainItemIds: z.array(z.number().int().positive()).max(64).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (body) => {
+      const all = [
+        ...(body.sentItemIds ?? []),
+        ...(body.failedItemIds ?? []),
+        ...(body.uncertainItemIds ?? []),
+      ];
+      return new Set(all).size === all.length;
+    },
+    { message: 'sentItemIds, failedItemIds and uncertainItemIds must be disjoint' },
+  );
 
 export const SalidaErpResultResponseSchema = z.object({ movement: SalidaMovementSchema }).strict();
 

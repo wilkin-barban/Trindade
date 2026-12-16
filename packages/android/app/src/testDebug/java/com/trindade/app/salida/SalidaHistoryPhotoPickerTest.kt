@@ -94,7 +94,10 @@ class SalidaHistoryPhotoPickerTest {
                 matchedItemIds = emptyList(),
             ),
             erp = null,
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
         val movements = if (manyPhotos) (1..40).map { id ->
             movement(id).copy(photos = listOf(SalidaMovementPhotosInner(
                 id = id, filePath = "photo-$id.jpg", fileSize = 3, mimeType = "image/jpeg",

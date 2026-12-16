@@ -67,7 +67,10 @@ class SalidaDaySummaryTextTest {
             matchedItemIds = emptyList(),
         ),
         erp = null as SalidaMovementErp?,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     private fun erpProduct(code: String, name: String, block: String, units: Int) =
         com.trindade.app.contract.models.SalidaReportOperatorProductsInner(

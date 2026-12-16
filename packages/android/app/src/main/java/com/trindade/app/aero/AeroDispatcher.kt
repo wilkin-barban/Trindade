@@ -301,14 +301,20 @@ class AeroDispatcher(
                 claims.claim(launchGroups, previousAttemptId, date)
             }
             when (claim) {
-                is DispatchClaim.AlreadySent, is DispatchClaim.InFlight, is DispatchClaim.NotOwner -> {
+                is DispatchClaim.AlreadySent, is DispatchClaim.Uncertain, is DispatchClaim.InFlight, is DispatchClaim.NotOwner -> {
                     val detail = when (claim) {
                         is DispatchClaim.AlreadySent -> "already-sent"
+                        is DispatchClaim.Uncertain -> "uncertain"
                         is DispatchClaim.InFlight -> "in-flight"
                         else -> "not-owner"
                     }
                     val failure = AeroFailure(AeroFailureCode.DISPATCH_REFUSED, detail)
-                    tripRequests.forEach { results[it.launchId] = AeroDispatchOutcome.Failed(failure) }
+                    tripRequests.forEach {
+                        results[it.launchId] = AeroDispatchOutcome.Failed(
+                            failure,
+                            uncertain = claim is DispatchClaim.Uncertain,
+                        )
+                    }
                     // Grupos disjuntos pueden reclamar por su cuenta; la cadena anterior ya no manda.
                     previousAttemptId = null
                     continue
@@ -377,7 +383,9 @@ class AeroDispatcher(
                     }
                     is AeroWriteResult.Failed -> {
                         lastHttpStatus = result.httpStatus ?: lastHttpStatus
-                        val writeUncertain = result.httpStatus == null
+                        // 5xx/408, respuesta ilegible y deadlock -913 también
+                        // son inciertos: el status HTTP ya no prueba que no grabó.
+                        val writeUncertain = result.isUncertain
                         if (writeUncertain) tripUncertain = true
                         group.forEach {
                             results[it.launchId] = AeroDispatchOutcome.Failed(
@@ -387,8 +395,8 @@ class AeroDispatcher(
                                 uncertain = writeUncertain,
                             )
                         }
-                        if (result.httpStatus != null) {
-                            // El ERP contestó y no escribió: rechazo definitivo, liberable.
+                        if (!writeUncertain) {
+                            // Rechazo cierto: liberable, y el lote sigue con el resto.
                             definitiveRefusals += group.map { it.launchId }
                             if (result.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
                                 onGroupSettled(emptyList(), group.map { it.launchId })
@@ -407,7 +415,12 @@ class AeroDispatcher(
         }
 
         val anySent = results.values.any { it is AeroDispatchOutcome.Sent }
-        val autoRead = if (anySent && lastPlan != null) {
+        val anyUncertain = results.values.any {
+            it is AeroDispatchOutcome.Failed && it.uncertain && it.attemptId != null
+        }
+        // La auto-lectura posterior también resuelve la incertidumbre en el
+        // servidor (concilia o verifica ausente y libera el claim).
+        val autoRead = if ((anySent || anyUncertain) && lastPlan != null) {
             autoRead(settings, lastPlan)
         } else {
             AeroAutoReadOutcome.NotAttempted

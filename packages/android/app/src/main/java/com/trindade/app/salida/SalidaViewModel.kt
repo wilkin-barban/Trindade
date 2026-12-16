@@ -452,13 +452,18 @@ class SalidaViewModel @Inject constructor(
         val reconciliation = movement.reconciliation.status.value.lowercase()
         if (reconciliation == "reconciled") return false
         if (erp != "sent" && repository.hasPendingOutbox(movement.id)) return true
-        if (reconciliation == "partial") return false
+        if (reconciliation == "partial" || erp == "partial") {
+            // Parcial con items enviables conocidos (fallidos ciertos junto a
+            // inciertos/confirmados bloqueados): esos sí se reenvían.
+            val blocked = movement.erpBlockedItemIds.toSet() + movement.reconciliation.matchedItemIds
+            return movement.items.any { it.id !in blocked }
+        }
         return erp == null || erp == "failed"
     }
 
     /** Los pendientes del día elegido, que es lo que la cabecera cuenta. */
     fun isUncertain(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): Boolean =
-        repository.hasUncertainOutbox(movement.id)
+        repository.hasUncertain(movement)
 
     fun pendingCount(): Int {
         val chosen = _state.value.historyDate ?: _state.value.date
@@ -753,7 +758,7 @@ class SalidaViewModel @Inject constructor(
                         } else {
                             _state.value = state.value.copy(
                                 history = history,
-                                verifiedMissingMovementIds = if (salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(refreshed)) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds,
+                                verifiedMissingMovementIds = if ((salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(movement)) && !isUncertain(refreshed)) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds - movement.id,
                                 notice = salidaVerdictNotice(refreshed, autoRead = false),
                             )
                         }
@@ -974,7 +979,9 @@ internal fun SalidaErpOutcome.localizedNotice(): SalidaNotice = when (this) {
     is SalidaErpOutcome.Partial -> SalidaNotice(
         "",
         true,
-        if (uncertain) {
+        if (com.trindade.app.aero.isAeroDeadlockDetail(message)) {
+            com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_deadlock_verify)
+        } else if (uncertain) {
             com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_uncertain_verify_first)
         } else {
             com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_erp_partial, sent, failed)
@@ -983,7 +990,9 @@ internal fun SalidaErpOutcome.localizedNotice(): SalidaNotice = when (this) {
     is SalidaErpOutcome.Failed -> SalidaNotice(
         "",
         true,
-        if (uncertain) {
+        if (com.trindade.app.aero.isAeroDeadlockDetail(message)) {
+            com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_deadlock_verify)
+        } else if (uncertain) {
             com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_uncertain_verify_first)
         } else {
             com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_erp_failed_pending)

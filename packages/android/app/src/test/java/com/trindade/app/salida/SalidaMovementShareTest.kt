@@ -188,7 +188,10 @@ class SalidaMovementShareTest {
             matchedItemIds = if (reconciled) listOf(10) else emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     /** Cada view model que este test construyó, para apagar su scope antes de resetear el dispatcher. */
     private val created = mutableListOf<SalidaViewModel>()

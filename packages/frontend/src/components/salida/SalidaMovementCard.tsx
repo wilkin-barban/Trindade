@@ -10,6 +10,7 @@ import {
   canRelaunchSalida,
   salidaOutboxIsOwed,
   salidaOutboxNeedsVerify,
+  salidaSendableItemIds,
   salidaTripProgress,
   type SalidaOutbox,
   salidaEntLans,
@@ -408,7 +409,8 @@ export function SalidaMovementCard({
                 {verifying ? t('salida.verifying') : needsVerify ? t('salida.tripVerifyFirst') : t('salida.verifyErp')}
               </Button>
             )}
-            {(queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) && onResend && (
+            {((queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) ||
+              (needsVerify && movement.erp_blocked_item_ids !== undefined && salidaSendableItemIds(movement).length > 0 && canRelaunchSalida(movement))) && onResend && (
               <Button
                 type="button"
                 variant="outline"

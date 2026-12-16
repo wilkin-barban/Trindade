@@ -33,6 +33,11 @@ import {
   type RedeemBridgeTicketResult,
 } from './aero.tickets.service.js';
 import { normalizePinnedWsUrl, PLANT_WS_URL, PRODUCTION_PUBLIC_ORIGIN } from './aero.bridge-security.js';
+import { recordDispatchUnits } from './aero.dispatch-units.service.js';
+
+const UNCERTAIN_MESSAGE =
+  'Este envio pode já ter sido gravado no ERP e ainda não foi verificado. ' +
+  'Verifique no ERP antes de reenviar, para não duplicar.';
 import {
   AeroPayloadError,
   buildMassasPayloadPlan,
@@ -300,6 +305,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           if (refusal.reason === 'not-found') {
             return { ok: false, status: 404, code: AERO_BRIDGE_ERROR_CODES.NOT_FOUND, message: 'Um dos lançamentos não existe' };
           }
+          if (refusal.reason === 'uncertain') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.UNCERTAIN, message: UNCERTAIN_MESSAGE };
+          }
           const alreadySent = refusal.reason === 'already-sent';
           return {
             ok: false,
@@ -320,6 +328,12 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           if (dispatch.reason === 'not-found') {
             return { ok: false, status: 404, code: AERO_BRIDGE_ERROR_CODES.NOT_FOUND, message: 'Movimento não encontrado' };
           }
+          if (dispatch.reason === 'uncertain') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.UNCERTAIN, message: UNCERTAIN_MESSAGE };
+          }
+          if (dispatch.reason === 'already-sent') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.ALREADY_SENT, message: 'Este item já está no ERP.' };
+          }
           return {
             ok: false,
             status: 409,
@@ -329,6 +343,20 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
               : 'Esta baixa já está sendo enviada ao ERP por outro dispositivo.',
           };
         }
+      }
+      // Unidades durables del viaje, armadas hasta el canje: si el ticket se
+      // canjea y el resultado se pierde, quedan inciertas y bloqueadas.
+      if (plan.units.length > 0 && plan.date !== null) {
+        recordDispatchUnits(fastify.db, {
+          attemptId,
+          kind: intent.action === 'saida' ? 'salida' : 'massas',
+          source: 'bridge_ticket',
+          userId,
+          movementDate: plan.date,
+          side: intent.action === 'saida' ? 'S' : 'E',
+          units: plan.units,
+          status: 'armed',
+        });
       }
       const issued = issueBridgeTicket(fastify.db, {
         userId,

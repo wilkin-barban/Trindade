@@ -1273,6 +1273,7 @@
     <string name="erp_locked_override_reason">Motivo do desbloqueio</string>
     <string name="erp_locked_override_confirm">Forçar com motivo</string>
     <string name="erp_uncertain_verify_first">O ERP pode ter recebido este envio e não respondeu. Verifique no ERP antes de reenviar; não reenvie às cegas.</string>
+    <string name="erp_deadlock_verify">O servidor do ERP respondeu e recusou a gravação por deadlock (conflito de trava no banco, SQLSTATE -913). Não foi o host inacessível: verifique no ERP; se a leitura não encontrar o lançamento, ele pode ser relançado sem esperar.</string>
     <string name="salida_trip_progress">Viagem %1$d de %2$d · %3$d de %4$d itens confirmados</string>
     <string name="salida_launch_empty">Adicione pelo menos um produto com quantidade.</string>
     <string name="salida_launch_failed">Não foi possível registrar a saída. Tente de novo.</string>

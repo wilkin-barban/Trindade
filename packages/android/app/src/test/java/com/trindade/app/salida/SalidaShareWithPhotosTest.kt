@@ -71,7 +71,10 @@ class SalidaShareWithPhotosTest {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `a photo with only the authenticated url still travels`() {

@@ -230,6 +230,7 @@ otros escritores de la base durante la ventana.
    | 11 → 20 | Fases 1 y 2 (cuentas/`must_change`, claims atados a attempt, espejo con procedencia). Ver el CHANGELOG de cada fase. |
    | 20 → 21 | Fase 3: crea `idempotency_keys` (usuario, acción, clave, hash de payload, respuesta guardada, expiración a 7 días) y su índice de expiración. Aditivo: no reescribe filas ni invalida sesiones. |
    | 21 → 22 | Fase 4: crea el índice único parcial `uq_reports_active_date_turno` (un reporte activo por día/turno) y valida la forma real del esquema (columnas/FK/índices/CHECK) contra `schema.sql`. Si hay duplicados activos previos, se niega sin escribir ni borrar nada y nombra fecha/turno e IDs: resolverlos a mano y reintentar. No reescribe filas ni invalida sesiones. |
+   | 22 → 23 | Fase 4 anti-duplicado: crea `aero_dispatch_units` (una fila durable por cuerpo ERP) y hace backfill desde tickets canjeados y claims huérfanos, reconciliando contra asientos del espejo posteriores al intento. Lo que no se puede probar queda `uncertain` y bloqueado para reenvío hasta verificar; nunca se declara ausente desde el espejo acumulado. Aditivo: no reescribe filas ni invalida sesiones. |
 
    Una base en revisión 3 ejecuta **todos** los pasos desde `3 → 4` hasta `9 → 10`; no solo `3 → 4`. Una base en
    revisión 10 ejecuta únicamente `10 → 11`. La migración no crea ni descifra la contraseña del ERP: eso lo hace el
@@ -242,11 +243,13 @@ otros escritores de la base durante la ventana.
      packages/backend/dist/db/status.js
    ```
 
-   Debe salir con código 0 e imprimir `verdict: current` en la revisión 22 con **28 tablas** (Fase 4;
-   la 22 agrega un índice, no una tabla, y `current` ahora exige forma real y FK limpias, no solo
-   nombres de tablas). **No arrancar la API hasta que lo haga.** El orden de la Fase 4 es el de
-   siempre: parar la API, backup aprobado, clasificar, `db:migrate` 21 → 22, confirmar y recién
-   arrancar; la build nueva no debe arrancar sobre DB21 sin migrar ni la vieja contra DB22. Si la
+   Debe salir con código 0 e imprimir `verdict: current` en la revisión 23 con **29 tablas** (Fase 4;
+   la 22 agrega un índice y la 23 la tabla `aero_dispatch_units`, y `current` ahora exige forma
+   real y FK limpias, no solo nombres de tablas). **No arrancar la API hasta que lo haga.** El
+   orden de la Fase 4 es el de siempre: parar la API, backup aprobado, clasificar,
+   `db:migrate` 21 → 23, confirmar, revisar las filas que el backfill deje `uncertain`
+   (verificar en el ERP, no reenviar a ciegas) y recién arrancar; la build nueva no debe
+   arrancar sobre DB21 sin migrar ni la vieja contra DB23. Si la
    migración se niega por duplicados activos, la API sigue detenida: resolver los duplicados a mano
    (la migración no borra ni desactiva nada) y repetir.
 
@@ -321,7 +324,7 @@ otros escritores de la base durante la ventana.
 - [ ] La SPA responde y contiene la marca Trindade.
 - [ ] Un login real funciona y devuelve `refreshToken`.
 - [ ] `GET /api/integration/aero/settings` sin token devuelve `401`.
-- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 22.
+- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 23.
 - [ ] `docker logs --tail 30 trindade-api-1` no muestra errores ni rechazos no manejados.
 - [ ] La descarga del APK responde (`GET /api/app/download-apk`) y la versión publicada es la esperada.
 - [ ] `curl -I https://trindademasas.duckdns.org/` devuelve `Content-Security-Policy`, `X-Content-Type-Options`,
@@ -355,8 +358,8 @@ migración de esta release.
    curl -sS https://trindademasas.duckdns.org/api/health
    ```
 
-Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **22**
-(Fase 4) —como antes con la 21 de la Fase 3— no se arranca el binario anterior contra la DB22 ni se baja
+Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **23**
+(Fase 4) —como antes con la 21 de la Fase 3— no se arranca el binario anterior contra la DB23 ni se baja
 `user_version` a mano: aunque la migración es aditiva, el rollback soportado es el escenario B (restaurar
 backup previo e imagen anterior).
 Una base en revisión **10** es `newer` para la imagen

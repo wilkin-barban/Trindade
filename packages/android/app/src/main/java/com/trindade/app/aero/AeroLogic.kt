@@ -2,6 +2,7 @@ package com.trindade.app.aero
 
 import com.trindade.app.massas.repairErpEncoding
 import java.net.URI
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -193,8 +194,33 @@ sealed interface AeroWriteResult {
         val message: String?,
         val httpStatus: Int? = null,
         val code: AeroFailureCode? = null,
-    ) : AeroWriteResult
+        /**
+         * El ERP pudo grabar sin desenlace cierto (timeout, 5xx/408, respuesta
+         * ilegible o deadlock -913): bloquea el reenvío hasta verificar el
+         * espejo. Un rechazo cierto (`success: false`, 4xx) no es incierto.
+         */
+        val uncertain: Boolean = false,
+        /** El host respondió y el ERP rechazó por deadlock: no es host inalcanzable. */
+        val deadlock: Boolean = false,
+    ) : AeroWriteResult {
+        /**
+         * Sin respuesta HTTP la escritura pudo ocurrir, salvo el rechazo
+         * previo al socket (cleartext/sin configurar/red distinta), que
+         * provablemente no escribió. La bandera explícita cubre 5xx/408,
+         * ilegible y deadlock con HTTP presente.
+         */
+        val isUncertain: Boolean
+            get() = uncertain || deadlock ||
+                (httpStatus == null &&
+                    code != AeroFailureCode.CLEARTEXT_BLOCKED &&
+                    code != AeroFailureCode.NOT_CONFIGURED &&
+                    code != AeroFailureCode.DIFFERENT_NETWORK)
+    }
 }
+
+/** Deadlock Firebird (-913): el host respondió; se verifica antes de relanzar. */
+fun isAeroDeadlockDetail(detail: String?): Boolean =
+    detail != null && (detail.contains("-913") || detail.contains("deadlock", ignoreCase = true))
 
 /**
  * Interprets the ERP's answer to a stock write.
@@ -203,13 +229,16 @@ sealed interface AeroWriteResult {
  * a launch marked reconciled on a guess is a box the factory believes is in its stock and is not.
  */
 fun readAeroWriteResult(body: JsonElement?): AeroWriteResult {
-    val record = body as? JsonObject ?: return AeroWriteResult.Failed(null)
+    val record = body as? JsonObject ?: return AeroWriteResult.Failed(null, uncertain = true)
 
     val message = record["message"].aeroText()?.trim()?.takeIf { it.isNotEmpty() }
+    val deadlock = isAeroDeadlockDetail(message)
     return when (record["success"].aeroBoolean()) {
         true -> AeroWriteResult.Ok(message)
-        false -> AeroWriteResult.Failed(message)
-        null -> AeroWriteResult.Failed(null)
+        // Deadlock: el host respondió, pero solo la lectura posterior prueba
+        // que no grabó; hasta verificar es incierto, no rechazo definitivo.
+        false -> AeroWriteResult.Failed(message, uncertain = deadlock, deadlock = deadlock)
+        null -> AeroWriteResult.Failed(message, uncertain = true, deadlock = deadlock)
     }
 }
 
@@ -472,4 +501,24 @@ fun aeroSettingsReady(wsUrl: String?, username: String?, password: String?): Boo
     if (username.isNullOrBlank()) return false
     if (password.isNullOrEmpty()) return false
     return true
+}
+
+/**
+ * La frase del ERP dentro de un cuerpo de error HTTP, si la trae.
+ *
+ * El host de planta contesta el deadlock como HTTP 404 con el detalle
+ * SQLSTATE -913 en el cuerpo; quedarse solo con el status perdía la
+ * diferencia entre «el ERP rechazó por deadlock» y «host inalcanzable».
+ */
+fun erpErrorDetail(raw: String?): String? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val parsed = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+    if (parsed != null) {
+        for (key in listOf("message", "error", "detail")) {
+            val value = parsed[key].aeroText()?.trim()?.takeIf { it.isNotEmpty() }
+            if (value != null) return value.take(240)
+        }
+        return null
+    }
+    return text.take(240)
 }

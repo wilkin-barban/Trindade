@@ -1636,6 +1636,18 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "erp_dispatch_state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "uncertain",
+              "confirmed",
+              "reconciled",
+              null
+            ]
           }
         },
         "required": [
@@ -1650,7 +1662,8 @@
           "display_name",
           "ent_lan",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "erp_dispatch_state"
         ],
         "additionalProperties": false
       },
@@ -1738,6 +1751,18 @@
                 },
                 "updated_at": {
                   "type": "string"
+                },
+                "erp_dispatch_state": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "uncertain",
+                    "confirmed",
+                    "reconciled",
+                    null
+                  ]
                 }
               },
               "required": [
@@ -1752,7 +1777,8 @@
                 "display_name",
                 "ent_lan",
                 "created_at",
-                "updated_at"
+                "updated_at",
+                "erp_dispatch_state"
               ],
               "additionalProperties": false
             }
@@ -1870,6 +1896,18 @@
                 },
                 "updated_at": {
                   "type": "string"
+                },
+                "erp_dispatch_state": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "uncertain",
+                    "confirmed",
+                    "reconciled",
+                    null
+                  ]
                 }
               },
               "required": [
@@ -1884,7 +1922,8 @@
                 "display_name",
                 "ent_lan",
                 "created_at",
-                "updated_at"
+                "updated_at",
+                "erp_dispatch_state"
               ],
               "additionalProperties": false
             }
@@ -6570,6 +6609,18 @@
               "sentAt"
             ],
             "additionalProperties": false
+          },
+          "erp_uncertain_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "erp_blocked_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         },
         "required": [
@@ -6583,7 +6634,9 @@
           "photos",
           "total_units",
           "reconciliation",
-          "erp"
+          "erp",
+          "erp_uncertain_item_ids",
+          "erp_blocked_item_ids"
         ],
         "additionalProperties": false
       },
@@ -6786,6 +6839,18 @@
                   "sentAt"
                 ],
                 "additionalProperties": false
+              },
+              "erp_uncertain_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "erp_blocked_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
               }
             },
             "required": [
@@ -6799,7 +6864,9 @@
               "photos",
               "total_units",
               "reconciliation",
-              "erp"
+              "erp",
+              "erp_uncertain_item_ids",
+              "erp_blocked_item_ids"
             ],
             "additionalProperties": false
           }
@@ -6830,6 +6897,30 @@
           "attemptId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "sentItemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 64
+          },
+          "failedItemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 64
+          },
+          "uncertainItemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 64
           }
         },
         "required": [
@@ -7005,6 +7096,18 @@
                   "sentAt"
                 ],
                 "additionalProperties": false
+              },
+              "erp_uncertain_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "erp_blocked_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
               }
             },
             "required": [
@@ -7018,7 +7121,9 @@
               "photos",
               "total_units",
               "reconciliation",
-              "erp"
+              "erp",
+              "erp_uncertain_item_ids",
+              "erp_blocked_item_ids"
             ],
             "additionalProperties": false
           }
@@ -7201,6 +7306,18 @@
                     "sentAt"
                   ],
                   "additionalProperties": false
+                },
+                "erp_uncertain_item_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "erp_blocked_item_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
                 }
               },
               "required": [
@@ -7214,7 +7331,9 @@
                 "photos",
                 "total_units",
                 "reconciliation",
-                "erp"
+                "erp",
+                "erp_uncertain_item_ids",
+                "erp_blocked_item_ids"
               ],
               "additionalProperties": false
             }
@@ -7542,6 +7661,18 @@
                           "sentAt"
                         ],
                         "additionalProperties": false
+                      },
+                      "erp_uncertain_item_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      },
+                      "erp_blocked_item_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
                       }
                     },
                     "required": [
@@ -7555,7 +7686,9 @@
                       "photos",
                       "total_units",
                       "reconciliation",
-                      "erp"
+                      "erp",
+                      "erp_uncertain_item_ids",
+                      "erp_blocked_item_ids"
                     ],
                     "additionalProperties": false
                   }

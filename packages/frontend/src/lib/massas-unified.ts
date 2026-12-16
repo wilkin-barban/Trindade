@@ -43,6 +43,12 @@ export interface MassasUnifiedRow {
    * wrong one wastes the administrator's attempt on a login the database will refuse.
    */
   ownerStatus?: SeatOwnerStatus;
+  /**
+   * Bloqueo anti-duplicado del servidor para esta fila, si lo hay. Una fila
+   * `uncertain` se verifica, no se reenvía; `confirmed`/`reconciled` ya
+   * están en el ERP aunque el espejo todavía no las empareje.
+   */
+  erpDispatchState?: 'uncertain' | 'confirmed' | 'reconciled' | null;
 }
 
 /**
@@ -102,6 +108,14 @@ export function canManagePendingRow(
  *
  * Only an administrator, and only for an `erpOnly` seat whose operator is not linked yet (`ownerUserId === null`).
  */
+/** Enviar exige además que el servidor no bloquee la fila por incertidumbre o por ya estar en el ERP. */
+export function canSendPendingRow(
+  row: Pick<MassasUnifiedRow, 'state' | 'ownerUserId' | 'erpDispatchState'>,
+  viewer: { userId?: number | null; isAdmin?: boolean },
+): boolean {
+  return canManagePendingRow(row, viewer) && !row.erpDispatchState;
+}
+
 export function canCreateOperatorRow(
   row: Pick<MassasUnifiedRow, 'state' | 'ownerUserId' | 'ownerStatus'>,
   viewer: { isAdmin?: boolean },
@@ -248,6 +262,7 @@ export function massasUnifiedRows(
       entLans: [],
       importable: false,
       ownerUserId: launch.user_id ?? null,
+      erpDispatchState: launch.erp_dispatch_state ?? null,
     });
   }
 

@@ -157,7 +157,7 @@ class SalidaRetryPendingTest {
                 snapshotsAtRequest.add(outbox.loadFor(41)?.itemIds.orEmpty())
                 return when (callIndex++) {
                     0, 1 -> MockResponse().setBody("""{"success":true}""")
-                    2 -> MockResponse().setResponseCode(500).setBody("""{"success":false,"message":"saldo"}""")
+                    2 -> MockResponse().setResponseCode(422).setBody("""{"success":false,"message":"saldo"}""")
                     else -> MockResponse().setBody("""{"success":true}""")
                 }
             }
@@ -173,6 +173,8 @@ class SalidaRetryPendingTest {
                 listOf(4101, 4102, 4103),
                 listOf(4102, 4103),
                 listOf(4102, 4103),
+                // Auto-lectura posterior al parcial: ya solo queda el rechazado cierto.
+                listOf(4102),
             ),
             snapshotsAtRequest,
         )
@@ -186,19 +188,20 @@ class SalidaRetryPendingTest {
         val retryOutcome = repository.retryPending(fourItems, "wilkin")
         assertTrue(retryOutcome is SalidaErpOutcome.Complete)
         assertNull(outbox.loadFor(41))
-        assertEquals(6, server.requestCount)
+        assertEquals(7, server.requestCount) // + auto-lecturas
     }
 
     @Test
     fun `sendToErp breaks loop on transport failure and keeps unsent payloads queued`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
         server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Length", "100").setBody("""{"suc"""))
+        server.enqueue(MockResponse().setBody("""{"success":true,"data":[]}""")) // auto-lectura
         val fourItems = multiItemMovement(42, null, listOf("1357", "1356", "1355", "1358"))
 
         val outcome = repository.sendToErp(fourItems, "wilkin")
 
         assertTrue(outcome is SalidaErpOutcome.Partial)
-        assertEquals(2, server.requestCount)
+        assertEquals(3, server.requestCount) // 2 escrituras + auto-lectura
         assertEquals(listOf(4201, 4202, 4203), outbox.loadFor(42)?.itemIds)
         assertEquals(listOf(Triple(42, SalidaErpResultRequest.Status.partial, "salida-attempt-42-4200")), api.recorded)
     }
@@ -343,7 +346,10 @@ class SalidaRetryPendingTest {
             matchedItemIds = emptyList(),
         ),
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-22T11:00:00.000Z") },
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     private fun movement(id: Int, status: SalidaMovementErp.Status): SalidaCreateResponseMovement =
         SalidaCreateResponseMovement(
@@ -371,7 +377,10 @@ class SalidaRetryPendingTest {
                 matchedItemIds = emptyList(),
             ),
             erp = SalidaMovementErp(status = status, message = null, sentAt = "2026-11-22T11:00:00.000Z"),
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `sendToErp with 10 items across 2 trips settles individually and retries only the refused item`() = runBlocking {
@@ -388,7 +397,7 @@ class SalidaRetryPendingTest {
         assertTrue(outcome is SalidaErpOutcome.Partial)
         assertEquals(listOf(10108), outbox.loadFor(101)?.itemIds)
         assertEquals(listOf(Triple(101, SalidaErpResultRequest.Status.partial, "salida-attempt-101-10108")), api.recorded)
-        assertEquals(10, server.requestCount)
+        assertEquals(11, server.requestCount) // 10 escrituras + auto-lectura del parcial
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setBody("""{"success":true}""")
@@ -396,7 +405,7 @@ class SalidaRetryPendingTest {
         val retryOutcome = repository.retryPending(movement(101, SalidaMovementErp.Status.partial), "wilkin")
         assertTrue(retryOutcome is SalidaErpOutcome.Complete)
         assertNull(outbox.loadFor(101))
-        assertEquals(12, server.requestCount)
+        assertEquals(13, server.requestCount)
         assertEquals(
             listOf(
                 Triple(101, SalidaErpResultRequest.Status.partial, "salida-attempt-101-10108"),

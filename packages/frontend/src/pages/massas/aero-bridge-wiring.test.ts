@@ -242,7 +242,7 @@ describe('aero bridge wiring: a launch of many products leaves once', () => {
   });
 
   it('puts only the refused products back at the front of the queue', () => {
-    assert.ok(history.includes('batch.failedIndexes'));
+    assert.ok(history.includes('item.answered && !item.uncertain'));
     assert.ok(history.includes('batch.legacyIncomplete'));
     assert.ok(history.includes('failedItems'));
     assert.ok(history.includes('{ ...queue, items: [...retryItems, ...queue.items], inFlight: [] }'));

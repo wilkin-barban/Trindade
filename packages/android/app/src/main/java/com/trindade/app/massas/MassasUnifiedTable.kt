@@ -114,7 +114,7 @@ fun MassasUnifiedTable(
                         verifiedMissing = row.launchIds.any { it in state.verifiedMissingLaunchIds },
                         onVerify = { onVerify(row) },
                         canManagePending = canManagePending,
-                        sendEnabled = row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
+                        sendEnabled = row.erpDispatchState == null && row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
                         isAdmin = isAdmin,
                         canImport = canImport,
                         canCreate = canCreate,
@@ -234,6 +234,9 @@ private fun UnifiedRow(
         }
 
         if (!readOnly && row.state == MassasRowState.PENDING_ERP) {
+            if (row.erpDispatchState == "uncertain") {
+                Text(stringResource(R.string.erp_uncertain_verify_first), style = MaterialTheme.typography.bodySmall)
+            }
             if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
             RowAction(
                 label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),

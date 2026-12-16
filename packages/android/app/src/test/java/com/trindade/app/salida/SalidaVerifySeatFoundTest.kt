@@ -306,7 +306,10 @@ class SalidaVerifySeatFoundTest {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     /**
      * La baja de hoy: dos unidades del mismo producto.
@@ -352,7 +355,10 @@ class SalidaVerifySeatFoundTest {
             null,
             "${SalidaViewModel.saoPauloDate()}T11:05:00.000Z",
         ),
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     /**
      * La API de Trindade: el historial es lo único que importa, y cuántas veces se pidió.

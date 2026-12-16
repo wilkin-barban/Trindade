@@ -874,7 +874,7 @@ class MassasLaunchViewModel @Inject constructor(
                             _state.value = state.value.copy(noticeMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
                         } else if (state.value.date == current.date) {
                             _state.value = state.value.copy(dayView = day, aeroMirror = mirror.movements.map { it.toLogic() })
-                            if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
+                            if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP && it.erpDispatchState == null }) {
                                 _state.value = state.value.copy(verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id)
                             }
                         }
@@ -922,7 +922,7 @@ class MassasLaunchViewModel @Inject constructor(
 
         // El permiso se pregunta después de la verdad local: una fila ya conciliada contesta eso, no quién mira.
         if (!mayManagePending(row)) return
-        if (queueUncertain(row.launchIds) && row.launchIds.none { it in state.value.verifiedMissingLaunchIds }) {
+        if ((row.erpDispatchState != null || queueUncertain(row.launchIds)) && row.launchIds.none { it in state.value.verifiedMissingLaunchIds }) {
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.erp_uncertain_verify_first),
                 resultDialogIsSuccess = false,

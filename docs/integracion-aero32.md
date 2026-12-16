@@ -146,6 +146,48 @@ El resto de este documento explica **cómo funciona el ERP por dentro** y por qu
 camino de integración. Para operar la integración no hace falta leerlo completo; para diagnosticar un endpoint o
 entender sus límites, sí.
 
+### 0.3 Anti-duplicado por incertidumbre ERP (revisión 23)
+
+Cada cuerpo ERP (grupo de Masas o item de Salida) tiene una unidad durable en
+`aero_dispatch_units`. Derivarla del ticket/claim no alcanzaba: el ticket canjeado sin
+resultado se purga a los 15 minutos y el claim vence a los 10, que fue el hueco del caso
+#546 (timeout sin resultado guardado, el ERP sí grabó ENT_LAN 36869 y el reintento creó
+36871).
+
+- Ticket web emitido: unidad `armed`. Canjeado, o claim Android concedido (el plan ya viaja
+  en la respuesta): `uncertain` hasta un desenlace cierto.
+- Éxito del ERP sin asiento espejado: `confirmed`. Rechazo cierto: `failed`.
+- `uncertain`/`confirmed`/`reconciled` bloquean en el **backend** todo ticket/claim nuevo
+  que toque la fila/item: 409 `AERO_BRIDGE_UNCERTAIN` (Masas/Salida web y Android Masas) o
+  `SALIDA_ERP_UNCERTAIN` (claim Android de Salida), con mensaje de verificar antes de
+  reenviar. Presentar `previousAttemptId` no sortea el bloqueo del mismo item; los items
+  disjuntos de un lote parcial siguen enviables.
+- La resolución ocurre al ingerir un snapshot: solo una lectura posterior al intento, del
+  día/lado correctos, concilia (`reconciled`, consumiendo el asiento) o verifica la ausencia
+  (`verified_absent`, solo si la lectura es completa, sin asientos descartados). Una lectura
+  con descartados y sin asiento coincidente no prueba ausencia y la fila sigue bloqueada.
+- `verified_absent`/`failed` vence el claim en el acto: relanzar el mismo movimiento no
+  espera el TTL de 10 minutos (caso Salida #66, deadlock SQLSTATE -913 con auto-lectura sin
+  asiento). El claim se vence, no se borra, para que el veredicto de ese attempt todavía
+  pueda registrarse.
+- Deadlock -913: el host respondió y el ERP rechazó por conflicto de bloqueo; no es host
+  inalcanzable. Aun así es incierto hasta que la lectura posterior pruebe que no grabó.
+  Web y Android lo nombran así (pt/es) y ofrecen **Verificar**.
+- Android clasifica como inciertos timeout/transporte, HTTP 5xx/408, respuesta sin
+  `success` legible y deadlock; un `success: false` explícito u otro 4xx es rechazo cierto
+  liberable. Tras incertidumbre o parcial, Android auto-lee el lado S/E con el read-attempt
+  del plan para que el servidor resuelva la unidad.
+- El veredicto Salida acepta desenlace por item (`sentItemIds`/`failedItemIds`/
+  `uncertainItemIds`, disjuntos y dentro de la cadena reclamada); sin listas, `sent`
+  confirma la cadena y `partial`/`failed` no resuelve nada (fail-closed).
+- Liberar un claim solo resuelve lo que provablemente no escribió: rechazo definitivo
+  Android afirmado por su titular o ticket web nunca canjeado. Una unidad web ya canjeada
+  sigue incierta aunque se libere el claim.
+- Backfill 22→23: tickets de escritura canjeados y claims sin ticket nacen con su desenlace
+  o inciertos, reconciliando contra asientos del espejo de snapshots posteriores al intento.
+  Si ticket y claim ya se purgaron/liberaron, no hay evidencia durable que reconstruir.
+
+
 ---
 
 ## 1. Resumen ejecutivo

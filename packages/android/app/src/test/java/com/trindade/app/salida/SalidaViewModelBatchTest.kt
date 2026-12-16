@@ -179,13 +179,15 @@ class SalidaViewModelBatchTest {
     }
 
     @Test
-    fun `isPending treats partial movement as resendable only while local outbox holds unsent items`() = runTest {
+    fun `isPending treats partial movement with server-known sendable items as resendable`() = runTest {
         val repo = FakeBatchRepository()
         val vm = SalidaViewModel(repo).also { createdVms += it }
         advanceUntilIdle()
 
         val partial = movement(id = 77, status = SalidaMovementErp.Status.partial, codes = listOf("1357", "1356"))
-        assertFalse(vm.isPending(partial))
+        // El servidor dice que ningún item está bloqueado: el parcial es relanzable
+        // aunque este teléfono no tenga outbox (otro teléfono pudo fallar cierto).
+        assertTrue(vm.isPending(partial))
 
         repo.pendingIds += 77
         assertTrue(vm.isPending(partial))
@@ -221,7 +223,10 @@ class SalidaViewModelBatchTest {
             matchedItemIds = emptyList(),
         ),
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-26T10:00:00.000Z") },
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `isPending, pendingCount, and resendPending respect outbox, partial reconciliation, and scaled timeout`() = runTest {
@@ -273,7 +278,10 @@ class SalidaViewModelBatchTest {
                 message = null,
                 sentAt = "2026-11-26T10:00:00.000Z",
             ),
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
         val movFullRec = SalidaCreateResponseMovement(
             id = 202,
             movementDate = "2026-11-26",
@@ -303,7 +311,10 @@ class SalidaViewModelBatchTest {
                 message = null,
                 sentAt = "2026-11-26T10:00:00.000Z",
             ),
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
         val repo = object : SalidaRepository(
             api = StubSalidaApi(),
             erpClient = AeroErpClient(NetworkModule.provideJson()),

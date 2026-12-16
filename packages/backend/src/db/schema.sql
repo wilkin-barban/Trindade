@@ -455,3 +455,39 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   UNIQUE(user_id, action, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
+
+-- Revision 23: unidades de despacho ERP durables (anti-duplicado por timeout).
+-- Una fila por cuerpo ERP (grupo de Masas o item de Salida) con la identidad
+-- exacta del asiento que pudo grabarse y su desenlace: armada al emitir el
+-- ticket, incierta al canjearlo o al reclamar desde Android, y resuelta solo
+-- por un resultado cierto o por una lectura posterior que concilia o verifica
+-- la ausencia. Sobrevive al vencimiento del claim y a la purga del ticket.
+CREATE TABLE IF NOT EXISTS aero_dispatch_units (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id           TEXT    NOT NULL,
+  unit_index           INTEGER NOT NULL,
+  kind                 TEXT    NOT NULL CHECK(kind IN ('massas','salida')),
+  source               TEXT    NOT NULL CHECK(source IN ('bridge_ticket','android_claim','backfill')),
+  user_id              INTEGER NOT NULL REFERENCES users(id),
+  movement_date        TEXT    NOT NULL,
+  side                 TEXT    NOT NULL CHECK(side IN ('E','S')),
+  launch_ids           TEXT    NOT NULL DEFAULT '[]',
+  movement_id          INTEGER REFERENCES salida_movements(id) ON DELETE CASCADE,
+  item_ids             TEXT    NOT NULL DEFAULT '[]',
+  product_code         TEXT    NOT NULL,
+  quantity             REAL    NOT NULL,
+  operator_names       TEXT    NOT NULL DEFAULT '[]',
+  status               TEXT    NOT NULL CHECK(status IN ('armed','uncertain','confirmed','failed','reconciled','verified_absent')),
+  armed_at             TEXT    NOT NULL,
+  uncertain_since      TEXT,
+  resolved_at          TEXT,
+  resolved_snapshot_id INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  resolved_ent_lan     INTEGER,
+  read_attempt_id      TEXT,
+  created_at           TEXT    NOT NULL,
+  updated_at           TEXT    NOT NULL,
+  UNIQUE(attempt_id, unit_index)
+);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_status_date_side ON aero_dispatch_units(status, movement_date, side);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_movement ON aero_dispatch_units(movement_id);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_attempt ON aero_dispatch_units(attempt_id);

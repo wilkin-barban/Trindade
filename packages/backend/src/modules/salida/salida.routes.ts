@@ -15,6 +15,15 @@ import { AeroPayloadError, buildAutoReadBody, buildSalidaPayloadPlan } from '../
 import { issueAeroReadAttempt } from '../integration/aero.movements.service.js';
 import { newAeroAttemptId } from '../integration/aero.tickets.service.js';
 import {
+  applySalidaItemOutcomes,
+  recordDispatchUnits,
+  resolveDispatchUnitsOnRelease,
+} from '../integration/aero.dispatch-units.service.js';
+
+const SALIDA_UNCERTAIN_MESSAGE =
+  'Este envio pode já ter sido gravado no ERP e ainda não foi verificado. ' +
+  'Verifique no ERP antes de reenviar, para não duplicar.';
+import {
   findIdempotentReplay,
   IdempotencyConflictError,
   parseIdempotencyKey,
@@ -330,11 +339,42 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         status: parsed.data.status,
       });
       if (!check.ok) return { check, movement: null };
+      const claimRow = fastify.db
+        .prepare('SELECT item_ids FROM salida_movement_dispatches WHERE movement_id = ?')
+        .get(movementId) as { item_ids: string | null } | undefined;
+      let claimedItemIds: number[] = [];
+      try {
+        const parsedIds = JSON.parse(claimRow?.item_ids ?? '[]') as unknown;
+        claimedItemIds = Array.isArray(parsedIds)
+          ? parsedIds.filter((id): id is number => Number.isInteger(id) && id > 0)
+          : [];
+      } catch {
+        claimedItemIds = [];
+      }
+      const listed = [
+        ...(parsed.data.sentItemIds ?? []),
+        ...(parsed.data.failedItemIds ?? []),
+        ...(parsed.data.uncertainItemIds ?? []),
+      ];
+      if (!listed.every((id) => claimedItemIds.includes(id))) {
+        return {
+          check: { ok: false as const, reason: 'attempt-mismatch' as const },
+          movement: null,
+        };
+      }
       const movement = service.recordSalidaErpResult(fastify.db, {
         movementId,
         status: parsed.data.status,
         message: parsed.data.message,
         publicBaseUrl,
+      });
+      applySalidaItemOutcomes(fastify.db, {
+        movementId,
+        status: parsed.data.status,
+        sentItemIds: parsed.data.sentItemIds,
+        failedItemIds: parsed.data.failedItemIds,
+        uncertainItemIds: parsed.data.uncertainItemIds,
+        claimedItemIds,
       });
       return { check, movement };
     }).immediate();
@@ -420,14 +460,30 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       });
       if (!claim.claimed) return { claim, readAttempt: null };
       const readAttempt = issueAeroReadAttempt(fastify.db, { userId: request.user!.sub, date: plan.date!, sides: ['S'] });
+      recordDispatchUnits(fastify.db, {
+        attemptId,
+        kind: 'salida',
+        source: 'android_claim',
+        userId: request.user!.sub,
+        movementDate: plan.date!,
+        side: 'S',
+        units: plan.units,
+        status: 'uncertain',
+        readAttemptId: readAttempt.attemptId,
+      });
       return { claim, readAttempt };
     }).immediate();
     if (!outcome.claim.claimed || !outcome.readAttempt) {
+      const reason = outcome.claim.claimed === false ? outcome.claim.reason : null;
       return reply.status(409).send(apiError(
-        outcome.claim.claimed === false && outcome.claim.reason === 'items-overlap'
-          ? 'Um dos itens já viajou no intento anterior desta baixa.'
-          : 'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
-        SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
+        reason === 'uncertain'
+          ? SALIDA_UNCERTAIN_MESSAGE
+          : reason === 'already-sent'
+            ? 'Este item já está no ERP.'
+            : reason === 'items-overlap'
+              ? 'Um dos itens já viajou no intento anterior desta baixa.'
+              : 'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
+        reason === 'uncertain' ? SALIDA_ERROR_CODES.ERP_UNCERTAIN : SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
       ));
     }
     return reply.status(200).send({
@@ -476,6 +532,14 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     const released = current
       ? releaseSalidaMovement(fastify.db, movementId, { userId: request.user!.sub, isAdmin, attemptId: parsed.data.attemptId })
       : false;
+    // Aunque el claim ya haya vencido y sido purgado, el titular puede
+    // afirmar el rechazo cierto de su intento y resolver sus unidades.
+    resolveDispatchUnitsOnRelease(fastify.db, {
+      attemptId: parsed.data.attemptId,
+      movementId,
+      userId: request.user!.sub,
+      isAdmin,
+    });
     return reply.status(200).send({ movement_id: movementId, released });
   });
 

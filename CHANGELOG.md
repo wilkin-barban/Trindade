@@ -42,9 +42,32 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   historia inactiva repetida permitida. Si ya existen duplicados activos, la migración se niega
   (`refused`, sin escribir ni borrar/desactivar nada) y nombra fecha/turno e IDs para resolverlos a
   mano antes de reintentar. Crear/reactivar hacia un turno ya activo responde 400 accionable en vez
-  de 500. Despliegue: parar la API, backup aprobado, `db:migrate` 21→22, confirmar
-  `verdict: current` en revisión 22 con 28 tablas y recién arrancar. Rollback: restaurar el backup
-  previo y la imagen anterior; nunca binario viejo contra DB22 ni bajar `user_version` a mano.
+  de 500.
+- **Anti-duplicado por timeout/incertidumbre ERP (casos #546 y Salida #66)**: migración **23**
+  crea `aero_dispatch_units`, una fila durable por cuerpo ERP (grupo de Masas o item de Salida),
+  porque el ticket canjeado sin resultado se purga a los 15 minutos y el claim vence a los 10:
+  derivar la incertidumbre de esas tablas era exactamente el hueco que duplicó #546
+  (ENT_LAN 36869 y 36871). Tras un canje/envío con desenlace incierto (timeout, resultado
+  perdido, HTTP 5xx/408, respuesta ilegible o deadlock SQLSTATE -913), la fila/item queda
+  `uncertain` y el backend rechaza todo ticket/claim nuevo con 409 `AERO_BRIDGE_UNCERTAIN` /
+  `SALIDA_ERP_UNCERTAIN` hasta verificar el espejo con una lectura posterior del día/lado
+  correcto: si encuentra el asiento concilia sin reenviar, si una lectura completa (sin
+  asientos descartados) no lo encuentra pasa a `verified_absent`, vence el claim en el acto y
+  permite relanzar el mismo movimiento sin esperar el TTL (caso #66: deadlock -913 con
+  auto-lectura sin asiento). Sin lectura que lo resuelva sigue bloqueado con acción
+  **Verificar** en web y Android (pt/es); el mensaje de deadlock distingue «el host respondió y
+  el ERP rechazó por deadlock» de «host inalcanzable». En lote parcial solo bloquean las filas
+  inciertas: el veredicto Salida por item (`sentItemIds`/`failedItemIds`/`uncertainItemIds`)
+  deja reintentar el fallido cierto sin esperar a los demás. Android clasifica 5xx/408,
+  respuesta sin `success` y deadlock como inciertos (antes un 5xx podía liberar el claim y
+  duplicar) y auto-lee tras incertidumbre. El backfill 22→23 reconstruye unidades desde
+  tickets canjeados y claims huérfanos, reconciliando contra asientos del espejo posteriores
+  al intento; nunca declara ausente desde el espejo acumulado. Despliegue: parar la API,
+  backup aprobado, `db:migrate` 21→23, confirmar `verdict: current` en revisión 23 con
+  **29 tablas**, revisar las filas inciertas que el backfill deje bloqueadas (verificar, no
+  reenviar) y recién arrancar; publicar el APK nuevo después del backend. Rollback: restaurar
+  el backup previo y la imagen anterior; nunca binario viejo contra DB23 ni bajar
+  `user_version` a mano.
 - **Validación real de esquema**: `current` ya no mira solo nombres de tablas. En la revisión
   soportada se compara la forma semántica contra `schema.sql` (columnas con tipo/nulabilidad/default/PK,
   FK, CHECK e índices con unicidad/parcialidad/predicado) y se exige `foreign_key_check` limpio; una

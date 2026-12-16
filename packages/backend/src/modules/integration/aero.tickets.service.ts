@@ -12,6 +12,10 @@ import {
 } from './aero.bridge-security.js';
 import { buildAutoReadBody, type AeroMovementSide } from './aero.payloads.service.js';
 import { ingestBridgeTicketMovements } from './aero.movements.service.js';
+import {
+  applyTicketResultToDispatchUnits,
+  markDispatchUnitsRedeemed,
+} from './aero.dispatch-units.service.js';
 
 /**
  * Tickets de puente de un solo uso.
@@ -302,6 +306,10 @@ export function redeemBridgeTicket(
     if (ephemeral && ticket.attempt_id) ephemeralTestCredentials.delete(ticket.attempt_id);
     const claimed = db.prepare(`UPDATE ${TABLE} SET used_at = ? WHERE id = ? AND used_at IS NULL`).run(nowIso, ticket.id);
     if (claimed.changes !== 1) return { ok: false, code: 'AERO_TICKET_UNUSABLE' };
+    // Desde el canje el desenlace es incierto hasta que el resultado cierto
+    // o una lectura posterior lo resuelva: la fila queda bloqueada para
+    // reenvío aunque el claim venza y el ticket se purgue.
+    markDispatchUnitsRedeemed(db, ticket.attempt_id, now);
     return { ok: true, envelope: buildBridgeEnvelope(ticket, settings, password, publicOrigin) };
   }).immediate();
 }
@@ -338,6 +346,11 @@ export function storeBridgeTicketResult(
     if (ticket.used_at === null) return { ok: false, code: 'AERO_TICKET_RESULT_NOT_REDEEMED' };
     if (ticket.result !== null) {
       if (ticket.result !== serialized) return { ok: false, code: 'AERO_TICKET_RESULT_CONFLICT' };
+      try {
+        applyTicketResultToDispatchUnits(db, ticket, JSON.parse(ticket.result) as unknown, now);
+      } catch {
+        // Resultado ilegible: las unidades quedan inciertas, que es la verdad.
+      }
       const existing = ingestBridgeTicketMovements(db, ticket, now);
       return {
         ok: true,
@@ -355,6 +368,7 @@ export function storeBridgeTicketResult(
       ticket.id,
     );
     const stored = { ...ticket, result: serialized, result_at: now.toISOString() };
+    applyTicketResultToDispatchUnits(db, stored, data, now);
     const snapshot = ingestBridgeTicketMovements(db, stored, now);
     return {
       ok: true,

@@ -17,7 +17,7 @@ import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroSalidaClaim } from '../../lib/aero-vault';
 import { confirmAeroMovementsFromTicket, readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
-import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaOutboxNeedsVerify, salidaPrimaryStatus, salidaSeatsOfDay, salidaTripProgress, settleSalidaOutboxAfterVerify } from '../../lib/salida';
+import { salidaOffersDelete, salidaOffersResend, salidaSendableItemIds, salidaOutboxIsOwed, salidaOutboxNeedsVerify, salidaPrimaryStatus, salidaSeatsOfDay, salidaTripProgress, settleSalidaOutboxAfterVerify } from '../../lib/salida';
 import { AdminOverrideDialog } from '../../components/ui/admin-override-dialog';
 import { isErpLockedError, overrideHeaders, salidaLockState, type ErpLockState } from '../../lib/erp-lock';
 import { useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
@@ -736,11 +736,31 @@ export function SalidaHistoryPage() {
               : baseStatus;
 
         const movementId = lastMovement?.id ?? queued?.movementId;
+        // Desenlace por item: solo el incierto bloquea su reenvío en el
+        // servidor; el fallido cierto (deadlock verificado incluido, una vez
+        // leído) puede relanzarse sin esperar al resto del lote.
+        const verdictTripItemIds = queued?.trips[0]
+          ? (resolveSalidaTripItemIds(queued.trips[0], lastMovement?.items ?? []) ?? queued.trips[0].itemIds)
+          : [];
+        const itemOutcome = (item: (typeof batchResult.items)[number]) =>
+          verdictTripItemIds[item.index];
+        const sentItemIds = batchResult.items.filter((item) => item.ok).map(itemOutcome).filter((id): id is number => id !== undefined);
+        const uncertainItemIds = batchResult.items
+          .filter((item) => !item.ok && (item.uncertain || !item.answered))
+          .map(itemOutcome).filter((id): id is number => id !== undefined);
+        const failedItemIds = batchResult.items
+          .filter((item) => !item.ok && item.answered && !item.uncertain)
+          .map(itemOutcome).filter((id): id is number => id !== undefined);
         let recordRefusal: 'outside_today' | 'record_failed' | null = null;
         if (movementId) {
           const recorded = await recordSalidaErpResult(
             movementId,
-            { status: erpStatus, message: batchResult.message, attemptId: attempt.attemptId },
+            {
+              status: erpStatus,
+              message: batchResult.message,
+              attemptId: attempt.attemptId,
+              ...(verdictTripItemIds.length > 0 ? { sentItemIds, failedItemIds, uncertainItemIds } : {}),
+            },
             attempt,
           );
           recordRefusal = recorded.refusal;
@@ -938,12 +958,20 @@ export function SalidaHistoryPage() {
           }
           let recordRefusal: 'outside_today' | 'record_failed' | null = null;
           if (movementId) {
+            const tripItemIds = queued?.trips[0]
+              ? (resolveSalidaTripItemIds(queued.trips[0], lastMovement?.items ?? []) ?? queued.trips[0].itemIds)
+              : [];
             const recorded = await recordSalidaErpResult(
               movementId,
               {
                 status: priorTripConfirmed ? 'partial' : 'failed',
                 message: callback.message || callback.code,
                 attemptId: syncAttempt.attemptId,
+                ...(tripItemIds.length > 0
+                  ? callback.uncertain
+                    ? { uncertainItemIds: tripItemIds }
+                    : { failedItemIds: tripItemIds }
+                  : {}),
               },
               syncAttempt,
             );
@@ -1179,7 +1207,15 @@ export function SalidaHistoryPage() {
         setNotice({ type: 'error', message: t('salida.erpCheckError') });
         return;
       }
-      const itemIds = resolveSalidaTripItemIds(trips[0]!, movement.items);
+      const resolvedItemIds = resolveSalidaTripItemIds(trips[0]!, movement.items);
+      // Solo salen los items enviables: el incierto/confirmado queda
+      // bloqueado en el servidor hasta verificar, sin frenar a los demás.
+      const sendable = new Set(salidaSendableItemIds(movement));
+      const itemIds = resolvedItemIds?.filter((id) => sendable.has(id));
+      if (resolvedItemIds && itemIds && itemIds.length === 0) {
+        setNotice({ type: 'error', message: t('salida.tripUncertain') });
+        return;
+      }
       if (!itemIds) {
         // Legacy trip that does not map to this movement: refuse safely, send nothing.
         setNotice({
@@ -1494,6 +1530,7 @@ export function SalidaHistoryPage() {
               onVerifyErp={
                 !isReadOnly &&
                 (salidaPrimaryStatus(movement) === 'unconfirmed' ||
+                  (movement.erp_uncertain_item_ids?.length ?? 0) > 0 ||
                   salidaOutboxNeedsVerify(readSalidaOutbox(undefined, movement.id), movement))
                   ? (target) => void verifyMovement(target)
                   : undefined

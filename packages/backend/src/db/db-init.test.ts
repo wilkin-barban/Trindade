@@ -60,6 +60,8 @@ describe('Database Initialization', () => {
       'aero_movement_read_attempts',
       // Revisión 21 (Fase 3): respuestas guardadas de creaciones críticas.
       'idempotency_keys',
+      // Revisión 23 (Fase 4 anti-duplicado): unidad durable por cuerpo ERP.
+      'aero_dispatch_units',
     ];
 
     for (const table of expected) {

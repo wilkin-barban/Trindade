@@ -1697,6 +1697,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         status: 'failed',
         message: 'No WiFi',
         attemptId: 'att-wifi-outbox',
+        failedItemIds: [21, 20],
       }),
     );
 
@@ -1817,6 +1818,9 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
         status: 'failed',
         message: 'Produto invalido',
         attemptId: 'att-all-failed',
+        sentItemIds: [],
+        failedItemIds: [21, 20],
+        uncertainItemIds: [],
       }),
     );
 

@@ -13,6 +13,7 @@ import {
   REVISION_SEVENTEEN_TABLES,
   REVISION_TWENTY_TABLES,
   REVISION_TWENTY_ONE_TABLES,
+  REVISION_TWENTY_THREE_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -108,6 +109,7 @@ describe('schema revision', () => {
         ...REVISION_SEVENTEEN_TABLES,
         ...REVISION_TWENTY_TABLES,
         ...REVISION_TWENTY_ONE_TABLES,
+        ...REVISION_TWENTY_THREE_TABLES,
       ].sort(),
     );
   });
@@ -132,6 +134,9 @@ describe('schema revision', () => {
     // La 21 agrega `idempotency_keys`: a una base 20 no se le puede exigir sin bloquear su migración.
     assert.equal(requiredTablesFor(20).includes('idempotency_keys'), false);
     assert.equal(requiredTablesFor(21).includes('idempotency_keys'), true);
+    // La 23 agrega `aero_dispatch_units`: a una base 22 no se le puede exigir.
+    assert.equal(requiredTablesFor(22).includes('aero_dispatch_units'), false);
+    assert.equal(requiredTablesFor(23).includes('aero_dispatch_units'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {

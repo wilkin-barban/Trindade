@@ -27,6 +27,7 @@ import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { MassasCollectiveTable } from './massas/MassasCollectiveTable';
 import {
   canManagePendingRow,
+  canSendPendingRow,
   deriveDisplayName,
   massasUnifiedRows,
   type MassasUnifiedRow,
@@ -431,6 +432,7 @@ export function MassasHistoryPage() {
           reconciled: row.state === 'reconciled',
           inFlightLaunchIds: inFlight,
           launchId,
+          erpDispatchState: row.erpDispatchState,
         });
         if (state) locked.set(launchId, state);
       }
@@ -528,6 +530,10 @@ export function MassasHistoryPage() {
       // porque esconder un botón no autoriza la llamada que llegue igual.
       if (!canManagePendingRow(row, { userId: user?.id, isAdmin: user?.role === 'Administrador' })) {
         setNotice({ type: 'error', message: t('massas.unified.notOwner') });
+        return;
+      }
+      if (!canSendPendingRow(row, { userId: user?.id, isAdmin: user?.role === 'Administrador' })) {
+        setNotice({ type: 'error', message: t('massas.unified.uncertain') });
         return;
       }
       if (!aeroSettingsReady(aeroSettings)) {
@@ -1389,15 +1395,20 @@ export function MassasHistoryPage() {
             return;
           }
 
-          const failedItems = batch.failedIndexes
-            .map((index) => sent[index])
+          // Solo el fallo cierto vuelve a la cola: el incierto o sin respuesta
+          // queda bloqueado en el servidor hasta verificar, y reencolarlo
+          // haría que el reintento del lote entero chocara con su 409.
+          const failedItems = batch.items
+            .filter(
+              (item) =>
+                !item.ok &&
+                ((item.answered && !item.uncertain) ||
+                  // Puente viejo: solo posteó el primer cuerpo; el resto nunca salió.
+                  (batch.legacyIncomplete === true && !item.answered)),
+            )
+            .map((item) => sent[item.index])
             .filter((item): item is NonNullable<typeof item> => item !== undefined);
-          const retryItems =
-            batch.state === 'complete'
-              ? []
-              : batch.state === 'partial' || batch.legacyIncomplete
-                ? failedItems
-                : sent;
+          const retryItems = batch.state === 'complete' ? [] : failedItems;
           const rest = queue ? { ...queue, items: [...retryItems, ...queue.items], inFlight: [] } : null;
           if (rest) writeAeroQueue(rest);
           else clearAeroQueue();
@@ -1429,7 +1440,7 @@ export function MassasHistoryPage() {
               t,
             ),
             sentToErp: batch.ok > 0,
-            retryCount: batch.state === 'complete' ? undefined : batch.failed,
+            retryCount: retryItems.length > 0 ? retryItems.length : undefined,
           });
           return;
         }
@@ -1464,9 +1475,11 @@ export function MassasHistoryPage() {
         }
 
         const refused =
-          outcome.status !== 'ok' && queue
+          outcome.status !== 'ok' && !outcome.uncertain && queue
             ? { ...queue, items: [...queue.inFlight, ...queue.items], inFlight: [] }
-            : null;
+            : outcome.status !== 'ok' && queue
+              ? { ...queue, items: queue.items, inFlight: [] }
+              : null;
         if (refused && refused.items.length > 0) {
           writeAeroQueue(refused);
         } else {
@@ -1499,7 +1512,7 @@ export function MassasHistoryPage() {
             t,
           ),
           sentToErp: outcome.status === 'ok',
-          retryCount: outcome.status === 'ok' ? undefined : 1,
+          retryCount: outcome.status === 'ok' || outcome.uncertain ? undefined : 1,
         });
       }
     })();

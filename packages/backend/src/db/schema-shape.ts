@@ -281,6 +281,9 @@ export function schemaShapeIssues(
       : `auto:${index.table}:${index.origin}:${index.unique}:${index.columns.join(',')}`;
   const observedIndexes = new Map(observed.indexes.map((index) => [indexKey(index), index]));
   for (const expectedIndex of expected.indexes) {
+    // A missing table is reported as such by the caller; its indexes are not
+    // separate shape drift (a database mid-migration legitimately lacks both).
+    if (!observedTables.has(expectedIndex.table)) continue;
     const index = observedIndexes.get(indexKey(expectedIndex));
     if (!index) {
       issues.push(`missing index ${expectedIndex.name} on ${expectedIndex.table}`);

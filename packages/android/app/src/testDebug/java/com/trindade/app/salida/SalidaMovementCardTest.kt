@@ -64,7 +64,10 @@ class SalidaMovementCardTest {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     private fun photo(id: Int, path: String) = SalidaMovementPhotosInner(
         id = id,

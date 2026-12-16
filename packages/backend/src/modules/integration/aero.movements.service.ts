@@ -5,6 +5,7 @@ import { matchOperatorUserId, type OperatorCandidate } from '../massas/massas-op
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { repairErpText } from './aero-text.js';
 import { buildMovementsPayloadPlan, isValidAeroDate, type AeroMovementSide } from './aero.payloads.service.js';
+import { resolveDispatchUnitsFromSnapshot } from './aero.dispatch-units.service.js';
 
 export type SeatOwnerStatus = 'active' | 'inactive' | 'missing';
 export type AeroSnapshotSourceKind = 'bridge_ticket' | 'android_read_attempt';
@@ -124,6 +125,12 @@ export function saveAeroMovementSnapshot(
     skipped: number;
     rawHash?: string | null;
     now?: Date;
+    /**
+     * Cuándo empezó la lectura en el ERP (canje del ticket / emisión del
+     * read-attempt). Solo una lectura posterior al intento incierto resuelve
+     * unidades; la hora de ingestión no prueba cuándo se observó el ERP.
+     */
+    sourceStartedAt?: string | null;
   },
 ): AeroSnapshotResult | AeroMovementsRefusal {
   if (args.date < getSaoPauloDateString()) {
@@ -187,6 +194,18 @@ export function saveAeroMovementSnapshot(
         snapshot_id: id,
       });
     }
+    // La misma transacción que guarda el espejo resuelve las unidades
+    // inciertas/confirmadas de este día/lado contra esta lectura exacta.
+    resolveDispatchUnitsFromSnapshot(db, {
+      snapshotId: id,
+      attemptId: args.attemptId,
+      date: args.date,
+      sides: args.sides,
+      seats: args.movements,
+      skipped: args.skipped,
+      sourceStartedAt: args.sourceStartedAt ?? null,
+      now,
+    });
     return id;
   }).immediate();
 
@@ -334,7 +353,7 @@ export function ingestAeroReadAttempt(
   const rawHash = hashRawAeroResult(args.rawResult);
   return db.transaction((): AeroSnapshotResult | AeroMovementsRefusal => {
     const attempt = db.prepare(
-      `SELECT id, user_id, movement_date, sides, expires_at, used_at, snapshot_id, raw_hash
+      `SELECT id, user_id, movement_date, sides, expires_at, used_at, snapshot_id, raw_hash, created_at
          FROM aero_movement_read_attempts WHERE attempt_id = ?`,
     ).get(args.attemptId) as
       | {
@@ -346,6 +365,7 @@ export function ingestAeroReadAttempt(
           used_at: string | null;
           snapshot_id: number | null;
           raw_hash: string | null;
+          created_at: string;
         }
       | undefined;
     if (!attempt) return refusal('AERO_MOVEMENTS_ATTEMPT_NOT_FOUND', 'Intento de lectura no encontrado', 404);
@@ -375,6 +395,7 @@ export function ingestAeroReadAttempt(
       skipped: parsed.skipped,
       rawHash,
       now,
+      sourceStartedAt: attempt.created_at,
     });
     if ('code' in saved) return saved;
     db.prepare('UPDATE aero_movement_read_attempts SET used_at = ?, snapshot_id = ?, raw_hash = ? WHERE id = ?')
@@ -400,6 +421,7 @@ export function ingestBridgeTicketMovements(
     movement_date: string | null;
     movement_sides: string | null;
     result: string | null;
+    used_at?: string | null;
   },
   now: Date = new Date(),
 ): AeroSnapshotResult | AeroMovementsRefusal | null {
@@ -440,6 +462,9 @@ export function ingestBridgeTicketMovements(
     skipped: parsed.skipped,
     rawHash: hashRawAeroResult(rawRead),
     now,
+    // La auto-lectura del mismo ticket se resuelve por attempt; una lectura
+    // `movimentos` posterior prueba desde su canje.
+    sourceStartedAt: ticket.used_at ?? null,
   });
 }
 

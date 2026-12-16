@@ -43,6 +43,8 @@ data class MassaIndividualLaunch(
     @SerialName("display_name") val displayName: String = "",
     /** El asiento del ERP del que salió este lanzamiento; nulo cuando se cargó acá a mano. */
     @SerialName("ent_lan") val entLan: Int? = null,
+    /** Bloqueo anti-duplicado del servidor: `uncertain`/`confirmed`/`reconciled`, o null. */
+    @SerialName("erp_dispatch_state") val erpDispatchState: String? = null,
     /** Alguien dijo que ya está cargado en la tablet. Vive en el servidor desde la revisión 15. */
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
