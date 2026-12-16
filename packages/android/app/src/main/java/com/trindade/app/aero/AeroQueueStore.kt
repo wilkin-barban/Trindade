@@ -1,6 +1,8 @@
 package com.trindade.app.aero
 
 import android.content.Context
+import com.trindade.app.auth.TokenStore
+import com.trindade.app.auth.UserLocalState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,7 +39,15 @@ interface AeroQueuePort {
 @Singleton
 class AeroQueueStore @Inject constructor(
     @ApplicationContext context: Context,
+    private val tokenStore: TokenStore,
 ) : AeroQueuePort {
+
+    private fun queueKey(): String? = UserLocalState.key(tokenStore.userId(), AERO_QUEUE_KEY)
+
+    /** Cola legacy sin namespace: no se hereda ni se drena a nombre de otro usuario. */
+    private fun dropLegacy() {
+        if (prefs.contains(AERO_QUEUE_KEY)) prefs.edit().remove(AERO_QUEUE_KEY).apply()
+    }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -57,9 +67,11 @@ class AeroQueueStore @Inject constructor(
      * model can write the rejection down: deleting it in silence was the same answer as having nothing to send.
      */
     override fun readResult(now: Long): AeroQueueRead {
-        val raw = prefs.getString(AERO_QUEUE_KEY, null) ?: return AeroQueueRead.Empty
+        dropLegacy()
+        val key = queueKey() ?: return AeroQueueRead.Empty
+        val raw = prefs.getString(key, null) ?: return AeroQueueRead.Empty
         val result = readAeroQueueResult(raw, now)
-        if (result !is AeroQueueRead.Pending) prefs.edit().remove(AERO_QUEUE_KEY).apply()
+        if (result !is AeroQueueRead.Pending) prefs.edit().remove(key).apply()
         return result
     }
 
@@ -69,11 +81,14 @@ class AeroQueueStore @Inject constructor(
             clear()
             return
         }
-        prefs.edit().putString(AERO_QUEUE_KEY, encodeAeroQueue(queue)).apply()
+        dropLegacy()
+        val key = queueKey() ?: return
+        prefs.edit().putString(key, encodeAeroQueue(queue)).apply()
     }
 
     override fun clear() {
-        prefs.edit().remove(AERO_QUEUE_KEY).apply()
+        dropLegacy()
+        queueKey()?.let { prefs.edit().remove(it).apply() }
     }
 
     private companion object {

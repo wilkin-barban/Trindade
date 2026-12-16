@@ -613,6 +613,7 @@ private class FakeAuthApi(var role: String? = AuditViewModel.ADMIN) : AuthApi {
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("unused")
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("unused")
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error("unused")
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("unused")
 }
 

@@ -1,5 +1,7 @@
 package com.trindade.app.reports
 
+import com.trindade.app.network.runCatchingCancellable
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.contract.models.CategoriesResponseCategoriesInner
@@ -361,7 +363,7 @@ class ReportGeneratorViewModel @Inject constructor(
     private fun refreshSalidaDay(date: String) {
         if (date.isBlank()) return
         viewModelScope.launch {
-            val day = runCatching { repository.salidaDay(date) }.getOrNull()
+            val day = runCatchingCancellable { repository.salidaDay(date) }.getOrNull()
             _state.update { it.copy(salidaDay = day ?: it.salidaDay) }
         }
     }
@@ -406,7 +408,7 @@ class ReportGeneratorViewModel @Inject constructor(
                     store.markSynced(date, MassasLaunchViewModel.nowLabel())
                     val massas = massasDaySource?.reportDay(date)
                     val receipts = repository.receipts(date)
-                    val salidaDay = runCatching { repository.salidaDay(date) }.getOrNull()
+                    val salidaDay = runCatchingCancellable { repository.salidaDay(date) }.getOrNull()
                     _state.update {
                         it.copy(
                             isSyncingErp = false,

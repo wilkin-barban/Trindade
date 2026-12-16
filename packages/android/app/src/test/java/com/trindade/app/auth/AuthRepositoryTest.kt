@@ -348,6 +348,7 @@ class AuthRepositoryTest {
         tokenStore.saveUsername("novo")
         tokenStore.saveRole("Trabalhador")
         tokenStore.saveMustChangePassword(false)
+        tokenStore.saveUserId(7)
         val api = TestAuthApi()
         val repository = AuthRepository(api, tokenStore, json)
 
@@ -366,6 +367,7 @@ class AuthRepositoryTest {
     ) : AuthApi {
         var meCalls = 0
             private set
+        override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
         override suspend fun register(body: RegisterRequest): Response<RegisterResponse> {
             transportFailure?.let { throw it }
             return registerResult
@@ -397,12 +399,15 @@ class AuthRepositoryTest {
         private var role: String? = null
         private var username: String? = null
         private var mustChangePassword: Boolean? = null
+        private var userId: Int? = null
 
         override fun accessToken(): String? = access
         override fun refreshToken(): String? = refresh
         override fun role(): String? = role
         override fun username(): String? = username
         override fun mustChangePassword(): Boolean? = mustChangePassword
+        override fun userId(): Int? = userId
+        override fun saveUserId(userId: Int) { this.userId = userId }
 
         override fun save(accessToken: String, refreshToken: String) {
             access = accessToken

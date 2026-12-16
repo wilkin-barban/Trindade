@@ -69,7 +69,7 @@ class SalidaViewModelBatchTest {
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }
 
@@ -124,6 +124,7 @@ class SalidaViewModelBatchTest {
         override suspend fun sendToErp(
             movement: SalidaCreateResponseMovement,
             username: String?,
+            onProgress: (SalidaTripProgress) -> Unit,
         ): SalidaErpOutcome {
             sendGate?.await()
             return SalidaErpOutcome.Complete(movement.items.size)
@@ -324,6 +325,7 @@ class SalidaViewModelBatchTest {
             override suspend fun retryPending(
                 movement: SalidaCreateResponseMovement?,
                 username: String?,
+                onProgress: (SalidaTripProgress) -> Unit,
             ): SalidaErpOutcome {
                 retryCalls++
                 gate.await()

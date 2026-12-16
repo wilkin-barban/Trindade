@@ -1,5 +1,7 @@
 package com.trindade.app.aero
 
+import com.trindade.app.network.runCatchingCancellable
+
 import com.trindade.app.BuildConfig
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -95,7 +97,7 @@ class AeroErpClient @Inject constructor(
         val base = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
             ?: return Probe.Unreachable(ProbeFailure.CLEARTEXT)
         val url = aeroEndpoint(base, "usuarios")
-        return runCatching {
+        return runCatchingCancellable {
             api.postLogin(url, basicAuthHeader(username, password))
         }.fold(
             onSuccess = { response ->
@@ -138,7 +140,7 @@ class AeroErpClient @Inject constructor(
             )
         }
         val url = aeroEndpoint(base, endpoint)
-        return runCatching {
+        return runCatchingCancellable {
             api.postVerbatim(
                 url,
                 basicAuthHeader(username, password),
@@ -189,7 +191,7 @@ class AeroErpClient @Inject constructor(
             )
         }
         val url = aeroEndpoint(base, endpoint)
-        return runCatching {
+        return runCatchingCancellable {
             api.postVerbatim(
                 url,
                 basicAuthHeader(username, password),

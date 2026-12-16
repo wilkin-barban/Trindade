@@ -11,6 +11,7 @@ import com.trindade.app.contract.models.RegisterRequest
 import com.trindade.app.contract.models.RegisterResponse
 import com.trindade.app.contract.models.SetupStatusResponse
 import com.trindade.app.contract.models.UpdateProfileRequest
+import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -81,6 +82,13 @@ interface AuthApi {
      * always answering 410 with no request or response body, and a callable declaration for an endpoint that
      * cannot succeed would state a shape the wire does not have.
      */
+    /**
+     * Reautenticación (Fase 3): confirma la contraseña de Trindade antes de una acción sensible
+     * (cambiar la credencial ERP). DTO local hasta que integración regenere el contrato.
+     */
+    @POST("api/auth/reauth")
+    suspend fun reauth(@Body body: ReauthRequest): Response<Unit>
+
     @GET("api/auth/setup/status")
     suspend fun setupStatus(): Response<SetupStatusResponse>
 
@@ -92,3 +100,7 @@ interface AuthApi {
     @POST("api/auth/register")
     suspend fun register(@Body body: RegisterRequest): Response<RegisterResponse>
 }
+
+/** Cuerpo de `POST /api/auth/reauth`: solo la contraseña actual, nunca se registra. */
+@Serializable
+data class ReauthRequest(val password: String)

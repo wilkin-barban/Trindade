@@ -455,6 +455,7 @@ private class FakeAuthApi(
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error(NOT_USED)
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error(NOT_USED)
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error(NOT_USED)
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error(NOT_USED)
 
     private companion object {

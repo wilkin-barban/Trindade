@@ -12,6 +12,7 @@ import com.trindade.app.network.AeroMovementsStoredDay
 import com.trindade.app.contract.models.MassasReportDayView
 import com.trindade.app.network.MassasLaunchDayView
 import com.trindade.app.network.UpdateMassasLaunchRequest
+import com.trindade.app.network.ErpLockOverride
 import com.trindade.app.network.runCatchingCancellable
 import com.trindade.app.aero.aeroAttemptInCourse
 import kotlinx.coroutines.Dispatchers
@@ -170,9 +171,14 @@ open class MassasRepository @Inject constructor(
         return refusalOf(response)
     }
 
-    open suspend fun updateLaunch(id: Int, boxes: Int, date: String? = null): MassasWriteResult {
+    open suspend fun updateLaunch(
+        id: Int,
+        boxes: Int,
+        date: String? = null,
+        override: ErpLockOverride? = null,
+    ): MassasWriteResult {
         val response = runCatchingCancellable {
-            api.updateLaunch(id, UpdateMassasLaunchRequest(boxes = boxes))
+            api.updateLaunch(id, UpdateMassasLaunchRequest(boxes = boxes), override?.headerValue, override?.reasonHeader)
         }.getOrNull() ?: return MassasWriteResult.Unreachable
 
         if (response.isSuccessful) {
@@ -193,9 +199,13 @@ open class MassasRepository @Inject constructor(
         return refusalOf(response)
     }
 
-    open suspend fun deleteLaunch(id: Int, date: String? = null): MassasWriteResult {
+    open suspend fun deleteLaunch(
+        id: Int,
+        date: String? = null,
+        override: ErpLockOverride? = null,
+    ): MassasWriteResult {
         val response = runCatchingCancellable {
-            api.deleteLaunch(id)
+            api.deleteLaunch(id, override?.headerValue, override?.reasonHeader)
         }.getOrNull() ?: return MassasWriteResult.Unreachable
 
         if (response.isSuccessful) {

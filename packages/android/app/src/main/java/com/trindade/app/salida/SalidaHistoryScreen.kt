@@ -38,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -420,18 +421,23 @@ fun SalidaHistoryScreen(
                             onOpenWhatsApp(viewModel.movementShareLink(movement, summaryLabels))
                         }
                     },
-                    onVerify = if (selected == today && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed) {
+                    onVerify = if (selected == today && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))) {
                         { viewModel.verifyMovement(movement) }
                     } else null,
                     verifying = state.verifyingMovementId == movement.id,
                     verifiedMissing = movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed,
-                    onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, viewModel.isPending(movement) || (movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed))) {
+                    onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, (viewModel.isPending(movement) && !viewModel.isUncertain(movement)) || (movement.id in state.verifiedMissingMovementIds && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))))) {
                         { viewModel.resendPending(movement, viewerUsername, viewerIsAdmin) }
                     } else {
                         null
                     },
                     onDelete = if (salidaOffersDelete(movement, viewerUsername, viewerIsAdmin)) {
                         { viewModel.requestDeleteMovement(movement) }
+                    } else {
+                        null
+                    },
+                    onLockedOverrideDelete = if (viewerIsAdmin && salidaErpLocked(movement)) {
+                        { viewModel.requestLockedDeleteOverride(movement, viewerIsAdmin) }
                     } else {
                         null
                     },
@@ -544,6 +550,46 @@ fun SalidaHistoryScreen(
         )
     }
 
+    state.lockedDeleteCandidate?.let { movement ->
+        var overrideReason by remember(movement.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLockedDelete,
+            title = { Text(stringResource(R.string.erp_locked_override_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.erp_locked_body))
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.erp_locked_override_body))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = overrideReason,
+                        onValueChange = { overrideReason = it },
+                        label = { Text(stringResource(R.string.erp_locked_override_reason)) },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth().testTag("salida-delete-override-reason"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.confirmLockedDeleteOverride(overrideReason, viewerIsAdmin) },
+                    enabled = viewerIsAdmin && overrideReason.isNotBlank(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("salida-delete-override-confirm"),
+                ) {
+                    Text(stringResource(R.string.erp_locked_override_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissLockedDelete,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.salida_cancel))
+                }
+            },
+        )
+    }
+
     // Lo que una acción o el espejo respondieron se lee en una ventana con Cerrar: la tabla de abajo ya cambió y un
     // cartel dentro de ella se lee como parte del estado que se está mirando.
     if (state.notice != null && state.erpError == null) {
@@ -579,14 +625,21 @@ fun salidaHistoryVisibleDates(today: String, dates: List<String>, all: Boolean):
  * sin confirmar. Un movimiento `sent` o `partial` es un hecho de la empresa; el resto -- nulo, `failed` -- es un
  * borrador que se puede retirar.
  */
+internal fun salidaErpLocked(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): Boolean {
+    val status = movement.erp?.status?.value?.lowercase()
+    val reconciliation = movement.reconciliation.status.value.lowercase()
+    return status == "sent" || status == "partial" || reconciliation == "reconciled" || reconciliation == "partial"
+}
+
 internal fun salidaOffersDelete(
     movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
     viewerUsername: String,
     viewerIsAdmin: Boolean,
 ): Boolean {
     if (!viewerIsAdmin && !movement.owns(viewerUsername)) return false
-    val status = movement.erp?.status?.value
-    return status != "sent" && status != "partial"
+    // Bloqueado por el ERP no se borra por el camino normal, ni siendo Administrador:
+    // el override es una acción explícita aparte, con motivo.
+    return !salidaErpLocked(movement)
 }
 
 /**
@@ -830,6 +883,7 @@ internal fun SalidaMovementCard(
      * Administrador, y el ERP sin confirmar --; el servidor decide igual.
      */
     onDelete: (() -> Unit)? = null,
+    onLockedOverrideDelete: (() -> Unit)? = null,
     loadPhoto: (suspend (Int) -> ByteArray?)? = null,
 ) {
     // La misma ficha que el histórico de Masas: superficie tonal, esquinas del tema, 16 dp por dentro y la
@@ -974,6 +1028,14 @@ internal fun SalidaMovementCard(
                             testTag = "salida-delete-${movement.id}",
                             label = stringResource(R.string.salida_delete),
                             onClick = delete,
+                            destructive = true,
+                        )
+                    },
+                    onLockedOverrideDelete?.let { override ->
+                        SalidaCardAction(
+                            testTag = "salida-delete-override-${movement.id}",
+                            label = stringResource(R.string.erp_locked_override_title),
+                            onClick = override,
                             destructive = true,
                         )
                     },

@@ -1225,7 +1225,7 @@ class MassasLaunchViewModelTest {
 
         override suspend fun day(date: String): MassasLaunchDayView? = view
 
-        override suspend fun deleteLaunch(id: Int, date: String?): MassasWriteResult =
+        override suspend fun deleteLaunch(id: Int, date: String?, override: com.trindade.app.network.ErpLockOverride?): MassasWriteResult =
             deleteResult ?: MassasWriteResult.Saved(view = view ?: MassasLaunchDayView(date = date.orEmpty()))
 
         override suspend fun storedAeroMovements(
@@ -2454,7 +2454,7 @@ class MassasLaunchViewModelTest {
         testScheduler.advanceTimeBy(com.trindade.app.aero.erpBatchTimeoutMs(4) + 1_000L)
         testScheduler.runCurrent()
 
-        assertEquals(R.string.massas_aero_erp_timeout, testVm.state.value.resultDialogMessage?.resId)
+        assertEquals(R.string.erp_uncertain_verify_first, testVm.state.value.resultDialogMessage?.resId)
         assertFalse(testVm.state.value.resultDialogIsSuccess)
         assertEquals(listOf(7, 8, 9, 10), queuePort.stored?.items?.flatMap { it.launchIds })
         assertEquals(4, testVm.state.value.queuedLaunches)
@@ -2589,7 +2589,7 @@ class MassasLaunchViewModelTest {
         testScheduler.advanceTimeBy(com.trindade.app.aero.erpBatchTimeoutMs(4) + 1_000L)
         testScheduler.runCurrent()
 
-        assertEquals(R.string.massas_aero_erp_timeout, testVm.state.value.resultDialogMessage?.resId)
+        assertEquals(R.string.erp_uncertain_verify_first, testVm.state.value.resultDialogMessage?.resId)
         assertFalse(testVm.state.value.resultDialogIsSuccess)
         assertEquals(listOf(8, 9, 10), localQueue.stored?.items?.flatMap { it.launchIds })
         assertEquals(3, testVm.state.value.queuedLaunches)

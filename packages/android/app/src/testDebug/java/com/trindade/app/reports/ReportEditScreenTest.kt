@@ -549,7 +549,7 @@ class ReportEditScreenTest {
                     reportId = 1,
                     onBack = {},
                     onSaved = {},
-                    viewModel = viewModel,
+                    providedViewModel = viewModel,
                 )
             }
         }

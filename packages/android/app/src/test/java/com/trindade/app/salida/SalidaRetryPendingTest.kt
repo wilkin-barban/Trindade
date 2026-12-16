@@ -522,7 +522,7 @@ private class RecordingSalidaApi : SalidaApi {
     override suspend fun history(): Response<SalidaHistoryResponse> = unused()
     override suspend fun photos(id: Int): Response<PhotosResponse> = unused()
     override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> = unused()
-    override suspend fun deleteMovement(movementId: Int): Response<Unit> = unused()
+    override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = unused()
     override suspend fun deletePhoto(photoId: Int): Response<Unit> = unused()
 
     private fun <T> unused(): Response<T> = error("this test only writes the verdict")
