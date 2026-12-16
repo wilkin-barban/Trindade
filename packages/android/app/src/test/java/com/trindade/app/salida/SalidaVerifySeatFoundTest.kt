@@ -308,6 +308,7 @@ class SalidaVerifySeatFoundTest {
         erp = null,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 
@@ -357,6 +358,7 @@ class SalidaVerifySeatFoundTest {
         ),
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 

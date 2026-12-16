@@ -22,7 +22,12 @@ import com.trindade.app.aero.failure
 import com.trindade.app.aero.toFailure
 import com.trindade.app.R
 import com.trindade.app.ui.UiText
+import com.trindade.app.auth.AeroCredentialSyncer
 import com.trindade.app.auth.AuthRepository
+import com.trindade.app.contract.models.AeroVaultSettingsDeleteRequest
+import com.trindade.app.contract.models.AeroVaultSettingsRequest
+import com.trindade.app.network.AeroVaultApi
+import com.trindade.app.network.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +57,8 @@ class IntegrationSettingsViewModel @Inject constructor(
      * true.
      */
     private val audit: AeroMirrorPort,
+    private val aeroCredentialSyncer: AeroCredentialSyncer = AeroCredentialSyncer { },
+    private val aeroVaultApi: AeroVaultApi? = null,
 ) : ViewModel() {
 
     data class UiState(
@@ -108,6 +115,19 @@ class IntegrationSettingsViewModel @Inject constructor(
             isConfigured = store.isConfigured(),
         )
         viewModelScope.launch {
+            // Sync: si el admin colocó/cambió/borró la credencial, el teléfono la toma.
+            runCatchingCancellable { aeroCredentialSyncer.sync() }
+            val synced = store.load()
+            _state.update {
+                it.copy(
+                    wsUrl = synced.wsUrl,
+                    username = synced.username,
+                    password = "",
+                    hasStoredPassword = synced.password.isNotEmpty(),
+                    userCode = synced.userCode,
+                    isConfigured = store.isConfigured() && synced.password.isNotEmpty(),
+                )
+            }
             val profile = authRepository.profile()
             val name = profile?.username.orEmpty()
             _state.update {
@@ -182,14 +202,36 @@ class IntegrationSettingsViewModel @Inject constructor(
                 )
                 return@launch
             }
-            val failure = runCatching { store.save(target) }.exceptionOrNull()
+            val server = aeroVaultApi?.let { api ->
+                runCatchingCancellable {
+                    api.save(
+                        AeroVaultSettingsRequest(
+                            wsUrl = target.wsUrl,
+                            username = target.username,
+                            currentPassword = current.reauthPassword,
+                            password = current.password.ifBlank { null },
+                        ),
+                    )
+                }.getOrNull()
+            }
+            val serverOk = aeroVaultApi == null || (server?.isSuccessful == true)
+            val savedTarget = if (serverOk) {
+                target.copy(vaultVersion = server?.body()?.vaultVersion ?: target.vaultVersion)
+            } else {
+                target
+            }
+            val failure = if (!serverOk) {
+                IllegalStateException("vault save refused")
+            } else {
+                runCatching { store.save(savedTarget) }.exceptionOrNull()
+            }
             _state.value = _state.value.copy(
-                wsUrl = target.wsUrl,
-                username = target.username,
+                wsUrl = savedTarget.wsUrl,
+                username = savedTarget.username,
                 password = "",
-                hasStoredPassword = failure == null && target.password.isNotEmpty(),
+                hasStoredPassword = failure == null && savedTarget.password.isNotEmpty(),
                 reauthPassword = "",
-                userCode = target.userCode,
+                userCode = savedTarget.userCode,
                 isConfigured = failure == null,
                 isSaving = false,
                 message = if (failure == null) {
@@ -225,7 +267,17 @@ class IntegrationSettingsViewModel @Inject constructor(
                 )
                 return@launch
             }
-            val failure = runCatching { store.clearCredential() }.exceptionOrNull()
+            val server = aeroVaultApi?.let { api ->
+                runCatchingCancellable {
+                    api.delete(AeroVaultSettingsDeleteRequest(currentPassword = current.reauthPassword))
+                }.getOrNull()
+            }
+            val serverOk = aeroVaultApi == null || (server?.isSuccessful == true)
+            val failure = if (!serverOk) {
+                IllegalStateException("vault delete refused")
+            } else {
+                runCatching { store.clearCredential() }.exceptionOrNull()
+            }
             _state.value = _state.value.copy(
                 username = if (failure == null) "" else _state.value.username,
                 password = "",

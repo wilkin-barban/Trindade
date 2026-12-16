@@ -69,6 +69,7 @@ class SalidaDaySummaryTextTest {
         erp = null as SalidaMovementErp?,
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 

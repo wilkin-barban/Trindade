@@ -44,6 +44,7 @@ export function SalidaMovementCard({
   onRefresh,
   onVerifyErp,
   verifying = false,
+  verifiedMissing = false,
   resending = false,
   readOnly = false,
   /** Foto visual del turno: se anexa/quita hoy aunque el movimiento ya esté conciliado en el ERP. */
@@ -69,6 +70,8 @@ export function SalidaMovementCard({
    */
   onVerifyErp?: (movement: SalidaMovement) => void;
   verifying?: boolean;
+  /** Una lectura completa probó que el ERP no tiene este movimiento. */
+  verifiedMissing?: boolean;
   resending?: boolean;
   readOnly?: boolean;
   canManagePhotos?: boolean;
@@ -157,6 +160,10 @@ export function SalidaMovementCard({
   const status = salidaPrimaryStatus(movement);
   const progress = salidaTripProgress(queuedRetry);
   const needsVerify = salidaOutboxNeedsVerify(queuedRetry, movement);
+  const verifiedAbsent =
+    verifiedMissing ||
+    ((movement.erp_verified_absent_item_ids?.length ?? 0) > 0 &&
+      (movement.erp_uncertain_item_ids?.length ?? 0) === 0);
   const entLans = salidaEntLans(movement);
   const blocks = SALIDA_BLOCKS.filter((block) => movement.items.some((item) => item.block === block));
   const label = (block: SalidaBlock): string => t(`salida.blocks.${block}`);
@@ -251,17 +258,38 @@ export function SalidaMovementCard({
             })}
           </p>
         )}
-        {needsVerify && (
-          <p className="mt-1 text-xs text-amber-800" data-testid={`salida-trip-uncertain-${movement.id}`}>
-            {t('salida.tripUncertain')}
-          </p>
-        )}
-        {lockState && (
-          <p className="mt-1 flex items-start gap-1 text-xs text-amber-800" data-testid={`salida-locked-${movement.id}`}>
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{t(erpLockMessageKey(lockState))}</span>
-          </p>
-        )}
+        {needsVerify ? (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-amber-950"
+            data-testid={`salida-trip-uncertain-${movement.id}`}
+          >
+            <p className="flex items-center gap-1.5 text-sm font-bold">
+              <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {t('salida.uncertainTitle')}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed">{t('salida.uncertainBody')}</p>
+          </div>
+        ) : verifiedAbsent && onResend ? (
+          <div
+            className="mt-3 rounded-lg border-2 border-green-600 bg-green-50 p-3 text-green-950"
+            data-testid={`salida-verified-absent-${movement.id}`}
+          >
+            <p className="text-sm font-bold">{t('salida.verifiedAbsentTitle')}</p>
+            <p className="mt-1 text-sm leading-relaxed">{t('salida.verifiedAbsentBody')}</p>
+          </div>
+        ) : lockState ? (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-amber-950"
+            data-testid={`salida-locked-${movement.id}`}
+          >
+            <p className="flex items-start gap-1.5 text-sm font-medium leading-relaxed">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t(erpLockMessageKey(lockState))}</span>
+            </p>
+          </div>
+        ) : null}
 
         {/* La evidencia, con la densidad de un producto: miniaturas o una fila que dice que no hay, y la ayuda
             de formatos en 11 px. El selector gigante se fue a la grilla de acciones, del tamaño de los demás. */}
@@ -402,11 +430,13 @@ export function SalidaMovementCard({
                 size="sm"
                 onClick={() => onVerifyErp(movement)}
                 disabled={verifying}
-                className="min-h-[44px] w-full justify-center px-2 text-xs sm:w-auto"
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-verify-${movement.id}`}
               >
-                <Search className={`h-4 w-4 ${verifying ? 'animate-pulse' : ''}`} />
-                {verifying ? t('salida.verifying') : needsVerify ? t('salida.tripVerifyFirst') : t('salida.verifyErp')}
+                <Search className={`h-4 w-4 shrink-0 ${verifying ? 'animate-pulse' : ''}`} />
+                <span className="min-w-0 break-words">
+                  {verifying ? t('salida.verifying') : t('salida.verifyErp')}
+                </span>
               </Button>
             )}
             {((queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) ||
@@ -417,11 +447,19 @@ export function SalidaMovementCard({
                 size="sm"
                 onClick={() => onResend(movement)}
                 disabled={resending}
-                className="min-h-[44px] w-full justify-center px-2 text-xs sm:w-auto"
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-resend-${movement.id}`}
               >
-                <RefreshCw className={`h-4 w-4 ${resending ? 'animate-spin' : ''}`} />
-                {resending ? t('salida.resendingErp') : progress && progress.completedTrips > 0 ? t('salida.tripContinue') : t('salida.resendErp')}
+                <RefreshCw className={`h-4 w-4 shrink-0 ${resending ? 'animate-spin' : ''}`} />
+                <span className="min-w-0 break-words">
+                  {resending
+                    ? t('salida.resendingErp')
+                    : verifiedAbsent
+                      ? t('salida.sendErp')
+                      : progress && progress.completedTrips > 0
+                        ? t('salida.tripContinue')
+                        : t('salida.resendErp')}
+                </span>
               </Button>
             )}
             {onDelete && (

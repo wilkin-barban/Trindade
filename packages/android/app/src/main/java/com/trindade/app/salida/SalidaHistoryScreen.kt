@@ -421,11 +421,12 @@ fun SalidaHistoryScreen(
                             onOpenWhatsApp(viewModel.movementShareLink(movement, summaryLabels))
                         }
                     },
-                    onVerify = if (selected == today && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))) {
+                    onVerify = if (selected == today && !(movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)) && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))) {
                         { viewModel.verifyMovement(movement) }
                     } else null,
                     verifying = state.verifyingMovementId == movement.id,
-                    verifiedMissing = movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed,
+                    verifiedMissing = movement.id in state.verifiedMissingMovementIds || (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                    uncertain = viewModel.isUncertain(movement),
                     onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, (viewModel.isPending(movement) && !viewModel.isUncertain(movement)) || (movement.id in state.verifiedMissingMovementIds && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))))) {
                         { viewModel.resendPending(movement, viewerUsername, viewerIsAdmin) }
                     } else {
@@ -878,6 +879,7 @@ internal fun SalidaMovementCard(
     onVerify: (() -> Unit)? = null,
     verifying: Boolean = false,
     verifiedMissing: Boolean = false,
+    uncertain: Boolean = false,
     /**
      * Retirar el borrador. La pantalla lo ofrece sólo cuando el servidor lo va a aceptar -- el propio operario o el
      * Administrador, y el ERP sin confirmar --; el servidor decide igual.
@@ -986,10 +988,74 @@ internal fun SalidaMovementCard(
                 }
             }
 
-            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            if (uncertain) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("salida-uncertain-panel-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.salida_uncertain_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(R.string.salida_uncertain_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            } else if (verifiedMissing && onResend != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("salida-verified-absent-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.salida_verified_absent_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            stringResource(R.string.salida_verified_absent_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
             if (onVerify != null) {
-                TextButton(onClick = onVerify, enabled = !verifying, modifier = Modifier.testTag("salida-verify-${movement.id}")) {
-                    Text(stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify))
+                Button(
+                    onClick = onVerify,
+                    enabled = !verifying,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-verify-${movement.id}"),
+                ) {
+                    Text(
+                        stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+            if (onResend != null) {
+                Button(
+                    onClick = onResend,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-resend-${movement.id}"),
+                ) {
+                    Text(
+                        stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1016,13 +1082,6 @@ internal fun SalidaMovementCard(
                     },
                 ),
                 listOfNotNull(
-                    onResend?.let { resend ->
-                        SalidaCardAction(
-                            testTag = "salida-resend-${movement.id}",
-                            label = stringResource(R.string.salida_resend_short),
-                            onClick = resend,
-                        )
-                    },
                     onDelete?.let { delete ->
                         SalidaCardAction(
                             testTag = "salida-delete-${movement.id}",

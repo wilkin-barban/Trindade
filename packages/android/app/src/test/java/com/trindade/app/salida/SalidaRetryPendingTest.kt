@@ -348,6 +348,7 @@ class SalidaRetryPendingTest {
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-22T11:00:00.000Z") },
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 
@@ -379,6 +380,7 @@ class SalidaRetryPendingTest {
             erp = SalidaMovementErp(status = status, message = null, sentAt = "2026-11-22T11:00:00.000Z"),
 
             erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
             erpBlockedItemIds = emptyList(),
 )
 

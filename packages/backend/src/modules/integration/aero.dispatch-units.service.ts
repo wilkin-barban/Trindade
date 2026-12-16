@@ -31,7 +31,10 @@ import type { AeroMovementSide } from './aero.payloads.service.js';
  *   sin asientos descartados) no encontró el asiento. Reintento seguro.
  *
  * La resolución contra el espejo ocurre al ingerir el snapshot, con la lista
- * exacta de asientos de esa lectura, nunca reconstruyendo snapshots viejos.
+ * exacta de asientos de esa lectura. Una unidad nacida por backfill después
+ * de esa lectura se resuelve contra snapshots completos ya guardados: el
+ * asiento coincidente tiene que estar en el espejo y la ausencia solo se
+ * declara si una lectura completa posterior al intento no lo trajo.
  */
 
 export type AeroDispatchUnitKind = 'massas' | 'salida';
@@ -425,6 +428,7 @@ export function blockingDispatchUnits(
   filter: { kind: AeroDispatchUnitKind; launchIds?: readonly number[]; movementId?: number; itemIds?: readonly number[] },
 ): BlockingDispatchUnit[] {
   if (!aeroDispatchUnitsTableExists(db)) return [];
+  resolveDispatchUnitsFromStoredSnapshots(db, { kind: filter.kind });
   const placeholders = BLOCKING_DISPATCH_UNIT_STATUSES.map(() => '?').join(', ');
   const rows = db
     .prepare(
@@ -469,6 +473,137 @@ function unitMatchesSeat(unit: AeroDispatchUnitRow, seat: DispatchSeatLike): boo
   return names.includes(operatorKey(seat.operator_name));
 }
 
+
+interface StoredSnapshotRow {
+  id: number;
+  attempt_id: string;
+  movement_date: string;
+  sides: string;
+  skipped_count: number;
+  created_at: string;
+  source_started_at: string | null;
+}
+
+function parseStoredSides(raw: string): AeroMovementSide[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((side): side is AeroMovementSide => side === 'E' || side === 'S')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resuelve unidades contra snapshots completos que ya estaban guardados
+ * cuando la unidad nació (caso Salida #66: las lecturas S completas de las
+ * 08:27/08:34 prueban ausencia, pero la unidad incierta nació en el backfill
+ * de la revisión 23 y la verificación posterior E+S trajo descartados del
+ * lado E). Conservador:
+ * - el snapshot es del día/lado de la unidad, sin descartados, y empezó
+ *   después de la incertidumbre (o es la auto-lectura del mismo viaje);
+ * - si el espejo trae un asiento coincidente no consumido, concilia o, si
+ *   ese asiento no vino de un snapshot elegible, no declara ausencia;
+ * - sin asiento coincidente en el espejo, la lectura completa posterior
+ *   prueba ausencia y el reintento del mismo movimiento es seguro.
+ */
+export function resolveDispatchUnitsFromStoredSnapshots(
+  db: Database.Database,
+  filter: { date?: string; kind?: AeroDispatchUnitKind } = {},
+): void {
+  if (!aeroDispatchUnitsTableExists(db)) return;
+  if (!claimTableExists(db, 'aero_movement_snapshots') || !claimTableExists(db, 'aero_movements')) return;
+
+  const units = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE status IN ('uncertain', 'confirmed')
+          ${filter.date ? 'AND movement_date = ?' : ''}
+          ${filter.kind ? 'AND kind = ?' : ''}
+        ORDER BY id ASC`,
+    )
+    .all(...[filter.date, filter.kind].filter((value) => value !== undefined)) as AeroDispatchUnitRow[];
+  if (units.length === 0) return;
+
+  const snapshots = db
+    .prepare(
+      `SELECT s.id, s.attempt_id, s.movement_date, s.sides, s.skipped_count, s.created_at,
+              COALESCE(t.used_at, r.created_at) AS source_started_at
+         FROM aero_movement_snapshots s
+         LEFT JOIN aero_bridge_tickets t ON t.id = s.ticket_id
+         LEFT JOIN aero_movement_read_attempts r ON r.attempt_id = s.attempt_id
+        WHERE s.skipped_count = 0
+        ORDER BY s.id ASC`,
+    )
+    .all() as StoredSnapshotRow[];
+  if (snapshots.length === 0) return;
+
+  const seats = db
+    .prepare(
+      `SELECT ent_lan, product_code, quantity, entry_date, operator_name, movement_type,
+              first_snapshot_id, last_snapshot_id
+         FROM aero_movements
+        ORDER BY ent_lan, id`,
+    )
+    .all() as Array<DispatchSeatLike & { first_snapshot_id: number | null; last_snapshot_id: number | null }>;
+
+  const consumed = new Set<string>();
+  const reconciled = db
+    .prepare(
+      `SELECT resolved_ent_lan, product_code FROM ${TABLE}
+        WHERE status = 'reconciled' AND resolved_ent_lan IS NOT NULL`,
+    )
+    .all() as Array<{ resolved_ent_lan: number; product_code: string }>;
+  for (const row of reconciled) consumed.add(`${row.resolved_ent_lan}|${codeKey(row.product_code)}`);
+
+  const nowIso = new Date().toISOString();
+  const update = db.prepare(
+    `UPDATE ${TABLE}
+        SET status = ?, resolved_at = ?, resolved_snapshot_id = ?, resolved_ent_lan = ?, updated_at = ?
+      WHERE id = ? AND status IN ('uncertain', 'confirmed')`,
+  );
+  const absentUnits: AeroDispatchUnitRow[] = [];
+
+  for (const unit of units) {
+    const eligible = snapshots.filter((snapshot) => {
+      if (snapshot.movement_date !== unit.movement_date) return false;
+      if (!parseStoredSides(snapshot.sides).includes(unit.side)) return false;
+      if (snapshot.attempt_id === unit.attempt_id || snapshot.attempt_id === unit.read_attempt_id) return true;
+      if (snapshot.source_started_at === null) return false;
+      const since = unit.uncertain_since ?? unit.armed_at;
+      return snapshot.source_started_at >= since;
+    });
+    if (eligible.length === 0) continue;
+    const eligibleIds = new Set(eligible.map((snapshot) => snapshot.id));
+
+    const matching = seats.filter(
+      (seat) =>
+        unitMatchesSeat(unit, seat) &&
+        !consumed.has(`${seat.ent_lan}|${codeKey(seat.product_code)}`),
+    );
+    const seat = matching.find(
+      (candidate) =>
+        (candidate.first_snapshot_id !== null && eligibleIds.has(candidate.first_snapshot_id)) ||
+        (candidate.last_snapshot_id !== null && eligibleIds.has(candidate.last_snapshot_id)),
+    );
+    if (seat) {
+      consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
+      const snapshotId =
+        seat.last_snapshot_id !== null && eligibleIds.has(seat.last_snapshot_id)
+          ? seat.last_snapshot_id
+          : seat.first_snapshot_id;
+      update.run('reconciled', nowIso, snapshotId, seat.ent_lan, nowIso, unit.id);
+    } else if (matching.length === 0) {
+      update.run('verified_absent', nowIso, eligible[0]!.id, null, nowIso, unit.id);
+      absentUnits.push(unit);
+    }
+    // Un asiento coincidente que no vino de una lectura elegible impide
+    // declarar ausencia: queda incierto hasta verificar bien.
+  }
+  expireDispatchClaimsForResolvedUnits(db, absentUnits, nowIso);
+}
+
 /**
  * Resuelve unidades inciertas/confirmadas contra una lectura ERP recién
  * ingerida. Solo una lectura posterior al intento prueba algo:
@@ -490,6 +625,8 @@ export function resolveDispatchUnitsFromSnapshot(
     sides: readonly AeroMovementSide[];
     seats: readonly DispatchSeatLike[];
     skipped: number;
+    /** Descartados por lado: un ilegible de entrada no invalida la salida. */
+    skippedBySide?: Partial<Record<AeroMovementSide, number>>;
     sourceStartedAt: string | null;
     now?: Date;
   },
@@ -548,7 +685,7 @@ export function resolveDispatchUnitsFromSnapshot(
     if (seat) {
       consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
       update.run('reconciled', nowIso, input.snapshotId, seat.ent_lan, nowIso, unit.id);
-    } else if (input.skipped === 0) {
+    } else if ((input.skippedBySide?.[unit.side] ?? input.skipped) === 0) {
       update.run('verified_absent', nowIso, input.snapshotId, null, nowIso, unit.id);
       absentUnits.push(unit);
     }
@@ -588,21 +725,34 @@ export function massasDispatchStateByLaunch(
 export function salidaDispatchItemsByMovement(
   db: Database.Database,
   date: string,
-): Map<number, { uncertainItemIds: number[]; blockedItemIds: number[] }> {
-  const byMovement = new Map<number, { uncertainItemIds: number[]; blockedItemIds: number[] }>();
+): Map<
+  number,
+  { uncertainItemIds: number[]; blockedItemIds: number[]; verifiedAbsentItemIds: number[] }
+> {
+  const byMovement = new Map<
+    number,
+    { uncertainItemIds: number[]; blockedItemIds: number[]; verifiedAbsentItemIds: number[] }
+  >();
   if (!aeroDispatchUnitsTableExists(db)) return byMovement;
+  resolveDispatchUnitsFromStoredSnapshots(db, { date, kind: 'salida' });
   const rows = db
     .prepare(
       `SELECT * FROM ${TABLE}
         WHERE kind = 'salida' AND movement_date = ?
-          AND status IN ('uncertain', 'confirmed', 'reconciled')
+          AND status IN ('uncertain', 'confirmed', 'reconciled', 'verified_absent')
         ORDER BY id ASC`,
     )
     .all(date) as AeroDispatchUnitRow[];
   for (const unit of rows) {
     if (unit.movement_id === null) continue;
-    const entry = byMovement.get(unit.movement_id) ?? { uncertainItemIds: [], blockedItemIds: [] };
+    const entry =
+      byMovement.get(unit.movement_id) ??
+      { uncertainItemIds: [], blockedItemIds: [], verifiedAbsentItemIds: [] };
     for (const itemId of dispatchUnitItemIds(unit)) {
+      if (unit.status === 'verified_absent') {
+        if (!entry.verifiedAbsentItemIds.includes(itemId)) entry.verifiedAbsentItemIds.push(itemId);
+        continue;
+      }
       if (!entry.blockedItemIds.includes(itemId)) entry.blockedItemIds.push(itemId);
       if (unit.status === 'uncertain' && !entry.uncertainItemIds.includes(itemId)) {
         entry.uncertainItemIds.push(itemId);

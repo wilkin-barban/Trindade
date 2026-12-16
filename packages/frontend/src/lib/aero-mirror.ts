@@ -39,6 +39,8 @@ export function aeroMovementsSides(includeExits?: boolean): AeroMovementSide[] {
 export interface AeroMovementsSyncOptions {
   date: string;
   includeExits?: boolean;
+  /** Lados exactos; verificar una salida pide solo S. */
+  sides?: readonly AeroMovementSide[];
   callbackPath: string;
   navigate?: (url: string) => void;
   client?: AeroVaultClient;
@@ -75,7 +77,7 @@ export async function triggerAeroMovementsSync(
       {
         action: 'movimentos',
         date: options.date,
-        sides: aeroMovementsSides(options.includeExits),
+        sides: options.sides ? [...options.sides] : aeroMovementsSides(options.includeExits),
         callbackPath: aeroBridgeCallbackFor('movimentos', options.callbackPath),
       },
       options.client,

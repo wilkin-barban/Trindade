@@ -225,6 +225,7 @@ class SalidaViewModelBatchTest {
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-26T10:00:00.000Z") },
 
         erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
         erpBlockedItemIds = emptyList(),
 )
 
@@ -280,6 +281,7 @@ class SalidaViewModelBatchTest {
             ),
 
             erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
             erpBlockedItemIds = emptyList(),
 )
         val movFullRec = SalidaCreateResponseMovement(
@@ -313,6 +315,7 @@ class SalidaViewModelBatchTest {
             ),
 
             erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
             erpBlockedItemIds = emptyList(),
 )
         val repo = object : SalidaRepository(

@@ -11,6 +11,7 @@ import {
   AERO_BRIDGE_RESULT_MAX_BYTES,
   AERO_TICKET_ERROR_CODES,
   AERO_VAULT_ERROR_CODES,
+  AeroAdminVaultSettingsBodySchema,
   AeroBridgeTicketResultBodySchema,
   isBridgeAction,
   parseAeroBridgeTicketRequest,
@@ -18,6 +19,7 @@ import {
 import {
   aeroVaultSettingsRow,
   deleteAeroVaultSettings,
+  readAeroVaultCredentials,
   readAeroVaultSettings,
   saveAeroVaultSettings,
 } from './aero.settings.service.js';
@@ -101,6 +103,9 @@ function bridgeTicketFromHeaders(headers: Record<string, string | string[] | und
 const testTicketAttempts = new Map<number, number[]>();
 const TEST_TICKET_LIMIT = 30;
 const TEST_TICKET_WINDOW_MS = 15 * 60_000;
+const credentialSyncAttempts = new Map<number, number[]>();
+const CREDENTIAL_SYNC_LIMIT = 60;
+const CREDENTIAL_SYNC_WINDOW_MS = 15 * 60_000;
 
 export async function aeroVaultRoutes(fastify: FastifyInstance) {
   const operatorGuard: preHandlerHookHandler[] = [
@@ -113,10 +118,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     return reply.send(readAeroVaultSettings(fastify.db, request.user!.sub));
   });
 
-  // Cada cuenta cambia/borra solo su propia credencial ERP, reautenticada con
-  // su contraseña de cuenta actual (`current_password`). Leer el cofre nunca
-  // devuelve la contraseña. El Administrador no conoce la del trabajador:
-  // solo ve si está configurada (lista de usuarios) y puede resetearla abajo.
+  // Cada cuenta cambia/borra su propia credencial ERP, reautenticada con su
+  // contraseña de cuenta actual (`current_password`). Leer el cofre nunca
+  // devuelve la contraseña; el admin puede colocar la de un trabajador abajo.
   async function requireVaultReauth(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
     const body = (request.body ?? {}) as { current_password?: unknown };
     const outcome = await verifyOwnReauth(
@@ -175,6 +179,145 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     return reply.status(204).send();
   });
 
+  // Android del propio trabajador: al login/sync recibe su credencial por
+  // HTTPS autenticado y la guarda cifrada local en su namespace. Nunca la de
+  // otra cuenta; no-store y rate limit. Auditoría sin valores.
+  fastify.get('/settings/credential', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'no-store');
+    const userId = request.user!.sub;
+    const nowMs = Date.now();
+    const attempts = (credentialSyncAttempts.get(userId) ?? []).filter((at) => nowMs - at <= CREDENTIAL_SYNC_WINDOW_MS);
+    if (attempts.length >= CREDENTIAL_SYNC_LIMIT) {
+      credentialSyncAttempts.set(userId, attempts);
+      reply.header('Retry-After', String(Math.ceil((attempts[0] + CREDENTIAL_SYNC_WINDOW_MS - nowMs) / 1000)));
+      return reply.status(429).send(apiError(
+        'Muitas sincronizações da credencial do ERP. Aguarde alguns minutos e tente de novo.',
+        'AERO_VAULT_SYNC_RATE_LIMITED',
+      ));
+    }
+    attempts.push(nowMs);
+    credentialSyncAttempts.set(userId, attempts);
+    const key = vaultKeyForRequest();
+    if (key === null) return vaultNotConfigured(reply);
+    const settings = readAeroVaultSettings(fastify.db, userId);
+    if (!settings.configured) {
+      return reply.send({
+        configured: false,
+        wsUrl: null,
+        username: null,
+        password: null,
+        vaultVersion: null,
+        updatedAt: null,
+      });
+    }
+    let credentials;
+    try {
+      credentials = readAeroVaultCredentials(fastify.db, userId, key);
+    } catch {
+      return reply.status(503).send(apiError(VAULT_UNREADABLE_MESSAGE, AERO_VAULT_ERROR_CODES.NOT_CONFIGURED));
+    }
+    if (!credentials) {
+      return reply.send({
+        configured: false,
+        wsUrl: null,
+        username: null,
+        password: null,
+        vaultVersion: null,
+        updatedAt: null,
+      });
+    }
+    try {
+      auditLog(fastify.db, {
+        userId,
+        action: 'erp_vault_credential_sync',
+        entityType: 'aero_vault',
+        entityId: userId,
+        ipAddress: request.ip,
+        details: { vaultVersion: settings.vaultVersion },
+      });
+    } catch (err) {
+      request.log.warn({ err, userId }, 'Vault credential sync audit record could not be persisted');
+    }
+    return reply.send({
+      configured: true,
+      wsUrl: credentials.wsUrl,
+      username: credentials.username,
+      password: credentials.password,
+      vaultVersion: settings.vaultVersion,
+      updatedAt: settings.updatedAt,
+    });
+  });
+
+  function targetUserId(request: FastifyRequest): number | null {
+    const targetId = Number.parseInt((request.params as { userId: string }).userId, 10);
+    return Number.isInteger(targetId) && targetId > 0 ? targetId : null;
+  }
+
+  function targetExists(targetId: number): boolean {
+    return fastify.db.prepare('SELECT id FROM users WHERE id = ?').get(targetId) !== undefined;
+  }
+
+  // Estado para el modal admin: configurada/no y usuario ERP, nunca la senha.
+  fastify.get('/settings/users/:userId', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.user!.role !== 'Administrador') {
+      return reply.status(403).send(apiError(
+        'Somente um administrador pode ver a credencial do ERP de outra conta.',
+        'auth.admin_required',
+      ));
+    }
+    const targetId = targetUserId(request);
+    if (targetId === null) return reply.status(400).send(apiError('Invalid user ID', 'AERO_VAULT_INVALID_USER'));
+    if (!targetExists(targetId)) return reply.status(404).send(apiError('User not found', 'AERO_VAULT_USER_NOT_FOUND'));
+    if (vaultKeyForRequest() === null) return vaultNotConfigured(reply);
+    return reply.send(readAeroVaultSettings(fastify.db, targetId));
+  });
+
+  // Admin coloca/cambia usuario+senha Aero32 del trabajador tras reauth admin.
+  // Se guarda cifrada en el vault del trabajador; vaultVersion sube e invalida
+  // tickets pendientes. Senha vacía conserva la guardada; primera vez exige.
+  fastify.put('/settings/users/:userId', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = (request.body ?? {}) as { current_password?: unknown };
+    const outcome = await verifyAdminReauth(
+      fastify.db,
+      { sub: request.user!.sub, role: request.user!.role },
+      body.current_password,
+    );
+    if (!outcome.ok) {
+      if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+      return reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
+    }
+    const targetId = targetUserId(request);
+    if (targetId === null) return reply.status(400).send(apiError('Invalid user ID', 'AERO_VAULT_INVALID_USER'));
+    if (!targetExists(targetId)) return reply.status(404).send(apiError('User not found', 'AERO_VAULT_USER_NOT_FOUND'));
+    const parsed = AeroAdminVaultSettingsBodySchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send(apiError(INVALID_SETTINGS_MESSAGE, AERO_VAULT_ERROR_CODES.INVALID_SETTINGS));
+    const key = vaultKeyForRequest();
+    if (key === null) return vaultNotConfigured(reply);
+    const saved = saveAeroVaultSettings(fastify.db, targetId, {
+      wsUrl: PLANT_WS_URL,
+      username: parsed.data.username,
+      password: parsed.data.password,
+      current_password: parsed.data.current_password,
+    }, key);
+    if (!saved.ok) {
+      const message = saved.code === AERO_VAULT_ERROR_CODES.PASSWORD_REQUIRED ? PASSWORD_REQUIRED_MESSAGE : INVALID_SETTINGS_MESSAGE;
+      return reply.status(400).send(apiError(message, saved.code));
+    }
+    try {
+      auditLog(fastify.db, {
+        userId: request.user!.sub,
+        action: 'erp_vault_admin_update',
+        entityType: 'aero_vault',
+        entityId: targetId,
+        ipAddress: request.ip,
+        details: { erpUsername: saved.settings.username, vaultVersion: saved.settings.vaultVersion },
+      });
+    } catch (err) {
+      request.log.warn({ err, userId: request.user!.sub }, 'Vault admin update audit record could not be persisted');
+    }
+    return reply.send(saved.settings);
+  });
+
   // Reset admin de la credencial ERP de otra cuenta: borra su cofre sin ver
   // el valor. Exige Administrador reautenticado; el trabajador la vuelve a
   // configurar con su propio usuario/senha Aero32.
@@ -227,6 +370,8 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     const isAdmin = request.user?.role === 'Administrador';
     const intent = parsed.request;
     const testCredential = intent.action === 'test' ? intent.testCredential : undefined;
+    const testTargetUserId = intent.action === 'test' ? intent.targetUserId : undefined;
+    let storedTestCredential: { username: string; password: string } | undefined;
     if (intent.action === 'test') {
       const nowMs = Date.now();
       const attempts = (testTicketAttempts.get(userId) ?? []).filter((at) => nowMs - at <= TEST_TICKET_WINDOW_MS);
@@ -240,7 +385,42 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       }
       attempts.push(nowMs);
       testTicketAttempts.set(userId, attempts);
-      if (testCredential) {
+      if (testTargetUserId !== undefined) {
+        const outcome = await verifyAdminReauth(
+          fastify.db,
+          { sub: userId, role: request.user!.role },
+          testCredential?.current_password ?? intent.current_password,
+        );
+        if (!outcome.ok) {
+          if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+          return reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
+        }
+        if (!targetExists(testTargetUserId)) {
+          return reply.status(404).send(apiError('User not found', 'AERO_VAULT_USER_NOT_FOUND'));
+        }
+        if (!testCredential) {
+          try {
+            const credentials = readAeroVaultCredentials(fastify.db, testTargetUserId, vaultKey);
+            if (credentials) {
+              storedTestCredential = { username: credentials.username, password: credentials.password };
+            }
+          } catch {
+            return reply.status(503).send(apiError(VAULT_UNREADABLE_MESSAGE, AERO_VAULT_ERROR_CODES.NOT_CONFIGURED));
+          }
+        }
+        try {
+          auditLog(fastify.db, {
+            userId,
+            action: 'erp_vault_admin_test',
+            entityType: 'aero_vault',
+            entityId: testTargetUserId,
+            ipAddress: request.ip,
+            details: { typedCredential: testCredential !== undefined },
+          });
+        } catch (err) {
+          request.log.warn({ err, userId }, 'Vault admin test audit record could not be persisted');
+        }
+      } else if (testCredential) {
         const outcome = await verifyOwnReauth(
           fastify.db,
           { sub: userId, role: request.user!.role },
@@ -252,7 +432,7 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
         }
       }
     }
-    const settings = aeroVaultSettingsRow(fastify.db, userId);
+    const settings = aeroVaultSettingsRow(fastify.db, testTargetUserId ?? userId);
     if (settings === null && !testCredential) {
       return reply.status(503).send(apiError(VAULT_EMPTY_MESSAGE, AERO_VAULT_ERROR_CODES.NOT_CONFIGURED));
     }
@@ -366,7 +546,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
         publicAppUrl: publicOrigin,
         attemptId,
         vaultVersion: settings?.vault_version ?? 1,
-        testCredential: testCredential ? { username: testCredential.username, password: testCredential.password } : undefined,
+        testCredential: testCredential
+          ? { username: testCredential.username, password: testCredential.password }
+          : storedTestCredential,
         vaultKey,
         movementDate: plan.date,
         movementSides: plan.sides,

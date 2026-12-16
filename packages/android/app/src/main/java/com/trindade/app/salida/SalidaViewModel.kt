@@ -680,7 +680,7 @@ class SalidaViewModel @Inject constructor(
             )
         }
         val syncFailed = outcome.autoRead is com.trindade.app.aero.AeroAutoReadOutcome.NotAttempted &&
-            dispatcher!!.syncDay(settings!!, movement.movementDate, includeExits = true) is
+            dispatcher!!.syncDay(settings!!, movement.movementDate, sides = listOf("S")) is
             com.trindade.app.aero.AeroSyncOutcome.Failed
         return when {
             syncFailed -> SalidaNotice(
@@ -748,7 +748,7 @@ class SalidaViewModel @Inject constructor(
                     _state.value = state.value.copy(erpError = com.trindade.app.aero.AeroFailure.notConfigured.describe())
                     return@launch
                 }
-                when (val outcome = dispatcher.syncDay(settings, movement.movementDate, includeExits = true)) {
+                when (val outcome = dispatcher.syncDay(settings, movement.movementDate, sides = listOf("S"))) {
                     is com.trindade.app.aero.AeroSyncOutcome.Failed -> _state.value = state.value.copy(erpError = outcome.failure.describe())
                     is com.trindade.app.aero.AeroSyncOutcome.Synced -> {
                         val history = runCatchingCancellable { repository.history() }.getOrNull()
@@ -756,10 +756,23 @@ class SalidaViewModel @Inject constructor(
                         if (history == null || refreshed == null) {
                             _state.value = state.value.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.report_salida_read_error))
                         } else {
+                            val verifiedAbsent = refreshed.erpVerifiedAbsentItemIds.isNotEmpty() && !isUncertain(refreshed)
                             _state.value = state.value.copy(
                                 history = history,
-                                verifiedMissingMovementIds = if ((salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(movement)) && !isUncertain(refreshed)) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds - movement.id,
-                                notice = salidaVerdictNotice(refreshed, autoRead = false),
+                                verifiedMissingMovementIds = if (verifiedAbsent || ((salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(movement)) && !isUncertain(refreshed))) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds - movement.id,
+                                notice = if (isUncertain(refreshed)) {
+                                    SalidaNotice(
+                                        "",
+                                        isError = true,
+                                        localizedMessage = com.trindade.app.ui.UiText.of(
+                                            com.trindade.app.R.string.salida_verify_incomplete,
+                                            salidaProductsLabel(refreshed),
+                                            outcome.saved.skipped,
+                                        ),
+                                    )
+                                } else {
+                                    salidaVerdictNotice(refreshed, autoRead = false)
+                                },
                             )
                         }
                     }

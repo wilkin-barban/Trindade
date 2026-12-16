@@ -266,6 +266,7 @@ function readMovementsOfDate(
       erp,
       erp_uncertain_item_ids: dispatchItems.get(movement.id)?.uncertainItemIds ?? [],
       erp_blocked_item_ids: dispatchItems.get(movement.id)?.blockedItemIds ?? [],
+      erp_verified_absent_item_ids: dispatchItems.get(movement.id)?.verifiedAbsentItemIds ?? [],
     };
   });
 }

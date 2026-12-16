@@ -1,5 +1,6 @@
 package com.trindade.app.di
 
+import com.trindade.app.aero.AeroCredentialSync
 import com.trindade.app.aero.AeroAuditOutbox
 import com.trindade.app.aero.AeroAuditOutboxPort
 import com.trindade.app.aero.AeroDispatcher
@@ -69,6 +70,10 @@ object AeroModule {
     @Provides
     @Singleton
     fun provideSettingsPort(store: AeroSettingsStore): AeroSettingsPort = store
+
+    @Provides
+    @Singleton
+    fun provideAeroCredentialSyncer(sync: AeroCredentialSync): com.trindade.app.auth.AeroCredentialSyncer = sync
 
     /**
      * La cola de lo que la planta todavía no tiene.

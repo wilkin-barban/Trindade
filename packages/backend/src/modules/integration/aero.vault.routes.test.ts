@@ -202,6 +202,136 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(cleared.json().configured, false);
     });
 
+
+    it('admin sets, tests and deletes a worker credential; only the worker syncs it to Android', async () => {
+      await clearAs(workerToken);
+
+      const workerPutOther = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(workerToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: fixtures.worker.password },
+      });
+      assert.equal(workerPutOther.statusCode, 403);
+      assert.equal(workerPutOther.json().code, 'auth.admin_required');
+
+      const wrongAdminReauth = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: 'errada' },
+      });
+      assert.equal(wrongAdminReauth.statusCode, 401);
+
+      const saved = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: 'wilkin-pass' },
+      });
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.equal(saved.json().configured, true);
+      assert.equal(saved.json().username, 'JAIME');
+      assert.equal(saved.body.includes('senha-admin'), false, 'admin no recibe el valor guardado');
+
+      const status = await app.inject({
+        method: 'GET',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+      });
+      assert.equal(status.statusCode, 200, status.body);
+      assert.equal(status.json().configured, true);
+      assert.equal(status.body.includes('senha-admin'), false);
+
+      const workerStatusOther = await app.inject({
+        method: 'GET',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(workerToken),
+      });
+      assert.equal(workerStatusOther.statusCode, 403);
+
+      const sync = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(workerToken),
+      });
+      assert.equal(sync.statusCode, 200, sync.body);
+      assert.equal(sync.headers['cache-control'], 'no-store');
+      assert.deepEqual(
+        {
+          configured: sync.json().configured,
+          username: sync.json().username,
+          password: sync.json().password,
+        },
+        { configured: true, username: 'JAIME', password: 'senha-admin' },
+      );
+
+      const adminSync = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(wilkinToken),
+      });
+      assert.equal(adminSync.body.includes('senha-admin'), false, 'sync solo entrega la credencial propia');
+
+      const workerTestOther = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          targetUserId: fixtures.worker.id,
+          current_password: fixtures.worker.password,
+        },
+      });
+      assert.equal(workerTestOther.statusCode, 403);
+
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload: {
+          action: 'test',
+          targetUserId: fixtures.worker.id,
+          current_password: 'wilkin-pass',
+        },
+      });
+      assert.equal(issued.statusCode, 201, issued.body);
+      assert.equal(issued.body.includes('senha-admin'), false);
+      const redeemed = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets/redeem',
+        headers: { 'x-trindade-ticket': issued.json().ticket },
+      });
+      assert.equal(redeemed.statusCode, 200, redeemed.body);
+      assert.equal(
+        redeemed.json().headers.Authorization,
+        `Basic ${Buffer.from('JAIME:senha-admin').toString('base64')}`,
+      );
+
+      const audit = db
+        .prepare("SELECT action, details FROM audit_logs WHERE entity_type = 'aero_vault' ORDER BY id DESC LIMIT 20")
+        .all() as Array<{ action: string; details: string | null }>;
+      assert.ok(audit.some((row) => row.action === 'erp_vault_admin_update'));
+      assert.ok(audit.some((row) => row.action === 'erp_vault_admin_test'));
+      assert.ok(audit.some((row) => row.action === 'erp_vault_credential_sync'));
+      assert.equal(JSON.stringify(audit).includes('senha-admin'), false, 'auditoría sin valores');
+
+      const deleted = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { current_password: 'wilkin-pass' },
+      });
+      assert.equal(deleted.statusCode, 204, deleted.body);
+      const syncAfterDelete = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(workerToken),
+      });
+      assert.equal(syncAfterDelete.json().configured, false);
+      assert.equal(syncAfterDelete.json().password, null);
+    });
+
     it('answers an empty vault before anything is configured', async () => {
       const response = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
 

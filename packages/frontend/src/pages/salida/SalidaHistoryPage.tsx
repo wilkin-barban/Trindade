@@ -385,12 +385,17 @@ export function SalidaHistoryPage() {
             applyVerifySettlement(verified);
             setOutbox(readSalidaOutbox());
             const status = salidaPrimaryStatus(verified);
-            if (status === 'unconfirmed') {
+            if (status === 'unconfirmed' || (verified.erp_verified_absent_item_ids?.length ?? 0) > 0) {
               setVerifiedMissing((current) => new Set(current).add(marker.movementId));
             }
             setNotice({
               type: status === 'reconciled' ? 'success' : 'error',
-              message: salidaVerdictMessage(verified, t, 'verify'),
+              message:
+                (verified.erp_uncertain_item_ids?.length ?? 0) > 0
+                  ? t('salida.verifyIncompleteNoCount', {
+                      products: salidaProductsLabel(verified),
+                    })
+                  : salidaVerdictMessage(verified, t, 'verify'),
             });
           }
           clearVerifyMarker(marker.attemptId);
@@ -655,12 +660,21 @@ export function SalidaHistoryPage() {
                 if (verified) {
                   applyVerifySettlement(verified);
                   setOutbox(readSalidaOutbox());
-                  if (salidaPrimaryStatus(verified) === 'unconfirmed') {
+                  if (
+                    salidaPrimaryStatus(verified) === 'unconfirmed' ||
+                    (verified.erp_verified_absent_item_ids?.length ?? 0) > 0
+                  ) {
                     setVerifiedMissing((current) => new Set(current).add(marker.movementId));
                   }
+                  const stillUncertain = (verified.erp_uncertain_item_ids?.length ?? 0) > 0;
                   setErpNote({
                     tone: salidaPrimaryStatus(verified) === 'reconciled' ? 'success' : 'error',
-                    message: `${salidaVerdictMessage(verified, t, 'verify')}${discarded}${warningSuffix}`,
+                    message: stillUncertain
+                      ? t('salida.verifyIncomplete', {
+                          products: salidaProductsLabel(verified),
+                          skipped: storedSkipped,
+                        })
+                      : `${salidaVerdictMessage(verified, t, 'verify')}${discarded}${warningSuffix}`,
                   });
                   clearVerifyMarker(attemptId ?? undefined);
                 } else {
@@ -1126,7 +1140,7 @@ export function SalidaHistoryPage() {
       const fired = await triggerAeroMovementsSync(settings, {
         date: movement.movement_date,
         callbackPath: `${location.pathname}?date=${movement.movement_date}&movimentos_attempt=${encodeURIComponent(placeholder.attemptId)}`,
-        includeExits: true,
+        sides: ['S'],
         onAttempt: (attemptId) => {
           // Pending/marker move to the server attempt; placeholder stays as client marker.
           saveVerifyMarker({ movementId: movement.id, date: movement.movement_date, attemptId });
@@ -1529,6 +1543,10 @@ export function SalidaHistoryPage() {
               queuedRetry={readSalidaOutbox(undefined, movement.id) ?? undefined}
               onVerifyErp={
                 !isReadOnly &&
+                !(
+                  (movement.erp_verified_absent_item_ids?.length ?? 0) > 0 &&
+                  (movement.erp_uncertain_item_ids?.length ?? 0) === 0
+                ) &&
                 (salidaPrimaryStatus(movement) === 'unconfirmed' ||
                   (movement.erp_uncertain_item_ids?.length ?? 0) > 0 ||
                   salidaOutboxNeedsVerify(readSalidaOutbox(undefined, movement.id), movement))
@@ -1537,6 +1555,11 @@ export function SalidaHistoryPage() {
               }
               lockState={salidaLockState(movement, readSalidaOutbox(undefined, movement.id))}
               verifying={verifyingId === movement.id}
+              verifiedMissing={
+                verifiedMissing.has(movement.id) ||
+                ((movement.erp_verified_absent_item_ids?.length ?? 0) > 0 &&
+                  (movement.erp_uncertain_item_ids?.length ?? 0) === 0)
+              }
               onResend={
                 salidaOffersResend(
                   movement,

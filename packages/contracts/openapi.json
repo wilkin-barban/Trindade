@@ -2563,6 +2563,78 @@
         ],
         "additionalProperties": false
       },
+      "AeroAdminVaultSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "current_password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "username",
+          "current_password"
+        ],
+        "additionalProperties": false
+      },
+      "AeroVaultCredentialSync": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "wsUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vaultVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "wsUrl",
+          "username",
+          "password",
+          "vaultVersion",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
       "AeroBridgeTicketRequest": {
         "oneOf": [
           {
@@ -2757,6 +2829,15 @@
                   "current_password"
                 ],
                 "additionalProperties": false
+              },
+              "targetUserId": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "current_password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
               }
             },
             "required": [
@@ -6621,6 +6702,12 @@
             "items": {
               "type": "integer"
             }
+          },
+          "erp_verified_absent_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         },
         "required": [
@@ -6636,7 +6723,8 @@
           "reconciliation",
           "erp",
           "erp_uncertain_item_ids",
-          "erp_blocked_item_ids"
+          "erp_blocked_item_ids",
+          "erp_verified_absent_item_ids"
         ],
         "additionalProperties": false
       },
@@ -6851,6 +6939,12 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "erp_verified_absent_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
               }
             },
             "required": [
@@ -6866,7 +6960,8 @@
               "reconciliation",
               "erp",
               "erp_uncertain_item_ids",
-              "erp_blocked_item_ids"
+              "erp_blocked_item_ids",
+              "erp_verified_absent_item_ids"
             ],
             "additionalProperties": false
           }
@@ -7108,6 +7203,12 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "erp_verified_absent_item_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
               }
             },
             "required": [
@@ -7123,7 +7224,8 @@
               "reconciliation",
               "erp",
               "erp_uncertain_item_ids",
-              "erp_blocked_item_ids"
+              "erp_blocked_item_ids",
+              "erp_verified_absent_item_ids"
             ],
             "additionalProperties": false
           }
@@ -7318,6 +7420,12 @@
                   "items": {
                     "type": "integer"
                   }
+                },
+                "erp_verified_absent_item_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
                 }
               },
               "required": [
@@ -7333,7 +7441,8 @@
                 "reconciliation",
                 "erp",
                 "erp_uncertain_item_ids",
-                "erp_blocked_item_ids"
+                "erp_blocked_item_ids",
+                "erp_verified_absent_item_ids"
               ],
               "additionalProperties": false
             }
@@ -7673,6 +7782,12 @@
                         "items": {
                           "type": "integer"
                         }
+                      },
+                      "erp_verified_absent_item_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
                       }
                     },
                     "required": [
@@ -7688,7 +7803,8 @@
                       "reconciliation",
                       "erp",
                       "erp_uncertain_item_ids",
-                      "erp_blocked_item_ids"
+                      "erp_blocked_item_ids",
+                      "erp_verified_absent_item_ids"
                     ],
                     "additionalProperties": false
                   }
@@ -14307,7 +14423,7 @@
       },
       "put": {
         "summary": "Save my own ERP credential (reautenticado con mi contraseña de cuenta)",
-        "description": "Cada cuenta guarda solo su propia credencial Aero32 con `current_password` (contraseña de cuenta actual) en el cuerpo; una contraseña de cuenta incorrecta responde 401 `auth.reauth_failed`. El Administrador no conoce ni coloca la del trabajador. A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty `password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api (trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. A first save with no password is refused. The ERP password is never returned.",
+        "description": "Cada cuenta guarda solo su propia credencial Aero32 con `current_password` (contraseña de cuenta actual) en el cuerpo; una contraseña de cuenta incorrecta responde 401 `auth.reauth_failed`. El Administrador también puede colocarla desde Editar usuario con su reauth. A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty `password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api (trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. A first save with no password is refused. The ERP password is never returned.",
         "tags": [
           "integration"
         ],
@@ -14415,7 +14531,245 @@
         }
       }
     },
+    "/api/integration/aero/settings/credential": {
+      "get": {
+        "summary": "Sync my own ERP credential to my Android device",
+        "description": "Solo la credencial propia del trabajador autenticado, por HTTPS, no-store y con rate limit. Android la guarda cifrada local en el namespace del usuario al login/sync; si el admin la cambia o la borra, el próximo sync reemplaza o limpia la local. Auditoría sin valores.",
+        "tags": [
+          "integration"
+        ],
+        "responses": {
+          "200": {
+            "description": "Own credential or configured=false",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroVaultCredentialSync"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an authenticated plant operator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many credential syncs; Retry-After gives seconds to wait",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The vault is not configured on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/integration/aero/settings/users/{userId}": {
+      "get": {
+        "summary": "Admin reads whether a worker ERP credential is configured",
+        "description": "Solo Administrador. Devuelve estado y usuario ERP, nunca la senha.",
+        "tags": [
+          "integration"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Worker vault status, never the secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroVaultSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Administrador (`auth.admin_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The vault is not configured on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Admin sets a worker ERP credential after admin reauth",
+        "description": "Administrador reautenticado coloca/cambia usuario+senha Aero32 del trabajador. Se guarda cifrada en el vault del trabajador con host fijado; senha vacía conserva la guardada y la primera vez exige. Sube vaultVersion e invalida tickets pendientes. Auditoría sin valores; nunca devuelve la senha.",
+        "tags": [
+          "integration"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroAdminVaultSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Worker vault status, never the secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroVaultSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user ID, username, or first save without password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid token, or wrong admin account password (`auth.reauth_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Administrador (`auth.admin_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed confirmations; Retry-After gives seconds to wait",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The vault is not configured on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "summary": "Admin reset of another account ERP credential without seeing its value",
         "description": "Administrador reautenticado borra el cofre ERP de otra cuenta y sus tickets pendientes. Nunca devuelve ni revela la credencial; el trabajador la vuelve a configurar con su propio usuario/senha Aero32.",

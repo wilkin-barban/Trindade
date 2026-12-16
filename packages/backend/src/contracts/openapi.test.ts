@@ -57,6 +57,7 @@ const EXPECTED_PATHS = [
   '/api/integration/aero/movements/from-ticket',
   '/api/integration/aero/movements/read-attempts',
   '/api/integration/aero/settings',
+  '/api/integration/aero/settings/credential',
   '/api/integration/aero/settings/users/{userId}',
   '/api/loading/drivers',
   '/api/loading/export',

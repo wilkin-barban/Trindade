@@ -137,6 +137,8 @@ export const SalidaMovementSchema = z
     erp_uncertain_item_ids: z.array(z.number().int()),
     /** Items que no se pueden reenviar todavía (inciertos, confirmados sin espejo o reconciliados). */
     erp_blocked_item_ids: z.array(z.number().int()),
+    /** Items cuya ausencia en el ERP ya probó una lectura completa: se pueden enviar. */
+    erp_verified_absent_item_ids: z.array(z.number().int()),
   })
   .strict();
 

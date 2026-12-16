@@ -123,6 +123,7 @@ export function saveAeroMovementSnapshot(
     sides: readonly AeroMovementSide[];
     movements: readonly AeroMovementItemInput[];
     skipped: number;
+    skippedBySide?: Partial<Record<AeroMovementSide, number>>;
     rawHash?: string | null;
     now?: Date;
     /**
@@ -203,6 +204,7 @@ export function saveAeroMovementSnapshot(
       sides: args.sides,
       seats: args.movements,
       skipped: args.skipped,
+      skippedBySide: args.skippedBySide,
       sourceStartedAt: args.sourceStartedAt ?? null,
       now,
     });
@@ -264,6 +266,8 @@ function parseSeat(raw: unknown, date: string, sides: readonly AeroMovementSide[
 export interface ParsedRawMovements {
   movements: AeroMovementItemInput[];
   skipped: number;
+  /** Descartados atribuidos al lado de cada sobre, en el orden de `sides`. */
+  skippedBySide: Record<AeroMovementSide, number>;
 }
 
 /**
@@ -284,6 +288,7 @@ export function parseRawAeroMovements(
 
   const movements: AeroMovementItemInput[] = [];
   let skipped = 0;
+  const skippedBySide: Record<AeroMovementSide, number> = { E: 0, S: 0 };
   for (let index = 0; index < responses.length; index += 1) {
     const response = responses[index];
     if (typeof response !== 'object' || response === null || Array.isArray(response)) return null;
@@ -294,14 +299,26 @@ export function parseRawAeroMovements(
     for (const rawSeat of record.data) {
       const seat = parseSeat(rawSeat, date, allowedSides);
       if (seat) movements.push(seat);
-      else skipped += 1;
+      else {
+        skipped += 1;
+        // Con un sobre por lado el descartado pertenece a ese lado; con un
+        // sobre único de dos lados se atribuye por ENTSAI si se puede leer y,
+        // si no, a ambos: la ausencia de ninguno queda probada.
+        const declared =
+          typeof rawSeat === 'object' && rawSeat !== null && !Array.isArray(rawSeat)
+            ? (rawSeat as Record<string, unknown>).ENTSAI
+            : null;
+        if (allowedSides.length === 1) skippedBySide[allowedSides[0]!] += 1;
+        else if (declared === 'E' || declared === 'S') skippedBySide[declared] += 1;
+        else for (const side of allowedSides) skippedBySide[side] += 1;
+      }
     }
   }
   if (movements.length > 1000) return null;
   // Duplicado exacto de clave en la misma lectura: gana el último, como el upsert.
   const byKey = new Map<string, AeroMovementItemInput>();
   for (const movement of movements) byKey.set(`${movement.ent_lan}|${movement.product_code}`, movement);
-  return { movements: [...byKey.values()], skipped };
+  return { movements: [...byKey.values()], skipped, skippedBySide };
 }
 
 export function hashRawAeroResult(rawResult: unknown): string {
@@ -393,6 +410,7 @@ export function ingestAeroReadAttempt(
       sides,
       movements: parsed.movements,
       skipped: parsed.skipped,
+      skippedBySide: parsed.skippedBySide,
       rawHash,
       now,
       sourceStartedAt: attempt.created_at,
@@ -460,6 +478,7 @@ export function ingestBridgeTicketMovements(
     sides,
     movements: parsed.movements,
     skipped: parsed.skipped,
+    skippedBySide: parsed.skippedBySide,
     rawHash: hashRawAeroResult(rawRead),
     now,
     // La auto-lectura del mismo ticket se resuelve por attempt; una lectura

@@ -514,15 +514,17 @@ class AeroDispatcher(
      * Reads the plant's day through a server read-attempt and ingests the raw answer.
      *
      * `includeExits` asks for both sides (`E`+`S`, two server bodies, raw array back); every other
-     * screen keeps the entries-only read. Without a granted read-attempt the ERP is not read at
-     * all: a reading nobody can ingest would only pretend to refresh the mirror.
+     * screen keeps the entries-only read. Verifying one exit passes `sides = listOf("S")`: discarded
+     * entries must not block proving that exit absent. Without a granted read-attempt the ERP is not
+     * read at all: a reading nobody can ingest would only pretend to refresh the mirror.
      */
     suspend fun syncDay(
         settings: AeroSettings,
         date: String,
         includeExits: Boolean = false,
+        sides: List<String>? = null,
     ): AeroSyncOutcome {
-        val sides = if (includeExits) listOf("E", "S") else listOf("E")
+        val sides = sides ?: if (includeExits) listOf("E", "S") else listOf("E")
         val normalized = settings.normalizedWsUrl
         val configured = normalized != null && settings.ready
         val destination = if (configured) aeroMovementsUrl(normalized!!) else UNCONFIGURED

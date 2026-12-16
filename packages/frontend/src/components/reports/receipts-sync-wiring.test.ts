@@ -23,7 +23,7 @@ describe('receipts sync wiring', () => {
     // petición. Lo único que viaja desde esta página es el cuerpo certificado de los movimientos.
     assert.ok(helper.includes('requestAeroBridgeTicket('));
     // The payload keeps its entries-only default; the report's own sync is the one that asks for the exits.
-    assert.ok(helper.includes('sides: aeroMovementsSides(options.includeExits)'));
+    assert.ok(helper.includes('sides: options.sides ? [...options.sides] : aeroMovementsSides(options.includeExits)'));
   });
 
   it('reads the same callback the launch screen reads, and only for the movements action', () => {
