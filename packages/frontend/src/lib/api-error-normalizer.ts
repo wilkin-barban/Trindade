@@ -60,6 +60,19 @@ export function resolveApiErrorKey(status: number, rawMessage: string, code?: st
   if ((code || '').trim() === 'auth.password_change_required') {
     return 'auth.passwordChangeRequired';
   }
+  // Fase 3: dotted lower-case codes, read before the upper-cased maps.
+  const dotted = (code || '').trim().toLowerCase();
+  if (status === 409 && dotted.startsWith('idempotency.')) {
+    return 'api.idempotencyConflict';
+  }
+  if (status === 409 && (dotted === 'erp.locked' || dotted.replace(/_/g, '.').endsWith('.erp.locked') || dotted.replace(/_/g, '.').endsWith('.locked'))) {
+    return 'api.erpLocked';
+  }
+  if (dotted.includes('current_password') || dotted.includes('current-password') || dotted.includes('reauth')) {
+    return dotted.includes('invalid') || dotted.includes('incorrect')
+      ? 'auth.invalidCurrentPassword'
+      : 'massas.aero.currentPasswordRequired';
+  }
 
   // The massas sentences, in the Portuguese the backend answers and in the English a cached client may
   // still hold. Matched before the generic branches so a 403 about a seat is not read as a plain denial.

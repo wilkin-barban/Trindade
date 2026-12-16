@@ -11,6 +11,8 @@
  * one instead of pairing the answer with the wrong request.
  */
 
+import { getUserItem, removeUserItem, setUserItem, userScopedStorage } from './user-storage';
+
 export const AERO_PENDING_ATTEMPT_STORAGE_KEY = 'trindade.aero.pending-attempt.v1';
 export const SALIDA_PENDING_ATTEMPT_STORAGE_KEY = 'trindade.aero.saida-pending-attempt.v1';
 
@@ -63,7 +65,8 @@ export function aeroAttemptDate(
 
 function storageOf(storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null) {
   if (storage !== undefined) return storage;
-  return typeof localStorage !== 'undefined' ? localStorage : null;
+  // Fase 3 (9A): el intento pendiente es del usuario que lo armó.
+  return userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
 }
 
 /** Writes the attempt down before the page leaves for the shortcut. */
@@ -161,27 +164,9 @@ export function clearAeroPendingAttempt(
 export const AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.reports-movimentos-attempt.v1';
 
 const reportsMovementsStorage = {
-  getItem: () => {
-    try {
-      return localStorage.getItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (_key: string, value: string) => {
-    try {
-      localStorage.setItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY, value);
-    } catch {
-      /* ignore */
-    }
-  },
-  removeItem: () => {
-    try {
-      localStorage.removeItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      /* ignore */
-    }
-  },
+  getItem: () => getUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY),
+  setItem: (_key: string, value: string) => setUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY, value),
+  removeItem: () => removeUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY),
 };
 
 export function saveAeroReportsMovementsAttempt(attempt: AeroPendingAttempt): void {

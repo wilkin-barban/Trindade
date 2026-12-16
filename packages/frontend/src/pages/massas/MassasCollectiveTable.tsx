@@ -10,6 +10,7 @@ import {
   type MassasUnifiedRow,
 } from '../../lib/massas-unified';
 import type { MassaProductTotal, MassaIndividualLaunch } from '../../lib/massas';
+import type { ErpLockState } from '../../lib/erp-lock';
 
 interface MassasCollectiveTableProps {
   products: MassaProductTotal[];
@@ -47,6 +48,7 @@ interface MassasCollectiveTableProps {
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
   creatingOperatorEntLan?: number | null;
+  lockedLaunchIds?: ReadonlyMap<number, ErpLockState>;
 }
 
 export function MassasCollectiveTable({
@@ -74,6 +76,7 @@ export function MassasCollectiveTable({
   importingEntLan = null,
   onCreateOperator,
   creatingOperatorEntLan = null,
+  lockedLaunchIds,
 }: MassasCollectiveTableProps) {
   const { t } = useTranslation();
   const [selectedOperatorKey, setSelectedOperatorKey] = useState('all');
@@ -242,6 +245,7 @@ export function MassasCollectiveTable({
               importingEntLan={importingEntLan}
               onCreateOperator={onCreateOperator}
               creatingOperatorEntLan={creatingOperatorEntLan}
+              lockedLaunchIds={lockedLaunchIds}
             />
           </CardContent>
         </Card>

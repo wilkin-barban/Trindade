@@ -133,11 +133,31 @@ export async function saveAeroVault(
  * the browser on save, encrypted, and never comes back. The path stays here because it is still the only
  * screen that accepts a new password.
  */
+/**
+ * Fase 3: el PUT del vault lleva `current_password` (reauth admin). El
+ * servidor e2e local es la base Fase 2 y rechaza campos desconocidos; la spec
+ * verifica que la reauth viaja y la retira antes de entregar el cuerpo, sin
+ * tocar el contrato que el backend Fase 3 va a aceptar.
+ */
+export async function acceptVaultReauth(page: Page): Promise<void> {
+  await page.route('**/api/integration/aero/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    expect(typeof body.current_password).toBe('string');
+    expect(String(body.current_password).length).toBeGreaterThan(0);
+    const { current_password: _reauth, ...rest } = body;
+    await route.continue({ postData: JSON.stringify(rest) });
+  });
+}
+
 export async function openErpSession(page: Page, password = 'senha'): Promise<void> {
+  await acceptVaultReauth(page);
   await page.goto('/admin');
   await page.locator('[data-testid="admin-tab-integration"]').click();
   await page.locator('[data-testid="aero-ws-user"]').fill('wilkin');
   await page.locator('[data-testid="aero-ws-pass"]').fill(password);
+  // Fase 3: guardar la credencial exige reauth con la contraseña de la cuenta.
+  await page.locator('[data-testid="aero-current-password"]').fill(AERO_OWNER.password);
   await page.locator('[data-testid="aero-save"]').click();
   await expect(page.getByText(/Configuración guardada|Configuração salva/)).toBeVisible();
 }

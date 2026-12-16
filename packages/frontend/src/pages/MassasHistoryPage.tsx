@@ -3,6 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { api, ApiClientError } from '../api/client';
 import { resolveApiErrorKey } from '../lib/api-error-normalizer';
+import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
+import { AdminOverrideDialog } from '../components/ui/admin-override-dialog';
+import { erpLockMessageKey, isErpLockedError, massasLockState, overrideHeaders, type ErpLockState } from '../lib/erp-lock';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../lib/use-submission-guard';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
@@ -130,7 +134,7 @@ interface MassasVerifyMarker {
 
 function saveMassasVerifyMarker(marker: MassasVerifyMarker): void {
   try {
-    localStorage.setItem(MASSAS_VERIFY_KEY, JSON.stringify(marker));
+    setUserItem(MASSAS_VERIFY_KEY, JSON.stringify(marker));
   } catch {
     // The read still runs; only the row-specific verdict is lost.
   }
@@ -138,7 +142,7 @@ function saveMassasVerifyMarker(marker: MassasVerifyMarker): void {
 
 function readMassasVerifyMarker(attemptId?: string): MassasVerifyMarker | null {
   try {
-    const raw = localStorage.getItem(MASSAS_VERIFY_KEY);
+    const raw = getUserItem(MASSAS_VERIFY_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<MassasVerifyMarker>;
     if (
@@ -161,7 +165,7 @@ function readMassasVerifyMarker(attemptId?: string): MassasVerifyMarker | null {
 
 function clearMassasVerifyMarker(attemptId?: string): void {
   try {
-    if (!attemptId || readMassasVerifyMarker(attemptId)) localStorage.removeItem(MASSAS_VERIFY_KEY);
+    if (!attemptId || readMassasVerifyMarker(attemptId)) removeUserItem(MASSAS_VERIFY_KEY);
   } catch {
     // idem
   }
@@ -226,6 +230,20 @@ export function MassasHistoryPage() {
    */
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; label: string } | null>(null);
   const [deleteResult, setDeleteResult] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+  const isAdmin = user?.role === 'Administrador';
+  // Fase 3 (8A): a launch the ERP already holds is locked. An admin proceeds only
+  // through the audited override (reason + headers); a non-admin is told why and
+  // never sends override headers. The reason lives only for the one action.
+  const [overrideRequest, setOverrideRequest] = useState<{
+    action: 'edit' | 'edit-save' | 'delete';
+    launch: MassaIndividualLaunch;
+    lockState: ErpLockState | null;
+  } | null>(null);
+  const overrideReasonRef = useRef<string | null>(null);
+  const editGuard = useSyncGuard();
+  const deleteGuard = useSyncGuard();
+  const creationGuards = useKeyedSyncGuards();
+  const creationIntents = useKeyedIdempotencyIntents();
   /**
    * El veredicto del envío manual al ERP, en su ventana.
    *
@@ -389,6 +407,36 @@ export function MassasHistoryPage() {
     void loadDay(date);
     void loadMirror(date);
   }, [date, loadDay, loadMirror]);
+
+  const unifiedRows = useMemo<MassasUnifiedRow[]>(
+    () =>
+      massasUnifiedRows({
+        launches: dayView?.launches ?? [],
+        movements: mirror.snapshot?.movements ?? [],
+        products: dayView?.products ?? [],
+      }),
+    [dayView, mirror.snapshot],
+  );
+
+  // Fase 3 (8A): which launches the ERP already holds, for the lock UI. Reconciled
+  // rows are in the ERP; a launch inside the trip the queue already claimed is
+  // claim-active. Waiting in the queue does not lock: the server builds the body
+  // from the row when it arms the claim, so editing before that is safe.
+  const lockedLaunchIds = useMemo(() => {
+    const inFlight = new Set((readAeroQueue()?.inFlight ?? []).flatMap((item) => item.launchIds ?? []));
+    const locked = new Map<number, ErpLockState>();
+    for (const row of unifiedRows) {
+      for (const launchId of row.launchIds) {
+        const state = massasLockState({
+          reconciled: row.state === 'reconciled',
+          inFlightLaunchIds: inFlight,
+          launchId,
+        });
+        if (state) locked.set(launchId, state);
+      }
+    }
+    return locked;
+  }, [unifiedRows]);
 
   const aeroCannotReachInternet = useCallback(() => {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -762,6 +810,8 @@ export function MassasHistoryPage() {
     boxes: number;
     date: string;
   }) => {
+    const guard = creationGuards(`massas-import:${request.entLan}`);
+    if (!guard.tryAcquire()) return;
     setImportingEntLan(request.entLan);
     const audit = {
       date: request.date,
@@ -769,15 +819,15 @@ export function MassasHistoryPage() {
       productCode: request.productCode,
       boxes: request.boxes,
     };
+    const intent = creationIntents(`massas-import:${request.entLan}`);
+    const payload = aeroImportPayload(
+      { entLan: request.entLan, operatorName: request.operatorName },
+      { productCode: request.productCode, boxes: request.boxes },
+      request.date,
+    );
     try {
-      await api.post(
-        '/massas-launch',
-        aeroImportPayload(
-          { entLan: request.entLan, operatorName: request.operatorName },
-          { productCode: request.productCode, boxes: request.boxes },
-          request.date,
-        ),
-      );
+      await api.post('/massas-launch', payload, intent.headersFor(payload));
+      intent.succeed();
       void postAeroAuditEvent(aeroImportAuditEvent(audit));
       setNotice({
         type: 'success',
@@ -806,11 +856,14 @@ export function MassasHistoryPage() {
       });
     } finally {
       setImportingEntLan(null);
+      guard.release();
     }
   };
 
   const handleCreateOperator = async (row: MassasUnifiedRow) => {
     const entLan = row.entLans[0];
+    const guard = creationGuards(`massas-operator:${entLan}`);
+    if (!guard.tryAcquire()) return;
     setCreatingOperatorEntLan(entLan);
     const username = deriveUsername(row.operatorName);
     const display_name = deriveDisplayName(row.operatorName);
@@ -824,7 +877,12 @@ export function MassasHistoryPage() {
         username,
         display_name,
         role_id: QUICK_WORKER_ROLE_ID,
-      });
+      }, creationIntents(`massas-operator:${entLan}`).headersFor({
+        username,
+        display_name,
+        role_id: QUICK_WORKER_ROLE_ID,
+      }));
+      creationIntents(`massas-operator:${entLan}`).succeed();
 
       setNotice({
         type: 'success',
@@ -857,12 +915,23 @@ export function MassasHistoryPage() {
       });
     } finally {
       setCreatingOperatorEntLan(null);
+      guard.release();
     }
   };
 
   // Editing handlers for today
   const startEditing = (launch: MassaIndividualLaunch) => {
     if (!isToday) return;
+    const lockState = lockedLaunchIds.get(launch.id) ?? null;
+    if (lockState) {
+      if (!isAdmin) {
+        setNotice({ type: 'error', message: t(erpLockMessageKey(lockState)) });
+        return;
+      }
+      setOverrideRequest({ action: 'edit', launch, lockState });
+      return;
+    }
+    overrideReasonRef.current = null;
     setEditingLaunchId(launch.id);
     setEditingBoxes(String(launch.boxes));
   };
@@ -870,19 +939,26 @@ export function MassasHistoryPage() {
   const cancelEditing = () => {
     setEditingLaunchId(null);
     setEditingBoxes('');
+    overrideReasonRef.current = null;
   };
 
-  const saveEditing = async (launchId: number) => {
+  const saveEditing = async (launchId: number, overrideReason?: string) => {
     if (!isToday) return;
     const boxesNum = parseInt(editingBoxes, 10);
     if (!Number.isInteger(boxesNum) || boxesNum <= 0 || editingBusy) return;
+    if (!editGuard.tryAcquire()) return;
     setEditingBusy(true);
     setNotice(null);
     const launch = dayView?.launches.find((candidate) => candidate.id === launchId);
     const product = launch?.product_name ?? `#${launchId}`;
     const operator = launch?.display_name || launch?.username || '';
     try {
-      await api.put(`/massas-launch/${launchId}`, { boxes: boxesNum });
+      await api.put(
+        `/massas-launch/${launchId}`,
+        { boxes: boxesNum },
+        { headers: overrideHeaders(isAdmin, overrideReason ?? overrideReasonRef.current) },
+      );
+      overrideReasonRef.current = null;
       setEditingLaunchId(null);
       setEditingBoxes('');
       setNotice({
@@ -891,6 +967,13 @@ export function MassasHistoryPage() {
       });
       await loadDay(date);
     } catch (err) {
+      // The server revealed a lock the screen did not know about: an admin may
+      // still proceed, but only through the same audited override; anyone else
+      // gets the truthful lock message and no override is ever sent for them.
+      if (isAdmin && !overrideReason && !overrideReasonRef.current && isErpLockedError(err) && launch) {
+        setOverrideRequest({ action: 'edit-save', launch, lockState: null });
+        return;
+      }
       const known =
         err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setNotice({
@@ -903,6 +986,7 @@ export function MassasHistoryPage() {
       });
     } finally {
       setEditingBusy(false);
+      editGuard.release();
     }
   };
 
@@ -910,6 +994,15 @@ export function MassasHistoryPage() {
   const handleDeleteLaunch = (launchId: number) => {
     if (!isToday) return;
     const launch = dayView?.launches.find((row) => row.id === launchId);
+    const lockState = lockedLaunchIds.get(launchId) ?? null;
+    if (lockState && launch) {
+      if (!isAdmin) {
+        setNotice({ type: 'error', message: t(erpLockMessageKey(lockState)) });
+        return;
+      }
+      setOverrideRequest({ action: 'delete', launch, lockState });
+      return;
+    }
     setDeleteTarget({
       id: launchId,
       label: launch ? `${launch.product_name} · ${launch.boxes}` : formatDateLabel(date),
@@ -917,19 +1010,32 @@ export function MassasHistoryPage() {
   };
 
   /** Confirmado: borra, recarga el día y responde en su ventana. */
-  const confirmDeleteLaunch = async () => {
-    const target = deleteTarget;
+  const confirmDeleteLaunch = async (override?: { launch: MassaIndividualLaunch; reason: string }) => {
+    const target = override
+      ? {
+          id: override.launch.id,
+          label: `${override.launch.product_name} · ${override.launch.boxes}`,
+        }
+      : deleteTarget;
     if (!target) return;
+    if (!deleteGuard.tryAcquire()) return;
     setDeleteTarget(null);
     setDeletingLaunchId(target.id);
     try {
-      await api.del(`/massas-launch/${target.id}`);
+      await api.del(`/massas-launch/${target.id}`, {
+        headers: overrideHeaders(isAdmin, override?.reason),
+      });
       setDeleteResult({
         tone: 'success',
         message: t('massas.deleteSuccessDetail', { label: target.label }),
       });
       await loadDay(date);
     } catch (err) {
+      const launch = dayView?.launches.find((row) => row.id === target.id);
+      if (isAdmin && !override && isErpLockedError(err) && launch) {
+        setOverrideRequest({ action: 'delete', launch, lockState: null });
+        return;
+      }
       const known =
         err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setDeleteResult({
@@ -941,6 +1047,22 @@ export function MassasHistoryPage() {
       });
     } finally {
       setDeletingLaunchId(null);
+      deleteGuard.release();
+    }
+  };
+
+  const confirmOverride = (reason: string) => {
+    const request = overrideRequest;
+    setOverrideRequest(null);
+    if (!request || !isAdmin) return;
+    if (request.action === 'edit') {
+      overrideReasonRef.current = reason;
+      setEditingLaunchId(request.launch.id);
+      setEditingBoxes(String(request.launch.boxes));
+    } else if (request.action === 'edit-save') {
+      void saveEditing(request.launch.id, reason);
+    } else {
+      void confirmDeleteLaunch({ launch: request.launch, reason });
     }
   };
 
@@ -1355,15 +1477,6 @@ export function MassasHistoryPage() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const unifiedRows = useMemo<MassasUnifiedRow[]>(
-    () =>
-      massasUnifiedRows({
-        launches: dayView?.launches ?? [],
-        movements: mirror.snapshot?.movements ?? [],
-        products: dayView?.products ?? [],
-      }),
-    [dayView, mirror.snapshot],
-  );
 
   // El día tiene algo que mandar sólo si hay lanzamientos o asientos del espejo: con el día vacío la vista previa
   // queda en blanco y el bloque se dibuja igual, como en el histórico de Salidas.
@@ -1430,7 +1543,7 @@ export function MassasHistoryPage() {
       </div>
 
       <MessageDialog
-        open={Boolean(notice || error) && !deleteTarget && !deleteResult && !resultModal}
+        open={Boolean(notice || error) && !deleteTarget && !deleteResult && !resultModal && !overrideRequest}
         tone={notice?.type ?? 'error'}
         message={notice?.message ?? error}
         onClose={() => {
@@ -1448,6 +1561,13 @@ export function MassasHistoryPage() {
           what: deleteTarget?.label ?? '',
         })}
         panelTestId="massas-delete-confirm"
+      />
+      <AdminOverrideDialog
+        open={overrideRequest !== null}
+        lockState={overrideRequest?.lockState ?? null}
+        subject={overrideRequest ? `${overrideRequest.launch.product_name} · ${overrideRequest.launch.boxes}` : ''}
+        onClose={() => setOverrideRequest(null)}
+        onConfirm={confirmOverride}
       />
       <MessageDialog
         open={deleteResult !== null}
@@ -1515,6 +1635,7 @@ export function MassasHistoryPage() {
           importingEntLan={isToday ? importingEntLan : null}
           onCreateOperator={isToday ? ((row) => void handleCreateOperator(row)) : undefined}
           creatingOperatorEntLan={isToday ? creatingOperatorEntLan : null}
+          lockedLaunchIds={lockedLaunchIds}
         />
       )}
 

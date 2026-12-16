@@ -57,6 +57,7 @@ import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
 import { useDevice } from '../contexts/DeviceContext';
 import { canControlAero } from '../lib/device-detection';
 import type { MassasLaunchDayView, MassaIndividualLaunch } from '../lib/massas';
+import { useIdempotencyIntent, useSyncGuard } from '../lib/use-submission-guard';
 
 /**
  * What to say when an action needed the ERP and could not reach it.
@@ -92,6 +93,9 @@ export function MassasLaunchPage() {
   // Grid state: quantities per product code
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  // Fase 3 (7A): guarda síncrona antes del primer await + clave por intención.
+  const launchGuard = useSyncGuard();
+  const launchIntent = useIdempotencyIntent();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [itemsToConfirm, setItemsToConfirm] = useState<
     Array<{ product_code: string; name: string; boxes: number; units: number }>
@@ -288,15 +292,22 @@ export function MassasLaunchPage() {
   );
 
   const handleConfirmLaunch = async () => {
-    if (!dayView || submitting || itemsToConfirm.length === 0) return;
+    if (!dayView || itemsToConfirm.length === 0) return;
     if (dayIsClosed) return;
+    if (!launchGuard.tryAcquire()) return;
     setSubmitting(true);
     setIsConfirmOpen(false);
+    const launchBody = {
+      date,
+      items: itemsToConfirm.map((i) => ({ product_code: i.product_code, boxes: i.boxes })),
+    };
     try {
-      const created = await api.post<{ created: MassaIndividualLaunch[] }>('/massas-launch', {
-        date,
-        items: itemsToConfirm.map((i) => ({ product_code: i.product_code, boxes: i.boxes })),
-      });
+      const created = await api.post<{ created: MassaIndividualLaunch[] }>(
+        '/massas-launch',
+        launchBody,
+        { headers: launchIntent.headersFor(launchBody) },
+      );
+      launchIntent.succeed();
 
       // No sync toggle: if the integration is configured (aeroSettingsReady), it always goes to the ERP.
       const syncable = aeroAllowed && aeroSettingsReady(aeroSettings);
@@ -364,6 +375,7 @@ export function MassasLaunchPage() {
       });
     } finally {
       setSubmitting(false);
+      launchGuard.release();
     }
   };
 

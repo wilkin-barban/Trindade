@@ -307,15 +307,18 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
   });
 
   it('never offers to edit or delete a launch the ERP already has', () => {
-    renderTable({
-      launches: [ALICE_LAUNCH],
-      seats: [seat({ entLan: 40002, productCode: '1045', quantity: 40, operatorName: 'ALICE' })],
-    });
-
-    // Delphi holds the seat: the row says so instead of letting the operator change what the company has.
+    const seats = [seat({ entLan: 40002, productCode: '1045', quantity: 40, operatorName: 'ALICE' })];
+    // Fase 3 (8A): Delphi holds the seat. A common account sees the lock and no
+    // controls; only an Administrador gets the buttons, and the page routes
+    // them through the audited override with a reason before sending anything.
+    const { unmount } = renderTable({ launches: [ALICE_LAUNCH], seats, isAdmin: false });
     expect(screen.getByTestId('massas-settled-111')).toBeInTheDocument();
-    expect(screen.queryByTitle(/Editar|Editar lançamento/i)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/Eliminar|Borrar|Excluir/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/^(Editar|Editar lançamento)$/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/^(Eliminar|Borrar|Excluir)$/i)).not.toBeInTheDocument();
+    unmount();
+    renderTable({ launches: [ALICE_LAUNCH], seats, isAdmin: true });
+    expect(screen.getByTestId('massas-locked-111')).toBeInTheDocument();
+    expect(screen.getAllByTitle(/^(Editar|Editar lançamento)$/i).length).toBeGreaterThan(0);
   });
 
   it('does not double count a launch the ERP already has', () => {

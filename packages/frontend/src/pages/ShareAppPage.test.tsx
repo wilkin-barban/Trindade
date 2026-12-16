@@ -76,7 +76,7 @@ describe('Compartir App: el QR es el código de descarga', () => {
     // Y sigue estando cuando hay un nombre que todavía no es un operario creado.
     fireEvent.change(screen.getByTestId('share-quick-name'), { target: { value: 'Beto' } });
     await waitFor(() => expect(screen.getByAltText('share.qrCodeAlt')).toBeTruthy());
-    expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a');
+    await waitFor(() => expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a'));
   });
 
   it('con número, sigue apuntando a la descarga y nunca a la conversación', async () => {
@@ -89,7 +89,7 @@ describe('Compartir App: el QR es el código de descarga', () => {
       expect(String(call[0])).not.toContain('whatsapp');
       expect(String(call[0])).not.toContain('text=');
     }
-    expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a');
+    await waitFor(() => expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe('https://example.test/a'));
   });
 });
 
@@ -292,7 +292,7 @@ describe('Compartir App en modo crear', () => {
       username: 'beto',
       display_name: 'Beto',
       role_id: 2,
-    }));
+    }, { headers: { 'Idempotency-Key': expect.any(String) } }));
     expect(patch).not.toHaveBeenCalled();
     await waitFor(() =>
       expect((screen.getByTestId('share-temporary-password') as HTMLInputElement).value)

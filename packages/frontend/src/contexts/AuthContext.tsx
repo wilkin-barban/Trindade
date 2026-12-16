@@ -17,6 +17,12 @@ import {
 } from '../api/client';
 import { clearAeroAutoRead } from '../lib/aero-auto-read';
 import { clearAeroSessionPassword } from '../lib/aero-integration';
+import {
+  activeStorageUserId,
+  clearSensitiveUserState,
+  purgeLegacySharedState,
+  setActiveStorageUser,
+} from '../lib/user-storage';
 
 export interface User {
   id: number;
@@ -75,6 +81,21 @@ function readStoredUser(): User | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Fase 3 (9A): al entrar una cuenta, el estado local pasa a su namespace.
+ * Las claves legacy compartidas se borran (sin dueño no se migran) y el
+ * estado sensible de la cuenta anterior en este navegador se limpia; su
+ * trabajo debido al ERP queda bajo su namespace, invisible para esta cuenta.
+ */
+function adoptStorageUser(userId: number): void {
+  const previous = activeStorageUserId();
+  if (previous !== null && previous !== userId) {
+    clearSensitiveUserState(previous);
+  }
+  purgeLegacySharedState();
+  setActiveStorageUser(userId);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -146,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const data = await api.get<{ user: ApiUser }>('/auth/me');
         if (!cancelled) {
           const restored = mapApiUser(data.user);
+          adoptStorageUser(restored.id);
           setToken(getAccessToken());
           setUser(restored);
           localStorage.setItem(STORED_USER_KEY, JSON.stringify(restored));
@@ -182,6 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
 
       const signedIn = mapApiUser(response.user);
+      adoptStorageUser(signedIn.id);
       localStorage.setItem(STORED_USER_KEY, JSON.stringify(signedIn));
       setToken(response.token);
       setUser(signedIn);

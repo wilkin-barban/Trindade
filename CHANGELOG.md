@@ -35,6 +35,32 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 3 web: idempotencia, bloqueo ERP, estado por usuario y multi-viaje
+
+- **Idempotencia y doble toque (7A)**: las creaciones críticas web (Masas, Salida, reportes y fotos,
+  carga, stock, altas de Admin/ShareApp e importación de asientos) envían `Idempotency-Key` UUID por
+  intención lógica —se reutiliza en reintento de la misma intención y se renueva tras éxito o cambio de
+  contenido— con guardas síncronas que bloquean el segundo toque antes del primer `await`. El conflicto
+  `409 idempotency.*` se muestra con frase veraz en pt-BR/es.
+- **Bloqueo editar/borrar (8A)**: un lanzamiento de Masas o una Salida con claim activo, enviado, parcial
+  o conciliado se muestra bloqueado antes de intentar; una cuenta común ve el motivo y ningún control, y
+  un Administrador solo procede por confirmación explícita con motivo, que viaja en
+  `X-Admin-Override: true` + `X-Override-Reason` para auditoría. Un `409 erp.locked` revelado por el
+  servidor sigue el mismo flujo. Una cuenta no admin nunca envía esos headers.
+- **Credencial ERP**: cambiarla exige Administrador y reauth con la contraseña actual de la cuenta
+  (`current_password` en el PUT del vault); el secreto nunca se muestra ni se precarga y el campo de
+  reauth nace vacío y se limpia tras cada intento.
+- **Estado local por usuario (9A)**: colas, outbox, marcadores de verificación, attempts, ajustes Aero y
+  preferencias sensibles viven bajo `trindade.user.<id>.<clave>`; las claves legacy compartidas se purgan
+  sin migrar (sin dueño no se heredan) y al salir se limpia el estado sensible de esa cuenta. Solo se
+  conserva, bajo el namespace de su dueño e invisible para otra cuenta, el trabajo debido al ERP
+  (outbox de Salida, cola de Masas y pending attempts) para no perder el progreso multi-viaje ni duplicar
+  asientos al reingresar.
+- **Salida multi-viaje (10A)**: progreso por viaje visible (viaje actual/total, productos confirmados y
+  restantes), contadores persistidos por usuario, continuar sin reenviar lo confirmado y, ante un viaje
+  incierto, verificar antes de reenviar siempre: la verificación liquida el outbox (cabeza confirmada se
+  descarta, ausente queda lista, a medias queda en revisión).
+
 ### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
 
 - **Intención discriminada sin payloads del cliente**: `POST /bridge-tickets` acepta

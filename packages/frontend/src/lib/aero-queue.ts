@@ -10,6 +10,8 @@
  * fresh tab, and a queue that vanished on the way back would silently drop the second product of the day.
  * The lifetime is therefore explicit and short: a queue older than the shift is a leftover, not work.
  */
+import { userScopedStorage } from './user-storage';
+
 export interface AeroQueueItem {
   productCode: string;
   productName: string;
@@ -78,7 +80,11 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    // Fase 3 (9A): la cola vive bajo el namespace de su dueño; un storage
+    // explícito (tests) se usa tal cual.
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }

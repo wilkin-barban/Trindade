@@ -6,6 +6,8 @@ import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
 import { CloudUpload, Loader2, Search, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
+import { erpLockMessageKey, type ErpLockState } from '../../lib/erp-lock';
+import { Lock } from 'lucide-react';
 import {
   canCreateOperatorRow,
   canManagePendingRow,
@@ -60,6 +62,13 @@ interface MassasUnifiedTableProps {
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
   creatingOperatorEntLan?: number | null;
+  /**
+   * Fase 3 (8A): launches the ERP already holds — reconciled, or inside the trip
+   * already claimed by the queue. A locked launch is not offered for edit/delete
+   * to a non-admin; an admin still gets the buttons, and the page routes them
+   * through the audited override confirmation before anything is sent.
+   */
+  lockedLaunchIds?: ReadonlyMap<number, ErpLockState>;
 }
 
 const STATE_LABEL: Record<MassasRowState, string> = {
@@ -109,6 +118,7 @@ export function MassasUnifiedTable({
   importingEntLan = null,
   onCreateOperator,
   creatingOperatorEntLan = null,
+  lockedLaunchIds,
 }: MassasUnifiedTableProps) {
   const { t } = useTranslation();
   const balance = massasBalance(rows);
@@ -276,7 +286,11 @@ export function MassasUnifiedTable({
                       <div className="mt-2 space-y-2">
                         {children.map((launch) => {
                           const reconciled = row.state === 'reconciled';
-                          const canManage = (currentUserId === launch.user_id || isAdmin) && !reconciled;
+                          const lockState = lockedLaunchIds?.get(launch.id) ?? (reconciled ? 'reconciled' : null);
+                          const ownerOrAdmin = currentUserId === launch.user_id || isAdmin;
+                          // Locked: only an admin may proceed, and only through the page's override
+                          // confirmation. A non-admin sees why, with no dead button to tap.
+                          const canManage = ownerOrAdmin && (!lockState || isAdmin);
                           const isEditing = editingLaunchId === launch.id;
                           return (
                             <div key={launch.id} data-testid={`massas-launch-detail-${launch.id}`} className="border-t border-gray-100 pt-2">
@@ -300,12 +314,15 @@ export function MassasUnifiedTable({
                                       {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-[11px] text-amber-700">{t('massas.unified.openBox')}</p>}
                                     </div>}
                                     {!readOnly && (canManage ? (
-                                      <div className="flex gap-1">
+                                      <div className="flex flex-wrap items-center justify-end gap-1">
+                                        {lockState && (
+                                          <span data-testid={`massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5" />{t('erpLock.lockedLabel')}</span>
+                                        )}
                                         <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
                                         <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
                                       </div>
-                                    ) : reconciled ? (
-                                      <span data-testid={`massas-settled-${launch.id}`} title={t('massas.unified.settled')} className="inline-flex items-center gap-1 text-xs text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" />{t('massas.unified.stateReconciled')}</span>
+                                    ) : lockState ? (
+                                      <span data-testid={reconciled ? `massas-settled-${launch.id}` : `massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex max-w-full items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5 shrink-0" /><span>{t(erpLockMessageKey(lockState))}</span></span>
                                     ) : (
                                       <span title={t('massas.unified.otherOperator')} className="inline-flex items-center gap-1 text-xs text-gray-500"><ShieldAlert className="h-3.5 w-3.5" />{launch.username}</span>
                                     ))}

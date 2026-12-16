@@ -9,6 +9,7 @@ import { clearAeroAutoRead } from './aero-auto-read';
 import { repairErpText } from './aero-text';
 import { aeroTestVerdictFromToken, type AeroTestVerdict } from './aero-test';
 import { api } from '../api/client';
+import { userScopedStorage } from './user-storage';
 
 export const AERO_SETTINGS_STORAGE_KEY = 'trindade.aero.integration.v1';
 export const AERO_PENDING_SYNC_STORAGE_KEY = 'trindade.aero.pending-sync.v1';
@@ -152,7 +153,7 @@ export function loadAeroSettings(
   storage?: Pick<Storage, 'getItem'> | StorageLike | null,
 ): AeroSettings {
   purgeLegacyAeroPassword();
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (!target) return { ...DEFAULT_AERO_SETTINGS };
 
   try {
@@ -204,7 +205,7 @@ export function saveAeroSettings(
     lastSyncAt: settings.lastSyncAt,
   };
 
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     try {
       target.setItem(AERO_SETTINGS_STORAGE_KEY, JSON.stringify(persisted));
@@ -226,7 +227,7 @@ export function clearAeroSettings(
   session?: StorageLike | null,
 ): void {
   purgeLegacyAeroPassword(session);
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     try {
       target.removeItem(AERO_SETTINGS_STORAGE_KEY);
@@ -497,14 +498,18 @@ export function formatAeroProductCode(code: string | number | null | undefined):
  * Which controls of the integration screen a given operator may actually edit.
  *
  * The split is deliberate: the address decides where every launch of the shift goes, so it stays with the
- * account that owns the integration; the credentials belong to whoever is holding the phone and are typed by
- * them, on that phone, for that person only.
+ * account that owns the integration. Fase 3: changing the ERP credential is an administrator action with
+ * reauth (`current_password` in the vault PUT); a worker may use the integration and test it, but the
+ * credential fields are read-only for them and the stored secret is never shown to anyone.
  */
 export function aeroSettingsEditable(
   user: { username: string; role?: string } | null | undefined,
 ): { wsUrl: boolean; credentials: boolean } {
   const username = String(user?.username ?? '').trim().toLowerCase();
-  return { wsUrl: username === AERO_WS_URL_OWNER, credentials: Boolean(username) };
+  return {
+    wsUrl: username === AERO_WS_URL_OWNER,
+    credentials: Boolean(username) && user?.role === 'Administrador',
+  };
 }
 
 /** The account allowed to move the plant address. Nothing else about him is special here. */
@@ -1524,7 +1529,7 @@ export function saveAeroPendingSync(
   pending: AeroPendingSync,
   storage?: StorageLike | Pick<Storage, 'setItem'> | null,
 ): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.setItem(AERO_PENDING_SYNC_STORAGE_KEY, JSON.stringify(pending));
   }
@@ -1536,7 +1541,7 @@ export function saveAeroPendingSync(
 export function loadAeroPendingSync(
   storage?: StorageLike | Pick<Storage, 'getItem'> | null,
 ): AeroPendingSync | null {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (!target) return null;
   const raw = target.getItem(AERO_PENDING_SYNC_STORAGE_KEY);
   if (!raw) return null;
@@ -1569,7 +1574,7 @@ export function loadAeroPendingSync(
 export function clearAeroPendingSync(
   storage?: StorageLike | Pick<Storage, 'removeItem'> | null,
 ): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.removeItem(AERO_PENDING_SYNC_STORAGE_KEY);
   }

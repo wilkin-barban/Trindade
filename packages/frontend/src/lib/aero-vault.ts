@@ -103,13 +103,21 @@ function settingsBody(input: {
   wsUrl: string;
   username: string;
   password?: string;
-}): { wsUrl: string; username: string; password?: string } {
-  const body: { wsUrl: string; username: string; password?: string } = {
+  /** Reauth de la cuenta Trindade (Fase 3): exigida para cambiar la credencial. */
+  currentPassword?: string;
+}): { wsUrl: string; username: string; password?: string; current_password?: string } {
+  const body: { wsUrl: string; username: string; password?: string; current_password?: string } = {
     wsUrl: input.wsUrl,
     username: input.username,
   };
   if (typeof input.password === 'string' && input.password.trim() !== '') {
     body.password = input.password;
+  }
+  // Nunca se precarga ni se guarda: viaja una vez en este PUT y el panel lo
+  // limpia. Vacío se omite para que el servidor responda su rechazo veraz en
+  // vez de recibir una cadena que no es una contraseña.
+  if (typeof input.currentPassword === 'string' && input.currentPassword !== '') {
+    body.current_password = input.currentPassword;
   }
   return body;
 }
@@ -122,7 +130,7 @@ export async function fetchAeroVaultSettings(
 }
 
 export async function saveAeroVaultSettings(
-  input: { wsUrl: string; username: string; password?: string },
+  input: { wsUrl: string; username: string; password?: string; currentPassword?: string },
   client: AeroVaultClient = api,
 ): Promise<AeroVaultSettings> {
   const raw = await client.put<AeroVaultSettings>(AERO_VAULT_SETTINGS_PATH, settingsBody(input));
