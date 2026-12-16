@@ -18,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { waMeLink } from '../lib/whatsapp';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { MessageDialog } from '../components/ui/message-dialog';
+import { InlineMessage } from '../components/ui/inline-message';
 import { isNetworkError } from '../lib/api-error-normalizer';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import {
@@ -777,7 +778,7 @@ export function ShareAppPage() {
                           className="h-11 text-sm font-mono border-gray-300"
                           data-testid="share-quick-username"
                         />
-                        <p className="text-[11px] text-gray-500 mt-1">
+                        <p className="text-xs text-gray-500 mt-1">
                           {t('share.quickUsernameHint', 'Sugerido a partir do nome; você pode corrigir.')}
                         </p>
                       </div>
@@ -807,7 +808,7 @@ export function ShareAppPage() {
                           />
                         </div>
                       </div>
-                      <p className="text-[11px] text-gray-500" data-testid="share-create-before-send">
+                      <p className="text-xs text-gray-500" data-testid="share-create-before-send">
                         {t('share.createBeforeSend', 'Cadastre o operário primeiro: o servidor gera a senha temporária e ela aparece aqui uma única vez, para enviar junto com as instruções.')}
                       </p>
                       <Button
@@ -855,9 +856,9 @@ export function ShareAppPage() {
                       ))}
                     </select>
                     {usersError && (
-                      <p className="mt-1 text-xs text-red-600" role="alert">
+                      <InlineMessage tone="error" className="mt-1">
                         {t('share.usersError')}
-                      </p>
+                      </InlineMessage>
                     )}
                   </div>
 
@@ -902,10 +903,10 @@ export function ShareAppPage() {
                       className="h-10 text-sm font-mono bg-gray-50 text-gray-700 cursor-not-allowed border-gray-200"
                       data-testid="share-temporary-password"
                     />
-                    <p className="text-[11px] text-gray-500 mt-1">
+                    <p className="text-xs text-gray-500 mt-1">
                       {t('share.adminPasswordHint', 'Nenhuma senha é pré-carregada: restabelecer gera uma temporária no servidor, mostrada aqui uma única vez para enviar ao trabalhador.')}
                     </p>
-                    <p className="text-[11px] text-amber-700 mt-1">
+                    <p className="text-xs text-amber-700 mt-1">
                       {t('share.passwordRevokesSessions', 'Restabelecer altera a senha deste trabalhador, encerra as sessões dele e ele deverá trocar a temporária ao entrar.')}
                     </p>
                     <Button

@@ -249,7 +249,6 @@ describe('AeroIntegrationPanel', () => {
 
   it('clears the vault on the server and only then forgets it here', async () => {
     vault.fetched = configuredVault();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { onSettingsSaved } = renderPanel();
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
@@ -263,10 +262,14 @@ describe('AeroIntegrationPanel', () => {
     fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
     fireEvent.click(screen.getByText('Borrar'));
 
+    // Fase D3: confirma en el diálogo de producto, nunca window.confirm; cancelar no borra.
+    expect(await screen.findByTestId('aero-clear-confirm-dialog')).toBeInTheDocument();
+    expect(vault.deletes).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'));
+
     await waitFor(() => expect(vault.deletes).toEqual(['mi-clave']));
     expect(onSettingsSaved).toHaveBeenCalledWith(DEFAULT_AERO_SETTINGS);
     expect(screen.getByTestId('aero-state')).toHaveTextContent(/Falta la URL/);
-    confirm.mockRestore();
   });
 
   it('proves the connection with a `test` ticket instead of calling the ERP', async () => {

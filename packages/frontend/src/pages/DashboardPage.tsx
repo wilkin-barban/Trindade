@@ -9,6 +9,8 @@ import { activeScheduleLink } from '../lib/active-schedule-link';
 import { Card, CardContent } from '../components/ui/card';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
+import { InlineMessage } from '../components/ui/inline-message';
+import { formatLocalizedDate } from '../lib/date';
 
 interface DashboardSummary {
   reportsToday: number;
@@ -103,7 +105,7 @@ function SummaryRow({ label, value, testId }: { label: string; value: string; te
 }
 
 export function DashboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState('');
@@ -171,10 +173,10 @@ export function DashboardPage() {
 
   if (error) {
     return (
-      <div role="alert" aria-live="assertive" className="p-4 text-red-700 bg-red-50 border border-red-200 rounded-lg">
+      <InlineMessage tone="error" className="p-4">
         <p className="font-medium">{t('dashboard.loadingError')}</p>
-        <p className="text-sm mt-1">{error}</p>
-      </div>
+        <p className="mt-1">{error}</p>
+      </InlineMessage>
     );
   }
 
@@ -246,7 +248,7 @@ export function DashboardPage() {
             <div className="space-y-1">
               <span className="text-3xl font-bold text-green-600">{summary?.activeScheduleCount ?? 0}</span>
               <div className="text-xs text-gray-500" data-testid="active-schedule-date">
-                {summary?.activeScheduleDate ?? ''}
+                {summary?.activeScheduleDate ? formatLocalizedDate(summary.activeScheduleDate, i18n.language) : ''}
               </div>
               {/*
                 The way into the schedule and the way to send it, both on the card: the batch date is the one

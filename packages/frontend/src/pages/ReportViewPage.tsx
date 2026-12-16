@@ -310,7 +310,7 @@ export function ReportViewPage() {
           title={`${
             fromHistory ? t('reports.reportDetail') : t('reports.savedTitle')
           } — ${t('reports.turnoLabel')} ${turno}`}
-          subtitle={`${report.report_date} · ${report.user?.display_name ?? ''}`}
+          subtitle={`${formatDate(report.report_date, i18n.language)} · ${report.user?.display_name ?? ''}`}
           text={shareText}
           photos={photos}
           loading={shareLoading}

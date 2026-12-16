@@ -48,3 +48,19 @@ button:disabled svg { color: #374151 !important; }
   .responsive-card-table td:last-child { padding-top: 0.625rem !important; }
   .responsive-card-table td button, .responsive-card-table td a { min-height: 44px; }
 }
+
+/* Fase D3 (diseño): sistema visual único. Los tokens viven en tailwind.config.ts;
+   aquí quedan las reglas que ninguna utilidad suelta puede garantizar. */
+:root {
+  --surface-card-radius: 0.75rem;
+  --surface-card-shadow: 0 1px 2px 0 rgb(17 24 39 / 0.06);
+  --focus-ring: #2563eb;
+}
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Tarjeta de registro: mismo radio, borde y sombra en todos los módulos. */
+.surface-card {
+  border-radius: var(--surface-card-radius);
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  box-shadow: var(--surface-card-shadow);
+}

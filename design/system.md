@@ -81,3 +81,23 @@ Baja y constante: tarjeta `1 dp`, tarjeta elevada `3 dp`, diálogo modal `6 dp`.
 ## Estados
 
 Vacío, cargando y error se dibujan con el mismo patrón en todas las pantallas: título en `titleMedium`, explicación en `bodySmall`, acción primaria única, centrado vertical con padding 24.
+
+## Web (Fase D3, 16/12/2026)
+
+La web comparte criterios, no literales Android: sus tokens viven en
+`packages/frontend/tailwind.config.ts` y las reglas globales en
+`packages/frontend/src/index.css`.
+
+- **Contraste AA por token**: `gray-400` apunta a `#6b7280`, `green-600` a
+  `#15803d`, `emerald-600` a `#047857`, `amber-600` a `#b45309` y `red-500` a
+  `#dc2626`; ningún texto ni botón nuevo puede nacer bajo AA.
+- **Piso tipográfico**: nada bajo 12 px (`text-xs`); mensajes inline a 14 px.
+- **Radio/sombra únicos**: tarjeta y diálogo 12 px, controles 8–12 px, una sola
+  escala de sombra baja; `.surface-card` es la tarjeta de registro web.
+- **Un solo sistema de mensajes**: `InlineMessage` dentro de la página,
+  `MessageDialog` para el resultado de una acción y `ConfirmDialog` para
+  confirmar; sin `window.confirm/prompt/alert`.
+- **Fechas visibles localizadas** (`formatLocalizedDate`/`formatDateLabel`),
+  nunca ISO cruda.
+- **Estoque no operativo se dibuja degradado**: aviso ámbar persistente,
+  sincronizar como acción secundaria y badges neutros, sin verde de dato válido.

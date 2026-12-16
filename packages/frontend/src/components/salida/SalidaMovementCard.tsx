@@ -203,7 +203,7 @@ export function SalidaMovementCard({
             </p>
           </div>
           <span
-            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${badgeToneClass}`}
+            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-bold uppercase tracking-wide ${badgeToneClass}`}
             data-testid={`salida-badge-${movement.id}`}
           >
             {t(salidaPrimaryStatusLabelKey(status))}
@@ -241,7 +241,7 @@ export function SalidaMovementCard({
             </span>
           </p>
           {entLans.length > 0 && (
-            <p className="text-[11px] font-medium text-gray-500" data-testid={`salida-entlan-${movement.id}`}>
+            <p className="text-xs font-medium text-gray-500" data-testid={`salida-entlan-${movement.id}`}>
               {t('salida.entLan')}: {entLans.join(', ')}
             </p>
           )}
@@ -304,7 +304,7 @@ export function SalidaMovementCard({
                     data-testid={`salida-photo-unavailable-${photo.id}`}
                   >
                     <ImageOff className="h-5 w-5 text-gray-400" aria-hidden="true" />
-                    <span className="text-[11px] font-semibold leading-tight text-gray-700">
+                    <span className="text-xs font-semibold leading-tight text-gray-700">
                       {t('salida.photoUnavailable')}
                     </span>
                     {canManagePhotos && !readOnly && (
@@ -358,14 +358,14 @@ export function SalidaMovementCard({
                 {t('salida.photoUnavailableBody')}
               </p>
             )}
-            <p className="text-[11px] text-gray-500">{help}</p>
+            <p className="text-xs text-gray-500">{help}</p>
           </div>
         ) : (
           <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <p className="text-xs text-gray-400" data-testid={`salida-no-photos-${movement.id}`}>
               {t('salida.noPhotos')}
             </p>
-            <p className="text-[11px] text-gray-500">· {help}</p>
+            <p className="text-xs text-gray-500">· {help}</p>
           </div>
         )}
 
@@ -376,7 +376,7 @@ export function SalidaMovementCard({
         )}
 
         {!readOnly && full && (
-          <p className="mt-1 text-[11px] font-medium text-gray-500" data-testid={`salida-photos-max-${movement.id}`}>
+          <p className="mt-1 text-xs font-medium text-gray-500" data-testid={`salida-photos-max-${movement.id}`}>
             {t('salida.photosMaxReached')}
           </p>
         )}

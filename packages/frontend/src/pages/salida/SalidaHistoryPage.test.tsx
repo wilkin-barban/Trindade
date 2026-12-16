@@ -1442,7 +1442,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(screen.getByTestId('salida-photo-picker-2').className).toContain('min-h-[44px]');
     // Sin fotos, una fila que lo dice y la ayuda de formatos, no media tarjeta.
     expect(within(card).getByTestId('salida-no-photos-2').textContent).toBeTruthy();
-    expect(within(card).getAllByText(/0 de|de 3/i).some((node) => node.className.includes('text-[11px]'))).toBe(true);
+    expect(within(card).getAllByText(/0 de|de 3/i).some((node) => node.className.includes('text-xs'))).toBe(true);
     // Las acciones se dibujan en una grilla de dos columnas que en escritorio pasa a línea.
     const actions = within(card).getByTestId('salida-share-2').parentElement!;
     expect(actions.className).toContain('grid-cols-2');

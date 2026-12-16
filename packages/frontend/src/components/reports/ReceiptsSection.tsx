@@ -284,7 +284,7 @@ export function ReceiptsSection({
               <span>{title}</span>
             </h4>
             {syncedAtLabel && (
-              <span className="text-[11px] text-gray-500" data-testid="receipts-synced-at">
+              <span className="text-xs text-gray-500" data-testid="receipts-synced-at">
                 {t('reports.receiptsSyncedAt', { time: syncedAtLabel })}
               </span>
             )}
@@ -303,7 +303,7 @@ export function ReceiptsSection({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {syncedAtLabel && (
-              <span className="text-[11px] text-gray-500" data-testid="receipts-synced-at">
+              <span className="text-xs text-gray-500" data-testid="receipts-synced-at">
                 {t('reports.receiptsSyncedAt', { time: syncedAtLabel })}
               </span>
             )}
@@ -336,7 +336,7 @@ export function ReceiptsSection({
         </div>
       )}
       {!readOnly && !canSync && (
-        <p className="mb-3 text-[11px] text-amber-800" data-testid="receipts-sync-hint">
+        <p className="mb-3 text-xs text-amber-800" data-testid="receipts-sync-hint">
           {t('reports.receiptsSyncNotConfigured')}
         </p>
       )}
@@ -409,7 +409,7 @@ export function ReceiptsSection({
                   {t('reports.receiptsUnits', { quantity: receipt.quantity })}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-gray-500 tabular-nums">
+              <p className="mt-1 text-xs text-gray-500 tabular-nums">
                 {repairErpText(receipt.operatorName)}
               </p>
             </li>

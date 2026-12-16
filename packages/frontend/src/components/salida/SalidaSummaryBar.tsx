@@ -34,7 +34,7 @@ export function SalidaSummaryBar({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <dl className="flex items-center gap-6">
           <div>
-            <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
               {t('salida.summaryProducts')}
             </dt>
             <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="salida-summary-products">
@@ -42,7 +42,7 @@ export function SalidaSummaryBar({
             </dd>
           </div>
           <div>
-            <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
               {t('salida.summaryUnits')}
             </dt>
             <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="salida-summary-units">

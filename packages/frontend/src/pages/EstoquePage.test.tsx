@@ -235,7 +235,7 @@ describe('EstoquePage', () => {
     // Return ERP mirror snapshot
     // Product 1001: Físico = 50 un. ERP = 30 un ('E'). Delta = +20 (Físico > ERP -> amber badge, Entrada action)
     // Product 1002: Físico = 20 un. ERP = 40 un ('E'). Delta = -20 (Físico < ERP -> red badge, Saída action)
-    // Product 1003: Físico = 0 un. ERP = 0 un. Delta = 0 (green badge, no correction action)
+    // Product 1003: Físico = 0 un. ERP = 0 un. Delta = 0 (badge neutro D3: el módulo no es operativo y el verde sugeriría dato válido)
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) {
         return stockDay;
@@ -321,7 +321,8 @@ describe('EstoquePage', () => {
     const card3 = screen.getByTestId('estoque-card-1003');
     const badge3 = within(card3).getByTestId('delta-badge-1003');
     expect(badge3).toHaveTextContent(/0/);
-    expect(badge3.className).toMatch(/emerald|green/);
+    expect(badge3.className).not.toMatch(/emerald|green/);
+    expect(badge3.className).toMatch(/gray/);
     expect(within(card3).queryByRole('button', { name: /entrada|sa[ií]da/i })).toBeNull();
   });
 

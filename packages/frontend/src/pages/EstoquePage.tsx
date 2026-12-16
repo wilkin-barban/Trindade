@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { MessageDialog } from '../components/ui/message-dialog';
+import { InlineMessage } from '../components/ui/inline-message';
 import { Dialog } from '../components/ui/dialog';
 import { formatDateLabel, saoPauloToday } from '../lib/date';
 import {
@@ -361,7 +362,7 @@ function EstoqueScreen() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-gray-900">{t('estoque.title')}</h1>
-              <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-700/10">
+              <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-700/20">
                 {t('estoque.todayBadge', { date: todayLabel })}
               </span>
             </div>
@@ -383,9 +384,11 @@ function EstoqueScreen() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </Button>
+            {/* Fase D3: módulo no operativo — sincronizar no es la acción primaria. */}
             <Button
               type="button"
-              variant="default"
+              variant="outline"
+              aria-describedby="estoque-non-operational"
               data-testid="estoque-sync-erp"
               onClick={() => void handleSyncErp()}
               disabled={syncing}
@@ -401,13 +404,9 @@ function EstoqueScreen() {
       <main className="max-w-3xl mx-auto px-4 pt-6 sm:px-6">
         {/* Persistent, above every state of the screen: this module is not operational yet, and a
             loading spinner or an empty list must not be the thing that hides that. */}
-        <div
-          role="note"
-          data-testid="estoque-non-operational"
-          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-        >
+        <InlineMessage tone="warn" role="note" id="estoque-non-operational" testId="estoque-non-operational" className="mb-4 px-4 py-3">
           {t('estoque.nonOperationalNotice')}
-        </div>
+        </InlineMessage>
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <LoadingSpinner />
@@ -438,7 +437,7 @@ function EstoqueScreen() {
                 <div
                   key={product.code}
                   data-testid={`estoque-card-${product.code}`}
-                  className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm"
+                  className="surface-card rounded-xl p-4"
                 >
                   {/* Product title and tags */}
                   <div className="flex items-start justify-between gap-2 border-b border-gray-100 pb-3">
@@ -459,7 +458,7 @@ function EstoqueScreen() {
                         data-testid={`delta-badge-${product.code}`}
                         className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
                           delta === 0
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-gray-100 text-gray-700'
                             : delta > 0
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-red-100 text-red-800'
@@ -497,7 +496,7 @@ function EstoqueScreen() {
                         {erpUnits !== null ? (
                           `${erpUnits} ${t('estoque.unitsLabel')}`
                         ) : (
-                          <span className="text-gray-400 font-normal">
+                          <span className="text-gray-500 font-normal">
                             {t('estoque.pendingSync')}
                           </span>
                         )}

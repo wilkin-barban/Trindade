@@ -96,7 +96,7 @@ export function SalidaSuccessDialog({
         </div>
 
         <div className={`rounded-lg border p-3 text-sm font-medium ${toneClass}`} data-testid="salida-erp-answer">
-          <p className="text-[11px] font-semibold uppercase tracking-wide">{t('salida.erpAnswer')}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide">{t('salida.erpAnswer')}</p>
           <p className="whitespace-pre-line">{erpMessage?.trim() ? erpMessage : erpLine}</p>
         </div>
 

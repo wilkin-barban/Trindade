@@ -21,6 +21,7 @@ import {
 import { formatPhoneMask, toWhatsAppNumber } from '../lib/phone';
 import { shareOrCopy, waMeLink } from '../lib/whatsapp';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
+import { InlineMessage } from '../components/ui/inline-message';
 import { StockCollectiveSummary } from '../components/stock/StockCollectiveSummary';
 import { saoPauloToday } from '../lib/date';
 import { History } from 'lucide-react';
@@ -282,7 +283,7 @@ export function StockCalculatorPage() {
             ))}
           </div>
 
-          {error !== '' && <p className="text-sm text-red-600">{error}</p>}
+          {error !== '' && <InlineMessage tone="error">{error}</InlineMessage>}
 
           {active !== null && (
             <div className="space-y-3 md:hidden" data-testid="stock-cards">

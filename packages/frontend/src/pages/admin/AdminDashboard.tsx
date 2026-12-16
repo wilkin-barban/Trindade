@@ -1359,7 +1359,7 @@ export function AdminDashboard() {
               >
                 {t('admin.workers.resetPassword')}
               </Button>
-              <p className="text-[11px] text-gray-500">{t('admin.workers.resetPasswordHint')}</p>
+              <p className="text-xs text-gray-500">{t('admin.workers.resetPasswordHint')}</p>
             </div>
           )}
           {editingId && !isEditingOwnUser && isAdmin && (

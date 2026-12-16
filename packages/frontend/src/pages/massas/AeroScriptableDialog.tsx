@@ -80,7 +80,7 @@ function Step({
   return (
     <li className="rounded-xl border border-gray-200 bg-gray-50 p-3">
       <div className="flex items-baseline gap-2">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[11px] font-bold text-amber-800">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-bold text-amber-800">
           {n}
         </span>
         <h3 className="min-w-0 break-words text-sm font-bold text-gray-900">{title}</h3>

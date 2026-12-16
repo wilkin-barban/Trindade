@@ -145,7 +145,7 @@ export function SalidaReportSection({
                     )}
                     {operator.erpOnly && (
                       <span
-                        className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                        className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-800"
                         data-testid={`salida-report-erp-only-${operator.username}`}
                       >
                         {t('reports.salidaErpOnly')}

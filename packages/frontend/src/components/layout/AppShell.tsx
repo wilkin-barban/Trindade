@@ -50,7 +50,7 @@ function NavItem({ href, icon, label, disabled, badge, excludedActivePrefixes = 
       <span className="mr-3 h-4 w-4 shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {badge && (
-        <span className="ml-2 shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+        <span className="ml-2 shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
           {badge}
         </span>
       )}
@@ -229,7 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               key={item.href}
               to={item.href}
-              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-100"
+              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
             >
               {item.icon}
               <span className="max-w-full truncate">{item.label}</span>
