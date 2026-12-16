@@ -211,6 +211,40 @@ export function markDispatchUnitsRedeemed(
 }
 
 
+/**
+ * Un ticket web `armed` nunca canjeado no escribió nada. Cuando vence (o el
+ * ticket ya fue purgado y pasó una gracia amplia desde el armado), la unidad
+ * se resuelve `failed` en vez de quedar huérfana para siempre — caso #557,
+ * donde un segundo intento reconcilió el lanzamiento y el primer ticket
+ * abandonado quedó `armed` sin ticket. Un ticket canjeado ya no está
+ * `armed` (pasa a `uncertain` al canjear), así que esto nunca libera un
+ * viaje que pudo haber escrito.
+ */
+export const ARMED_DISPATCH_GRACE_MS = 15 * 60 * 1000;
+export function expireArmedDispatchUnits(db: Database.Database, now: Date = new Date()): number {
+  if (!aeroDispatchUnitsTableExists(db)) return 0;
+  const nowIso = now.toISOString();
+  const graceCutoff = new Date(now.getTime() - ARMED_DISPATCH_GRACE_MS).toISOString();
+  const hasTickets = claimTableExists(db, 'aero_bridge_tickets');
+  const result = hasTickets
+    ? db.prepare(
+        `UPDATE ${TABLE} SET status = 'failed', resolved_at = ?, updated_at = ?
+          WHERE status = 'armed' AND source = 'bridge_ticket' AND (
+            EXISTS (SELECT 1 FROM aero_bridge_tickets t
+                     WHERE t.attempt_id = ${TABLE}.attempt_id
+                       AND t.used_at IS NULL AND t.expires_at <= ?)
+            OR (NOT EXISTS (SELECT 1 FROM aero_bridge_tickets t WHERE t.attempt_id = ${TABLE}.attempt_id)
+                AND armed_at <= ?)
+          )`,
+      ).run(nowIso, nowIso, nowIso, graceCutoff)
+    : db.prepare(
+        `UPDATE ${TABLE} SET status = 'failed', resolved_at = ?, updated_at = ?
+          WHERE status = 'armed' AND source = 'bridge_ticket' AND armed_at <= ?`,
+      ).run(nowIso, nowIso, graceCutoff);
+  return result.changes;
+}
+
+
 function claimTableExists(db: Database.Database, name: string): boolean {
   return (
     db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
@@ -262,6 +296,7 @@ export function dispatchUnitsAllowClaimTakeover(
   filter: { kind: AeroDispatchUnitKind; launchIds?: readonly number[]; movementId?: number; itemIds?: readonly number[] },
 ): boolean {
   if (!aeroDispatchUnitsTableExists(db)) return false;
+  expireArmedDispatchUnits(db);
   const wantedLaunch = new Set(filter.launchIds ?? []);
   const wantedItems = new Set(filter.itemIds ?? []);
   if (wantedLaunch.size === 0 && wantedItems.size === 0) return false;
@@ -442,6 +477,7 @@ export function blockingDispatchUnits(
   filter: { kind: AeroDispatchUnitKind; launchIds?: readonly number[]; movementId?: number; itemIds?: readonly number[] },
 ): BlockingDispatchUnit[] {
   if (!aeroDispatchUnitsTableExists(db)) return [];
+  expireArmedDispatchUnits(db);
   resolveDispatchUnitsFromStoredSnapshots(db, { kind: filter.kind });
   const placeholders = BLOCKING_DISPATCH_UNIT_STATUSES.map(() => '?').join(', ');
   const rows = db
@@ -719,17 +755,16 @@ export function resolveDispatchUnitsFromStoredSnapshots(
         unitMatchesSeat(unit, seat) &&
         !consumed.has(`${seat.ent_lan}|${codeKey(seat.product_code)}`),
     );
+    // Trazabilidad: solo un asiento visto por primera vez en una lectura
+    // elegible puede ser de esta unidad. Que una lectura posterior vuelva a
+    // traer un asiento viejo idéntico no lo convierte en el de esta fila
+    // (backfill asignó ENT_LAN anteriores a la creación del lanzamiento).
     const seat = matching.find(
-      (candidate) =>
-        (candidate.first_snapshot_id !== null && eligibleIds.has(candidate.first_snapshot_id)) ||
-        (candidate.last_snapshot_id !== null && eligibleIds.has(candidate.last_snapshot_id)),
+      (candidate) => candidate.first_snapshot_id !== null && eligibleIds.has(candidate.first_snapshot_id),
     );
     if (seat) {
       consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
-      const snapshotId =
-        seat.last_snapshot_id !== null && eligibleIds.has(seat.last_snapshot_id)
-          ? seat.last_snapshot_id
-          : seat.first_snapshot_id;
+      const snapshotId = seat.first_snapshot_id;
       update.run('reconciled', nowIso, snapshotId, seat.ent_lan, nowIso, unit.id);
     } else if (matching.length === 0) {
       update.run('verified_absent', nowIso, eligible[0]!.id, null, nowIso, unit.id);
@@ -757,6 +792,32 @@ function absenceBlockedForUnit(
   }
   const unknownSkipped = Math.max(0, input.skipped - input.skippedSeats.length);
   return absenceBlockedBySkippedSeats(input.skippedSeats, unknownSkipped, unit);
+}
+
+/**
+ * ¿Este asiento ya se había visto en el espejo antes de que la unidad se
+ * armara? Entonces es de otro lanzamiento idéntico anterior y no puede
+ * liquidar esta unidad, aunque la lectura actual lo vuelva a traer.
+ */
+function seatFirstSeenBefore(
+  db: Database.Database,
+  seat: DispatchSeatLike,
+  armedAt: string,
+  currentSnapshotId: number,
+): boolean {
+  if (!claimTableExists(db, 'aero_movements') || !claimTableExists(db, 'aero_movement_snapshots')) return false;
+  const row = db
+    .prepare(
+      `SELECT m.first_snapshot_id, s.created_at AS first_at
+         FROM aero_movements m
+         LEFT JOIN aero_movement_snapshots s ON s.id = m.first_snapshot_id
+        WHERE m.movement_date = ? AND m.ent_lan = ? AND m.product_code = ?`,
+    )
+    .get(seat.entry_date, seat.ent_lan, seat.product_code) as
+    | { first_snapshot_id: number | null; first_at: string | null }
+    | undefined;
+  if (!row || row.first_snapshot_id === null || row.first_snapshot_id === currentSnapshotId) return false;
+  return row.first_at !== null && row.first_at < armedAt;
 }
 
 /**
@@ -841,11 +902,14 @@ export function resolveDispatchUnitsFromSnapshot(
       input.sourceStartedAt >= unit.armed_at;
     if (!sameTrip && !startedAfter && !confirmedAfter) continue;
 
-    const seat = input.seats.find(
-      (candidate) =>
-        unitMatchesSeat(unit, candidate) &&
-        !consumed.has(`${candidate.ent_lan}|${codeKey(candidate.product_code)}`),
-    );
+    const seat = [...input.seats]
+      .sort((a, b) => a.ent_lan - b.ent_lan)
+      .find(
+        (candidate) =>
+          unitMatchesSeat(unit, candidate) &&
+          !consumed.has(`${candidate.ent_lan}|${codeKey(candidate.product_code)}`) &&
+          !seatFirstSeenBefore(db, candidate, unit.armed_at, input.snapshotId),
+      );
     if (seat) {
       consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
       update.run('reconciled', nowIso, input.snapshotId, seat.ent_lan, nowIso, unit.id);
@@ -869,6 +933,7 @@ export function massasDispatchStateByLaunch(
 ): Map<number, 'uncertain' | 'confirmed' | 'reconciled'> {
   const states = new Map<number, 'uncertain' | 'confirmed' | 'reconciled'>();
   if (!aeroDispatchUnitsTableExists(db)) return states;
+  expireArmedDispatchUnits(db);
   const rows = db
     .prepare(
       `SELECT * FROM ${TABLE}
@@ -901,6 +966,7 @@ export function salidaDispatchItemsByMovement(
     { uncertainItemIds: number[]; blockedItemIds: number[]; verifiedAbsentItemIds: number[] }
   >();
   if (!aeroDispatchUnitsTableExists(db)) return byMovement;
+  expireArmedDispatchUnits(db);
   resolveDispatchUnitsFromStoredSnapshots(db, { date, kind: 'salida' });
   const rows = db
     .prepare(
