@@ -43,6 +43,9 @@ export const AERO_VAULT_PASSWORD_MAX_LENGTH = 256;
 export const AeroVaultSettingsBodySchema = z.object({
   wsUrl: z.string().max(AERO_VAULT_URL_MAX_LENGTH),
   username: z.string().max(AERO_VAULT_USERNAME_MAX_LENGTH),
+  // Contraseña de cuenta actual del Administrador (Fase 3). La ruta la exige y
+  // la verifica; el servicio la ignora y nunca la guarda ni la devuelve.
+  current_password: z.string().min(1).max(256).optional(),
   password: z.string().max(AERO_VAULT_PASSWORD_MAX_LENGTH).optional(),
 }).strict();
 export type AeroVaultSettingsBody = z.infer<typeof AeroVaultSettingsBodySchema>;
@@ -156,3 +159,9 @@ export const AeroBridgeEnvelopeSchema = z.object({
   steps: z.array(AeroBridgeStepSchema).optional(),
 }).strict();
 export type AeroBridgeEnvelopeContract = z.infer<typeof AeroBridgeEnvelopeSchema>;
+
+/** Borrado del cofre: también es un cambio de credencial, con la misma reautenticación. */
+export const AeroVaultSettingsDeleteBodySchema = z.object({
+  current_password: z.string().min(1).max(256),
+}).strict();
+export type AeroVaultSettingsDeleteBody = z.infer<typeof AeroVaultSettingsDeleteBodySchema>;

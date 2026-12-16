@@ -6,6 +6,11 @@ import { aeroMovementsTableExists, listAeroMovements } from '../integration/aero
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { findSalidaProduct } from './salida.catalog.js';
 import { reconcileSalidaMovement } from './salida-reconcile.js';
+import {
+  assertErpUnlocked,
+  auditErpLockOverride,
+  type ErpLockReason,
+} from '../erp-lock/erp-lock.service.js';
 import type {
   SalidaHistoryDay,
   SalidaItem,
@@ -466,16 +471,58 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
 /**
  * Borra un movimiento que el ERP todavía no confirmó.
  *
- * El asiento del ERP manda sobre lo que Trindade registró: cuando la empresa ya lo recibió -- `sent`, `partial` o
- * conciliado -- el movimiento es de sólo lectura y borrarlo dejaría dos libros contando cosas distintas. Mientras
- * el veredicto sea nulo, `pending` o `failed`, en cambio, es un borrador local y su dueño puede retirarlo.
+ * El asiento del ERP manda sobre lo que Trindade registró: con claim activo, veredicto `sent`/`partial` o
+ * conciliación por espejo el movimiento está bloqueado (`erp.locked`) y borrarlo dejaría dos libros contando
+ * cosas distintas; solo el override auditado de un Administrador lo sortea. Mientras el veredicto sea nulo o
+ * `failed` y no haya claim ni asientos, en cambio, es un borrador local y su dueño puede retirarlo.
  *
  * Devuelve los archivos de foto que quedaron sin fila para que la ruta los borre. En este repo no hay cola local de
  * envíos: si el día la agrega, se limpia acá.
  */
+/**
+ * Causas por las que un movimiento ya tocó el ERP y no se borra ni se le tocan
+ * las fotos sin override de Administrador (Fase 3, 8A):
+ * - `claim-active`: un viaje de despacho está en curso (claim sin vencer).
+ * - `erp-sent` / `erp-partial`: el veredicto registrado del viaje.
+ * - `reconciled` / `reconciled-partial`: el espejo del día ya trae asientos de
+ *   salida que describen todos o algunos items. La conciliación se lee del día
+ *   entero, en orden, para que un asiento no liquide dos bajas idénticas.
+ * Un veredicto `failed` sin asientos no bloquea: es un borrador que no llegó.
+ */
+export function salidaMovementLockReasons(
+  db: Database.Database,
+  movementId: number,
+  now: Date = new Date(),
+): ErpLockReason[] {
+  const row = db
+    .prepare('SELECT movement_date, erp_status FROM salida_movements WHERE id = ?')
+    .get(movementId) as { movement_date: string; erp_status: string | null } | undefined;
+  if (!row) return [];
+
+  const reasons: ErpLockReason[] = [];
+  const claim = db
+    .prepare('SELECT expires_at FROM salida_movement_dispatches WHERE movement_id = ?')
+    .get(movementId) as { expires_at: string } | undefined;
+  if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
+  if (row.erp_status === 'sent') reasons.push('erp-sent');
+  if (row.erp_status === 'partial') reasons.push('erp-partial');
+
+  const movement = listSalidaMovements(db, { date: row.movement_date }).find(({ id }) => id === movementId);
+  if (movement?.reconciliation.status === 'reconciled') reasons.push('reconciled');
+  if (movement?.reconciliation.status === 'partial') reasons.push('reconciled-partial');
+  return reasons;
+}
+
 export function deleteSalidaMovement(
   db: Database.Database,
-  params: { id: number; userId: number; userRole?: string },
+  params: {
+    id: number;
+    userId: number;
+    userRole?: string;
+    /** Override de Administrador ya validado por la ruta; solo sortea el bloqueo ERP. */
+    override?: { reason: string } | null;
+    ipAddress?: string;
+  },
 ): { photos: string[] } {
   const row = db
     .prepare('SELECT id, user_id AS owner, erp_status FROM salida_movements WHERE id = ?')
@@ -494,11 +541,8 @@ export function deleteSalidaMovement(
     throw err;
   }
 
-  if (row.erp_status === 'sent' || row.erp_status === 'partial') {
-    const err = new Error('Esta saída já foi confirmada pelo ERP e não pode ser excluída');
-    (err as unknown as { code: string }).code = 'ERP_CONFIRMED';
-    throw err;
-  }
+  const lockReasons = salidaMovementLockReasons(db, params.id);
+  const { bypassed } = assertErpUnlocked(lockReasons, params.override ?? null);
 
   const photos = (db.prepare('SELECT file_path FROM salida_photos WHERE movement_id = ?').all(params.id) as
     | { file_path: string }[]
@@ -507,8 +551,21 @@ export function deleteSalidaMovement(
   db.transaction(() => {
     db.prepare('DELETE FROM salida_photos WHERE movement_id = ?').run(params.id);
     db.prepare('DELETE FROM salida_movement_items WHERE movement_id = ?').run(params.id);
+    // El claim muere con el movimiento aunque la conexión no tenga FK activas.
+    db.prepare('DELETE FROM salida_movement_dispatches WHERE movement_id = ?').run(params.id);
     db.prepare('DELETE FROM salida_movements WHERE id = ?').run(params.id);
-  })();
+    if (bypassed && params.override) {
+      auditErpLockOverride(db, {
+        userId: params.userId,
+        entityType: 'salida_movement',
+        entityId: params.id,
+        operation: 'delete',
+        reason: params.override.reason,
+        lockReasons,
+        ipAddress: params.ipAddress,
+      });
+    }
+  }).immediate();
 
   return { photos };
 }

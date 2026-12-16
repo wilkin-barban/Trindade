@@ -10,6 +10,13 @@ import {
 import * as service from './loading.service.js';
 import { generateWhatsAppText } from './loading.export.service.js';
 import { log as auditLog } from '../audit/audit.service.js';
+import { apiError } from '../../utils/api-error.js';
+import {
+  findIdempotentReplay,
+  IdempotencyConflictError,
+  parseIdempotencyKey,
+  runIdempotent,
+} from '../idempotency/idempotency.service.js';
 
 /**
  * Loading module — Fastify plugin.
@@ -138,7 +145,65 @@ export async function loadingRoutes(fastify: FastifyInstance) {
         });
       }
 
-      const result = service.create(fastify.db, parse.data, request.user!);
+      const idempotencyKey = parseIdempotencyKey(request.headers);
+      if (!idempotencyKey.ok) {
+        return reply.status(400).send(apiError(
+          'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+          idempotencyKey.code,
+        ));
+      }
+      try {
+        const replay = findIdempotentReplay<{ schedule: unknown }>(fastify.db, {
+          userId: request.user!.sub,
+          action: 'loading.schedule.create',
+          key: idempotencyKey.key,
+          payload: parse.data,
+        });
+        if (replay) return reply.status(replay.status).send(replay.body);
+      } catch (err) {
+        if (err instanceof IdempotencyConflictError) {
+          return reply.status(409).send(apiError(
+            'Esta chave de idempotência já foi usada com outro cronograma. Gere uma nova chave para uma nova intenção.',
+            'idempotency.conflict',
+          ));
+        }
+        throw err;
+      }
+
+      // Solo el éxito se memoriza: un rechazo (duplicado, día cerrado) lanzado
+      // como centinela revierte la transacción y la clave queda libre para
+      // corregir el cuerpo y reintentar la misma intención.
+      class LoadingRefusalSignal extends Error {
+        constructor(readonly refusal: unknown) { super('loading refusal'); }
+      }
+      let outcome: ReturnType<typeof runIdempotent<{ schedule: Exclude<ReturnType<typeof service.create>, { error: string }> }>> | null = null;
+      let result!: ReturnType<typeof service.create>;
+      try {
+        outcome = runIdempotent(fastify.db, {
+          userId: request.user!.sub,
+          action: 'loading.schedule.create',
+          key: idempotencyKey.key,
+          payload: parse.data,
+          status: 201,
+          create: () => {
+            const created = service.create(fastify.db, parse.data, request.user!);
+            if ('error' in created) throw new LoadingRefusalSignal(created);
+            return { schedule: created };
+          },
+        });
+      } catch (err) {
+        if (err instanceof IdempotencyConflictError) {
+          return reply.status(409).send(apiError(
+            'Esta chave de idempotência já foi usada com outro cronograma. Gere uma nova chave para uma nova intenção.',
+            'idempotency.conflict',
+          ));
+        }
+        if (!(err instanceof LoadingRefusalSignal)) throw err;
+        outcome = null;
+        result = err.refusal as ReturnType<typeof service.create>;
+      }
+      if (outcome?.replayed) return reply.status(outcome.status).send(outcome.body);
+      if (outcome) result = outcome.body.schedule;
 
       if ('error' in result) {
         const langHeader = request.headers['accept-language'] || 'pt-BR';

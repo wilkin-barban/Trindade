@@ -35,6 +35,46 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)
+
+- **Idempotencia obligatoria en creaciones críticas**: `Idempotency-Key` (UUID) en
+  `POST /api/massas-launch`, `POST /api/salida`, `POST /api/reports`,
+  `POST /api/loading/schedules` y fotos de Salida/reportes. Misma clave+usuario+acción+payload
+  devuelve la respuesta guardada sin duplicar; misma clave con otro payload responde
+  `409 idempotency.conflict`; sin clave o no-UUID, `400 idempotency.key_required` /
+  `idempotency.key_invalid`. Solo se memoriza el éxito (un rechazo corregido reintenta con la
+  misma clave) y la respuesta se guarda en la misma transacción que la fila creada. Retención
+  de 7 días con limpieza al arrancar y diaria. Fuera a propósito: claims/tickets/read-attempts
+  (attempt de un solo uso; guardar la respuesta guardaría el ticket), `erp-result` e ingestión
+  del espejo (atados al attempt), log de integración (auditoría append-only), altas
+  admin/referencia (configuración corregible) y Estoque (no operativo). **Un cliente viejo sin
+  la cabecera ya no puede crear** en esos endpoints.
+- **Bloqueo ERP `erp.locked`**: editar/borrar Masas y borrar Salida/fotos responde
+  `409 erp.locked` con `details.reasons` (`claim-active`, `erp-sent`, `erp-partial`,
+  `reconciled`, `reconciled-partial`) cuando hay claim activo, veredicto enviado/parcial,
+  asiento importado o conciliación por espejo —también para el Administrador—. La única salida
+  es el override explícito auditado `X-Admin-Override: true` + `X-Override-Reason: <motivo>`
+  (queda en `audit_logs` como `erp_lock_override` con usuario, entidad, operación y razones);
+  pedirlo sin ser Administrador es `403 erp.override_forbidden` y incompleto
+  `400 erp.override_reason_required`. El override no reabre días pasados ni cambia propiedad.
+- **Credencial ERP solo con admin reautenticado**: `PUT`/`DELETE /api/integration/aero/settings`
+  exigen Administrador + `current_password` (contraseña de cuenta actual) en el cuerpo;
+  `403 auth.admin_required` / `401 auth.reauth_failed`, con límite de fallos (`429` +
+  `Retry-After`). La credencial ERP nunca se devuelve y el cambio/borrado se audita sin
+  secretos (`erp_vault_update`/`erp_vault_delete`). La fila sigue siendo por usuario: el
+  Administrador cambia la suya y un Trabalhador ya no puede crear/cambiar/borrar la propia por
+  API (una fila preexistente sigue sirviendo para tickets). Nuevo `POST /api/auth/reauth`
+  `{password}` para que Android verifique admin+reauth antes de cambiar su credencial local:
+  responde `{ok:true, role}` sin emitir tokens.
+- **Salida multi-viaje >8 verificado**: claim de 8 items, veredicto `partial`, renovación con
+  `previousAttemptId` y 3 items disjuntos (acumulado 11) sin chocar con el propio claim;
+  solapar items se rechaza y el veredicto con el attempt viejo responde
+  `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`.
+- **Migración 21 aditiva**: crea `idempotency_keys`. Despliegue: parar la API, backup aprobado,
+  `db:migrate` 20→21, confirmar `verdict: current` en revisión 21 con 28 tablas y recién
+  arrancar. Rollback soportado: restaurar el backup previo y la imagen anterior; nunca binario
+  viejo contra DB21 ni bajar `user_version` a mano.
+
 ### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
 
 - **Intención discriminada sin payloads del cliente**: `POST /bridge-tickets` acepta

@@ -1,0 +1,664 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import type { FastifyInstance } from 'fastify';
+
+import { buildTemperatureReadings, buildTestApp, type TestFixtures } from './test-helper.js';
+import { getSaoPauloDateString } from './utils/date.js';
+import { migrateDatabase } from './db/migrations.js';
+
+/**
+ * Fase 3, frente backend: idempotencia en creaciones críticas, bloqueo ERP
+ * con override auditado, reauth/vault y Salida multi-viaje >8.
+ *
+ * El helper simula el cliente Fase 3 (UUID nuevo por POST crítico sin clave);
+ * aquí la clave se manda explícita, y la ausencia se prueba con cabecera vacía.
+ */
+describe('phase three backend', () => {
+  let app: FastifyInstance;
+  let db: Database.Database;
+  let fixtures: TestFixtures;
+  let adminToken: string;
+  let workerToken: string;
+  const today = getSaoPauloDateString();
+
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const admin = () => auth(adminToken);
+  const worker = () => auth(workerToken);
+  const key = () => randomUUID();
+
+  const fakeJpeg = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46,
+    0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48,
+    0x00, 0x48, 0x00, 0x00, 0xff, 0xd9,
+  ]);
+
+  function multipart(data: Buffer) {
+    const boundary = `----P3Boundary${randomUUID()}`;
+    const CRLF = '\r\n';
+    return {
+      boundary,
+      body: Buffer.concat([
+        Buffer.from(`--${boundary}${CRLF}`),
+        Buffer.from(`Content-Disposition: form-data; name="file"; filename="photo.jpg"${CRLF}`),
+        Buffer.from(`Content-Type: image/jpeg${CRLF}${CRLF}`),
+        data,
+        Buffer.from(`${CRLF}--${boundary}--${CRLF}`),
+      ]),
+    };
+  }
+
+  async function login(username: string, password: string): Promise<string> {
+    const res = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
+    assert.equal(res.statusCode, 200, res.body);
+    return JSON.parse(res.body).token as string;
+  }
+
+  const count = (sql: string, ...params: unknown[]) =>
+    (db.prepare(sql).get(...(params as never[])) as { total: number }).total;
+
+  before(async () => {
+    const built = await buildTestApp();
+    app = built.app;
+    db = built.db;
+    fixtures = built.fixtures;
+    adminToken = await login(fixtures.admin.username, fixtures.admin.password);
+    workerToken = await login(fixtures.worker.username, fixtures.worker.password);
+  });
+
+  after(async () => {
+    await app.close();
+    db.close();
+  });
+
+  describe('idempotencia: Masas', () => {
+    const payload = () => ({ date: today, product_code: '1045', boxes: 3 });
+
+    it('replay con misma clave y payload no duplica', async () => {
+      const k = key();
+      const before = count('SELECT COUNT(*) AS total FROM massa_launches');
+      const first = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k }, payload: payload(),
+      });
+      assert.equal(first.statusCode, 201, first.body);
+      const replay = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k }, payload: payload(),
+      });
+      assert.equal(replay.statusCode, 201, replay.body);
+      assert.deepEqual(JSON.parse(replay.body), JSON.parse(first.body));
+      assert.equal(count('SELECT COUNT(*) AS total FROM massa_launches'), before + 1);
+    });
+
+    it('misma clave con otro payload es 409 idempotency.conflict', async () => {
+      const k = key();
+      const first = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k }, payload: payload(),
+      });
+      assert.equal(first.statusCode, 201, first.body);
+      const conflict = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { date: today, product_code: '1045', boxes: 4 },
+      });
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.equal(JSON.parse(conflict.body).code, 'idempotency.conflict');
+    });
+
+    it('sin clave 400 key_required y clave no-UUID 400 key_invalid', async () => {
+      const missing = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': '' }, payload: payload(),
+      });
+      assert.equal(missing.statusCode, 400, missing.body);
+      assert.equal(JSON.parse(missing.body).code, 'idempotency.key_required');
+
+      const invalid = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': 'no-es-uuid' }, payload: payload(),
+      });
+      assert.equal(invalid.statusCode, 400, invalid.body);
+      assert.equal(JSON.parse(invalid.body).code, 'idempotency.key_invalid');
+    });
+
+    it('concurrencia con la misma clave crea una sola fila', async () => {
+      const k = key();
+      const before = count('SELECT COUNT(*) AS total FROM massa_launches');
+      const send = () => app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { date: today, product_code: '1047', boxes: 2 },
+      });
+      const [a, b] = await Promise.all([send(), send()]);
+      assert.equal(a.statusCode, 201, a.body);
+      assert.equal(b.statusCode, 201, b.body);
+      assert.deepEqual(JSON.parse(a.body), JSON.parse(b.body));
+      assert.equal(count('SELECT COUNT(*) AS total FROM massa_launches'), before + 1);
+    });
+
+    it('la misma clave en otro usuario no colisiona', async () => {
+      const k = key();
+      const mine = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { date: today, product_code: '1045', boxes: 1 },
+      });
+      assert.equal(mine.statusCode, 201, mine.body);
+      const theirs = await app.inject({
+        method: 'POST', url: '/api/massas-launch',
+        headers: { ...worker(), 'idempotency-key': k },
+        payload: { date: today, product_code: '1045', boxes: 9 },
+      });
+      assert.equal(theirs.statusCode, 201, theirs.body);
+    });
+  });
+
+  describe('idempotencia: Salida, reportes, Loading y fotos', () => {
+    it('Salida: replay y conflicto', async () => {
+      const k = key();
+      const payload = { items: [{ code: '1357', quantity: 7 }] };
+      const before = count('SELECT COUNT(*) AS total FROM salida_movements');
+      const first = await app.inject({
+        method: 'POST', url: '/api/salida',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(first.statusCode, 201, first.body);
+      const replay = await app.inject({
+        method: 'POST', url: '/api/salida',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(replay.statusCode, 201, replay.body);
+      assert.equal(JSON.parse(replay.body).movement.id, JSON.parse(first.body).movement.id);
+      assert.equal(count('SELECT COUNT(*) AS total FROM salida_movements'), before + 1);
+
+      const conflict = await app.inject({
+        method: 'POST', url: '/api/salida',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { items: [{ code: '1357', quantity: 8 }] },
+      });
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.equal(JSON.parse(conflict.body).code, 'idempotency.conflict');
+
+      const missing = await app.inject({
+        method: 'POST', url: '/api/salida',
+        headers: { ...admin(), 'idempotency-key': '' }, payload,
+      });
+      assert.equal(missing.statusCode, 400, missing.body);
+      assert.equal(JSON.parse(missing.body).code, 'idempotency.key_required');
+    });
+
+    it('reportes: el reintento devuelve el reporte, no "ya existe"', async () => {
+      const k = key();
+      const payload = {
+        turno: 'tarde',
+        notes: 'Fase tres',
+        temperatures: buildTemperatureReadings(db),
+      };
+      const first = await app.inject({
+        method: 'POST', url: '/api/reports',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(first.statusCode, 201, first.body);
+      const replay = await app.inject({
+        method: 'POST', url: '/api/reports',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(replay.statusCode, 201, replay.body);
+      assert.equal(JSON.parse(replay.body).report.id, JSON.parse(first.body).report.id);
+
+      const conflict = await app.inject({
+        method: 'POST', url: '/api/reports',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { ...payload, notes: 'Otra nota' },
+      });
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.equal(JSON.parse(conflict.body).code, 'idempotency.conflict');
+    });
+
+    it('Loading: replay, conflicto y rechazo no memorizado', async () => {
+      const delta = (3 - new Date(`${today}T12:00:00Z`).getUTCDay() + 7) % 7 || 7;
+      const wednesday = new Date(`${today}T12:00:00Z`);
+      wednesday.setUTCDate(wednesday.getUTCDate() + delta);
+      const scheduleDate = wednesday.toISOString().slice(0, 10);
+      const casaDriverId = (db.prepare("SELECT id FROM drivers WHERE driver_type = 'casa' ORDER BY id LIMIT 1").get() as { id: number }).id;
+      const vehicleId = (db.prepare("SELECT id FROM vehicles WHERE license_plate = 'BDG'").get() as { id: number }).id;
+      const payload = {
+        schedule_date: scheduleDate,
+        time_slot: '05:00',
+        driver_type: 'casa',
+        driver_id: casaDriverId,
+        vehicle_id: vehicleId,
+      };
+      const k = key();
+      const first = await app.inject({
+        method: 'POST', url: '/api/loading/schedules',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(first.statusCode, 201, first.body);
+      const replay = await app.inject({
+        method: 'POST', url: '/api/loading/schedules',
+        headers: { ...admin(), 'idempotency-key': k }, payload,
+      });
+      assert.equal(replay.statusCode, 201, replay.body);
+      assert.deepEqual(JSON.parse(replay.body), JSON.parse(first.body));
+
+      const conflict = await app.inject({
+        method: 'POST', url: '/api/loading/schedules',
+        headers: { ...admin(), 'idempotency-key': k },
+        payload: { ...payload, time_slot: '06:00' },
+      });
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.equal(JSON.parse(conflict.body).code, 'idempotency.conflict');
+
+      // Un rechazo de negocio no se memoriza: corregir con la misma clave no es conflicto.
+      const k2 = key();
+      const rejected = await app.inject({
+        method: 'POST', url: '/api/loading/schedules',
+        headers: { ...admin(), 'idempotency-key': k2 },
+        payload: { ...payload, driver_id: 999999 },
+      });
+      assert.notEqual(rejected.statusCode, 201, rejected.body);
+      const friday = new Date(wednesday);
+      friday.setUTCDate(friday.getUTCDate() + 2);
+      const corrected = await app.inject({
+        method: 'POST', url: '/api/loading/schedules',
+        headers: { ...admin(), 'idempotency-key': k2 },
+        payload: { ...payload, schedule_date: friday.toISOString().slice(0, 10), time_slot: '07:00' },
+      });
+      assert.equal(corrected.statusCode, 201, corrected.body);
+    });
+
+    it('foto de Salida: replay no consume cupo y otros bytes conflictúan', async () => {
+      const created = await app.inject({
+        method: 'POST', url: '/api/salida', headers: admin(),
+        payload: { items: [{ code: '1356', quantity: 2 }] },
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const movementId = JSON.parse(created.body).movement.id as number;
+
+      const k = key();
+      const upload = (data: Buffer) => {
+        const { body, boundary } = multipart(data);
+        return app.inject({
+          method: 'POST', url: `/api/salida/${movementId}/photos`,
+          headers: {
+            ...admin(),
+            'content-type': `multipart/form-data; boundary=${boundary}`,
+            'idempotency-key': k,
+          },
+          payload: body,
+        });
+      };
+      const first = await upload(fakeJpeg);
+      assert.equal(first.statusCode, 201, first.body);
+      const replay = await upload(fakeJpeg);
+      assert.equal(replay.statusCode, 201, replay.body);
+      assert.equal(JSON.parse(replay.body).photo.id, JSON.parse(first.body).photo.id);
+      assert.equal(count('SELECT COUNT(*) AS total FROM salida_photos WHERE movement_id = ?', movementId), 1);
+
+      const other = Buffer.concat([fakeJpeg, Buffer.from([0x00])]);
+      const conflict = await upload(other);
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.equal(JSON.parse(conflict.body).code, 'idempotency.conflict');
+    });
+  });
+
+  describe('bloqueo ERP y override: Masas', () => {
+    async function launchMassas(boxes = 2): Promise<number> {
+      const res = await app.inject({
+        method: 'POST', url: '/api/massas-launch', headers: admin(),
+        payload: { date: today, product_code: '1045', boxes },
+      });
+      assert.equal(res.statusCode, 201, res.body);
+      return JSON.parse(res.body).created[0].id as number;
+    }
+
+    const put = (id: number, headers: Record<string, string>, boxes = 5) =>
+      app.inject({ method: 'PUT', url: `/api/massas-launch/${id}`, headers, payload: { boxes } });
+    const del = (id: number, headers: Record<string, string>) =>
+      app.inject({ method: 'DELETE', url: `/api/massas-launch/${id}`, headers });
+
+    it('claim activo bloquea editar y borrar con erp.locked', async () => {
+      const id = await launchMassas();
+      const now = new Date();
+      db.prepare(
+        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(id, fixtures.admin.id, now.toISOString(), new Date(now.getTime() + 600_000).toISOString(), 'p3-attempt');
+
+      const edited = await put(id, admin());
+      assert.equal(edited.statusCode, 409, edited.body);
+      assert.equal(JSON.parse(edited.body).code, 'erp.locked');
+      assert.ok(JSON.parse(edited.body).details.reasons.includes('claim-active'));
+
+      const deleted = await del(id, admin());
+      assert.equal(deleted.statusCode, 409, deleted.body);
+      assert.equal(JSON.parse(deleted.body).code, 'erp.locked');
+    });
+
+    it('conciliado por espejo bloquea; override auditado lo sortea', async () => {
+      // 7 cajas: cantidad única del día, para que ningún lanzamiento previo consuma el asiento.
+      const id = await launchMassas(7);
+      // 1045 = 10 un/cx: el asiento E de 70 unidades del propio operador concilia.
+      db.prepare(
+        `INSERT INTO aero_movements
+           (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+         VALUES (?, ?, '1045', 'MASSA', 70, ?, ?, 'E', ?)`,
+      ).run(today, 910001, today, fixtures.admin.username.toUpperCase(), new Date().toISOString());
+
+      const blocked = await put(id, admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('reconciled'));
+
+      // Override incompleto: 400 estable.
+      const noReason = await put(id, { ...admin(), 'x-admin-override': 'true' });
+      assert.equal(noReason.statusCode, 400, noReason.body);
+      assert.equal(JSON.parse(noReason.body).code, 'erp.override_reason_required');
+
+      // No-admin con override bien formado: 403.
+      const forbidden = await put(id, {
+        ...worker(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+      });
+      assert.equal(forbidden.statusCode, 403, forbidden.body);
+      assert.equal(JSON.parse(forbidden.body).code, 'erp.override_forbidden');
+
+      // Admin con override + motivo: procede y audita.
+      const allowed = await put(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      }, 6);
+      assert.equal(allowed.statusCode, 200, allowed.body);
+      const audit = db.prepare(
+        `SELECT user_id, details FROM audit_logs
+          WHERE action = 'erp_lock_override' AND entity_type = 'massa_launch' AND entity_id = ?
+          ORDER BY id DESC LIMIT 1`,
+      ).get(id) as { user_id: number; details: string } | undefined;
+      assert.ok(audit, 'override auditado');
+      assert.equal(audit.user_id, fixtures.admin.id);
+      const details = JSON.parse(audit.details);
+      assert.equal(details.operation, 'update');
+      assert.equal(details.reason, 'cajas mal cargadas');
+      assert.ok(details.lockReasons.includes('reconciled'));
+    });
+
+    it('asiento importado (ent_lan) bloquea como erp-sent', async () => {
+      const id = await launchMassas(1);
+      db.prepare('UPDATE massa_launches SET ent_lan = ? WHERE id = ?').run(910002, id);
+      const blocked = await del(id, admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('erp-sent'));
+    });
+  });
+
+  describe('bloqueo ERP y override: Salida', () => {
+    async function launchSalida(items: { code: string; quantity: number }[]): Promise<number> {
+      const res = await app.inject({
+        method: 'POST', url: '/api/salida', headers: admin(), payload: { items },
+      });
+      assert.equal(res.statusCode, 201, res.body);
+      return JSON.parse(res.body).movement.id as number;
+    }
+
+    const delMovement = (id: number, headers: Record<string, string>) =>
+      app.inject({ method: 'DELETE', url: `/api/salida/${id}`, headers });
+
+    it('veredicto sent y partial bloquean el borrado', async () => {
+      for (const [status, reason] of [['sent', 'erp-sent'], ['partial', 'erp-partial']] as const) {
+        const id = await launchSalida([{ code: '1355', quantity: 3 }]);
+        db.prepare('UPDATE salida_movements SET erp_status = ? WHERE id = ?').run(status, id);
+        const blocked = await delMovement(id, admin());
+        assert.equal(blocked.statusCode, 409, blocked.body);
+        assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
+        assert.ok(JSON.parse(blocked.body).details.reasons.includes(reason));
+      }
+    });
+
+    it('conciliado total y parcial por espejo bloquean', async () => {
+      const total = await launchSalida([{ code: '1358', quantity: 11 }]);
+      db.prepare(
+        `INSERT INTO aero_movements
+           (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+         VALUES (?, ?, '1358', 'SALIDA', 11, ?, ?, 'S', ?)`,
+      ).run(today, 910101, today, fixtures.admin.username.toUpperCase(), new Date().toISOString());
+      const blockedTotal = await delMovement(total, admin());
+      assert.equal(blockedTotal.statusCode, 409, blockedTotal.body);
+      assert.ok(JSON.parse(blockedTotal.body).details.reasons.includes('reconciled'));
+
+      const partial = await launchSalida([
+        { code: '1359', quantity: 4 },
+        { code: '1361', quantity: 6 },
+      ]);
+      db.prepare(
+        `INSERT INTO aero_movements
+           (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+         VALUES (?, ?, '1359', 'SALIDA', 4, ?, ?, 'S', ?)`,
+      ).run(today, 910102, today, fixtures.admin.username.toUpperCase(), new Date().toISOString());
+      const blockedPartial = await delMovement(partial, admin());
+      assert.equal(blockedPartial.statusCode, 409, blockedPartial.body);
+      assert.ok(JSON.parse(blockedPartial.body).details.reasons.includes('reconciled-partial'));
+    });
+
+    it('claim activo bloquea fotos; override de admin las permite y audita', async () => {
+      const id = await launchSalida([{ code: '1307', quantity: 2 }]);
+      const claim = await app.inject({
+        method: 'POST', url: `/api/salida/${id}/dispatch-claim`, headers: admin(),
+        payload: { itemIds: (db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ?').all(id) as { id: number }[]).map((r) => r.id) },
+      });
+      assert.equal(claim.statusCode, 200, claim.body);
+
+      const upload = (headers: Record<string, string>) => {
+        const { body, boundary } = multipart(fakeJpeg);
+        return app.inject({
+          method: 'POST', url: `/api/salida/${id}/photos`,
+          headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` },
+          payload: body,
+        });
+      };
+
+      const blocked = await upload(admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('claim-active'));
+
+      const blockedDelete = await delMovement(id, admin());
+      assert.equal(blockedDelete.statusCode, 409, blockedDelete.body);
+      assert.equal(JSON.parse(blockedDelete.body).code, 'erp.locked');
+
+      const allowed = await upload({
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'foto de evidencia tardia',
+      });
+      assert.equal(allowed.statusCode, 201, allowed.body);
+      const photoId = JSON.parse(allowed.body).photo.id as number;
+      const audit = db.prepare(
+        `SELECT details FROM audit_logs
+          WHERE action = 'erp_lock_override' AND entity_type = 'salida_movement' AND entity_id = ?
+          ORDER BY id DESC LIMIT 1`,
+      ).get(id) as { details: string } | undefined;
+      assert.ok(audit, 'override de foto auditado');
+      assert.equal(JSON.parse(audit.details).operation, 'photo_create');
+
+      const blockedPhotoDelete = await app.inject({
+        method: 'DELETE', url: `/api/salida/photos/${photoId}`, headers: admin(),
+      });
+      assert.equal(blockedPhotoDelete.statusCode, 409, blockedPhotoDelete.body);
+      assert.equal(JSON.parse(blockedPhotoDelete.body).code, 'erp.locked');
+
+      const allowedPhotoDelete = await app.inject({
+        method: 'DELETE', url: `/api/salida/photos/${photoId}`,
+        headers: { ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'foto equivocada' },
+      });
+      assert.equal(allowedPhotoDelete.statusCode, 200, allowedPhotoDelete.body);
+    });
+  });
+
+  describe('reauth y vault', () => {
+    it('POST /api/auth/reauth: solo admin con su contraseña, sin tokens', async () => {
+      const asWorker = await app.inject({
+        method: 'POST', url: '/api/auth/reauth', headers: worker(),
+        payload: { password: fixtures.worker.password },
+      });
+      assert.equal(asWorker.statusCode, 403, asWorker.body);
+      assert.equal(JSON.parse(asWorker.body).code, 'auth.admin_required');
+
+      const wrong = await app.inject({
+        method: 'POST', url: '/api/auth/reauth', headers: admin(),
+        payload: { password: 'no-es-mi-clave' },
+      });
+      assert.equal(wrong.statusCode, 401, wrong.body);
+      assert.equal(JSON.parse(wrong.body).code, 'auth.reauth_failed');
+
+      const ok = await app.inject({
+        method: 'POST', url: '/api/auth/reauth', headers: admin(),
+        payload: { password: fixtures.admin.password },
+      });
+      assert.equal(ok.statusCode, 200, ok.body);
+      const body = JSON.parse(ok.body);
+      assert.deepEqual(body, { ok: true, role: 'Administrador' });
+      assert.equal('token' in body, false);
+      assert.equal('refreshToken' in body, false);
+    });
+
+    it('vault: cambio y borrado exigen admin + current_password; nunca revela', async () => {
+      const erpPassword = 'senha-erp-fase-tres';
+      const base = { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: erpPassword };
+
+      const asWorker = await app.inject({
+        method: 'PUT', url: '/api/integration/aero/settings', headers: worker(),
+        payload: { ...base, current_password: fixtures.worker.password },
+      });
+      assert.equal(asWorker.statusCode, 403, asWorker.body);
+      assert.equal(JSON.parse(asWorker.body).code, 'auth.admin_required');
+
+      const wrong = await app.inject({
+        method: 'PUT', url: '/api/integration/aero/settings', headers: admin(),
+        payload: { ...base, current_password: 'clave-equivocada' },
+      });
+      assert.equal(wrong.statusCode, 401, wrong.body);
+      assert.equal(JSON.parse(wrong.body).code, 'auth.reauth_failed');
+
+      const saved = await app.inject({
+        method: 'PUT', url: '/api/integration/aero/settings', headers: admin(),
+        payload: { ...base, current_password: fixtures.admin.password },
+      });
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.equal(saved.body.includes(erpPassword), false);
+      assert.equal(saved.body.includes(fixtures.admin.password), false);
+
+      const read = await app.inject({
+        method: 'GET', url: '/api/integration/aero/settings', headers: admin(),
+      });
+      assert.equal(read.statusCode, 200, read.body);
+      assert.equal(read.body.includes(erpPassword), false);
+      assert.equal('password' in JSON.parse(read.body), false);
+
+      const audit = db.prepare(
+        `SELECT details FROM audit_logs WHERE action = 'erp_vault_update' ORDER BY id DESC LIMIT 1`,
+      ).get() as { details: string } | undefined;
+      assert.ok(audit, 'vault update auditado');
+      assert.equal(audit.details.includes(erpPassword), false);
+
+      const wrongDelete = await app.inject({
+        method: 'DELETE', url: '/api/integration/aero/settings', headers: admin(),
+        payload: { current_password: 'clave-equivocada' },
+      });
+      assert.equal(wrongDelete.statusCode, 401, wrongDelete.body);
+
+      const deleted = await app.inject({
+        method: 'DELETE', url: '/api/integration/aero/settings', headers: admin(),
+        payload: { current_password: fixtures.admin.password },
+      });
+      assert.equal(deleted.statusCode, 204, deleted.body);
+      const deleteAudit = db.prepare(
+        `SELECT id FROM audit_logs WHERE action = 'erp_vault_delete' ORDER BY id DESC LIMIT 1`,
+      ).get();
+      assert.ok(deleteAudit, 'vault delete auditado');
+    });
+  });
+
+  describe('Salida multi-viaje >8', () => {
+    it('11 items en dos viajes disjuntos con veredicto atado al attempt', async () => {
+      const codes = ['1357', '1356', '1355', '1358', '1359', '1361', '1307', '1625', '1354', '1528', '1781'];
+      const created = await app.inject({
+        method: 'POST', url: '/api/salida', headers: admin(),
+        payload: { items: codes.map((code) => ({ code, quantity: 1 })) },
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      const itemIds = (db.prepare(
+        'SELECT id FROM salida_movement_items WHERE movement_id = ? ORDER BY position ASC',
+      ).all(movementId) as { id: number }[]).map((r) => r.id);
+      assert.equal(itemIds.length, 11);
+
+      const claim = (ids: number[], previousAttemptId?: string) => app.inject({
+        method: 'POST', url: `/api/salida/${movementId}/dispatch-claim`, headers: admin(),
+        payload: { itemIds: ids, ...(previousAttemptId ? { previousAttemptId } : {}) },
+      });
+      const verdict = (status: string, attemptId: string) => app.inject({
+        method: 'POST', url: `/api/salida/${movementId}/erp-result`, headers: admin(),
+        payload: { status, attemptId },
+      });
+
+      const first = await claim(itemIds.slice(0, 8));
+      assert.equal(first.statusCode, 200, first.body);
+      const firstBody = JSON.parse(first.body);
+      assert.equal(firstBody.claimedItemIds.length, 8);
+      const attemptA = firstBody.attemptId as string;
+
+      const partial = await verdict('partial', attemptA);
+      assert.equal(partial.statusCode, 200, partial.body);
+
+      // Solapado con el propio claim: rechazado aunque sea el titular.
+      const overlap = await claim(itemIds.slice(6, 9), attemptA);
+      assert.equal(overlap.statusCode, 409, overlap.body);
+
+      // Segundo viaje disjunto: renueva sin chocar con el propio claim.
+      const second = await claim(itemIds.slice(8), attemptA);
+      assert.equal(second.statusCode, 200, second.body);
+      const secondBody = JSON.parse(second.body);
+      assert.equal(secondBody.renewed, true);
+      assert.equal(secondBody.claimedItemIds.length, 11);
+      assert.equal(secondBody.payloadBodies.length, 3);
+      const attemptB = secondBody.attemptId as string;
+      assert.notEqual(attemptB, attemptA);
+
+      // El veredicto con el attempt viejo ya no vale.
+      const stale = await verdict('sent', attemptA);
+      assert.equal(stale.statusCode, 409, stale.body);
+      assert.equal(JSON.parse(stale.body).code, 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH');
+
+      const sent = await verdict('sent', attemptB);
+      assert.equal(sent.statusCode, 200, sent.body);
+      const row = db.prepare('SELECT erp_status FROM salida_movements WHERE id = ?').get(movementId) as { erp_status: string };
+      assert.equal(row.erp_status, 'sent');
+    });
+  });
+
+  describe('migración 20 → 21', () => {
+    it('crea idempotency_keys y llega a rev21 sin tocar datos', () => {
+      const fresh = new Database(':memory:');
+      try {
+        fresh.exec(readFileSync(join(import.meta.dirname, 'db/schema.sql'), 'utf-8'));
+        // Simula una DB rev20: sin la tabla nueva y sellada en 20.
+        fresh.exec('DROP TABLE idempotency_keys');
+        fresh.pragma('user_version = 20');
+        const result = migrateDatabase(fresh);
+        assert.equal(result.outcome, 'migrated', JSON.stringify(result));
+        assert.equal(fresh.pragma('user_version', { simple: true }), 21);
+        const table = fresh.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'",
+        ).get();
+        assert.ok(table, 'tabla creada');
+        // Idempotente: segunda corrida no hace nada.
+        assert.equal(migrateDatabase(fresh).outcome, 'already-current');
+      } finally {
+        fresh.close();
+      }
+    });
+  });
+});

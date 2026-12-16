@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { writeFile, unlink, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSAI_PRODUCTS,
   NORMAL_PRODUCTS,
@@ -23,6 +23,12 @@ import * as lifecycle from './reports.lifecycle.service.js';
 import { generateWhatsAppText } from './export.service.js';
 import { salidaReportDayView } from './salida-report.service.js';
 import { log as auditLog } from '../audit/audit.service.js';
+import {
+  findIdempotentReplay,
+  IdempotencyConflictError,
+  parseIdempotencyKey,
+  runIdempotent,
+} from '../idempotency/idempotency.service.js';
 
 export interface ReportsRouteOptions {
   photosDir: string;
@@ -169,8 +175,33 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
       }
 
       const userId = request.user!.sub;
+      const idempotencyKey = parseIdempotencyKey(request.headers);
+      if (!idempotencyKey.ok) {
+        return reply.status(400).send(apiError(
+          'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+          idempotencyKey.code,
+        ));
+      }
       try {
-        const report = await command.createReport(fastify.db, userId, parse.data);
+        // Replay antes de crear: el mismo reporte reintentado con la misma clave
+        // devuelve el guardado, no un «ya existe un reporte para este turno».
+        const replay = findIdempotentReplay<{ report: { id: number; turno: string; report_date: string; items: unknown[] } }>(
+          fastify.db,
+          { userId, action: 'reports.create', key: idempotencyKey.key, payload: parse.data },
+        );
+        if (replay) return reply.status(replay.status).send(replay.body);
+
+        const notes = await command.prepareReportNotes(parse.data);
+        const outcome = runIdempotent(fastify.db, {
+          userId,
+          action: 'reports.create',
+          key: idempotencyKey.key,
+          payload: parse.data,
+          status: 201,
+          create: () => ({ report: command.insertReport(fastify.db, userId, parse.data, notes) }),
+        });
+        if (outcome.replayed) return reply.status(outcome.status).send(outcome.body);
+        const report = outcome.body.report;
 
         // Audit: report created
         auditLog(fastify.db, {
@@ -202,8 +233,14 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
           request.log.warn(`Failed to append the report_create audit line: ${String(error)}`);
         }
 
-        return reply.status(201).send({ report });
+        return reply.status(outcome.status).send(outcome.body);
       } catch (err: any) {
+        if (err instanceof IdempotencyConflictError) {
+          return reply.status(409).send(apiError(
+            'Esta chave de idempotência já foi usada com outro relatório. Gere uma nova chave para uma nova intenção.',
+            'idempotency.conflict',
+          ));
+        }
         const langHeader = request.headers['accept-language'] || 'pt-BR';
         const isEs = String(langHeader).toLowerCase().startsWith('es');
 
@@ -578,6 +615,14 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(409).send({ error: 'Registro de outro dia: fotos só podem ser alteradas no dia do registro.' });
       }
 
+      const idempotencyKey = parseIdempotencyKey(request.headers);
+      if (!idempotencyKey.ok) {
+        return reply.status(400).send(apiError(
+          'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+          idempotencyKey.code,
+        ));
+      }
+
       // Parse multipart file
       let data: Buffer | undefined;
       let mimeType: string | undefined;
@@ -630,6 +675,29 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
           .send({ error: `Arquivo inválido. O conteúdo não corresponde a uma imagem ${ACCEPTED_FORMATS}.` });
       }
 
+      const photoPayload = {
+        reportId,
+        mimeType: detectedMimeType,
+        sha256: createHash('sha256').update(data).digest('hex'),
+      };
+      try {
+        const replay = findIdempotentReplay<{ photo: unknown }>(fastify.db, {
+          userId: request.user!.sub,
+          action: 'reports.photo.create',
+          key: idempotencyKey.key,
+          payload: photoPayload,
+        });
+        if (replay) return reply.status(replay.status).send(replay.body);
+      } catch (err) {
+        if (err instanceof IdempotencyConflictError) {
+          return reply.status(409).send(apiError(
+            'Esta chave de idempotência já foi usada com outra foto. Gere uma nova chave para uma nova intenção.',
+            'idempotency.conflict',
+          ));
+        }
+        throw err;
+      }
+
       if (lifecycle.countPhotosByReport(fastify.db, reportId) >= lifecycle.MAX_REPORT_PHOTOS) {
         return reply.status(409).send({ error: 'Limite de 5 fotos por relatório atingido.' });
       }
@@ -646,11 +714,42 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
         return reply.status(500).send({ error: 'Failed to save file' });
       }
 
-      // Store metadata in DB
+      // Store metadata in DB, en la misma transacción que la respuesta idempotente.
       let photo: lifecycle.ReportPhoto;
       try {
-        photo = lifecycle.savePhoto(fastify.db, reportId, storedName, data.length, mimeType, request.user!);
+        const outcome = runIdempotent(fastify.db, {
+          userId: request.user!.sub,
+          action: 'reports.photo.create',
+          key: idempotencyKey.key,
+          payload: photoPayload,
+          status: 201,
+          create: () => ({
+            photo: lifecycle.savePhoto(fastify.db, reportId, storedName, data!.length, mimeType!, request.user!),
+          }),
+        });
+        if (outcome.replayed) {
+          try {
+            const writtenPath = join(photosDir, storedName);
+            if (existsSync(writtenPath)) await unlink(writtenPath);
+          } catch {
+            fastify.log.warn(`Failed to delete duplicate report photo: ${storedName}`);
+          }
+          return reply.status(outcome.status).send(outcome.body);
+        }
+        photo = outcome.body.photo;
       } catch (err: any) {
+        if (err instanceof IdempotencyConflictError) {
+          try {
+            const writtenPath = join(photosDir, storedName);
+            if (existsSync(writtenPath)) await unlink(writtenPath);
+          } catch {
+            fastify.log.warn(`Failed to delete orphan photo file: ${storedName}`);
+          }
+          return reply.status(409).send(apiError(
+            'Esta chave de idempotência já foi usada com outra foto. Gere uma nova chave para uma nova intenção.',
+            'idempotency.conflict',
+          ));
+        }
         try {
           const writtenPath = join(photosDir, storedName);
           if (existsSync(writtenPath)) await unlink(writtenPath);

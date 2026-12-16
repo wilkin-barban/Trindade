@@ -19,6 +19,26 @@ import {
 import { canImportSeat } from './massas-import-policy.js';
 import { normalizeOperatorName, resolveOperatorLink, resolveSeatOwnerUserId } from './massas-operator.js';
 import { massasReportDayView } from './massas-report.service.js';
+import {
+  findIdempotentReplay,
+  IdempotencyConflictError,
+  parseIdempotencyKey,
+  runIdempotent,
+} from '../idempotency/idempotency.service.js';
+import {
+  ERP_LOCK_ERROR_CODES,
+  ErpLockedError,
+  parseAdminOverride,
+} from '../erp-lock/erp-lock.service.js';
+
+const IDEMPOTENCY_ACTION = 'massas-launch.create';
+
+function idempotencyConflict(reply: FastifyReply) {
+  return reply.status(409).send(apiError(
+    'Esta chave de idempotência já foi usada com outro lançamento. Gere uma nova chave para uma nova intenção.',
+    'idempotency.conflict',
+  ));
+}
 
 const dateQuery = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD').optional(),
@@ -69,6 +89,29 @@ export async function massasRoutes(fastify: FastifyInstance) {
     const parsed = MassasLaunchCreateBodySchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send(apiError('Dados de lançamento inválidos', MASSAS_ERROR_CODES.INVALID_LAUNCH_DATA, parsed.error.format()));
+    }
+
+    // Fase 3: la clave es obligatoria y el replay se responde antes de mirar el
+    // espejo: reimportar el mismo asiento con la misma clave es el mismo viaje,
+    // no un ALREADY_IMPORTED nuevo.
+    const idempotencyKey = parseIdempotencyKey(request.headers);
+    if (!idempotencyKey.ok) {
+      return reply.status(400).send(apiError(
+        'Envie a chave de idempotência (Idempotency-Key, UUID) e reutilize a mesma ao tentar de novo.',
+        idempotencyKey.code,
+      ));
+    }
+    try {
+      const replay = findIdempotentReplay<{ created: unknown }>(fastify.db, {
+        userId: request.user!.sub,
+        action: IDEMPOTENCY_ACTION,
+        key: idempotencyKey.key,
+        payload: parsed.data,
+      });
+      if (replay) return reply.status(replay.status).send(replay.body);
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) return idempotencyConflict(reply);
+      throw error;
     }
 
     const { date, product_code, boxes, items, ent_lan: bodyEntLan, operator_name: bodyOperatorName } = parsed.data;
@@ -225,15 +268,25 @@ export async function massasRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      const created = createMassaLaunches(fastify.db, {
-        date: targetDate,
+      const outcome = runIdempotent(fastify.db, {
         userId: request.user!.sub,
-        // Only the body's own name; each item carries its own inside `items`.
-        operatorName: bodyOperatorName ?? null,
-        items: seatItems,
+        action: IDEMPOTENCY_ACTION,
+        key: idempotencyKey.key,
+        payload: parsed.data,
+        status: 201,
+        create: () => ({
+          created: createMassaLaunches(fastify.db, {
+            date: targetDate,
+            userId: request.user!.sub,
+            // Only the body's own name; each item carries its own inside `items`.
+            operatorName: bodyOperatorName ?? null,
+            items: seatItems,
+          }),
+        }),
       });
-      return reply.status(201).send({ created });
+      return reply.status(outcome.status).send(outcome.body);
     } catch (error) {
+      if (error instanceof IdempotencyConflictError) return idempotencyConflict(reply);
       const code = (error as unknown as { code?: string })?.code;
       if (code === 'HISTORY_FROZEN') {
         // The day closed at midnight: no role reopens it, and the answer says so instead of blaming the body.
@@ -288,26 +341,33 @@ export async function massasRoutes(fastify: FastifyInstance) {
       return reply.status(400).send(apiError('Quantidade de caixas inválida', MASSAS_ERROR_CODES.INVALID_BOXES, parsedBody.error.format()));
     }
 
+    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
+    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
+
     try {
       const updated = updateMassaLaunch(fastify.db, {
         id: parsedParam.data.id,
         userId: request.user!.sub,
         userRole: request.user?.role,
         boxes: parsedBody.data.boxes,
+        override: override.override,
+        ipAddress: request.ip,
       });
       return reply.send(updated);
     } catch (error) {
+      if (error instanceof ErpLockedError) {
+        return reply.status(409).send(apiError(
+          'Este lançamento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
+          ERP_LOCK_ERROR_CODES.LOCKED,
+          { reasons: error.reasons },
+        ));
+      }
       const code = (error as unknown as { code?: string })?.code;
       if (code === 'NOT_FOUND') {
         return reply.status(404).send(apiError('Lançamento não encontrado', MASSAS_ERROR_CODES.NOT_FOUND));
       }
       if (code === 'FORBIDDEN') {
         return reply.status(403).send(apiError('Este lançamento pertence a outro operário', MASSAS_ERROR_CODES.FORBIDDEN));
-      }
-      if (code === 'RECONCILED') {
-        return reply
-          .status(409)
-          .send(apiError('Esta produção já foi conciliada com o ERP e não pode ser alterada', MASSAS_ERROR_CODES.RECONCILED));
       }
       if (code === 'HISTORY_FROZEN') {
         return reply
@@ -324,25 +384,32 @@ export async function massasRoutes(fastify: FastifyInstance) {
       return reply.status(400).send(apiError('Lançamento inválido', MASSAS_ERROR_CODES.INVALID_ID));
     }
 
+    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
+    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
+
     try {
       deleteMassaLaunch(fastify.db, {
         id: parsedParam.data.id,
         userId: request.user!.sub,
         userRole: request.user?.role,
+        override: override.override,
+        ipAddress: request.ip,
       });
       return reply.send({ ok: true });
     } catch (error) {
+      if (error instanceof ErpLockedError) {
+        return reply.status(409).send(apiError(
+          'Este lançamento já está no ERP ou sendo enviado e não pode ser excluído sem override de administrador.',
+          ERP_LOCK_ERROR_CODES.LOCKED,
+          { reasons: error.reasons },
+        ));
+      }
       const code = (error as unknown as { code?: string })?.code;
       if (code === 'NOT_FOUND') {
         return reply.status(404).send(apiError('Lançamento não encontrado', MASSAS_ERROR_CODES.NOT_FOUND));
       }
       if (code === 'FORBIDDEN') {
         return reply.status(403).send(apiError('Este lançamento pertence a outro operário', MASSAS_ERROR_CODES.FORBIDDEN));
-      }
-      if (code === 'RECONCILED') {
-        return reply
-          .status(409)
-          .send(apiError('Esta produção já foi conciliada com o ERP e não pode ser alterada', MASSAS_ERROR_CODES.RECONCILED));
       }
       if (code === 'HISTORY_FROZEN') {
         return reply

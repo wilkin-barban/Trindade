@@ -227,6 +227,8 @@ otros escritores de la base durante la ventana.
    | 8 → 9 | Agrega `massa_launches.ent_lan` y su índice único parcial. Aditivo. |
    | 9 → 10 | Crea `aero_integration_settings` y `aero_bridge_tickets` con sus dos índices. Aditivo: no reescribe filas existentes ni invalida sesiones. |
    | 10 → 11 | Crea las tres tablas de Salida / Baixa y reconstruye `aero_bridge_tickets` con el `CHECK` que admite `saida`. Aditivo salvo la reconstrucción de esa tabla, que copia, cuenta y conserva todas las filas y sus dos índices. |
+   | 11 → 20 | Fases 1 y 2 (cuentas/`must_change`, claims atados a attempt, espejo con procedencia). Ver el CHANGELOG de cada fase. |
+   | 20 → 21 | Fase 3: crea `idempotency_keys` (usuario, acción, clave, hash de payload, respuesta guardada, expiración a 7 días) y su índice de expiración. Aditivo: no reescribe filas ni invalida sesiones. |
 
    Una base en revisión 3 ejecuta **todos** los pasos desde `3 → 4` hasta `9 → 10`; no solo `3 → 4`. Una base en
    revisión 10 ejecuta únicamente `10 → 11`. La migración no crea ni descifra la contraseña del ERP: eso lo hace el
@@ -239,8 +241,10 @@ otros escritores de la base durante la ventana.
      packages/backend/dist/db/status.js
    ```
 
-   Debe salir con código 0 e imprimir `verdict: current` en la revisión 11 con **23 tablas**. **No arrancar la API
-   hasta que lo haga.**
+   Debe salir con código 0 e imprimir `verdict: current` en la revisión 21 con **28 tablas** (Fase 3).
+   **No arrancar la API hasta que lo haga.** El orden de la Fase 3 es el de siempre: parar la API, backup
+   aprobado, clasificar, `db:migrate` 20 → 21, confirmar y recién arrancar; la build nueva no debe arrancar
+   sobre DB20 ni la vieja contra DB21.
 
 5. Si la migración o la validación fallan, mantener la API detenida y usar el rollback de la sección 9,
    escenario B, con la copia final. No arrancar un binario viejo contra una base migrada.
@@ -304,7 +308,7 @@ otros escritores de la base durante la ventana.
 - [ ] La SPA responde y contiene la marca Trindade.
 - [ ] Un login real funciona y devuelve `refreshToken`.
 - [ ] `GET /api/integration/aero/settings` sin token devuelve `401`.
-- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 11.
+- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 21.
 - [ ] `docker logs --tail 30 trindade-api-1` no muestra errores ni rechazos no manejados.
 - [ ] La descarga del APK responde (`GET /api/app/download-apk`) y la versión publicada es la esperada.
 - [ ] `curl -I https://trindademasas.duckdns.org/` devuelve `Content-Security-Policy`, `X-Content-Type-Options`,
@@ -338,9 +342,10 @@ migración de esta release.
    curl -sS https://trindademasas.duckdns.org/api/health
    ```
 
-Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **20**
-(Fase 2) no se arranca el binario anterior contra la DB20 ni se baja `user_version` a mano: aunque la
-migración es aditiva, el rollback soportado es el escenario B (restaurar backup previo e imagen anterior).
+Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **21**
+(Fase 3) —como antes con la 20 de la Fase 2— no se arranca el binario anterior contra la DB21 ni se baja
+`user_version` a mano: aunque la migración es aditiva, el rollback soportado es el escenario B (restaurar
+backup previo e imagen anterior).
 Una base en revisión **10** es `newer` para la imagen
 anterior, que se niega a abrirla en escritura, y ningún *downgrade* de esquema está soportado: el único camino de
 vuelta es el escenario B, restaurando el backup aprobado previo al cutover y levantando la imagen anterior.

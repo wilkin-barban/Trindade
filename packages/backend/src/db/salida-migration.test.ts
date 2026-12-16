@@ -117,7 +117,9 @@ describe('schema revision 11', () => {
     assert.equal(requiredTablesFor(17).includes('salida_movement_dispatches'), true);
     assert.equal(SCHEMA_TABLES.includes('massa_tablet_acks'), false);
     assert.equal(requiredTablesFor(19).includes('aero_movement_snapshots'), false);
-    assert.deepEqual([...requiredTablesFor(20)].sort(), [...SCHEMA_TABLES].sort());
+    // La 20 es su propio inventario: `idempotency_keys` entra en la 21 (Fase 3).
+    assert.equal(requiredTablesFor(20).includes('idempotency_keys'), false);
+    assert.deepEqual([...requiredTablesFor(21)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

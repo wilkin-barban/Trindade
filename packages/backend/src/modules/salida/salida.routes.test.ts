@@ -352,8 +352,8 @@ describe('salida routes', () => {
       const response = await app.inject({ method: 'DELETE', url: `/api/salida/${movementId}`, headers: wilkin() });
       assert.equal(response.statusCode, 409, response.body);
       const body = JSON.parse(response.body);
-      assert.equal(body.code, 'SALIDA_ERP_CONFIRMED');
-      assert.match(body.error, /confirmada pelo ERP/);
+      assert.equal(body.code, 'erp.locked');
+      assert.deepEqual(body.details.reasons, ['erp-sent']);
       assert.ok(service.salidaMovementExists(db, movementId));
     });
 

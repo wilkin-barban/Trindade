@@ -12,6 +12,7 @@ import {
   REVISION_FIFTEEN_TABLES,
   REVISION_SEVENTEEN_TABLES,
   REVISION_TWENTY_TABLES,
+  REVISION_TWENTY_ONE_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -106,6 +107,7 @@ describe('schema revision', () => {
         ...REVISION_SIXTEEN_TABLES,
         ...REVISION_SEVENTEEN_TABLES,
         ...REVISION_TWENTY_TABLES,
+        ...REVISION_TWENTY_ONE_TABLES,
       ].sort(),
     );
   });
@@ -127,6 +129,9 @@ describe('schema revision', () => {
     assert.deepEqual([...SCHEMA_TABLES].sort(), [...requiredTablesFor(SCHEMA_VERSION)].sort());
     assert.equal(requiredTablesFor(19).includes('aero_movement_snapshots'), false);
     assert.equal(requiredTablesFor(20).includes('aero_movement_snapshots'), true);
+    // La 21 agrega `idempotency_keys`: a una base 20 no se le puede exigir sin bloquear su migración.
+    assert.equal(requiredTablesFor(20).includes('idempotency_keys'), false);
+    assert.equal(requiredTablesFor(21).includes('idempotency_keys'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {

@@ -38,6 +38,7 @@ const EXPECTED_PATHS = [
   '/api/auth/logout',
   '/api/auth/me',
   '/api/auth/profile',
+  '/api/auth/reauth',
   '/api/auth/refresh',
   '/api/auth/register',
   '/api/auth/setup',

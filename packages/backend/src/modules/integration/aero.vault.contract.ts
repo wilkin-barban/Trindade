@@ -19,6 +19,9 @@ export const AeroVaultSettingsResponseSchema = z.object({
 export const AeroVaultSettingsRequestSchema = z.object({
   wsUrl: z.string().min(1).max(2048),
   username: z.string().min(1).max(64),
+  // Fase 3: cambiar la credencial ERP exige Administrador reautenticado con su
+  // contraseña de cuenta actual. Nunca se devuelve ni se guarda.
+  current_password: z.string().min(1).max(256),
   password: z.string().max(256).optional(),
 }).strict();
 
@@ -42,3 +45,8 @@ export type AeroBridgeActionContract = z.infer<typeof AeroBridgeActionSchema>;
 export type AeroBridgeTicketRequest = z.infer<typeof AeroBridgeTicketRequestSchema>;
 export type AeroBridgeTicketResponse = z.infer<typeof AeroBridgeTicketResponseSchema>;
 export type AeroBridgeEnvelopeContract = z.infer<typeof AeroBridgeEnvelopeSchema>;
+
+export const AeroVaultSettingsDeleteRequestSchema = z.object({
+  current_password: z.string().min(1).max(256),
+}).strict();
+export type AeroVaultSettingsDeleteRequest = z.infer<typeof AeroVaultSettingsDeleteRequestSchema>;
