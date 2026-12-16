@@ -41,6 +41,10 @@ import {
  * - 22: adds the partial UNIQUE index on the active report of a day/shift and
  *   holds a current database to the real shape of `schema.sql` (columns,
  *   foreign keys, indexes and CHECK constraints), not only to table names.
+ *   It first normalizes the known legacy drift production carried at 21 —
+ *   seven plain indexes `schema.sql` never declares and the dispatch table
+ *   revision 16 created without its `user_id` foreign key — and refuses any
+ *   look-alike index or orphan dispatch row instead of dropping or deleting.
  * - 23: adds `aero_dispatch_units`, the durable per-body ERP dispatch state
  *   that blocks resending a launch/item whose trip may already have recorded
  *   in the ERP (timeout/uncertainty) until a later mirror read reconciles it
