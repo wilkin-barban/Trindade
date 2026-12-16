@@ -78,12 +78,14 @@ fun TasksScreen(
         if (state.loading) CircularProgressIndicator()
         state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
 
-        if (state.role == TasksViewModel.ADMIN || state.role == TasksViewModel.WORKER) {
+        if (state.canCreate) {
             AdminPrimaryButton(
                 onClick = { showForm = true },
                 enabled = !state.saving,
                 text = stringResource(R.string.admin_new_task),
             )
+        } else if (state.role != null && !state.loading) {
+            Text(stringResource(R.string.admin_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         state.tasks.forEach { task ->
             val editable = state.canEdit(task)
@@ -146,7 +148,7 @@ fun TasksScreen(
 
     // El alta y la edición viven en el modal compartido, fuera del Column que scrollea: la lista queda detrás
     // y el formulario no empuja las tarjetas.
-    if (showForm || state.editingId != null) {
+    if (state.canCreate && (showForm || state.editingId != null)) {
         val isCreate = state.editingId == null
         AdminFormDialog(
             title = stringResource(if (isCreate) R.string.admin_new_task else R.string.admin_action_edit),

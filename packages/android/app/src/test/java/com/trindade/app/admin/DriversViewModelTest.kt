@@ -26,13 +26,15 @@ class DriversViewModelTest {
 
     @Test fun `loads drivers and authenticated identity then applies driver edit and toggle policy`() {
         val api = DriverApi(rows = listOf(driver(1, 42), driver(2, 99, "casa")))
-        val model = viewModel(api)
+        val model = viewModel(api, role = "Trabalhador")
         model.load()
         val own = model.state.value.drivers[0]
         val other = model.state.value.drivers[1]
         val ownCasa = driver(3, 42, "casa")
         assertEquals(42, model.state.value.currentUserId)
-        assertTrue(model.state.value.canEdit(own))
+        // Read-only in Admin (D1), including the worker's own fletero.
+        assertFalse(model.state.value.canCreate)
+        assertFalse(model.state.value.canEdit(own))
         assertFalse(model.state.value.canEdit(other))
         assertFalse(model.state.value.canEdit(ownCasa))
         assertFalse(model.state.value.canToggle(own))
@@ -51,9 +53,16 @@ class DriversViewModelTest {
         assertEquals(UpdateAdminDriverRequest.IsActive._0, adminApi.lastUpdate?.isActive)
     }
 
-    @Test fun `worker creates only fletero and name must be nonblank`() {
+    @Test fun `worker is read only in admin drivers and administrator name must be nonblank`() {
+        val workerApi = DriverApi()
+        val worker = viewModel(workerApi, role = "Trabalhador")
+        worker.load()
+        worker.onNameChange("Ana")
+        worker.save()
+        assertEquals(0, workerApi.creates)
+
         val api = DriverApi()
-        val model = viewModel(api)
+        val model = viewModel(api, role = "Administrador")
         model.load()
         model.onNameChange("   ")
         model.save()
@@ -61,7 +70,6 @@ class DriversViewModelTest {
         assertEquals(0, api.creates)
 
         model.onNameChange(" Ana ")
-        model.onDriverTypeChange("casa")
         model.save()
         assertEquals("Ana", api.lastCreate?.name)
         assertEquals(CreateAdminDriverRequest.DriverType.fletero, api.lastCreate?.driverType)
@@ -337,7 +345,7 @@ class DriversViewModelTest {
         assertFalse(model.state.value.loading)
     }
 
-    private fun viewModel(api: DriverApi, role: String = "Trabalhador") = DriversViewModel(
+    private fun viewModel(api: DriverApi, role: String = "Administrador") = DriversViewModel(
         DriversRepository(api), AuthRepository(DriverProfileApi(role), DriverStore(), Json),
     )
 

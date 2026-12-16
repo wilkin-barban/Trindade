@@ -940,14 +940,14 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun `detects patch update on the same version when the published apk is newer than the build`() {
+    fun `detects optional patch on the same version when the published apk is newer than the build`() {
         val buildTime = java.time.Instant.parse("2026-10-18T10:00:00Z").toEpochMilli()
         val availability = UpdateDetector.checkUpdate(
             release = latestRelease("v0.5.0", publishedAt = "2026-10-18T12:00:00Z"),
             currentVersionName = "0.5.0",
             currentBuildTimeMillis = buildTime,
         )
-        assertEquals(UpdateType.SAME_RELEASE_PATCH, availability.type)
+        assertEquals(UpdateType.OPTIONAL_PATCH, availability.type)
     }
 }
 

@@ -281,6 +281,32 @@ class SalidaMovementCardTest {
     }
 
     @Test
+    fun `failed movement shows reason and last attempt with verify instead of blind resend`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 68,
+                        erp = com.trindade.app.contract.models.SalidaMovementErp(
+                            status = com.trindade.app.contract.models.SalidaMovementErp.Status.failed,
+                            message = "deadlock no ERP",
+                            sentAt = "2026-11-19T10:00:00.000Z",
+                        ),
+                    ),
+                    onShare = {},
+                    onVerify = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("salida-failed-panel-68").assertIsDisplayed()
+        composeRule.onNodeWithText("Falha no envio ao ERP").assertIsDisplayed()
+        composeRule.onNodeWithText("Motivo: deadlock no ERP").assertIsDisplayed()
+        composeRule.onNodeWithText("Última tentativa: 19/11/2026 07:00").assertIsDisplayed()
+        composeRule.onNodeWithTag("salida-verify-68").assertIsDisplayed()
+        composeRule.onNodeWithTag("salida-resend-68").assertDoesNotExist()
+    }
+
+    @Test
     fun `verified absent movement offers Enviar ao ERP full width`() {
         var sent = 0
         composeRule.setContent {

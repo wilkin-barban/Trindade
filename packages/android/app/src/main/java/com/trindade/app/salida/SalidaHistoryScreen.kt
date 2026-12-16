@@ -421,13 +421,26 @@ fun SalidaHistoryScreen(
                             onOpenWhatsApp(viewModel.movementShareLink(movement, summaryLabels))
                         }
                     },
-                    onVerify = if (selected == today && !(movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)) && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))) {
+                    onVerify = if (selected == today && salidaNeedsVerifyBeforeResend(
+                            movement,
+                            verifiedMissing = movement.id in state.verifiedMissingMovementIds ||
+                                (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                            uncertain = viewModel.isUncertain(movement),
+                        )
+                    ) {
                         { viewModel.verifyMovement(movement) }
                     } else null,
                     verifying = state.verifyingMovementId == movement.id,
                     verifiedMissing = movement.id in state.verifiedMissingMovementIds || (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
                     uncertain = viewModel.isUncertain(movement),
-                    onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, (viewModel.isPending(movement) && !viewModel.isUncertain(movement)) || (movement.id in state.verifiedMissingMovementIds && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || viewModel.isUncertain(movement))))) {
+                    onResend = if (selected == today && salidaOffersResend(
+                            movement, viewerUsername, viewerIsAdmin,
+                            isPending = viewModel.isPending(movement),
+                            verifiedMissing = movement.id in state.verifiedMissingMovementIds ||
+                                (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                            uncertain = viewModel.isUncertain(movement),
+                        )
+                    ) {
                         { viewModel.resendPending(movement, viewerUsername, viewerIsAdmin) }
                     } else {
                         null
@@ -654,7 +667,38 @@ internal fun salidaOffersResend(
     viewerUsername: String,
     viewerIsAdmin: Boolean,
     isPending: Boolean,
-): Boolean = isPending && (viewerIsAdmin || movement.owns(viewerUsername))
+    verifiedMissing: Boolean = false,
+    uncertain: Boolean = false,
+): Boolean {
+    if (!viewerIsAdmin && !movement.owns(viewerUsername)) return false
+    val cardState = salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value)
+    // D1: a failed send is never resent blind -- the ERP may hold it despite the failure verdict.
+    // Verify first; only a proven absence (or an uncertain unit resolved as absent) offers the send.
+    if (verifiedMissing) {
+        return cardState == SalidaCardState.Unconfirmed || cardState == SalidaCardState.Failed || uncertain
+    }
+    if (uncertain || cardState == SalidaCardState.Failed) return false
+    return isPending
+}
+
+/** Whether this card must verify in the ERP before any resend is offered (D1). */
+internal fun salidaNeedsVerifyBeforeResend(
+    movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
+    verifiedMissing: Boolean,
+    uncertain: Boolean,
+): Boolean {
+    if (verifiedMissing) return false
+    val cardState = salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value)
+    return uncertain || cardState == SalidaCardState.Unconfirmed || cardState == SalidaCardState.Failed
+}
+
+/** Last ERP attempt as plant time (America/Sao_Paulo); the raw value when it cannot be read. */
+internal fun salidaLastAttemptLabel(sentAt: String): String =
+    runCatching {
+        java.time.Instant.parse(sentAt)
+            .atZone(java.time.ZoneId.of("America/Sao_Paulo"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+    }.getOrElse { sentAt }
 
 internal fun SalidaCreateResponseMovement.owns(viewerUsername: String): Boolean =
     viewerUsername.isNotBlank() && username.equals(viewerUsername, ignoreCase = true)
@@ -769,6 +813,7 @@ private fun statusLabel(movement: com.trindade.app.contract.models.SalidaCreateR
         SalidaCardState.Reconciled -> stringResource(R.string.salida_status_reconciled)
         SalidaCardState.Unconfirmed -> stringResource(R.string.salida_status_unconfirmed)
         SalidaCardState.Partial -> stringResource(R.string.salida_status_partial)
+        SalidaCardState.Failed -> stringResource(R.string.salida_status_failed)
         SalidaCardState.Pending -> stringResource(R.string.salida_status_pending)
     }
 
@@ -779,7 +824,7 @@ private fun statusLabel(movement: com.trindade.app.contract.models.SalidaCreateR
  * es sólo un intento del teléfono, y por eso "Enviado ao ERP" queda reservado a lo confirmado: el intento se lee
  * como `Unconfirmed`. Es el mismo orden de verdad que la web (`salidaPrimaryStatus`).
  */
-internal enum class SalidaCardState { Reconciled, Unconfirmed, Partial, Pending }
+internal enum class SalidaCardState { Reconciled, Unconfirmed, Partial, Failed, Pending }
 
 internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?): SalidaCardState {
     val reconciliation = reconciliationStatus?.lowercase()
@@ -788,6 +833,8 @@ internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?):
         reconciliation == "reconciled" -> SalidaCardState.Reconciled
         erp == "sent" -> SalidaCardState.Unconfirmed
         erp == "partial" || reconciliation == "partial" -> SalidaCardState.Partial
+        // D1: failed is its own sentence, not "Pendente" -- the attempt happened and its reason matters.
+        erp == "failed" -> SalidaCardState.Failed
         else -> SalidaCardState.Pending
     }
 }
@@ -988,6 +1035,59 @@ internal fun SalidaMovementCard(
                 }
             }
 
+            // D1: failed/partial carries its reason and last attempt on the card, in one readable
+            // panel -- before, a failed movement read only "Pendente" beside a blind resend button.
+            val erpAttempt = movement.erp?.takeIf {
+                (it.status.value == "failed" || it.status.value == "partial") &&
+                    movement.reconciliation.status.value.lowercase() != "reconciled"
+            }
+            if (erpAttempt != null && !uncertain) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("salida-failed-panel-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (erpAttempt.status.value == "partial") {
+                                    R.string.salida_partial_title
+                                } else {
+                                    R.string.salida_failed_title
+                                },
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            erpAttempt.message?.takeIf { it.isNotBlank() }
+                                ?.let { stringResource(R.string.salida_failed_reason, it) }
+                                ?: stringResource(R.string.salida_failed_no_reason),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.salida_last_attempt,
+                                salidaLastAttemptLabel(erpAttempt.sentAt),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        if (erpAttempt.status.value == "failed" && !verifiedMissing) {
+                            Text(
+                                stringResource(R.string.salida_failed_verify_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
             if (uncertain) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,

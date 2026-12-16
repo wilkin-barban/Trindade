@@ -43,8 +43,14 @@ class TasksViewModel @Inject constructor(
         val outcome: AdminOutcome? = null,
     ) {
         val isAdmin: Boolean get() = role == ADMIN
-        fun canEdit(task: AdminTasksResponseTasksInner): Boolean =
-            isAdmin || (role == WORKER && currentUserId != null && task.isActive == 1 && task.createdByUserId == currentUserId)
+
+        /**
+         * Solo lectura real para el trabajador en el Panel Admin (D1): ni crear ni editar, ni siquiera lo
+         * propio. La tarjeta ya decía «Solo lectura» y el botón «Nueva tarea» lo contradecía; la regla
+         * vive acá y no solo en la pantalla, para que un estado restaurado tampoco abra el formulario.
+         */
+        val canCreate: Boolean get() = isAdmin
+        fun canEdit(task: AdminTasksResponseTasksInner): Boolean = isAdmin
         fun canToggle(task: AdminTasksResponseTasksInner): Boolean = isAdmin
         fun canDelete(task: AdminTasksResponseTasksInner): Boolean = isAdmin
     }
@@ -115,11 +121,7 @@ class TasksViewModel @Inject constructor(
     fun save() {
         val current = _state.value
         if (current.saving || current.loading) return
-        if (current.role != ADMIN && current.role != WORKER) return
-        if (current.role == WORKER && current.editingId != null) {
-            val target = current.tasks.firstOrNull { it.id == current.editingId }
-            if (target == null || !current.canEdit(target)) return
-        }
+        if (!current.canCreate) return
         val categoryId = current.categoryId.toIntOrNull()
         val category = current.categories.firstOrNull { it.id == categoryId }
         if (category == null) return validation(CATEGORY)

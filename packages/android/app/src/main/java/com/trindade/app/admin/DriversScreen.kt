@@ -66,7 +66,7 @@ fun DriversScreen(
         }
         wasSaving = state.saving
     }
-    val canCreate = state.role == DriversViewModel.ADMIN || state.role == DriversViewModel.WORKER
+    val canCreate = state.canCreate
 
     val casaLabel = stringResource(R.string.drivers_casa)
     val fleteroLabel = stringResource(R.string.drivers_fletero)
@@ -102,6 +102,8 @@ fun DriversScreen(
                 enabled = !state.saving,
                 text = stringResource(R.string.drivers_new_driver),
             )
+        } else if (state.role != null && !state.loading) {
+            Text(stringResource(R.string.drivers_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         state.drivers.forEach { driver ->
@@ -124,6 +126,8 @@ fun DriversScreen(
                     ) {
                         if (state.canEdit(driver)) {
                             AdminSecondaryButton(onClick = { onEdit(driver) }, text = stringResource(R.string.drivers_edit))
+                        } else if (state.role != null) {
+                            Text(stringResource(R.string.drivers_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (state.canToggle(driver)) {
                             AdminSecondaryButton(
@@ -151,7 +155,7 @@ fun DriversScreen(
         if (!state.loading && state.drivers.isEmpty()) Text(stringResource(R.string.admin_no_drivers))
     }
 
-    if (showForm || state.editingId != null) {
+    if (canCreate && (showForm || state.editingId != null)) {
         val isCreate = state.editingId == null
         AdminFormDialog(
             title = stringResource(if (isCreate) R.string.drivers_new_driver else R.string.admin_action_edit),
