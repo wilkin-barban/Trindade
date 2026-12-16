@@ -45,8 +45,9 @@ import com.trindade.app.ui.components.AdminSecondaryButton
 @Composable
 fun AdminIntegrationCard(
     modifier: Modifier = Modifier,
-    viewModel: IntegrationSettingsViewModel = hiltViewModel(),
+    providedViewModel: IntegrationSettingsViewModel? = null,
 ) {
+    val viewModel: IntegrationSettingsViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-integration")
     val state by viewModel.state.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -56,6 +57,7 @@ fun AdminIntegrationCard(
         onWsUrlChange = viewModel::setWsUrl,
         onUsernameChange = viewModel::setUsername,
         onPasswordChange = viewModel::setPassword,
+        onReauthPasswordChange = viewModel::setReauthPassword,
         onTest = viewModel::test,
         onSave = viewModel::save,
         onDismissMessage = viewModel::clearMessage,
@@ -76,12 +78,12 @@ fun AdminIntegrationCard(
     onWsUrlChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
+    onReauthPasswordChange: (String) -> Unit = {},
     onTest: () -> Unit,
     onSave: () -> Unit,
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var passwordVisible by remember { mutableStateOf(false) }
 
     // The answer to a test or a save, in a window rather than under the buttons: the card is the one screen
     // that explains an integration failure, and a sentence that grows the card moves the fields the operator
@@ -135,27 +137,44 @@ fun AdminIntegrationCard(
                 enabled = state.permissions.canEditCredentials,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // La credencial guardada no se revela: sin ojo, campo vacío = conservar la guardada.
             OutlinedTextField(
                 value = state.password,
                 onValueChange = onPasswordChange,
                 label = { Text(stringResource(R.string.admin_integration_password)) },
                 singleLine = true,
-                enabled = state.permissions.canEditCredentials,
-                visualTransformation = if (passwordVisible) {
-                    androidx.compose.ui.text.input.VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    Text(
-                        text = if (passwordVisible) "•••" else "👁",
-                        modifier = Modifier
-                            .padding(end = 12.dp)
-                            .clickable { passwordVisible = !passwordVisible },
-                    )
-                },
+                enabled = state.isAdmin,
+                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.hasStoredPassword) {
+                Text(
+                    text = stringResource(R.string.admin_integration_password_stored),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!state.isAdmin) {
+                Text(
+                    text = stringResource(R.string.admin_integration_admin_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                OutlinedTextField(
+                    value = state.reauthPassword,
+                    onValueChange = onReauthPasswordChange,
+                    label = { Text(stringResource(R.string.admin_integration_reauth_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(R.string.admin_integration_reauth_required),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -173,7 +192,7 @@ fun AdminIntegrationCard(
                         if (state.isSaving) R.string.admin_integration_saving else R.string.admin_integration_save,
                     ),
                     onClick = onSave,
-                    enabled = state.ready && !state.isSaving,
+                    enabled = state.ready && state.isAdmin && state.reauthPassword.isNotEmpty() && !state.isSaving,
                 )
             }
         }

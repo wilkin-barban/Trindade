@@ -58,6 +58,26 @@ export const changePasswordSchema = z.object({
 
 export type ChangePasswordBody = z.infer<typeof changePasswordSchema>;
 
+/**
+ * Reautenticación de Administrador (Fase 3): la contraseña de cuenta actual,
+ * nada más. La respuesta no lleva tokens nuevos: solo confirma, en el momento,
+ * que quien pide el cambio de credencial ERP es el Administrador de la sesión.
+ */
+export const reauthSchema = z
+  .object({
+    password: z.string().min(1, 'Password is required').max(256),
+  })
+  .strict();
+
+export type ReauthBody = z.infer<typeof reauthSchema>;
+
+export const ReauthResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    role: z.string(),
+  })
+  .strict();
+
 export const updateProfileSchema = z
   .object({
     display_name: z.string().min(1, 'Display name is required').optional(),

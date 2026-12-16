@@ -185,7 +185,7 @@ class SalidaErpVerdictOutsideTodayTest {
     private suspend fun awaitNotice(vm: SalidaViewModel): SalidaNotice = withTimeout(15_000) {
         while (true) {
             val notice = vm.state.value.notice
-            if (notice != null && !notice.message.startsWith("Baja registrada. Enviando")) return@withTimeout notice
+            if (notice != null && notice.localizedMessage?.resId != R.string.salida_launch_stored_sending) return@withTimeout notice
             delay(25)
         }
         @Suppress("UNREACHABLE_CODE")
@@ -226,7 +226,7 @@ class SalidaErpVerdictOutsideTodayTest {
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
 
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
 
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }

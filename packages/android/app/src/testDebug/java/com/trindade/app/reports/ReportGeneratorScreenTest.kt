@@ -814,7 +814,7 @@ class ReportGeneratorScreenTest {
                 ReportGeneratorRoute(
                     onCreated = {},
                     onOpenHistory = {},
-                    viewModel = viewModel,
+                    providedViewModel = viewModel,
                 )
             }
         }

@@ -24,6 +24,7 @@ import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { StockCollectiveSummary } from '../components/stock/StockCollectiveSummary';
 import { saoPauloToday } from '../lib/date';
 import { History } from 'lucide-react';
+import { useKeyedIdempotencyIntents, useSyncGuard } from '../lib/use-submission-guard';
 
 /**
  * The stock counter.
@@ -59,6 +60,8 @@ export function StockCalculatorPage() {
   const [freeNumber, setFreeNumber] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const actionGuard = useSyncGuard();
+  const entryIntents = useKeyedIdempotencyIntents();
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('');
@@ -115,10 +118,16 @@ export function StockCalculatorPage() {
       setNote(t('stock.invalidBoxes'));
       return;
     }
+    if (!actionGuard.tryAcquire()) return;
     setBusy(true);
     setNote('');
     try {
-      await api.post<StockProduct>('/stock/add-entry', { date, product_code: product.code, boxes_added: boxes });
+      const entryBody = { date, product_code: product.code, boxes_added: boxes };
+      const intent = entryIntents(`stock-entry:${date}:${product.code}`);
+      await api.post<StockProduct>('/stock/add-entry', entryBody, {
+        headers: intent.headersFor(entryBody),
+      });
+      intent.succeed();
       setQuantities({ ...quantities, [product.code]: '' });
       await load(date);
       setNote(t('stock.saved'));
@@ -130,6 +139,7 @@ export function StockCalculatorPage() {
       }
     } finally {
       setBusy(false);
+      actionGuard.release();
     }
   }
 
@@ -138,6 +148,7 @@ export function StockCalculatorPage() {
       setNote(t('stock.adminOnly'));
       return;
     }
+    if (!actionGuard.tryAcquire()) return;
     setBusy(true);
     setNote('');
     try {
@@ -152,6 +163,7 @@ export function StockCalculatorPage() {
       }
     } finally {
       setBusy(false);
+      actionGuard.release();
     }
   }
 

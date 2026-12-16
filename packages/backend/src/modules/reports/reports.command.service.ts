@@ -48,11 +48,25 @@ function validateTemperatures(db: Database.Database, temperatures: CreateReportB
   }
 }
 
-export async function createReport(
+/** Notas listas para guardar: la única parte asíncrona de crear un reporte. */
+export async function prepareReportNotes(body: CreateReportBody): Promise<string | null> {
+  return normalizeReportNotesToPortuguese(body.notes);
+}
+
+/**
+ * Inserción síncrona del reporte ya preparado.
+ *
+ * Separada de la traducción para que la ruta pueda correrla dentro de la
+ * transacción de idempotencia (Fase 3): fila del reporte y respuesta guardada
+ * quedan juntas o no queda ninguna. Las validaciones se repiten acá dentro,
+ * así el camino directo y el idempotente deciden lo mismo.
+ */
+export function insertReport(
   db: Database.Database,
   userId: number,
-  body: CreateReportBody
-): Promise<ReportDetail> {
+  body: CreateReportBody,
+  notes: string | null,
+): ReportDetail {
   validateTemperatures(db, body.temperatures ?? []);
 
   const turno = body.turno || detectTurno();
@@ -70,8 +84,6 @@ export async function createReport(
       { statusCode: 400 }
     );
   }
-
-  const notes = await normalizeReportNotesToPortuguese(body.notes);
 
   const insertReport = db.prepare(
     `INSERT INTO reports (user_id, turno, report_date, notes)
@@ -115,6 +127,17 @@ export async function createReport(
   }
   return getReport(db, reportId)!;
 }
+
+export async function createReport(
+  db: Database.Database,
+  userId: number,
+  body: CreateReportBody
+): Promise<ReportDetail> {
+  validateTemperatures(db, body.temperatures ?? []);
+  const notes = await prepareReportNotes(body);
+  return insertReport(db, userId, body, notes);
+}
+
 export async function updateReport(
   db: Database.Database,
   reportId: number,

@@ -86,7 +86,7 @@ describe('massas launch service', () => {
 
     assert.throws(
       () => updateMassaLaunch(db, { id: first.id, userId: userBobId, boxes: 5 }),
-      (error: Error & { code?: string }) => error.code === 'RECONCILED',
+      (error: Error & { code?: string }) => error.code === 'ERP_LOCKED',
       'el asiento pertenece al primer lanzamiento: editarlo está prohibido',
     );
 
@@ -142,7 +142,7 @@ describe('massas launch service', () => {
 
     assert.throws(
       () => deleteMassaLaunch(db, { id: first.id, userId: userBobId }),
-      (error: Error & { code?: string }) => error.code === 'RECONCILED',
+      (error: Error & { code?: string }) => error.code === 'ERP_LOCKED',
       'el lanzamiento que tomó el asiento no se borra',
     );
 

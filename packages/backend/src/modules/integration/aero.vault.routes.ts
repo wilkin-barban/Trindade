@@ -3,6 +3,8 @@ import { apiError } from '../../utils/api-error.js';
 import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
 import { claimSalidaMovement } from '../salida/salida-dispatch.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
+import { verifyAdminReauth } from '../auth/reauth.service.js';
+import { log as auditLog } from '../audit/audit.service.js';
 import { optionalVaultKey } from './vault.crypto.js';
 import {
   AERO_BRIDGE_ERROR_CODES,
@@ -102,7 +104,28 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     return reply.send(readAeroVaultSettings(fastify.db, request.user!.sub));
   });
 
+  // Fase 3 (9A): cambiar o borrar la credencial ERP exige Administrador
+  // reautenticado con su contraseña de cuenta actual en el cuerpo
+  // (`current_password`). Leer el cofre sigue abierto a cualquier operario
+  // autenticado y nunca devuelve la contraseña; usarlo (tickets) tampoco
+  // cambia. La fila sigue siendo por usuario: el Administrador cambia la suya.
+  async function requireVaultReauth(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+    const body = (request.body ?? {}) as { current_password?: unknown };
+    const outcome = await verifyAdminReauth(
+      fastify.db,
+      { sub: request.user!.sub, role: request.user!.role },
+      body.current_password,
+    );
+    if (!outcome.ok) {
+      if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+      reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
+      return false;
+    }
+    return true;
+  }
+
   fastify.put('/settings', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!(await requireVaultReauth(request, reply))) return reply;
     const key = vaultKeyForRequest();
     if (key === null) return vaultNotConfigured(reply);
     const saved = saveAeroVaultSettings(fastify.db, request.user!.sub, request.body, key);
@@ -110,11 +133,37 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       const message = saved.code === AERO_VAULT_ERROR_CODES.PASSWORD_REQUIRED ? PASSWORD_REQUIRED_MESSAGE : INVALID_SETTINGS_MESSAGE;
       return reply.status(400).send(apiError(message, saved.code));
     }
+    // Auditoría sin secretos: quién, qué usuario ERP y qué versión del cofre.
+    // Ni la contraseña ERP ni la de cuenta entran en el detalle.
+    try {
+      auditLog(fastify.db, {
+        userId: request.user!.sub,
+        action: 'erp_vault_update',
+        entityType: 'aero_vault',
+        entityId: request.user!.sub,
+        ipAddress: request.ip,
+        details: { erpUsername: saved.settings.username, vaultVersion: saved.settings.vaultVersion },
+      });
+    } catch (err) {
+      request.log.warn({ err, userId: request.user!.sub }, 'Vault update audit record could not be persisted');
+    }
     return reply.send(saved.settings);
   });
 
   fastify.delete('/settings', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!(await requireVaultReauth(request, reply))) return reply;
     deleteAeroVaultSettings(fastify.db, request.user!.sub);
+    try {
+      auditLog(fastify.db, {
+        userId: request.user!.sub,
+        action: 'erp_vault_delete',
+        entityType: 'aero_vault',
+        entityId: request.user!.sub,
+        ipAddress: request.ip,
+      });
+    } catch (err) {
+      request.log.warn({ err, userId: request.user!.sub }, 'Vault delete audit record could not be persisted');
+    }
     return reply.status(204).send();
   });
 

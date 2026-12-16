@@ -40,6 +40,10 @@ import {
   salidaPrimaryStatus,
   canRelaunchSalida,
   salidaOffersResend,
+  salidaOutboxIsOwed,
+  salidaOutboxNeedsVerify,
+  salidaTripProgress,
+  settleSalidaOutboxAfterVerify,
   salidaSeatsOfDay,
   filterSessionMovements,
   isSalidaReadOnly,
@@ -1209,5 +1213,115 @@ describe('asientos del día leído', () => {
   it('answers an empty day without inventing seats', () => {
     assert.deepEqual(salidaSeatsOfDay([], '2026-12-11'), { seats: [], dropped: 0 });
     assert.deepEqual(salidaSeatsOfDay([{ entryDate: '2026-12-10' }], '2026-12-11'), { seats: [], dropped: 1 });
+  });
+});
+
+
+describe('Fase 3 multi-trip progress and verify-first recovery', () => {
+  const items = Array.from({ length: 19 }, (_, index) => ({
+    id: index + 1,
+    product_code: '1900',
+    product_name: `P${index + 1}`,
+    block: 'bobinas' as const,
+    quantity: 1,
+    position: index,
+  }));
+  const movement19 = (matched: number[]): SalidaMovement => ({
+    id: 12,
+    movement_date: '2026-12-15',
+    user_id: 1,
+    username: 'wilkin',
+    created_at: '2026-12-15T11:00:00.000Z',
+    items,
+    photos: [],
+    total_units: 19,
+    reconciliation: {
+      status: matched.length === 19 ? 'reconciled' : matched.length > 0 ? 'partial' : 'pending',
+      ent_lans: [],
+      matched_item_ids: matched,
+    },
+    erp: { status: 'partial', message: null, sentAt: '2026-12-15T11:01:00.000Z' },
+  });
+  const outboxAfterFirstTrip = () => ({
+    movementId: 12,
+    date: '2026-12-15',
+    trips: buildSalidaTrips(items.slice(8)),
+    startedAt: '2026-12-15T11:00:00.000Z',
+    retryState: 'ready' as const,
+    attemptId: 'attempt-1',
+    claimedItemIds: items.slice(0, 8).map((item) => item.id),
+    totalTrips: 3,
+    completedTrips: 1,
+  });
+
+  it('cuts >8 into disjoint trips of at most 8 and reports truthful progress', () => {
+    const trips = buildSalidaTrips(items);
+    assert.deepEqual(trips.map((trip) => trip.itemIds.length), [8, 8, 3]);
+    assert.equal(new Set(trips.flatMap((trip) => trip.itemIds)).size, 19);
+    const progress = salidaTripProgress(outboxAfterFirstTrip());
+    assert.deepEqual(progress, {
+      completedTrips: 1,
+      totalTrips: 3,
+      currentTrip: 2,
+      remainingTrips: 2,
+      confirmedItems: 8,
+      remainingItems: 11,
+      totalItems: 19,
+      state: 'ready',
+    });
+  });
+
+  it('persists total/completed trip counters across a reload', () => {
+    const storage = memoryStorage();
+    writeSalidaOutbox(outboxAfterFirstTrip(), storage);
+    const stored = readSalidaOutbox(storage, 12);
+    assert.equal(stored?.totalTrips, 3);
+    assert.equal(stored?.completedTrips, 1);
+  });
+
+  it('an uncertain trip is never owed for blind resend, even overdue', () => {
+    const uncertain = {
+      ...outboxAfterFirstTrip(),
+      retryState: undefined,
+      currentTripPayloads: 8,
+      startedAt: '2026-12-15T08:00:00.000Z',
+    };
+    assert.equal(salidaOutboxNeedsVerify(uncertain, movement19([])), true);
+    assert.equal(salidaOutboxIsOwed(uncertain, [movement19([])]), false);
+    const review = { ...outboxAfterFirstTrip(), retryState: 'review' as const };
+    assert.equal(salidaOutboxIsOwed(review, [movement19([])]), false);
+    assert.equal(salidaOutboxIsOwed(outboxAfterFirstTrip(), [movement19([])]), true);
+  });
+
+  it('verify settlement: missing head becomes ready, confirmed head is dropped, partial stays review', () => {
+    const review = { ...outboxAfterFirstTrip(), retryState: 'review' as const };
+    const missing = settleSalidaOutboxAfterVerify(review, movement19(items.slice(0, 8).map((i) => i.id)));
+    assert.equal(missing.action, 'ready');
+    if (missing.action === 'ready') {
+      assert.equal(missing.outbox.trips[0]?.itemIds[0], 9);
+      assert.equal(missing.outbox.currentTripPayloads, undefined);
+    }
+
+    const headConfirmed = settleSalidaOutboxAfterVerify(
+      review,
+      movement19(items.slice(0, 16).map((i) => i.id)),
+    );
+    assert.equal(headConfirmed.action, 'ready');
+    if (headConfirmed.action === 'ready') {
+      assert.deepEqual(headConfirmed.outbox.trips.map((trip) => trip.itemIds), [[17, 18, 19]]);
+      assert.equal(headConfirmed.outbox.completedTrips, 2);
+      assert.equal(headConfirmed.outbox.claimedItemIds?.length, 16);
+    }
+
+    const partial = settleSalidaOutboxAfterVerify(
+      review,
+      movement19([...items.slice(0, 8).map((i) => i.id), 9]),
+    );
+    assert.equal(partial.action, 'review');
+
+    assert.equal(
+      settleSalidaOutboxAfterVerify(review, movement19(items.map((i) => i.id))).action,
+      'clear',
+    );
   });
 });

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { buildTestApp, type TestFixtures } from '../../test-helper.js';
+import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-helper.js';
+import { saveAeroVaultSettings } from './aero.settings.service.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
 import { hashBridgeTicket } from './aero.tickets.service.js';
 import { createSalidaMovement } from '../salida/salida.service.js';
@@ -68,15 +69,32 @@ describe('the saida bridge action', () => {
     wilkinToken = sign(wilkinId, 'wilkin', 'Administrador');
     otherAdminToken = sign(fixtures.admin.id, fixtures.admin.username, 'Administrador');
     workerToken = sign(fixtures.worker.id, fixtures.worker.username, 'Trabalhador');
-    for (const token of [wilkinToken, otherAdminToken, workerToken]) {
+    // Fase 3: solo Administrador reautenticado cambia el cofre; la fila del
+    // worker se siembra directo, como quedó guardada antes del cambio.
+    for (const [token, currentPassword] of [
+      [wilkinToken, 'wilkin-pass'],
+      [otherAdminToken, fixtures.admin.password],
+    ] as const) {
       const response = await app.inject({
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(token),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-do-erp' },
+        payload: {
+          wsUrl: 'http://192.168.25.250:1453/api',
+          username: 'WILKIN',
+          password: 'senha-do-erp',
+          current_password: currentPassword,
+        },
       });
       assert.equal(response.statusCode, 200, response.body);
     }
+    const seeded = saveAeroVaultSettings(
+      db,
+      fixtures.worker.id,
+      { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-do-erp' },
+      Buffer.from(TEST_VAULT_KEY, 'base64'),
+    );
+    assert.equal(seeded.ok, true);
   });
   after(async () => {
     await app.close();

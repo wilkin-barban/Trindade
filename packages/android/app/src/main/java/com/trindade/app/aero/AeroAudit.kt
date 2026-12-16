@@ -199,6 +199,8 @@ sealed interface AeroDispatchOutcome {
         val failure: AeroFailure,
         val attemptId: String? = null,
         val readAttemptId: String? = null,
+        /** El ERP pudo escribir y no contestó: verificar antes de reenviar, nunca reenviar a ciegas. */
+        val uncertain: Boolean = false,
     ) : AeroDispatchOutcome
 }
 

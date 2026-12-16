@@ -7,6 +7,7 @@ import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-help
 import { createSalidaMovement } from '../salida/salida.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
+import { deleteAeroVaultSettings, saveAeroVaultSettings } from './aero.settings.service.js';
 
 const ORIGIN = 'https://trindade.test';
 
@@ -30,7 +31,7 @@ describe('ERP vault and bridge tickets', () => {
       method: 'PUT',
       url: '/api/integration/aero/settings',
       headers: auth(wilkinToken),
-      payload: { wsUrl, username: 'WILKIN', password },
+      payload: { wsUrl, username: 'WILKIN', password, current_password: 'wilkin-pass' },
     });
   }
 
@@ -40,19 +41,39 @@ describe('ERP vault and bridge tickets', () => {
     password = 'senha-do-erp',
     wsUrl = 'http://192.168.25.250:1453/api',
   ) {
+    // Fase 3: un Trabalhador ya no configura su cofre por la API (admin+reauth).
+    // Los tests de tickets siembran su fila directo, como quedó guardada antes.
+    if (token === workerToken) {
+      const saved = saveAeroVaultSettings(
+        db,
+        fixtures.worker.id,
+        { wsUrl, username, password },
+        Buffer.from(TEST_VAULT_KEY, 'base64'),
+      );
+      return {
+        statusCode: saved.ok ? 200 : 400,
+        body: JSON.stringify(saved.ok ? saved.settings : { code: saved.code }),
+        json: () => (saved.ok ? saved.settings : { code: saved.code }),
+      };
+    }
     return app.inject({
       method: 'PUT',
       url: '/api/integration/aero/settings',
       headers: auth(token),
-      payload: { wsUrl, username, password },
+      payload: { wsUrl, username, password, current_password: fixtures.admin.password },
     });
   }
 
   async function clearAs(token: string) {
+    if (token === workerToken) {
+      deleteAeroVaultSettings(db, fixtures.worker.id);
+      return { statusCode: 204 };
+    }
     return app.inject({
       method: 'DELETE',
       url: '/api/integration/aero/settings',
       headers: auth(token),
+      payload: { current_password: fixtures.admin.password },
     });
   }
 
@@ -115,10 +136,35 @@ describe('ERP vault and bridge tickets', () => {
       }
     });
 
-    it('gives a worker their own vault and never another operator row', async () => {
-      const saved = await configureAs(workerToken, 'ALICE');
-      assert.equal(saved.statusCode, 200);
-      assert.equal(saved.json().username, 'ALICE');
+    it('refuses a worker changing the vault, and never shows another operator row', async () => {
+      // Fase 3 (9A): cambiar/borrar la credencial ERP es de Administrador
+      // reautenticado. La fila del worker sembrada se lee, no se toca por API.
+      const seeded = await configureAs(workerToken, 'ALICE');
+      assert.equal(seeded.statusCode, 200);
+      assert.equal(seeded.json().username, 'ALICE');
+
+      const put = await app.inject({
+        method: 'PUT',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+        payload: {
+          wsUrl: 'http://192.168.25.250:1453/api',
+          username: 'ALICE',
+          password: 'otra-senha',
+          current_password: fixtures.worker.password,
+        },
+      });
+      assert.equal(put.statusCode, 403);
+      assert.equal(put.json().code, 'auth.admin_required');
+
+      const del = await app.inject({
+        method: 'DELETE',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+        payload: { current_password: fixtures.worker.password },
+      });
+      assert.equal(del.statusCode, 403);
+      assert.equal(del.json().code, 'auth.admin_required');
 
       const own = await app.inject({
         method: 'GET',
@@ -128,6 +174,7 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(own.statusCode, 200);
       assert.equal(own.json().configured, true);
       assert.equal(own.json().username, 'ALICE');
+      assert.equal(own.body.includes('senha-do-erp'), false, 'la contraseña ERP nunca se devuelve');
 
       const wilkin = await app.inject({
         method: 'GET',
@@ -136,7 +183,6 @@ describe('ERP vault and bridge tickets', () => {
       });
       assert.equal(wilkin.statusCode, 200);
       assert.equal(wilkin.json().configured, false, 'the worker vault is not the wilkin vault');
-
 
       assert.equal((await clearAs(workerToken)).statusCode, 204);
       const cleared = await app.inject({
@@ -207,19 +253,19 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: '   ', password: 'x' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: '   ', password: 'x', current_password: 'wilkin-pass' },
       });
       assert.equal(emptyUser.statusCode, 400);
     });
 
     it('refuses a first save with no password', async () => {
-      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
 
       const response = await app.inject({
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', current_password: 'wilkin-pass' },
       });
 
       assert.equal(response.statusCode, 400);
@@ -236,7 +282,7 @@ describe('ERP vault and bridge tickets', () => {
       });
       assert.equal(issued.statusCode, 201);
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
       assert.equal(ticketCount(), 0);
 
@@ -386,7 +432,7 @@ describe('ERP vault and bridge tickets', () => {
       });
       assert.equal(issued.statusCode, 201);
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
       assert.equal(ticketCount(), 0);
 
@@ -521,7 +567,7 @@ describe('ERP vault and bridge tickets', () => {
     });
 
     it('rejects every ticket operation while the vault is not configured', async () => {
-      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
 
       const response = await app.inject({
         method: 'POST',
@@ -698,7 +744,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: '' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: '', current_password: 'wilkin-pass' },
       });
       assert.equal(kept.statusCode, 200);
       assert.equal(await issueAndRedeem(), 'WILKIN:senha-do-erp');
@@ -707,7 +753,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-nueva' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-nueva', current_password: 'wilkin-pass' },
       });
       assert.equal(replaced.statusCode, 200);
       assert.equal(await issueAndRedeem(), 'WILKIN:senha-nueva');
@@ -741,7 +787,7 @@ describe('ERP vault and bridge tickets', () => {
         new Date().toISOString(),
       );
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
       assert.equal(ticketCount(), 1, 'the other owner ticket survives');
       db.prepare('DELETE FROM aero_bridge_tickets').run();

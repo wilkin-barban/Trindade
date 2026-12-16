@@ -35,6 +35,82 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)
+
+- **Idempotencia obligatoria en creaciones críticas**: `Idempotency-Key` (UUID) en
+  `POST /api/massas-launch`, `POST /api/salida`, `POST /api/reports`,
+  `POST /api/loading/schedules` y fotos de Salida/reportes. Misma clave+usuario+acción+payload
+  devuelve la respuesta guardada sin duplicar; misma clave con otro payload responde
+  `409 idempotency.conflict`; sin clave o no-UUID, `400 idempotency.key_required` /
+  `idempotency.key_invalid`. Solo se memoriza el éxito (un rechazo corregido reintenta con la
+  misma clave) y la respuesta se guarda en la misma transacción que la fila creada. Retención
+  de 7 días con limpieza al arrancar y diaria. Fuera a propósito: claims/tickets/read-attempts
+  (attempt de un solo uso; guardar la respuesta guardaría el ticket), `erp-result` e ingestión
+  del espejo (atados al attempt), log de integración (auditoría append-only), altas
+  admin/referencia (configuración corregible) y Estoque (no operativo). **Un cliente viejo sin
+  la cabecera ya no puede crear** en esos endpoints.
+- **Bloqueo ERP `erp.locked`**: editar/borrar Masas y borrar Salida/fotos responde
+  `409 erp.locked` con `details.reasons` (`claim-active`, `erp-sent`, `erp-partial`,
+  `reconciled`, `reconciled-partial`) cuando hay claim activo, veredicto enviado/parcial,
+  asiento importado o conciliación por espejo —también para el Administrador—. La única salida
+  es el override explícito auditado `X-Admin-Override: true` + `X-Override-Reason: <motivo>`
+  (queda en `audit_logs` como `erp_lock_override` con usuario, entidad, operación y razones);
+  pedirlo sin ser Administrador es `403 erp.override_forbidden` y incompleto
+  `400 erp.override_reason_required`. El override no reabre días pasados ni cambia propiedad.
+- **Credencial ERP solo con admin reautenticado**: `PUT`/`DELETE /api/integration/aero/settings`
+  exigen Administrador + `current_password` (contraseña de cuenta actual) en el cuerpo;
+  `403 auth.admin_required` / `401 auth.reauth_failed`, con límite de fallos (`429` +
+  `Retry-After`). La credencial ERP nunca se devuelve y el cambio/borrado se audita sin
+  secretos (`erp_vault_update`/`erp_vault_delete`). La fila sigue siendo por usuario: el
+  Administrador cambia la suya y un Trabalhador ya no puede crear/cambiar/borrar la propia por
+  API (una fila preexistente sigue sirviendo para tickets). Nuevo `POST /api/auth/reauth`
+  `{password}` para que Android verifique admin+reauth antes de cambiar su credencial local:
+  responde `{ok:true, role}` sin emitir tokens.
+- **Salida multi-viaje >8 verificado**: claim de 8 items, veredicto `partial`, renovación con
+  `previousAttemptId` y 3 items disjuntos (acumulado 11) sin chocar con el propio claim;
+  solapar items se rechaza y el veredicto con el attempt viejo responde
+  `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`.
+- **Migración 21 aditiva**: crea `idempotency_keys`. Despliegue: parar la API, backup aprobado,
+  `db:migrate` 20→21, confirmar `verdict: current` en revisión 21 con 28 tablas y recién
+  arrancar. Rollback soportado: restaurar el backup previo y la imagen anterior; nunca binario
+  viejo contra DB21 ni bajar `user_version` a mano.
+### Fase 3 web: idempotencia, bloqueo ERP, estado por usuario y multi-viaje
+
+- **Idempotencia y doble toque (7A)**: las creaciones críticas web (Masas, Salida, reportes y fotos,
+  carga, stock, altas de Admin/ShareApp e importación de asientos) envían `Idempotency-Key` UUID por
+  intención lógica —se reutiliza en reintento de la misma intención y se renueva tras éxito o cambio de
+  contenido— con guardas síncronas que bloquean el segundo toque antes del primer `await`. El conflicto
+  `409 idempotency.*` se muestra con frase veraz en pt-BR/es.
+- **Bloqueo editar/borrar (8A)**: un lanzamiento de Masas o una Salida con claim activo, enviado, parcial
+  o conciliado se muestra bloqueado antes de intentar; una cuenta común ve el motivo y ningún control, y
+  un Administrador solo procede por confirmación explícita con motivo, que viaja en
+  `X-Admin-Override: true` + `X-Override-Reason` para auditoría. Un `409 erp.locked` revelado por el
+  servidor sigue el mismo flujo. Una cuenta no admin nunca envía esos headers.
+- **Credencial ERP**: cambiarla o borrarla exige Administrador y reauth con la contraseña actual de la
+  cuenta (`current_password` en el PUT y en el DELETE del vault); el secreto nunca se muestra ni se
+  precarga y el campo de reauth nace vacío y se limpia tras cada intento. Una reauth errada
+  (`401 auth.reauth_failed`) avisa en la pantalla y no cierra la sesión ni se reintenta sola.
+- **Estado local por usuario (9A)**: colas, outbox, marcadores de verificación, attempts, ajustes Aero y
+  preferencias sensibles viven bajo `trindade.user.<id>.<clave>`; las claves legacy compartidas se purgan
+  sin migrar (sin dueño no se heredan) y al salir se limpia el estado sensible de esa cuenta. Solo se
+  conserva, bajo el namespace de su dueño e invisible para otra cuenta, el trabajo debido al ERP
+  (outbox de Salida, cola de Masas y pending attempts) para no perder el progreso multi-viaje ni duplicar
+  asientos al reingresar.
+- **Salida multi-viaje (10A)**: progreso por viaje visible (viaje actual/total, productos confirmados y
+  restantes), contadores persistidos por usuario, continuar sin reenviar lo confirmado y, ante un viaje
+  incierto, verificar antes de reenviar siempre: la verificación liquida el outbox (cabeza confirmada se
+  descarta, ausente queda lista, a medias queda en revisión).
+### Fase 3 Android: duplicados, estado por usuario y multi-viaje
+
+- Creaciones críticas con `Idempotency-Key` por intención y guardas síncronas anti doble toque.
+- Salida y Masas fail-closed: sin claim/plan confirmado no se escribe al ERP; cancelación real e
+  incertidumbre persistida que obliga a verificar antes de reenviar.
+- Bloqueo `erp.locked` al editar/borrar con override solo de Administrador y motivo.
+- Estado local namespaced por usuario, limpieza al cerrar sesión y credencial ERP no revelable que
+  exige Administrador y reautenticación para cambiarse.
+- Salida de más de 8 ítems en viajes disjuntos de hasta 8 bajo un claim renovable, con progreso y
+  recuperación sin reenviar lo confirmado.
+
 ### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
 
 - **Intención discriminada sin payloads del cliente**: `POST /bridge-tickets` acepta

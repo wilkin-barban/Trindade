@@ -12,6 +12,7 @@
  * hangs off the entry detail table.
  */
 import { saoPauloToday, formatDateLabel } from './date';
+import { userScopedStorage } from './user-storage';
 import { abbreviateProduct } from './whatsapp-abbreviations.js';
 import { AERO_BATCH_MAX } from './aero-batch';
 import { readPhotoFile } from './photo-files';
@@ -1301,11 +1302,19 @@ export interface SalidaOutbox {
   attemptId?: string;
   /** Item ids already claimed by completed disjoint trips; the next trip renews with attemptId. */
   claimedItemIds?: number[];
+  /** Total trips the movement was cut into, for truthful progress (Fase 3). */
+  totalTrips?: number;
+  /** Trips the ERP already accepted, for truthful progress (Fase 3). */
+  completedTrips?: number;
 }
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    // Fase 3 (9A): outbox y último movimiento bajo el namespace de su dueño;
+    // un storage explícito (tests) se usa tal cual.
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }
@@ -1374,7 +1383,20 @@ function normalizeSalidaOutbox(outbox: SalidaOutbox): SalidaOutbox | null {
       ? { attemptId: outbox.attemptId }
       : {}),
     ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
+    ...(validTripCount(outbox.totalTrips) ? { totalTrips: outbox.totalTrips } : {}),
+    ...(validTripCount(outbox.completedTrips, true)
+      ? { completedTrips: outbox.completedTrips }
+      : {}),
   };
+}
+
+function validTripCount(value: unknown, allowZero = false): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    (allowZero ? value >= 0 : value > 0) &&
+    value <= 100
+  );
 }
 
 /** Accept the legacy single movement as well as the collection used when movements coexist. */
@@ -1437,6 +1459,10 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
       ? { attemptId: record.attemptId }
       : {}),
     ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
+    ...(validTripCount(record.totalTrips) ? { totalTrips: record.totalTrips } : {}),
+    ...(validTripCount(record.completedTrips, true)
+      ? { completedTrips: record.completedTrips }
+      : {}),
   };
 }
 
@@ -1498,6 +1524,22 @@ export function salidaTripOverdue(outbox: SalidaOutbox | null | undefined, now =
   return now - started > SALIDA_TRIP_WATCHDOG_MS;
 }
 
+/**
+ * Fase 3 (10A): un viaje cuyo desenlace no se conoce —en curso sin retorno o
+ * en revisión— no se reenvía a ciegas, ni siquiera vencido el watchdog: el
+ * ERP pudo haberlo recibido y reenviarlo duplicaría la salida. Primero se
+ * verifica en el ERP; solo una verificación que no encuentra el viaje lo
+ * vuelve a ofrecer (ver settleSalidaOutboxAfterVerify).
+ */
+export function salidaOutboxNeedsVerify(
+  outbox: SalidaOutbox | null | undefined,
+  movement?: Pick<SalidaMovement, 'reconciliation'> | null,
+): boolean {
+  if (!outbox || outbox.trips.length === 0) return false;
+  if (movement?.reconciliation?.status === 'reconciled') return false;
+  return outbox.currentTripPayloads !== undefined || outbox.retryState === 'review';
+}
+
 export function salidaOutboxIsOwed(
   outbox: SalidaOutbox | null | undefined,
   movements: readonly SalidaMovement[],
@@ -1505,13 +1547,116 @@ export function salidaOutboxIsOwed(
   if (!outbox || outbox.trips.length === 0) return false;
   const movement = movements.find((row) => row.id === outbox.movementId);
   if (!movement) return false;
-  // Un viaje vencido vuelve a estar debido: es el watchdog del atajo que nunca regresó.
-  if (!salidaTripOverdue(outbox) && (outbox.currentTripPayloads !== undefined || outbox.retryState === 'review')) {
-    return false;
-  }
+  // Incertidumbre: verificar antes de reenviar, siempre.
+  if (salidaOutboxNeedsVerify(outbox, movement)) return false;
   if (movement.reconciliation?.status === 'reconciled') return false;
-  // A ready head is the untouched remainder after an individually confirmed trip.
+  // A ready head is the untouched remainder after an individually confirmed trip,
+  // or a head a verification proved the ERP does not have.
   return outbox.retryState === 'ready' || canRelaunchSalida(movement);
+}
+
+export interface SalidaTripProgress {
+  /** Trips the ERP already accepted. */
+  completedTrips: number;
+  totalTrips: number;
+  /** The trip in flight or next to send (1-based, capped at totalTrips). */
+  currentTrip: number;
+  remainingTrips: number;
+  /** Products in accepted trips. */
+  confirmedItems: number;
+  remainingItems: number;
+  totalItems: number;
+  state: 'ready' | 'in_flight' | 'review';
+}
+
+/**
+ * El progreso multi-viaje tal como se puede afirmar desde el outbox: viajes
+ * confirmados por claimedItemIds/completedTrips, restantes por la cola. Un
+ * outbox legacy sin contadores deriva los viajes hechos de los items ya
+ * reclamados (viajes disjuntos de hasta 8).
+ */
+export function salidaTripProgress(
+  outbox: SalidaOutbox | null | undefined,
+): SalidaTripProgress | null {
+  if (!outbox || outbox.trips.length === 0) return null;
+  const confirmedItems = validIds(outbox.claimedItemIds).length;
+  const remainingItems = outbox.trips.reduce((sum, trip) => sum + salidaTripCount(trip), 0);
+  const completedTrips =
+    outbox.completedTrips ??
+    (confirmedItems > 0 ? Math.ceil(confirmedItems / SALIDA_TRIP_MAX) : 0);
+  const totalTrips = Math.max(outbox.totalTrips ?? 0, completedTrips + outbox.trips.length);
+  return {
+    completedTrips,
+    totalTrips,
+    currentTrip: Math.min(completedTrips + 1, totalTrips),
+    remainingTrips: outbox.trips.length,
+    confirmedItems,
+    remainingItems,
+    totalItems: confirmedItems + remainingItems,
+    state:
+      outbox.retryState === 'review'
+        ? 'review'
+        : outbox.currentTripPayloads !== undefined
+          ? 'in_flight'
+          : 'ready',
+  };
+}
+
+export type SalidaVerifySettlement =
+  | { action: 'none' }
+  | { action: 'clear' }
+  | { action: 'ready'; outbox: SalidaOutbox }
+  | { action: 'review'; outbox: SalidaOutbox };
+
+/**
+ * Qué hace el outbox después de una verificación que sí leyó el ERP.
+ *
+ * - Conciliado entero: la cola se retira.
+ * - El viaje de la cabeza está entero en el ERP: se descarta sin reenviarlo
+ *   y queda el resto disjunto listo para continuar.
+ * - Está a medias: revisión; reenviar la cabeza duplicaría lo aceptado.
+ * - No está: recién ahí el reenvío de la cabeza es seguro (`ready`).
+ */
+export function settleSalidaOutboxAfterVerify(
+  outbox: SalidaOutbox | null | undefined,
+  movement: SalidaMovement,
+): SalidaVerifySettlement {
+  if (!outbox || outbox.movementId !== movement.id || outbox.trips.length === 0) {
+    return { action: 'none' };
+  }
+  if (movement.reconciliation?.status === 'reconciled') return { action: 'clear' };
+  const head = outbox.trips[0]!;
+  const headIds = resolveSalidaTripItemIds(head, movement.items) ?? head.itemIds;
+  const matched = new Set(movement.reconciliation?.matched_item_ids ?? []);
+  const matchedHead = headIds.filter((id) => matched.has(id));
+  const progress = salidaTripProgress(outbox);
+  const base: SalidaOutbox = {
+    movementId: outbox.movementId,
+    date: outbox.date,
+    trips: outbox.trips,
+    startedAt: outbox.startedAt,
+    ...(outbox.attemptId ? { attemptId: outbox.attemptId } : {}),
+    ...(outbox.claimedItemIds?.length ? { claimedItemIds: outbox.claimedItemIds } : {}),
+    ...(progress ? { totalTrips: progress.totalTrips, completedTrips: progress.completedTrips } : {}),
+  };
+  if (headIds.length > 0 && matchedHead.length === headIds.length) {
+    const rest = outbox.trips.slice(1);
+    if (rest.length === 0) return { action: 'clear' };
+    return {
+      action: 'ready',
+      outbox: {
+        ...base,
+        trips: rest,
+        retryState: 'ready',
+        claimedItemIds: [...new Set([...(outbox.claimedItemIds ?? []), ...headIds])],
+        completedTrips: (progress?.completedTrips ?? 0) + 1,
+      },
+    };
+  }
+  if (matchedHead.length > 0) {
+    return { action: 'review', outbox: { ...base, retryState: 'review' } };
+  }
+  return { action: 'ready', outbox: { ...base, retryState: 'ready' } };
 }
 
 export function takeSalidaTrip(outbox: SalidaOutbox | null): {
@@ -1597,6 +1742,10 @@ export function salidaOffersDelete(
 ): boolean {
   const status = movement.erp?.status ?? null;
   if (status === 'sent' || status === 'partial') return false;
+  // Fase 3: conciliado o parcial en el espejo también bloquea, aunque el
+  // veredicto local diga otra cosa.
+  const reconciliation = movement.reconciliation?.status ?? null;
+  if (reconciliation === 'reconciled' || reconciliation === 'partial') return false;
   if (isAdmin) return true;
   const username = viewerUsername?.trim();
   if (!username) return false;

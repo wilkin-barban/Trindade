@@ -64,8 +64,9 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ShareAppScreen(
-    viewModel: ShareAppViewModel = hiltViewModel(),
+    providedViewModel: ShareAppViewModel? = null,
 ) {
+    val viewModel: ShareAppViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-share")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current

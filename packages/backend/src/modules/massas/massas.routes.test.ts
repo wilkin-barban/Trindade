@@ -79,6 +79,25 @@ describe('massas routes', () => {
     await app.register(massasRoutes, { prefix: '/api/massas-launch' });
     await app.ready();
 
+    // Cliente Fase 3 simulado, igual que en test-helper: POST de creación sin
+    // clave recibe un UUID nuevo; la cabecera vacía explícita llega tal cual.
+    const originalInject = app.inject.bind(app);
+    (app as { inject: unknown }).inject = (options: {
+      method?: string;
+      url?: string;
+      headers?: Record<string, string>;
+      [key: string]: unknown;
+    }) => {
+      if (
+        String(options.method ?? 'GET').toUpperCase() === 'POST' &&
+        options.url === '/api/massas-launch' &&
+        !(options.headers && Object.keys(options.headers).some((name) => name.toLowerCase() === 'idempotency-key'))
+      ) {
+        options = { ...options, headers: { ...(options.headers ?? {}), 'idempotency-key': randomUUID() } };
+      }
+      return (originalInject as (opts: unknown) => unknown)(options);
+    };
+
     // Login Alice
     const resAlice = await app.inject({
       method: 'POST',
@@ -639,7 +658,7 @@ describe('massas routes', () => {
       payload: { boxes: 9 },
     });
     assert.equal(edit.statusCode, 409);
-    assert.equal(JSON.parse(edit.body).code, 'MASSAS_RECONCILED');
+    assert.equal(JSON.parse(edit.body).code, 'erp.locked');
 
     const remove = await app.inject({
       method: 'DELETE',
@@ -647,7 +666,7 @@ describe('massas routes', () => {
       headers: { authorization: `Bearer ${tokenAlice}` },
     });
     assert.equal(remove.statusCode, 409);
-    assert.equal(JSON.parse(remove.body).code, 'MASSAS_RECONCILED');
+    assert.equal(JSON.parse(remove.body).code, 'erp.locked');
 
     // The row is still the two boxes the plant launched, not the nine the refused edit asked for.
     const day = await app.inject({

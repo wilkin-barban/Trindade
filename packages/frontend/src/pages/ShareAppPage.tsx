@@ -32,6 +32,7 @@ import {
 import { activeWorkerCandidates } from '../lib/share-credentials';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { useIdempotencyIntent, useSyncGuard } from '../lib/use-submission-guard';
 
 interface UserOptionItem {
   id: number;
@@ -204,6 +205,10 @@ export function ShareAppPage() {
   const [creating, setCreating] = useState<boolean>(false);
   const [phone, setPhone] = useState<string>('');
   const [preparingApk, setPreparingApk] = useState<boolean>(false);
+  const createGuard = useSyncGuard();
+  const resetGuard = useSyncGuard();
+  const prepareGuard = useSyncGuard();
+  const createIntent = useIdempotencyIntent();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [releaseError, setReleaseError] = useState(false);
   const [qrError, setQrError] = useState(false);
@@ -394,7 +399,7 @@ export function ShareAppPage() {
    * be a quiet way to grant an admin.
    */
   const handleCreateWorker = async (): Promise<void> => {
-    if (!isAdmin || !includeCredentials || credentialMode !== 'create' || creating) return;
+    if (!isAdmin || !includeCredentials || credentialMode !== 'create') return;
     const display_name = quickName.trim();
     const username = quickLogin.trim().toLowerCase();
     if (!display_name) {
@@ -416,14 +421,19 @@ export function ShareAppPage() {
       setFeedback({ tone: 'error', title: titles.worker, text: t('share.createUserAlreadyExistsReset', 'Este nome de usuário já está em uso. Selecione a conta existente e restabeleça a senha temporária.') });
       return;
     }
+    if (!createGuard.tryAcquire()) return;
     setCreating(true);
     setFeedback(null);
     try {
-      const created = await api.post<TemporaryPasswordResponse>('/admin/users', {
+      const userBody = {
         username,
         display_name,
         role_id: QUICK_WORKER_ROLE_ID,
+      };
+      const created = await api.post<TemporaryPasswordResponse>('/admin/users', userBody, {
+        headers: createIntent.headersFor(userBody),
       });
+      createIntent.succeed();
       if (!created?.temporary_password || !created.user) {
         setFeedback({ tone: 'error', title: titles.worker, text: t('share.temporaryMissing', 'A conta foi criada, mas o servidor não devolveu a senha temporária. Selecione a conta existente e restabeleça a senha.') });
         return;
@@ -465,6 +475,7 @@ export function ShareAppPage() {
       }
     } finally {
       setCreating(false);
+      createGuard.release();
     }
   };
 
@@ -475,7 +486,7 @@ export function ShareAppPage() {
    * is kept bound to this worker until anything about the recipient changes.
    */
   const handleResetPassword = async (): Promise<void> => {
-    if (!isAdmin || !includeCredentials || credentialMode !== 'existing' || resetting) return;
+    if (!isAdmin || !includeCredentials || credentialMode !== 'existing') return;
     if (!selectedUserId) {
       setFeedback({ tone: 'error', title: titles.password, text: t('share.resetSelectUser', 'Selecione o trabalhador antes de restabelecer a senha.') });
       return;
@@ -484,6 +495,7 @@ export function ShareAppPage() {
       setFeedback({ tone: 'error', title: titles.password, text: t('share.passwordUsersUnavailable', 'Não foi possível carregar os trabalhadores. Atualize a página antes de compartilhar credenciais.') });
       return;
     }
+    if (!resetGuard.tryAcquire()) return;
     setResetting(true);
     setFeedback(null);
     try {
@@ -503,6 +515,7 @@ export function ShareAppPage() {
       setFeedback({ tone: 'error', title: titles.password, text: describePasswordError(err) });
     } finally {
       setResetting(false);
+      resetGuard.release();
     }
   };
 
@@ -569,7 +582,7 @@ export function ShareAppPage() {
    * que no lo anuncia.
    */
   const handlePrepareApk = async () => {
-    if (preparingApk) return;
+    if (!prepareGuard.tryAcquire()) return;
     setPreparingApk(true);
     setFeedback(null);
     try {
@@ -581,6 +594,7 @@ export function ShareAppPage() {
       setFeedback({ tone: 'error', title: titles.apk, text: describePrepareError(err) });
     } finally {
       setPreparingApk(false);
+      prepareGuard.release();
     }
   };
 

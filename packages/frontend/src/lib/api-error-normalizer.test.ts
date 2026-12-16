@@ -143,3 +143,29 @@ test('resolveApiErrorKey: the ERP mirror refusals on the same screen are transla
   assert.equal(resolveApiErrorKey(400, '', 'INVALID_AERO_LOG'), 'massas.erp.invalidLog');
   assert.equal(resolveApiErrorKey(400, 'Data inválida: use AAAA-MM-DD', 'INVALID_DATE_FORMAT'), 'massas.error.invalidDate');
 });
+
+test('resolveApiErrorKey: Fase 3 idempotency, ERP lock and vault reauth codes', () => {
+  assert.equal(resolveApiErrorKey(409, 'x', 'idempotency.key_reused'), 'api.idempotencyConflict');
+  assert.equal(resolveApiErrorKey(400, 'x', 'idempotency.key_required'), 'api.idempotencyKeyRequired');
+  assert.equal(resolveApiErrorKey(400, 'x', 'idempotency.key_invalid'), 'api.idempotencyKeyRequired');
+  assert.equal(
+    resolveApiErrorKey(409, 'x', 'MASSAS_SEAT_MISMATCH'),
+    'aeroFeedback.movements.seatMismatch',
+  );
+  assert.equal(resolveApiErrorKey(409, 'x', 'idempotency.in_progress'), 'api.idempotencyConflict');
+  assert.equal(resolveApiErrorKey(409, 'x', 'erp.locked'), 'api.erpLocked');
+  assert.equal(resolveApiErrorKey(409, 'x', 'massas.erp_locked'), 'api.erpLocked');
+  assert.equal(resolveApiErrorKey(409, 'x', 'SALIDA_ERP_LOCKED'), 'api.erpLocked');
+  assert.equal(
+    resolveApiErrorKey(403, 'x', 'vault.current_password_required'),
+    'massas.aero.currentPasswordRequired',
+  );
+  assert.equal(
+    resolveApiErrorKey(403, 'x', 'vault.current_password_invalid'),
+    'auth.invalidCurrentPassword',
+  );
+  assert.equal(
+    resolveApiErrorKey(401, 'x', 'auth.reauth_failed'),
+    'auth.invalidCurrentPassword',
+  );
+});

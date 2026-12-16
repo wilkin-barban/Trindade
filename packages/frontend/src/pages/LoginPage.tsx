@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { DeveloperCredit } from '../components/ui/DeveloperCredit';
+import { useSyncGuard } from '../lib/use-submission-guard';
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -15,6 +16,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+  const submitGuard = useSyncGuard();
 
   useEffect(() => {
     // Changing the password revoked the session on purpose: that is a success to announce, not an expiry.
@@ -34,6 +36,7 @@ export function LoginPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!submitGuard.tryAcquire()) return;
     setError('');
     setLoading(true);
 
@@ -53,6 +56,7 @@ export function LoginPage() {
       }
     } finally {
       setLoading(false);
+      submitGuard.release();
     }
   }
 

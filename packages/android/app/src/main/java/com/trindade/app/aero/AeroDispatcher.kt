@@ -351,6 +351,7 @@ class AeroDispatcher(
             }
 
             val definitiveRefusals = mutableListOf<Int>()
+            var tripUncertain = false
             for ((group, body) in trip.zip(plan.payloadBodies)) {
                 if (stopBatch) {
                     group.forEach {
@@ -376,11 +377,14 @@ class AeroDispatcher(
                     }
                     is AeroWriteResult.Failed -> {
                         lastHttpStatus = result.httpStatus ?: lastHttpStatus
+                        val writeUncertain = result.httpStatus == null
+                        if (writeUncertain) tripUncertain = true
                         group.forEach {
                             results[it.launchId] = AeroDispatchOutcome.Failed(
                                 result.failure,
                                 attemptId = plan.attemptId,
                                 readAttemptId = plan.readAttemptId,
+                                uncertain = writeUncertain,
                             )
                         }
                         if (result.httpStatus != null) {
@@ -396,7 +400,8 @@ class AeroDispatcher(
                     }
                 }
             }
-            if (definitiveRefusals.isNotEmpty()) {
+            // Con incertidumbre en el viaje no se libera claim alguno de ese viaje.
+            if (definitiveRefusals.isNotEmpty() && !tripUncertain) {
                 claims.release(definitiveRefusals, plan.attemptId)
             }
         }

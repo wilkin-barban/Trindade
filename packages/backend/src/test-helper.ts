@@ -237,5 +237,35 @@ app.get('/api/users/options', { preHandler: [app.authenticate] }, async (_reques
 
   await app.ready();
 
+  // Fase 3: las creaciones críticas exigen `Idempotency-Key`. Los tests que no
+  // prueban idempotencia simulan el cliente Fase 3: cada POST crítico sin clave
+  // recibe un UUID nuevo, como una intención nueva. Un test que quiera probar
+  // la ausencia manda la cabecera vacía (`'idempotency-key': ''`) y llega tal
+  // cual; uno que pruebe replay/conflicto manda su clave explícita.
+  const criticalCreate =
+    /^\/api\/(massas-launch|salida|reports|loading\/schedules)(\?|$)|^\/api\/(salida|reports)\/\d+\/photos(\?|$)/;
+  const originalInject = app.inject.bind(app);
+  (app as { inject: unknown }).inject = (options: {
+    method?: string;
+    url?: string;
+    headers?: Record<string, string>;
+    [key: string]: unknown;
+  }) => {
+    if (
+      typeof options === 'object' &&
+      options !== null &&
+      String(options.method ?? 'GET').toUpperCase() === 'POST' &&
+      typeof options.url === 'string' &&
+      criticalCreate.test(options.url) &&
+      !(options.headers && Object.keys(options.headers).some((name) => name.toLowerCase() === 'idempotency-key'))
+    ) {
+      options = {
+        ...options,
+        headers: { ...(options.headers ?? {}), 'idempotency-key': randomUUID() },
+      };
+    }
+    return (originalInject as (opts: unknown) => unknown)(options);
+  };
+
   return { app, db, photosDir, fixtures };
 }

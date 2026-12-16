@@ -57,8 +57,9 @@ async function armMovementsCallback(
 ) {
   await page.addInitScript(
     ({ key, attempt, date }) => {
+      const uid = JSON.parse(localStorage.getItem('auth_user') || '{}').id;
       localStorage.setItem(
-        key,
+        typeof uid === 'number' ? `trindade.user.${uid}.${key}` : key,
         JSON.stringify({ action: 'movimentos', attemptId: attempt, startedAt: Date.now(), date }),
       );
     },

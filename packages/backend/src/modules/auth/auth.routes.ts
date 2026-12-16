@@ -7,6 +7,7 @@ import {
   changePasswordSchema,
   loginSchema,
   logoutSchema,
+  reauthSchema,
   refreshSessionSchema,
   registerSchema,
   REGISTER_NEUTRAL_MESSAGE,
@@ -22,6 +23,7 @@ import {
   isBootstrapRequired,
   registerWorkerUser,
 } from './auth.service.js';
+import { verifyAdminReauth } from './reauth.service.js';
 import {
   issueSession,
   revokeSession,
@@ -560,6 +562,45 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
       }
 
       return reply.send({ success: true });
+    }
+  );
+
+  // POST /api/auth/reauth — Administrador + contraseña de cuenta actual.
+  // Android lo usa antes de cambiar su credencial ERP local; la web manda la
+  // contraseña en el propio cuerpo del cambio del cofre. No emite tokens ni
+  // extiende la sesión: un sí suelto no deja ventana que otra petición aproveche.
+  fastify.post(
+    '/reauth',
+    { preHandler: [fastify.authenticate] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const parse = reauthSchema.safeParse(request.body);
+      if (!parse.success) {
+        return reply.status(400).send({
+          error: 'Informe sua senha atual para confirmar.',
+          code: 'auth.reauth_failed',
+        });
+      }
+      const outcome = await verifyAdminReauth(
+        fastify.db,
+        { sub: request.user!.sub, role: request.user!.role },
+        parse.data.password,
+      );
+      try {
+        auditLog(fastify.db, {
+          userId: request.user!.sub,
+          action: outcome.ok ? 'reauth' : 'reauth_failed',
+          entityType: 'user',
+          entityId: request.user!.sub,
+          ipAddress: request.ip,
+        });
+      } catch (err) {
+        request.log.warn({ err, userId: request.user!.sub }, 'Reauth audit record could not be persisted');
+      }
+      if (!outcome.ok) {
+        if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+        return reply.status(outcome.status).send({ error: outcome.message, code: outcome.code });
+      }
+      return reply.send({ ok: true, role: request.user!.role });
     }
   );
 

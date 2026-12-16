@@ -32,7 +32,10 @@ async function openLaunchPage(page: Page) {
   // local -- the shortcut's name and the switch that makes a launch travel -- are seeded in the browser.
   await saveAeroVault(page, { wsUrl: PLANT_URL, username: 'wilkin', password: 'senha-do-cofre-e2e' });
   await page.addInitScript(
-    ({ key, value }) => window.localStorage.setItem(key, value),
+    ({ key, value }) => {
+      const uid = JSON.parse(window.localStorage.getItem('auth_user') || '{}').id;
+      window.localStorage.setItem(typeof uid === 'number' ? `trindade.user.${uid}.${key}` : key, value);
+    },
     { key: AERO_SETTINGS_KEY, value: SETTINGS },
   );
   await page.goto('/massas-launch');
@@ -55,7 +58,10 @@ async function launchOne(page: Page) {
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const raw = window.localStorage.getItem('trindade.aero.queue.v1');
+        const uid = JSON.parse(window.localStorage.getItem('auth_user') || '{}').id;
+        const raw = window.localStorage.getItem(
+          typeof uid === 'number' ? `trindade.user.${uid}.trindade.aero.queue.v1` : 'trindade.aero.queue.v1',
+        );
         if (!raw) return 0;
         return (JSON.parse(raw) as { inFlight?: unknown[] }).inFlight?.length ?? 0;
       }),
@@ -92,7 +98,10 @@ function ticketRequests(page: Page): Array<{ action?: string }> {
 }
 
 function storedMark(page: Page): Promise<string | null> {
-  return page.evaluate((key) => window.localStorage.getItem(key), AERO_AUTO_READ_KEY);
+  return page.evaluate((key) => {
+    const uid = JSON.parse(window.localStorage.getItem('auth_user') || '{}').id;
+    return window.localStorage.getItem(typeof uid === 'number' ? `trindade.user.${uid}.${key}` : key);
+  }, AERO_AUTO_READ_KEY);
 }
 
 test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });

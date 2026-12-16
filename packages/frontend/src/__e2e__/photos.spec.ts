@@ -210,7 +210,8 @@ test.describe('Photo Gallery UI (Phase 3)', () => {
 
     const temperatures = await getActiveTemperatureReadings(page.request, creatorToken);
     const createReport = await page.request.post('http://localhost:3099/api/reports', {
-      headers: { authorization: `Bearer ${creatorToken}` },
+      // Fase 3: crear el reporte y subir la foto exigen Idempotency-Key UUID.
+      headers: { authorization: `Bearer ${creatorToken}`, 'Idempotency-Key': crypto.randomUUID() },
       data: {
         turno: 'tarde',
         notes: 'Creator-owned photo report',
@@ -221,7 +222,7 @@ test.describe('Photo Gallery UI (Phase 3)', () => {
     const reportId = (await createReport.json()).report.id as number;
 
     const upload = await page.request.post(`http://localhost:3099/api/reports/${reportId}/photos`, {
-      headers: { authorization: `Bearer ${creatorToken}` },
+      headers: { authorization: `Bearer ${creatorToken}`, 'Idempotency-Key': crypto.randomUUID() },
       multipart: { file: generateTestPng() },
     });
     expect(upload.status()).toBe(201);

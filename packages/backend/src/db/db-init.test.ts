@@ -58,6 +58,8 @@ describe('Database Initialization', () => {
       'massa_launch_dispatches',
       'aero_movement_snapshots',
       'aero_movement_read_attempts',
+      // Revisión 21 (Fase 3): respuestas guardadas de creaciones críticas.
+      'idempotency_keys',
     ];
 
     for (const table of expected) {

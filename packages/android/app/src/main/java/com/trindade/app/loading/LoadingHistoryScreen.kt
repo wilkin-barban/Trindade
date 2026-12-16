@@ -418,8 +418,9 @@ private fun isoDay(year: Int, month: Int, day: Int): String =
 fun LoadingHistoryRoute(
     onBack: () -> Unit,
     onOpenDay: (String) -> Unit,
-    viewModel: LoadingHistoryViewModel = hiltViewModel(),
+    providedViewModel: LoadingHistoryViewModel? = null,
 ) {
+    val viewModel: LoadingHistoryViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-loading-history")
     val state by viewModel.state.collectAsState()
 
     LoadingHistoryScreen(

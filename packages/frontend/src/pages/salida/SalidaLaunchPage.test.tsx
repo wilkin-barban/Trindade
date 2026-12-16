@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userScopedKey } from '../../lib/user-storage';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n/config';
@@ -311,7 +312,7 @@ describe('SalidaLaunchPage', () => {
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
 
     expect(order).toEqual(['post:/salida', 'ticket']);
-    expect(post).toHaveBeenCalledWith('/salida', { items: [{ code: '1357', quantity: 20 }] });
+    expect(post).toHaveBeenCalledWith('/salida', { items: [{ code: '1357', quantity: 20 }] }, { headers: { 'Idempotency-Key': expect.any(String) } });
     expect(ticket.mock.calls[0]?.[0]).toMatchObject({ action: 'saida' });
 
     // The movement is not lost: the dialog says the ERP has not answered and the outbox offers a resend.
@@ -343,7 +344,7 @@ describe('SalidaLaunchPage', () => {
     expect(String(refused.note ?? '')).toMatch(/not sent/);
     expect(refused.destinationUrl).toBe(SALIDA_AUDIT_DESTINATION);
     // Nothing was armed: no attempt survives to be paired with a callback that will never come.
-    expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1))).toBeNull();
     expectNoCredential(audit);
   });
 
@@ -358,7 +359,7 @@ describe('SalidaLaunchPage', () => {
     await waitFor(() => expect(audit.length).toBeGreaterThan(0));
 
     const requested = lineOf('requested');
-    const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
+    const stored = JSON.parse(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1)) ?? 'null') as {
       action: string;
       attemptId: string;
       date?: string;
@@ -477,7 +478,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
     confirmLaunch();
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida', expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida', expect.anything(), { headers: { 'Idempotency-Key': expect.any(String) } }));
     await waitFor(() => expect(ticket).toHaveBeenCalledTimes(1));
   });
 
@@ -511,8 +512,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
    */
   it('hides and clears an outbox whose movement the day does not have', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 404,
         date: saoPauloToday(),
@@ -529,7 +529,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
     await renderReady();
 
     await waitFor(() => expect(screen.queryByTestId('salida-outbox')).toBeNull());
-    await waitFor(() => expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBeNull());
   });
 
   /** Si el día no se puede leer, tampoco se inventa un pendiente. */
@@ -541,7 +541,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
       trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357', PRO_QTD: 2000 }] }],
       startedAt: new Date().toISOString(),
     });
-    localStorage.setItem(SALIDA_OUTBOX_KEY, saved);
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), saved);
     const movement: SalidaMovement = {
       ...MOVEMENT,
       erp: { status: scenario === 'partial' ? 'partial' : 'sent', message: null, sentAt: new Date().toISOString() },
@@ -554,13 +554,12 @@ describe('SalidaLaunchPage — iPhone header', () => {
     await renderReady();
     await waitFor(() => expect(get).toHaveBeenCalledWith(`/salida?date=${saoPauloToday()}`));
     expect(screen.queryByTestId('salida-outbox')).not.toBeInTheDocument();
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBe(saved);
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBe(saved);
   });
 
   it('does not invent a pending outbox when the day cannot be read', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 12,
         date: saoPauloToday(),
@@ -578,6 +577,6 @@ describe('SalidaLaunchPage — iPhone header', () => {
 
     await waitFor(() => expect(screen.queryByTestId('salida-outbox')).toBeNull());
     // La cola no se destruye por una lectura fallida: sólo se deja de mostrar.
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).not.toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).not.toBeNull();
   });
 });

@@ -23,7 +23,7 @@ class FakeClient implements AeroVaultClient {
   readonly gets: string[] = [];
   readonly puts: { path: string; body: unknown }[] = [];
   readonly posts: { path: string; body: unknown }[] = [];
-  readonly dels: string[] = [];
+  readonly dels: { path: string; body: unknown }[] = [];
 
   constructor(private readonly response: unknown = {}) {}
 
@@ -42,8 +42,11 @@ class FakeClient implements AeroVaultClient {
     return this.response as T;
   }
 
-  async del<T = void>(path: string): Promise<T> {
-    this.dels.push(path);
+  async del<T = void>(path: string, init?: RequestInit): Promise<T> {
+    this.dels.push({
+      path,
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    });
     return undefined as T;
   }
 }
@@ -141,6 +144,22 @@ describe('aero vault settings', () => {
     });
   });
 
+  it('Fase 3: sends current_password for reauth and omits it when empty', async () => {
+    const client = new FakeClient(configured);
+    await saveAeroVaultSettings(
+      { wsUrl: configured.wsUrl!, username: 'WILKIN', password: 'nova', currentPassword: 'minha-senha' },
+      client,
+    );
+    assert.equal(putBody(client).current_password, 'minha-senha');
+
+    const blank = new FakeClient(configured);
+    await saveAeroVaultSettings(
+      { wsUrl: configured.wsUrl!, username: 'WILKIN', currentPassword: '' },
+      blank,
+    );
+    assert.equal('current_password' in putBody(blank), false);
+  });
+
   it('omits the password key for an empty string so saving cannot mean clearing it', async () => {
     const client = new FakeClient(configured);
 
@@ -195,12 +214,15 @@ describe('aero vault settings', () => {
     });
   });
 
-  it('deletes the vault with a DELETE and returns nothing to show', async () => {
+  it('deletes the vault with a DELETE carrying the reauth and returns nothing to show', async () => {
     const client = new FakeClient();
 
-    const result = await deleteAeroVaultSettings(client);
+    const result = await deleteAeroVaultSettings('minha-senha', client);
 
-    assert.deepEqual(client.dels, [AERO_VAULT_SETTINGS_PATH]);
+    // Fase 3: sin `current_password` el servidor responde 401 y el cofre no se borra.
+    assert.deepEqual(client.dels, [
+      { path: AERO_VAULT_SETTINGS_PATH, body: { current_password: 'minha-senha' } },
+    ]);
     assert.deepEqual(client.puts, []);
     assert.equal(result, undefined);
   });
@@ -353,7 +375,7 @@ describe('aero vault and web storage', () => {
     );
 
     const deleteClient = new FakeClient();
-    await deleteAeroVaultSettings(deleteClient);
+    await deleteAeroVaultSettings('minha-senha', deleteClient);
 
     const ticketClient = new FakeClient(validTicket);
     await requestAeroBridgeTicket(

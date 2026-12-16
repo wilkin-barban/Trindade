@@ -91,7 +91,7 @@ class ShareAppScreenTest {
     fun `create button exists, because the temporary only exists after creating`() {
         val vm = viewModel()
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         // La temporal la genera el servidor al crear: sin botón de crear no habría credencial que compartir,
@@ -106,7 +106,7 @@ class ShareAppScreenTest {
         // sin operario creado. El código es el enlace de descarga, así que se dibuja igual.
         val vm = viewModel()
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(str(R.string.share_qr_code_title)).performScrollTo().assertIsDisplayed()
@@ -119,7 +119,7 @@ class ShareAppScreenTest {
         val vm = viewModel()
         vm.onPhoneChange("11999998888")
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         // Con celular escrito el QR sigue siendo descarga/web: nunca la conversación ni credenciales.
@@ -132,7 +132,7 @@ class ShareAppScreenTest {
     fun `a validation error still opens the error dialog`() {
         val vm = viewModel()
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         // Sin nombre, el alta se rechaza con la frase que corresponde, y la frase se lee en el diálogo.
@@ -146,7 +146,7 @@ class ShareAppScreenTest {
     fun `preparing the APK shows the prepared release in the result dialog`() {
         val vm = viewModel(prepareApi = FakeScreenPrepareApkApi(Response.success(screenPreparedRelease())))
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(str(R.string.share_send_apk)).performScrollTo().performClick()
@@ -178,7 +178,7 @@ class ShareAppScreenTest {
             ),
         )
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(str(R.string.share_send_apk)).performScrollTo().performClick()
@@ -194,7 +194,7 @@ class ShareAppScreenTest {
             prepareApi = FakeScreenPrepareApkApi(Response.error(500, "".toResponseBody())),
         )
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(str(R.string.share_send_apk)).performScrollTo().performClick()
@@ -213,7 +213,7 @@ class ShareAppScreenTest {
         vm.onIncludeCredentialsToggle(false)
         vm.onPhoneChange("11999998888")
         composeRule.setContent {
-            TrindadeTheme { ShareAppScreen(viewModel = vm) }
+            TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(str(R.string.share_send_whatsapp)).performScrollTo().performClick()
@@ -234,7 +234,7 @@ class ShareAppScreenTest {
         }
         composeRule.setContent {
             CompositionLocalProvider(LocalContext provides failingContext) {
-                TrindadeTheme { ShareAppScreen(viewModel = vm) }
+                TrindadeTheme { ShareAppScreen(providedViewModel = vm) }
             }
         }
 
@@ -304,6 +304,7 @@ private class ScreenFakeAuthApi : AuthApi {
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("unused")
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("unused")
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error("unused")
 }
 

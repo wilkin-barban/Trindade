@@ -42,7 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -605,6 +607,7 @@ fun MassasLaunchScreen(
             canEdit = viewModel::canEdit,
             onEdit = viewModel::startEdit,
             onDelete = { viewModel.promptDelete(it.id) },
+            onLockedOverride = viewModel::requestLockedOverride,
         )
 
         // Lo que quedó en la cola se puede mandar sin cerrar la app, que es lo que hace el operario cuando
@@ -791,6 +794,68 @@ fun MassasLaunchScreen(
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissDelete() }) {
                     Text(stringResource(R.string.massas_cancel))
+                }
+            },
+        )
+    }
+
+    if (state.lockedOverrideLaunchId != null) {
+        var overrideReason by remember(state.lockedOverrideLaunchId) { mutableStateOf("") }
+        var overrideBoxes by remember(state.lockedOverrideLaunchId) {
+            mutableStateOf(state.lockedOverrideBoxes?.toString() ?: "")
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissLockedOverride() },
+            title = { Text(stringResource(R.string.erp_locked_override_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.erp_locked_body))
+                    Text(stringResource(R.string.erp_locked_override_body))
+                    if (state.lockedOverrideBoxes != null) {
+                        OutlinedTextField(
+                            value = overrideBoxes,
+                            onValueChange = { overrideBoxes = it.filter { c -> c.isDigit() } },
+                            label = { Text(stringResource(R.string.massas_boxes_quantity)) },
+                            modifier = Modifier.fillMaxWidth().testTag("massas-override-boxes"),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = overrideReason,
+                        onValueChange = { overrideReason = it },
+                        label = { Text(stringResource(R.string.erp_locked_override_reason)) },
+                        modifier = Modifier.fillMaxWidth().testTag("massas-override-reason"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.confirmLockedOverride(overrideReason, overrideBoxes.toIntOrNull())
+                    },
+                    enabled = overrideReason.isNotBlank() && !state.isSubmitting,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("massas-override-confirm"),
+                ) {
+                    Text(stringResource(R.string.erp_locked_override_confirm), color = MaterialTheme.colorScheme.onError)
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (state.lockedOverrideBoxes != null) {
+                        TextButton(
+                            onClick = { viewModel.confirmLockedOverride(overrideReason, delete = true) },
+                            enabled = overrideReason.isNotBlank() && !state.isSubmitting,
+                            modifier = Modifier.testTag("massas-override-delete"),
+                        ) {
+                            Text(
+                                stringResource(R.string.massas_delete),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { viewModel.dismissLockedOverride() }) {
+                        Text(stringResource(R.string.massas_cancel))
+                    }
                 }
             },
         )
@@ -1014,6 +1079,8 @@ internal fun MassasLaunchRowActions(
     canEdit: (MassaIndividualLaunch) -> Boolean,
     onEdit: (MassaIndividualLaunch) -> Unit,
     onDelete: (MassaIndividualLaunch) -> Unit,
+    isAdmin: Boolean = false,
+    onLockedOverride: (MassaIndividualLaunch) -> Unit = {},
 ) {
     // The order is the rule: a seat nobody launched here is read only, and a launch the plant already has is
     // settled -- offering the buttons for it would let one of the two records disagree with the other. `canEdit`
@@ -1027,11 +1094,25 @@ internal fun MassasLaunchRowActions(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (state == MassasRowState.RECONCILED) {
-        Text(
-            text = stringResource(R.string.massas_state_reconciled),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.massas_state_reconciled),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (isAdmin) {
+                TextButton(
+                    onClick = { onLockedOverride(launch) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                ) {
+                    Text(
+                        stringResource(R.string.erp_locked_override_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
     } else if (canEdit(launch)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(

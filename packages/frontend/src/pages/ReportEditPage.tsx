@@ -19,6 +19,7 @@ import { visibleReportCategories } from '../lib/report-categories';
 import { ReceiptsSection } from '../components/reports/ReceiptsSection';
 import { ERP_RECEIPT_CATEGORY_ID, usesErpReceipts } from '../lib/receipts';
 import { MessageDialog } from '../components/ui/message-dialog';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../lib/use-submission-guard';
 
 interface ReportDetail {
   id: number;
@@ -103,6 +104,9 @@ export function ReportEditPage() {
   });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submitGuard = useSyncGuard();
+  const photoIntents = useKeyedIdempotencyIntents();
+  const photoGuards = useKeyedSyncGuards();
   const [error, setError] = useState('');
   // Lo que responde el guardado va en una ventana; el error de carga, en la pantalla.
   const [actionMessage, setActionMessage] = useState('');
@@ -293,7 +297,13 @@ export function ReportEditPage() {
     if (readOnly) {
       setUploading(true);
       try {
-        for (const file of validFiles) await uploadPhoto(file);
+        for (const file of validFiles) {
+          await uploadPhoto({
+            id: `${file.name}-${file.size}-${file.lastModified}`,
+            file,
+            previewUrl: '',
+          });
+        }
       } catch (err) {
         setPhotoError(err instanceof ApiClientError ? err.message : t('reports.photoUploadError'));
       } finally {
@@ -310,10 +320,17 @@ export function ReportEditPage() {
     setPendingPhotos((prev) => [...prev, ...pending]);
   }
 
-  async function uploadPhoto(file: File) {
+  async function uploadPhoto(pendingPhoto: PendingPhoto) {
     const formData = new FormData();
-    formData.append('file', file);
-    const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData);
+    formData.append('file', pendingPhoto.file);
+    const intent = photoIntents(`report-photo:${pendingPhoto.id}`);
+    const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData, false, intent.headersFor({
+      reportId: id,
+      name: pendingPhoto.file.name,
+      size: pendingPhoto.file.size,
+      lastModified: pendingPhoto.file.lastModified,
+    }));
+    intent.succeed();
     setPhotos((prev) => [result.photo, ...prev]);
   }
 
@@ -330,7 +347,7 @@ export function ReportEditPage() {
     setUploading(true);
     try {
       for (const pendingPhoto of pendingPhotos) {
-        await uploadPhoto(pendingPhoto.file);
+        await uploadPhoto(pendingPhoto);
       }
       pendingPhotos.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
       setPendingPhotos([]);
@@ -341,6 +358,8 @@ export function ReportEditPage() {
 
   async function handlePhotoDelete(photoId: number) {
     if (!canManagePhotos || readOnly) return;
+    const guard = photoGuards(`report-photo-delete:${photoId}`);
+    if (!guard.tryAcquire()) return;
     setPhotoError('');
 
     try {
@@ -348,6 +367,8 @@ export function ReportEditPage() {
       setPhotos((prev) => prev.filter((p) => p.id !== photoId));
     } catch (err: any) {
       setPhotoError(err instanceof ApiClientError ? err.message : t('reports.photoDeleteError'));
+    } finally {
+      guard.release();
     }
   }
 
@@ -355,6 +376,7 @@ export function ReportEditPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (readOnly) return;
+    if (!submitGuard.tryAcquire()) return;
     setError('');
     setSubmitting(true);
 
@@ -372,6 +394,7 @@ export function ReportEditPage() {
       setActionTitle(t('reports.actionSaveFailedReport'));
       setActionMessage(t('reports.temperaturesRequired'));
       setSubmitting(false);
+      submitGuard.release();
       return;
     }
 
@@ -405,6 +428,7 @@ export function ReportEditPage() {
       if (pendingPhotos.length > 0) setPhotoError(message);
     } finally {
       setSubmitting(false);
+      submitGuard.release();
     }
   }
 

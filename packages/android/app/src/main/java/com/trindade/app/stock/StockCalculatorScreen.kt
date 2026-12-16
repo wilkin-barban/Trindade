@@ -71,8 +71,9 @@ fun StockCalculatorScreen(
     role: String? = null,
     // El histórico dejó de ser una pestaña: es la acción de este módulo, igual que en la web.
     onOpenHistory: () -> Unit = {},
-    viewModel: StockViewModel = hiltViewModel(),
+    providedViewModel: StockViewModel? = null,
 ) {
+    val viewModel: StockViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-stock")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val groups = viewModel.groups()

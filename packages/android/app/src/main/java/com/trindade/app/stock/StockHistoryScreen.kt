@@ -64,8 +64,9 @@ import com.trindade.app.ui.components.ModuleHelpDialog
 @Composable
 fun StockHistoryScreen(
     onBack: () -> Unit = {},
-    viewModel: StockHistoryViewModel = hiltViewModel(),
+    providedViewModel: StockHistoryViewModel? = null,
 ) {
+    val viewModel: StockHistoryViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-stock-history")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val invalidPhoneNote = stringResource(R.string.stock_whatsapp_invalid_phone)

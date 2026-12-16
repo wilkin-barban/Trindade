@@ -10,7 +10,9 @@ async function apiPost(page: Page, url: string, body: unknown) {
   const token = await apiToken(page);
   const response = await page.request.post(`${API_BASE}${url}`, {
     data: body,
-    headers: { Authorization: `Bearer ${token}` },
+    // Fase 3: crear un schedule exige Idempotency-Key (UUID nuevo por creación
+    // sembrada); en el resto de altas la cabecera es inocua.
+    headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
   });
   return { status: response.status(), data: await response.json() };
 }
@@ -426,7 +428,33 @@ test.describe('Loading Schedule — Export Modal', () => {
     await page.waitForSelector('[data-testid="schedule-grid"]', { timeout: 10000 });
   });
 
+  /**
+   * One row of today, seeded by the test that reads it.
+   *
+   * «Salvar Horário» is disabled on an empty day, and these tests used to borrow
+   * whatever an earlier spec had scheduled: when that seeding broke, the export
+   * tests timed out on a disabled button instead of naming the real failure.
+   */
+  async function seedExportEntry(page: Page) {
+    const stamp = Date.now();
+    const created = await apiPost(page, '/loading/drivers', {
+      name: `Export ${stamp}`,
+      license_plate: `EX${stamp % 10000}`,
+    });
+    expect(created.data?.driver?.id).toBeTruthy();
+    const assigned = await apiPost(page, '/loading/schedules', {
+      schedule_date: today(),
+      time_slot: '06:00',
+      driver_type: 'fletero',
+      driver_id: created.data.driver.id,
+    });
+    expect(assigned.status).toBe(201);
+    await page.reload();
+    await page.waitForSelector('[data-testid="schedule-grid"]', { timeout: 10000 });
+  }
+
   test('4.3 export modal opens and shows copy button', async ({ page }) => {
+    await seedExportEntry(page);
     // The day closes with Salvar, the same primary action the report has, and that opens the message.
     const save = page.locator('[data-testid="loading-save-btn"]');
     await expect(save).toBeVisible();
@@ -474,14 +502,14 @@ test.describe('Loading Schedule — Export Modal', () => {
     const driver = (driversData.drivers as Array<{ id: number; name: string }>)
       .find((d) => d.name === 'Export Test Driver');
 
-    if (driver) {
-      await apiPost(page, '/loading/schedules', {
-        schedule_date: date,
-        time_slot: '05:00',
-        driver_type: 'fletero',
-        driver_id: driver.id,
-      });
-    }
+    expect(driver).toBeTruthy();
+    const assigned = await apiPost(page, '/loading/schedules', {
+      schedule_date: date,
+      time_slot: '05:00',
+      driver_type: 'fletero',
+      driver_id: driver!.id,
+    });
+    expect(assigned.status).toBe(201);
 
     // Reload and open export
     await page.reload();
@@ -501,6 +529,7 @@ test.describe('Loading Schedule — Export Modal', () => {
   });
 
   test('4.3 export text uses the today batch even when a date query is present', async ({ page }) => {
+    await seedExportEntry(page);
     await page.goto('/loading?date=2099-12-31');
     await page.waitForSelector('[data-testid="schedule-grid"]', { timeout: 10000 });
     await page.locator('[data-testid="loading-save-btn"]').click();

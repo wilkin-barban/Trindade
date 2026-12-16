@@ -380,8 +380,9 @@ private fun turnoLabel(turno: ReportsResponseReportsInner.Turno): String = when 
 fun ReportsHistoryRoute(
     onBack: () -> Unit,
     onOpenReport: (Int) -> Unit,
-    viewModel: ReportsHistoryViewModel = hiltViewModel(),
+    providedViewModel: ReportsHistoryViewModel? = null,
 ) {
+    val viewModel: ReportsHistoryViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-reports-history")
     val state by viewModel.state.collectAsState()
 
     ReportsHistoryScreen(

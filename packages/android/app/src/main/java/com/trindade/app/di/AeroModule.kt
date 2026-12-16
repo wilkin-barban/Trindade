@@ -17,6 +17,8 @@ import com.trindade.app.aero.AeroQueueStore
 import com.trindade.app.aero.AeroSettingsStore
 import com.trindade.app.aero.TabletAckPort
 import com.trindade.app.aero.TabletAckStore
+import com.trindade.app.auth.SessionLocalStateCleaner
+import com.trindade.app.network.IdempotencyKeyStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -34,6 +36,24 @@ object AeroModule {
      * here keeps the sequence testable: a test constructs [AeroDispatcher] with its own fakes and never needs
      * Hilt, OkHttp or a device.
      */
+    @Provides
+    @Singleton
+    fun provideIdempotencyKeyStore(): IdempotencyKeyStore = IdempotencyKeyStore()
+
+    /**
+     * Logout: fuera la credencial ERP local y las claves de idempotencia de esta sesión.
+     * Colas/outbox namespaced quedan solo para su dueño; otro usuario no los ve ni los drena.
+     */
+    @Provides
+    @Singleton
+    fun provideSessionLocalStateCleaner(
+        settings: AeroSettingsStore,
+        idempotencyKeys: IdempotencyKeyStore,
+    ): SessionLocalStateCleaner = SessionLocalStateCleaner {
+        settings.clearCredential()
+        idempotencyKeys.clear()
+    }
+
     @Provides
     @Singleton
     fun provideErpPort(adapter: AeroErpAdapter): AeroErpPort = adapter

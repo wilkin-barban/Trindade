@@ -30,11 +30,13 @@ import type Database from 'better-sqlite3';
  * - 19: adds `users.must_change_password` and removes the public guest account.
  * - 20: adds ERP-trust provenance (`aero_movement_snapshots`, `aero_movement_read_attempts`),
  *   ticket/claim attempt ids and vault_version; legacy mirror rows keep snapshot ids NULL.
+ * - 21: adds `idempotency_keys`, the stored answer of each critical creation so a client
+ *   retry with the same `Idempotency-Key` replays it instead of duplicating the record.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -129,6 +131,9 @@ export const REVISION_SEVENTEEN_TABLES = ['salida_movement_dispatches'] as const
 /** Revision 20 añade snapshots de procedencia y read-attempts Android del espejo ERP. */
 export const REVISION_TWENTY_TABLES = ['aero_movement_read_attempts', 'aero_movement_snapshots'] as const;
 
+/** Revision 21 añade las claves de idempotencia de las creaciones críticas (Fase 3). */
+export const REVISION_TWENTY_ONE_TABLES = ['idempotency_keys'] as const;
+
 const TABLES_THROUGH_REVISION_NINETEEN: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
@@ -136,9 +141,14 @@ const TABLES_THROUGH_REVISION_NINETEEN: readonly string[] = [
   ...REVISION_SEVENTEEN_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+const TABLES_THROUGH_REVISION_TWENTY: readonly string[] = [
   ...TABLES_THROUGH_REVISION_NINETEEN,
   ...REVISION_TWENTY_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY,
+  ...REVISION_TWENTY_ONE_TABLES,
 ].sort();
 
 /**
@@ -166,7 +176,10 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 20) return SCHEMA_TABLES;
+  if (version >= 21) return SCHEMA_TABLES;
+  // Revision 20 predates idempotency keys; asking it for the table would classify it
+  // `incompatible` and block the very migration that creates it.
+  if (version >= 20) return TABLES_THROUGH_REVISION_TWENTY;
   if (version >= 18) return TABLES_THROUGH_REVISION_NINETEEN; // 18/19 predate provenance tables; asking for them would block migration 20.
   if (version >= 17) return [...TABLES_THROUGH_REVISION_NINETEEN, ...REVISION_FIFTEEN_TABLES].sort();
   if (version >= 16)

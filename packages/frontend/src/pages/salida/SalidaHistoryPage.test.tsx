@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userScopedKey } from '../../lib/user-storage';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n/config';
@@ -74,7 +75,7 @@ const { SalidaHistoryPage } = await import('./SalidaHistoryPage');
 
 const SALIDA_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.salida-movimentos-attempt.v1';
 function saveSalidaMovementsAttempt(attempt: Parameters<typeof saveAeroPendingAttempt>[0]) {
-  localStorage.setItem(SALIDA_MOVEMENTS_ATTEMPT_KEY, JSON.stringify(attempt));
+  localStorage.setItem(userScopedKey(SALIDA_MOVEMENTS_ATTEMPT_KEY, 1), JSON.stringify(attempt));
 }
 
 function movement(overrides: Partial<SalidaMovement> & { id: number }): SalidaMovement {
@@ -225,18 +226,18 @@ describe('SalidaHistoryPage', () => {
     expect(screen.getByTestId('test-location')).not.toHaveTextContent('movimentos_attempt');
     expect(screen.getByTestId('test-location')).not.toHaveTextContent('aero_data');
     expect(get).toHaveBeenCalledWith('/integration/aero/movements?date=2026-11-12');
-    expect(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')).toBeNull();
+    expect(localStorage.getItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1))).toBeNull();
     expectNoCredential(audit);
   });
 
   it('does not consume the pending Massas read when Salida returns its own movements', async () => {
     saveAeroPendingAttempt({ action: 'movimentos', attemptId: 'massas-read', startedAt: 1_700_000_000_000, date: '2026-11-12' });
-    localStorage.setItem('trindade.aero.salida-movimentos-attempt.v1', JSON.stringify({ action: 'movimentos', attemptId: 'salida-read', startedAt: 1_700_000_000_000, date: '2026-11-13' }));
+    localStorage.setItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1), JSON.stringify({ action: 'movimentos', attemptId: 'salida-read', startedAt: 1_700_000_000_000, date: '2026-11-13' }));
     const data = encodeURIComponent(JSON.stringify({ success: true, data: [] }));
     await renderReady(`/salida-history?movimentos_attempt=salida-read&aero_action=movimentos&aero_data=${data}`);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', { attemptId: 'salida-read' }));
-    expect(JSON.parse(localStorage.getItem('trindade.aero.pending-attempt.v1')!)).toMatchObject({ attemptId: 'massas-read' });
-    expect(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')).toBeNull();
+    expect(JSON.parse(localStorage.getItem(userScopedKey('trindade.aero.pending-attempt.v1', 1))!)).toMatchObject({ attemptId: 'massas-read' });
+    expect(localStorage.getItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1))).toBeNull();
   });
 
   it('serializes two tabs returning the same movements callback', async () => {
@@ -265,7 +266,7 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?movimentos_attempt=no-lock&aero_action=movimentos&aero_data=${data}`);
     expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(i18n.t('salida.erpSyncLockUnavailable'));
     expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements')).toHaveLength(0);
-    expect(JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!)).toMatchObject({ attemptId: 'no-lock' });
+    expect(JSON.parse(localStorage.getItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1))!)).toMatchObject({ attemptId: 'no-lock' });
   });
 
   it('retrieves a stored result for the exact movements attempt', async () => {
@@ -293,7 +294,7 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?movimentos_attempt=duplicate-id&movimentos_attempt=other&aero_action=movimentos&aero_data=${data}`);
     await waitFor(() => expect(screen.getByTestId('test-location')).not.toHaveTextContent('aero_data'));
     expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements')).toHaveLength(0);
-    expect(JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!)).toMatchObject({ attemptId: 'duplicate-id' });
+    expect(JSON.parse(localStorage.getItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1))!)).toMatchObject({ attemptId: 'duplicate-id' });
   });
 
   it('does not consume a newer attempt when an older movements callback returns', async () => {
@@ -302,7 +303,7 @@ describe('SalidaHistoryPage', () => {
     await renderReady(`/salida-history?movimentos_attempt=older&aero_action=movimentos&aero_data=${data}`);
     await waitFor(() => expect(screen.getByTestId('test-location')).not.toHaveTextContent('aero_data'));
     expect(post.mock.calls.filter(([path]) => path === '/integration/aero/movements')).toHaveLength(0);
-    expect(JSON.parse(localStorage.getItem('trindade.aero.salida-movimentos-attempt.v1')!)).toMatchObject({ attemptId: 'newer' });
+    expect(JSON.parse(localStorage.getItem(userScopedKey('trindade.aero.salida-movimentos-attempt.v1', 1))!)).toMatchObject({ attemptId: 'newer' });
   });
 
   it('stores the asked day and drops the seats dated elsewhere instead of losing the read', async () => {
@@ -378,7 +379,7 @@ describe('SalidaHistoryPage', () => {
     expect(await screen.findByTestId('salida-history-erp-note')).toHaveTextContent(/llegó con 0 asiento.*no pudo guardarla/i);
     await waitFor(() => expect(lineOf('result', 'read_history').attemptId).toBe('save-error'));
     expect(lineOf('result', 'read_history').error).toBeTruthy();
-    expect(localStorage.getItem(SALIDA_MOVEMENTS_ATTEMPT_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_MOVEMENTS_ATTEMPT_KEY, 1))).toBeNull();
     await waitFor(() => expect(screen.getByTestId('test-location')).not.toHaveTextContent('aero_data'));
   });
   it('shows the reconciliation state and the ENT_LAN of each card', async () => {
@@ -580,7 +581,7 @@ describe('SalidaHistoryPage', () => {
     expect(requested.destinationUrl).toBe(SALIDA_AUDIT_DESTINATION);
     expect(requested.payload).toEqual({ action: 'saida', movementId: 2, itemIds: [20] });
 
-    const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
+    const stored = JSON.parse(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1)) ?? 'null') as {
       action: string;
       attemptId: string;
     } | null;
@@ -597,7 +598,7 @@ describe('SalidaHistoryPage', () => {
 
     await waitFor(() => expect(audit.length).toBeGreaterThan(0));
     const requested = lineOf('requested', 'salida_sync');
-    const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
+    const stored = JSON.parse(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1)) ?? 'null') as {
       action: string;
       attemptId: string;
       clientAttemptId?: string;
@@ -605,7 +606,7 @@ describe('SalidaHistoryPage', () => {
     expect(stored?.action).toBe('saida');
     expect(stored?.attemptId).toBe(requested.attemptId);
     // The trip is armed and owed: the history says so until the answer arrives.
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).not.toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).not.toBeNull();
 
     first.unmount();
     const data = encodeURIComponent(JSON.stringify({ success: true, message: 'Saida enviada' }));
@@ -615,7 +616,7 @@ describe('SalidaHistoryPage', () => {
     const result = lineOf('result', 'salida_sync');
     expect(result.httpStatus).toBe(200);
     expect(result.response).toBe('Saida enviada');
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBeNull();
     expectNoCredential(audit);
   });
 
@@ -637,7 +638,7 @@ describe('SalidaHistoryPage', () => {
     expect(result.attemptId).toBe('attempt-resend-1');
     expect(result.httpStatus).toBe(200);
     expect(result.response).toBe('Saida enviada');
-    expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1))).toBeNull();
 
     // The operator reads the same dialog the launch screen shows, and the day is read again.
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
@@ -673,7 +674,7 @@ describe('SalidaHistoryPage', () => {
     expect(result.attemptId).toBe('attempt-launch-s2');
     expect(result.httpStatus).toBe(200);
     expect(result.response).toBe('Saida gravada com sucesso');
-    expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1))).toBeNull();
   });
 
   it('shows the plant-day refusal on screen when the server will not store the verdict of another day (A1)', async () => {
@@ -1099,7 +1100,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     fireEvent.change(phoneInput, { target: { value: '11988887777' } });
 
     expect(phoneInput.value).toBe('(11) 98888-7777');
-    expect(localStorage.getItem('trindade.salida.whatsapp-phone.v1')).toBe('(11) 98888-7777');
+    expect(localStorage.getItem(userScopedKey('trindade.salida.whatsapp-phone.v1', 1))).toBe('(11) 98888-7777');
 
     const preview = screen.getByTestId('salida-preview-message');
     expect(preview.textContent).toContain('Salidas del día — 13/11/2026');
@@ -1147,7 +1148,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(photoInput).toBeInTheDocument();
     const newFile = new File(['image-bytes'], 'test.jpg', { type: 'image/jpeg' });
     fireEvent.change(photoInput, { target: { files: [newFile] } });
-    await waitFor(() => expect(upload).toHaveBeenCalledWith('/salida/50/photos', expect.any(FormData)));
+    await waitFor(() => expect(upload).toHaveBeenCalledWith('/salida/50/photos', expect.any(FormData), false, { 'Idempotency-Key': expect.any(String) }));
   });
 
   /**
@@ -1354,7 +1355,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     del.mockResolvedValue({ success: true });
     fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
 
-    await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/2'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/2', { headers: {} }));
     const result = await screen.findByTestId('salida-delete-result');
     expect(within(result).getByText(/Movimiento excluido: BOBINA ROLO/i)).toBeTruthy();
     // Y no hay franja inline con el mismo mensaje.
@@ -1437,8 +1438,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
    */
   it('never announces an outbox whose movement is gone', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 999,
         date: '2026-11-13',
@@ -1452,14 +1452,13 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     await waitFor(() => expect(screen.queryByTestId('salida-history-outbox')).toBeNull());
     expect(screen.queryByText(/pendente de envio/i)).toBeNull();
     // Y la cola se retiró del teléfono en vez de reaparecer en la próxima visita.
-    await waitFor(() => expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBeNull());
   });
 
   /** Con el movimiento real pendiente, el aviso sí está. */
   it('announces a pending outbox when the movement exists and is still pending', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1475,7 +1474,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
   /** Borrar la tarjeta se lleva también lo que el teléfono debía por ella. */
   it.each(['another date', 'a failed read'] as const)('keeps a real pending trip after %s', async (scenario) => {
-    localStorage.setItem(SALIDA_OUTBOX_KEY, JSON.stringify({
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), JSON.stringify({
       movementId: 2,
       date: '2026-11-13',
       trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357', PRO_QTD: 2000 }] }],
@@ -1503,7 +1502,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357', PRO_QTD: 2000 }] }],
       startedAt: new Date().toISOString(),
     });
-    localStorage.setItem(SALIDA_OUTBOX_KEY, saved);
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), saved);
     const movement: SalidaMovement = {
       ...PENDING_BOBINA,
       erp: { status: scenario === 'partial' ? 'partial' : 'sent', message: null, sentAt: new Date().toISOString() },
@@ -1513,12 +1512,12 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     } : {});
     await renderReady();
     expect(screen.queryByTestId('salida-history-outbox')).not.toBeInTheDocument();
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBe(saved);
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBe(saved);
   });
 
   it.each(['ready', 'review'] as const)('only sends the stored head when the retry is %s', async (retryState) => {
     const payloads = [{ PRO_COD: '001900', PRO_QTD: 100 }];
-    localStorage.setItem(SALIDA_OUTBOX_KEY, JSON.stringify({
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), JSON.stringify({
       movementId: 2,
       date: '2026-11-13',
       trips: [{ action: 'saida', payloads }],
@@ -1548,15 +1547,15 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       retryState: 'ready',
       currentTripPayloads: 1,
     });
-    localStorage.setItem(SALIDA_OUTBOX_KEY, queue);
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), queue);
     writeSalidaLastMovement({ ...PENDING_BOBINA, expectedPayloads: 1 });
     saveAeroPendingAttempt({ action: 'saida', attemptId: 'current', startedAt: Date.now(), date: '2026-11-13' });
     const data = encodeURIComponent(JSON.stringify([{ success: true }]));
     await renderReady(`/salida-history?saida_attempt=earlier&aero_action=saida&aero_data=${data}`);
     expect(post).not.toHaveBeenCalledWith('/salida/2/erp-result', expect.anything());
     expect(screen.queryByTestId('salida-erp-answer')).not.toBeInTheDocument();
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBe(queue);
-    expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toContain('current');
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBe(queue);
+    expect(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1))).toContain('current');
   });
 
   it('allows a different movement to dispatch after an abandoned reservation expires', async () => {
@@ -1581,8 +1580,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
   it('clears the outbox and the last movement when the draft is deleted', async () => {
     const { SALIDA_OUTBOX_KEY, SALIDA_LAST_MOVEMENT_KEY, writeSalidaLastMovement } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1600,9 +1598,9 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     del.mockResolvedValue({ success: true });
     fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
 
-    await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/2'));
-    await waitFor(() => expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBeNull());
-    expect(localStorage.getItem(SALIDA_LAST_MOVEMENT_KEY)).toBeNull();
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/2', { headers: {} }));
+    await waitFor(() => expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBeNull());
+    expect(localStorage.getItem(userScopedKey(SALIDA_LAST_MOVEMENT_KEY, 1))).toBeNull();
     expect(screen.queryByTestId('salida-history-outbox')).toBeNull();
   });
 
@@ -1612,8 +1610,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       { PRO_COD: '001356', PRO_QTD: 100 },
       { PRO_COD: '001900', PRO_QTD: 200 },
     ];
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1681,8 +1678,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const { readSalidaOutbox } = await import('../../lib/salida');
     const trip1 = Array.from({ length: 8 }, (_, idx) => ({ PRO_COD: `00000${idx + 1}`, PRO_QTD: 100 }));
     const trip2 = [{ PRO_COD: '000009', PRO_QTD: 100 }];
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1728,8 +1724,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       { PRO_COD: '001356', PRO_QTD: 100 },
       { PRO_COD: '001900', PRO_QTD: 200 },
     ];
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1800,8 +1795,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
   it('preserves partial status and keeps retryState ready when trip 2 fails after trip 1 succeeded', async () => {
     const { readSalidaOutbox } = await import('../../lib/salida');
     const trip2 = [{ PRO_COD: '000009', PRO_QTD: 100 }];
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',
@@ -1850,8 +1844,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     const trip2 = [{ PRO_COD: '000009', PRO_QTD: 100 }];
     const mov = movement({ id: 2 });
 
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify([
         {
           movementId: 2,
@@ -1892,8 +1885,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     v1.unmount();
 
     post.mockClear();
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify([
         { ...ob2, currentTripPayloads: 1 },
         readSalidaOutbox(undefined, 99),
@@ -1915,8 +1907,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     v2.unmount();
 
     post.mockClear();
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify([
         { ...ob2, currentTripPayloads: 1 },
         readSalidaOutbox(undefined, 99),
@@ -1948,8 +1939,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
       if (url.startsWith('/salida/history')) return { days: [{ date: '2026-11-13', total_units: 40, movements: [partialMov, otherMov] }] };
       return {};
     });
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 2,
         date: '2026-11-13',

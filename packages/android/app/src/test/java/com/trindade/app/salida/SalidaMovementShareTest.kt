@@ -117,7 +117,7 @@ class SalidaMovementShareTest {
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }
 

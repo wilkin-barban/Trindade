@@ -325,8 +325,9 @@ fun ReportDetailRoute(
     mode: ShareCardMode? = null,
     onEdit: () -> Unit,
     onBack: () -> Unit,
-    viewModel: ReportDetailViewModel = hiltViewModel(),
+    providedViewModel: ReportDetailViewModel? = null,
 ) {
+    val viewModel: ReportDetailViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-detail")
     val state by viewModel.state.collectAsState()
 
     // The day this report is about keeps moving while the report sits open or parked: the ERP is read by other

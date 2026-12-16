@@ -2,6 +2,9 @@ package com.trindade.app.di
 
 import com.trindade.app.BuildConfig
 import com.trindade.app.auth.AuthInterceptor
+import com.trindade.app.auth.TokenStore
+import com.trindade.app.network.IdempotencyInterceptor
+import com.trindade.app.network.IdempotencyKeyStore
 import com.trindade.app.network.AdminApi
 import com.trindade.app.network.AuditApi
 import com.trindade.app.network.AuthApi
@@ -97,10 +100,16 @@ object NetworkModule {
     @Provides
     @Singleton
     @BackendClient
-    fun provideOkHttpClient(authInterceptor: AuthInterceptor): OkHttpClient =
+    fun provideOkHttpClient(
+        authInterceptor: AuthInterceptor,
+        idempotencyKeys: IdempotencyKeyStore,
+        tokenStore: TokenStore,
+    ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // Antes que auth: el reintento por 401 reemite la misma petición con la misma clave.
+            .addInterceptor(IdempotencyInterceptor(idempotencyKeys) { tokenStore.userId() })
             // An APPLICATION interceptor, not a network one. A network interceptor runs after
             // redirects and retries have been handled and cannot re-issue a request across them;
             // the whole job here is to observe a 401 and send the request again with a fresh token,
@@ -201,8 +210,11 @@ object NetworkModule {
     /** La cola de la baja vive en las preferencias de la app, junto al resto de lo local. */
     @Provides
     @Singleton
-    fun provideSalidaOutboxStore(@ApplicationContext context: android.content.Context): com.trindade.app.salida.SalidaOutboxStore =
-        com.trindade.app.salida.SalidaOutboxStore(context)
+    fun provideSalidaOutboxStore(
+        @ApplicationContext context: android.content.Context,
+        tokenStore: TokenStore,
+    ): com.trindade.app.salida.SalidaOutboxStore =
+        com.trindade.app.salida.SalidaOutboxStore(context, tokenStore)
 
     /** El repositorio habla con el puerto para que la cola se pueda sustituir en las pruebas del reenvío. */
     @Provides

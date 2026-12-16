@@ -18,6 +18,7 @@ import { cleanupExpiredPhotos } from './modules/reports/reports.lifecycle.servic
 import { cleanupExpiredSalidaPhotos } from './modules/salida/salida.service.js';
 import { assertVaultKeyAtStartup } from './modules/integration/vault.crypto.js';
 import { registerApiRoutes } from './routes.js';
+import { purgeExpiredIdempotencyKeys } from './modules/idempotency/idempotency.service.js';
 
 const config = loadRuntimeConfig();
 // The ERP vault key is a startup gate in production, exactly like JWT_SECRET: a deployment that cannot decrypt the
@@ -175,6 +176,23 @@ function runSessionRetentionCleanup() {
 runSessionRetentionCleanup();
 const sessionRetentionInterval = setInterval(runSessionRetentionCleanup, 24 * 60 * 60 * 1000);
 sessionRetentionInterval.unref?.();
+
+// Claves de idempotencia vencidas (retención 7 días): sin la tabla de la
+// revisión 21 es un no-op, porque arrancar nunca migra.
+function runIdempotencyCleanup() {
+  try {
+    const deleted = purgeExpiredIdempotencyKeys(db);
+    if (deleted > 0) {
+      server.log.info({ deleted }, 'Idempotency key cleanup finished');
+    }
+  } catch (err) {
+    server.log.warn({ err }, 'Idempotency key cleanup failed');
+  }
+}
+
+runIdempotencyCleanup();
+const idempotencyInterval = setInterval(runIdempotencyCleanup, 24 * 60 * 60 * 1000);
+idempotencyInterval.unref?.();
 
 // Start server
 const port = parseInt(process.env.PORT || '3000', 10);
