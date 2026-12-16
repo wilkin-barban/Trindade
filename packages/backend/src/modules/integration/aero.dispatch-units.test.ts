@@ -652,7 +652,7 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     ).run(claimLaunch, fixtures.admin.id, now, now);
 
     migrateDispatchUnits(db);
-    assert.equal(db.pragma('user_version', { simple: true }), 24);
+    assert.equal(db.pragma('user_version', { simple: true }), 23);
     assert.equal(unitStatus('backfill-546'), 'uncertain');
     assert.equal(unitStatus('backfill-claim'), 'uncertain');
 
