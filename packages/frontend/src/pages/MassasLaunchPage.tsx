@@ -441,7 +441,7 @@ export function MassasLaunchPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 pb-12 sm:space-y-6">
+    <div className="max-w-6xl mx-auto space-y-4 pb-32 sm:pb-12 sm:space-y-6">
       {aeroAllowed && deviceLimited && <AeroDeviceBanner device={device} />}
 
       {/* Header and Date/Session */}

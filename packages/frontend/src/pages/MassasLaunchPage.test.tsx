@@ -123,7 +123,8 @@ describe('MassasLaunchPage — requirements 1, 3, 4, 5', () => {
 
     const bar = await screen.findByTestId('massas-summary-bar');
     expect(bar.className).toContain('sticky');
-    expect(bar.className).toContain('bottom-0');
+    expect(bar.className).toContain('bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]');
+    expect(bar.className).toContain('safe-bottom-bar');
     expect(bar.className).toContain('sm:static');
 
     const launchButton = screen.getByTestId('massas-launch');

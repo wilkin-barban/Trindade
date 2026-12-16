@@ -92,11 +92,20 @@
     "share": "Compartilhar",
     "stock": "Calculador de Estoque",
     "stockHistory": "Histórico de Contagem",
-    "estoque": "Estoque"
+    "estoque": "Estoque",
+    "histories": "Históricos",
+    "tools": "Ferramentas",
+    "dailyNav": "Navegação diária",
+    "shortLoading": "Horários",
+    "shortMassas": "Massas",
+    "shortSalida": "Saída",
+    "nonOperational": "Não operativo"
   },
   "ui": {
     "retry": "Tentar de novo",
     "closeSidebar": "Fechar menu lateral",
+    "launchDisabledReason": "Informe uma quantidade para habilitar o lançamento.",
+    "shareDisabledReason": "Sem dados para compartilhar ainda.",
     "openSidebar": "Abrir menu lateral",
     "close": "Fechar",
     "save": "Salvar",

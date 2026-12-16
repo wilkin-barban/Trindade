@@ -1073,7 +1073,7 @@ export function AdminDashboard() {
               handleCancel();
             }}
             data-testid={`admin-tab-${tab.key}`}
-            className={`px-3 py-1.5 text-sm rounded-md transition-colors shrink-0 ${
+            className={`min-h-[44px] px-3 py-1.5 text-sm rounded-md transition-colors shrink-0 ${
               activeTab === tab.key
                 ? 'bg-blue-100 text-blue-700 font-medium'
                 : 'text-gray-600 hover:bg-gray-100'
@@ -1472,7 +1472,7 @@ export function AdminDashboard() {
           {/* Categories */}
           {activeTab === 'categories' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[650px]">
+              <table className="responsive-card-table w-full text-sm min-w-[650px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.namePtBr')}</th>
@@ -1539,7 +1539,7 @@ export function AdminDashboard() {
           {/* Tasks */}
           {activeTab === 'tasks' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.category')}</th>
@@ -1624,7 +1624,7 @@ export function AdminDashboard() {
           {/* Drivers */}
           {activeTab === 'drivers' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1688,7 +1688,7 @@ export function AdminDashboard() {
           {/* Vehicles */}
           {activeTab === 'vehicles' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1769,7 +1769,7 @@ export function AdminDashboard() {
           {/* Workers */}
           {activeTab === 'workers' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.workers.table.username')}</th>

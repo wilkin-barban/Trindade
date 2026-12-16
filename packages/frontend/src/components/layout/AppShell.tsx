@@ -14,10 +14,11 @@ interface NavItemProps {
   icon: ReactNode;
   label: string;
   disabled?: boolean;
+  badge?: string;
   excludedActivePrefixes?: string[];
 }
 
-function NavItem({ href, icon, label, disabled, excludedActivePrefixes = [] }: NavItemProps) {
+function NavItem({ href, icon, label, disabled, badge, excludedActivePrefixes = [] }: NavItemProps) {
   const location = useLocation();
   const isExcludedActivePath = excludedActivePrefixes.some(
     (prefix) => location.pathname === prefix || location.pathname.startsWith(prefix + '/')
@@ -30,7 +31,7 @@ function NavItem({ href, icon, label, disabled, excludedActivePrefixes = [] }: N
 
   if (disabled || !href) {
     return (
-      <span className="flex items-center px-3.5 py-2.5 text-gray-400 rounded-lg cursor-not-allowed select-none">
+      <span className="flex min-h-[44px] items-center px-3.5 py-2.5 text-gray-500 rounded-lg cursor-not-allowed select-none">
         <span className="mr-3 h-4 w-4 opacity-50">{icon}</span>
         {label}
       </span>
@@ -40,14 +41,19 @@ function NavItem({ href, icon, label, disabled, excludedActivePrefixes = [] }: N
   return (
     <Link
       to={href}
-      className={`flex items-center px-3.5 py-2.5 rounded-lg transition-colors ${
+      className={`flex min-h-[44px] items-center px-3.5 py-2.5 rounded-lg transition-colors ${
         isActive
           ? 'bg-blue-50 text-blue-700 font-medium'
           : 'text-gray-700 hover:bg-gray-100'
       }`}
     >
-      <span className="mr-3 h-4 w-4">{icon}</span>
-      {label}
+      <span className="mr-3 h-4 w-4 shrink-0">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {badge && (
+        <span className="ml-2 shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+          {badge}
+        </span>
+      )}
     </Link>
   );
 }
@@ -60,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const closeSidebar = () => setSidebarOpen(false);
 
   return (
-    <div className="flex h-screen bg-gray-50">
+    <div className="flex h-[100dvh] bg-gray-50">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -89,17 +95,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Button>
         </div>
 
-        <nav className="px-4 py-3 space-y-1.5 overflow-y-auto flex-1" onClick={closeSidebar}>
-          <div className="px-3.5 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            {t('nav.menu')}
-          </div>
-
+        <nav className="px-4 py-3 space-y-1 overflow-y-auto flex-1" onClick={closeSidebar} aria-label={t('nav.menu')}>
           <NavItem href="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label={t('nav.dashboard')} />
 
-          <div className="px-3.5 pt-4 pb-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+          <div className="px-3.5 pt-4 pb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">
             {t('nav.operations')}
           </div>
-
           <NavItem href="/reports" icon={<ClipboardList className="h-4 w-4" />} label={t('nav.reports')} />
           <NavItem
             href="/loading"
@@ -107,41 +108,44 @@ export function AppShell({ children }: { children: ReactNode }) {
             label={t('nav.loadingSchedule')}
             excludedActivePrefixes={['/loading/reports-history', '/loading/history']}
           />
-          {/* Cada calculadora queda pegada a su propio histórico: el menú sigue el orden en que se
-              usa cada módulo, y el del lanzamiento deja de estar en medio. */}
           <NavItem href="/massas-launch" icon={<Layers className="h-4 w-4" />} label={t('nav.massasLaunch')} />
-          {/* El lanzamiento vive junto al de masas, y su histórico junto al de masas. La beta terminó: los dos
-              ítems son para cualquier cuenta con sesión. */}
           {isSalidaVisible(user) && (
             <NavItem href="/salida" icon={<PackageMinus className="h-4 w-4" />} label={t('nav.salida')} />
           )}
-          <NavItem href="/assai-calculator" icon={<Calculator className="h-4 w-4" />} label={t('nav.assai')} />
-          <NavItem href="/stock-calculator" icon={<Boxes className="h-4 w-4" />} label={t('nav.stock')} />
+
+          <div className="px-3.5 pt-4 pb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            {t('nav.histories')}
+          </div>
           <NavItem href="/massas-history" icon={<CalendarDays className="h-4 w-4" />} label={t('nav.massasHistory')} />
           {isSalidaVisible(user) && (
             <NavItem href="/salida-history" icon={<ClipboardX className="h-4 w-4" />} label={t('nav.salidaHistory')} />
           )}
-          <NavItem href="/stock-history" icon={<Archive className="h-4 w-4" />} label={t('nav.stockHistory')} />
           <NavItem href="/loading/reports-history" icon={<FileClock className="h-4 w-4" />} label={t('nav.reportHistory')} />
           <NavItem href="/loading/history" icon={<History className="h-4 w-4" />} label={t('nav.loadingHistory')} />
+          <NavItem href="/stock-history" icon={<Archive className="h-4 w-4" />} label={t('nav.stockHistory')} />
+
+          <div className="px-3.5 pt-4 pb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            {t('nav.tools')}
+          </div>
+          <NavItem href="/assai-calculator" icon={<Calculator className="h-4 w-4" />} label={t('nav.assai')} />
+          <NavItem href="/stock-calculator" icon={<Boxes className="h-4 w-4" />} label={t('nav.stock')} />
           <NavItem href="/compartir" icon={<Share2 className="h-4 w-4" />} label={t('nav.share')} />
 
-          {/* Admin section — visible to Administrador and limited Trabalhador panel */}
           {(user?.role === 'Administrador' || user?.role === 'Trabalhador') && (
             <>
-              <div className="px-3.5 pt-4 pb-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <div className="px-3.5 pt-4 pb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">
                 {t('nav.administration')}
               </div>
               <NavItem href="/admin" icon={<ShieldCheck className="h-4 w-4" />} label={t('nav.adminPanel')} />
               {user?.role === 'Administrador' && (
                 <>
-                  <NavItem href="/estoque" icon={<Warehouse className="h-4 w-4" />} label={t('nav.estoque')} />
+                  {/* Estoque sigue solo para el administrador y rotulado como no operativo (D2: solo exposición). */}
+                  <NavItem href="/estoque" icon={<Warehouse className="h-4 w-4" />} label={t('nav.estoque')} badge={t('nav.nonOperational')} />
                   <NavItem href="/admin/audit" icon={<FileSearch className="h-4 w-4" />} label={t('nav.audit')} />
                 </>
               )}
             </>
           )}
-
         </nav>
 
         {/* User footer */}
@@ -204,8 +208,34 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-auto p-4 md:p-6">{children}</main>
+        <main className="flex-1 overflow-auto p-4 pb-24 md:p-6 lg:pb-6">{children}</main>
       </div>
+        {/* Navegación diaria directa en el teléfono (D2): los cuatro módulos de planta sin abrir el menú.
+            El resto vive agrupado en el menú lateral; rutas y roles no cambian. */}
+        <nav
+          aria-label={t('nav.dailyNav')}
+          data-testid="daily-bottom-nav"
+          className="safe-bottom-bar fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-gray-200 bg-white/95 px-1 pt-1 backdrop-blur lg:hidden"
+        >
+          {[
+            { href: '/dashboard', icon: <LayoutDashboard className="h-5 w-5" />, label: t('nav.dashboard') },
+            { href: '/reports', icon: <ClipboardList className="h-5 w-5" />, label: t('nav.reports') },
+            { href: '/loading', icon: <Truck className="h-5 w-5" />, label: t('nav.shortLoading') },
+            { href: '/massas-launch', icon: <Layers className="h-5 w-5" />, label: t('nav.shortMassas') },
+            ...(isSalidaVisible(user)
+              ? [{ href: '/salida', icon: <PackageMinus className="h-5 w-5" />, label: t('nav.shortSalida') }]
+              : [{ href: '/compartir', icon: <Share2 className="h-5 w-5" />, label: t('nav.share') }]),
+          ].map((item) => (
+            <Link
+              key={item.href}
+              to={item.href}
+              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-100"
+            >
+              {item.icon}
+              <span className="max-w-full truncate">{item.label}</span>
+            </Link>
+          ))}
+        </nav>
     </div>
   );
 }

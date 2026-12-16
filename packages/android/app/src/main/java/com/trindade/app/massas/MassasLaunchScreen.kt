@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -96,10 +97,12 @@ internal fun MassasLaunchBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .testTag(MASSAS_LAUNCH_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
     ) {
+      Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,7 +126,11 @@ internal fun MassasLaunchBar(
                 modifier = Modifier
                     .weight(2f)
                     .defaultMinSize(minHeight = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(
@@ -145,6 +152,16 @@ internal fun MassasLaunchBar(
                     )
                 }
             }
+        }
+
+        if (!hasAnyQuantity && !isSubmitting) {
+            Text(
+                text = stringResource(R.string.launch_disabled_reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)
+                    .testTag("massas-launch-disabled-reason"),
+            )
         }
 
         // Capa 2: a los quince segundos el operario tiene que poder decidir. Abandonar no pierde nada: el
@@ -173,6 +190,7 @@ internal fun MassasLaunchBar(
                 }
             }
         }
+      }
     }
 }
 

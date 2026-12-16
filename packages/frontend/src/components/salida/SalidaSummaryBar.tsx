@@ -26,7 +26,7 @@ export function SalidaSummaryBar({
 
   return (
     <div
-      className="sticky bottom-0 z-10 -mx-4 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:rounded-xl sm:border sm:shadow-sm"
+      className="safe-bottom-bar sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 border-t border-gray-200 bg-white/95 px-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:rounded-xl sm:border sm:shadow-sm"
       data-testid="salida-summary-bar"
       role="group"
       aria-label={t('salida.summaryTitle')}
@@ -51,6 +51,7 @@ export function SalidaSummaryBar({
           </div>
         </dl>
 
+        <div className="flex flex-col gap-1 sm:items-end">
         <Button
           type="button"
           onClick={onLaunch}
@@ -62,6 +63,12 @@ export function SalidaSummaryBar({
           {submitting ? t('salida.launching') : t('salida.launch')}
           {productCount > 0 && ` (${productCount})`}
         </Button>
+        {disabled && !submitting && (
+          <p className="text-xs font-medium text-gray-700" data-testid="salida-launch-disabled-reason">
+            {t('ui.launchDisabledReason')}
+          </p>
+        )}
+        </div>
       </div>
     </div>
   );

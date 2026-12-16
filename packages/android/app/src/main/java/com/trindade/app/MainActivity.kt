@@ -43,9 +43,9 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
         @StringRes val label: Int,
         @DrawableRes val icon: Int,
         val target: NavTarget,
+        /** Insignia visible junto al destino (p. ej. Estoque «não operativo», D2 solo exposición). */
+        @StringRes val badge: Int? = null,
     )
 
     /** A drawer row: either a destination or the heading of the group under it. */
@@ -198,34 +200,17 @@ class MainActivity : ComponentActivity() {
          * below. The histories and the two catalog surfaces are deliberately absent: they hang off the module
          * that owns them, so a row of eight stays readable on a phone.
          */
+        /**
+         * D2: navegación diaria directa. La fila desplazable de 11 pestañas (recortada, sin indicio
+         * de scroll y duplicada con el cajón) pasa a una barra inferior fija con los cinco módulos
+         * de planta; el resto vive agrupado en el cajón. Rutas/roles no cambian.
+         */
         val TAB_DESTINATIONS = listOf(
             Destination(RolePolicy.EntryPoint.DASHBOARD, R.string.nav_dashboard, R.drawable.ic_dashboard, NavTarget(Tab.DASHBOARD)),
             Destination(RolePolicy.EntryPoint.REPORTS, R.string.nav_reports, R.drawable.ic_reports, NavTarget(Tab.REPORTS)),
             Destination(RolePolicy.EntryPoint.LOADING, R.string.nav_loading, R.drawable.ic_truck, NavTarget(Tab.LOADING)),
-            Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.massas_title, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH)),
-            // El archivo de Masas, junto al lanzamiento: la web los tiene en ese orden y el histórico es una
-            // pantalla de uso diario, no una entrada escondida en el cajón. Comparte pestaña con el lanzamiento,
-            // así que la fila se resuelve por pestaña **y** overlay, como Salida y su historial.
-            Destination(
-                RolePolicy.EntryPoint.MASSAS_HISTORY,
-                R.string.massas_history_title,
-                R.drawable.ic_history,
-                NavTarget(Tab.MASSAS_LAUNCH, Overlay.MASSAS_HISTORY),
-            ),
-            // Salida y su historial viven en la barra: la web los tiene en el mismo orden, y una pantalla que sólo
-            // existe en el cajón es una pantalla que la mitad de la planta no encuentra. Comparten pestaña, así que
-            // la fila se resuelve por pestaña **y** overlay.
-            Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA)),
-            Destination(
-                RolePolicy.EntryPoint.SALIDA_HISTORY,
-                R.string.nav_salida_history,
-                R.drawable.ic_history,
-                NavTarget(Tab.SALIDA, Overlay.SALIDA_HISTORY),
-            ),
-            Destination(RolePolicy.EntryPoint.ASSAI_ORDER, R.string.nav_assai, R.drawable.ic_calculator, NavTarget(Tab.ASSAI)),
-            Destination(RolePolicy.EntryPoint.STOCK_COUNTER, R.string.nav_stock_counter, R.drawable.ic_boxes, NavTarget(Tab.STOCK_COUNTER)),
-            Destination(RolePolicy.EntryPoint.ADMIN_PANEL, R.string.admin_panel_title, R.drawable.ic_admin, NavTarget(Tab.ADMIN)),
-            Destination(RolePolicy.EntryPoint.SHARE_APP, R.string.nav_share, R.drawable.ic_share, NavTarget(Tab.SHARE)),
+            Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.nav_massas_short, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH)),
+            Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida_short, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA)),
         )
 
         /**
@@ -244,7 +229,7 @@ class MainActivity : ComponentActivity() {
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.massas_title, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH))),
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA))),
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.ASSAI_ORDER, R.string.nav_assai, R.drawable.ic_calculator, NavTarget(Tab.ASSAI))),
-            DrawerEntry.Link(Destination(RolePolicy.EntryPoint.STOCK_COUNTER, R.string.nav_stock_counter, R.drawable.ic_boxes, NavTarget(Tab.STOCK_COUNTER))),
+            DrawerEntry.Section(R.string.nav_section_histories),
             DrawerEntry.Link(
                 Destination(
                     RolePolicy.EntryPoint.MASSAS_HISTORY,
@@ -259,14 +244,6 @@ class MainActivity : ComponentActivity() {
                     R.string.nav_salida_history,
                     R.drawable.ic_history,
                     NavTarget(Tab.SALIDA, Overlay.SALIDA_HISTORY),
-                ),
-            ),
-            DrawerEntry.Link(
-                Destination(
-                    RolePolicy.EntryPoint.STOCK_HISTORY,
-                    R.string.nav_stock_history,
-                    R.drawable.ic_archive,
-                    NavTarget(Tab.STOCK_COUNTER, Overlay.STOCK_HISTORY),
                 ),
             ),
             DrawerEntry.Link(
@@ -294,6 +271,25 @@ class MainActivity : ComponentActivity() {
                     R.string.admin_section_audit,
                     R.drawable.ic_audit,
                     NavTarget(Tab.ADMIN, Overlay.ADMIN_AUDIT),
+                ),
+            ),
+            // Estoque: solo administrador (RolePolicy) y rotulado no operativo; fuera de Operaciones.
+            DrawerEntry.Link(
+                Destination(
+                    RolePolicy.EntryPoint.STOCK_COUNTER,
+                    R.string.nav_stock_counter,
+                    R.drawable.ic_boxes,
+                    NavTarget(Tab.STOCK_COUNTER),
+                    badge = R.string.stock_not_operational_title,
+                ),
+            ),
+            DrawerEntry.Link(
+                Destination(
+                    RolePolicy.EntryPoint.STOCK_HISTORY,
+                    R.string.nav_stock_history,
+                    R.drawable.ic_archive,
+                    NavTarget(Tab.STOCK_COUNTER, Overlay.STOCK_HISTORY),
+                    badge = R.string.stock_not_operational_title,
                 ),
             ),
         )
@@ -1107,7 +1103,7 @@ fun AppRoot(
  * activity or dependency container.
  *
  * The shell keeps the branded header with the menu and profile actions at the top, followed by an active
- * Material3 [PrimaryScrollableTabRow] showing the destinations permitted for [role] by [RolePolicy] and a
+ * Material3 bottom NavigationBar showing the destinations permitted for [role] by [RolePolicy] and a
  * drawer listing every surface the role may open, and renders [content] in the remaining body space.
  */
 @Composable
@@ -1162,7 +1158,6 @@ fun MainAppShell(
         }
         shown
     }
-    val selectedIndex = MainActivity.selectedTabIndex(visibleTabs, currentTab, currentOverlay)
     val activeTarget = MainActivity.NavTarget(currentTab, currentOverlay)
     val scope = rememberCoroutineScope()
 
@@ -1209,6 +1204,21 @@ fun MainAppShell(
                                                 contentDescription = null,
                                                 modifier = Modifier.size(24.dp),
                                             )
+                                        },
+                                        badge = destination.badge?.let { badgeRes ->
+                                            {
+                                                Text(
+                                                    text = stringResource(badgeRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier
+                                                        .background(
+                                                            MaterialTheme.colorScheme.secondaryContainer,
+                                                            MaterialTheme.shapes.small,
+                                                        )
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         },
                                         selected = destination.target == activeTarget,
                                         onClick = {
@@ -1295,41 +1305,6 @@ fun MainAppShell(
                         }
                     }
 
-                    if (visibleTabs.isNotEmpty()) {
-                        PrimaryScrollableTabRow(
-                            selectedTabIndex = selectedIndex ?: 0,
-                            modifier = Modifier.fillMaxWidth(),
-                            edgePadding = 0.dp,
-                            minTabWidth = 120.dp,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ) {
-                            visibleTabs.forEach { destination ->
-                                val isActive = destination.target == activeTarget
-                                Tab(
-                                    selected = isActive,
-                                    onClick = { onSelectDestination(destination) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    text = {
-                                        Text(
-                                            text = stringResource(destination.label),
-                                            maxLines = 1,
-                                            style = if (isActive) {
-                                                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                                            } else {
-                                                MaterialTheme.typography.labelLarge
-                                            },
-                                            color = if (isActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -1339,6 +1314,37 @@ fun MainAppShell(
                     .weight(1f),
             ) {
                 content()
+            }
+
+            if (visibleTabs.isNotEmpty()) {
+                NavigationBar(
+                    modifier = Modifier.fillMaxWidth().testTag("daily_bottom_nav"),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    visibleTabs.forEach { destination ->
+                        val isActive = destination.target == activeTarget
+                        NavigationBarItem(
+                            selected = isActive,
+                            onClick = { onSelectDestination(destination) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            icon = {
+                                Icon(
+                                    painter = painterResource(destination.icon),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(destination.label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
     }
