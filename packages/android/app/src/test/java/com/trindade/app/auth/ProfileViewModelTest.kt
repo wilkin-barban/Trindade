@@ -1106,6 +1106,7 @@ private class StubAuthApi(
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = loginResponse
     override suspend fun me(): Response<ProfileResponse> = error(NOT_USED)
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error(NOT_USED)
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error(NOT_USED)
 
     private companion object {

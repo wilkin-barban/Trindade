@@ -848,8 +848,9 @@ fun LoadingRoute(
     date: String? = null,
     stale: Boolean = false,
     onStaleRead: () -> Unit = {},
-    viewModel: LoadingViewModel = hiltViewModel(),
+    providedViewModel: LoadingViewModel? = null,
 ) {
+    val viewModel: LoadingViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-loading")
     val state by viewModel.state.collectAsState()
 
     /**

@@ -509,6 +509,7 @@ private class ProfileApi(role: String) : AuthApi {
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("not expected")
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("not expected")
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error("not expected")
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("not expected")
 }
 

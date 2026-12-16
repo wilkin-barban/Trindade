@@ -40,6 +40,11 @@ data class AeroQueueItem(
     @SerialName("attempt_id") val attemptId: String? = null,
     /** Read-attempt de auto-lectura de ese plan, para correlacionar el espejo. */
     @SerialName("read_attempt_id") val readAttemptId: String? = null,
+    /**
+     * Incertidumbre de escritura: el ERP pudo recibirlo y no contestó. No se reenvía a ciegas:
+     * primero se verifica contra el espejo; solo lo verificado ausente vuelve a viajar.
+     */
+    val uncertain: Boolean = false,
 )
 
 /**

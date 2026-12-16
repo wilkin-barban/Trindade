@@ -93,6 +93,7 @@ class AuthRefreshGraceTest {
 
     private class RefreshApi(private val answer: Response<RefreshResponse>) : AuthApi {
         override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = answer
+        override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
         override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("unused")
         override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")
         override suspend fun logout(body: LogoutRequest): Response<Unit> = error("unused")

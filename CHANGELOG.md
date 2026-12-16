@@ -99,6 +99,16 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   restantes), contadores persistidos por usuario, continuar sin reenviar lo confirmado y, ante un viaje
   incierto, verificar antes de reenviar siempre: la verificación liquida el outbox (cabeza confirmada se
   descarta, ausente queda lista, a medias queda en revisión).
+### Fase 3 Android: duplicados, estado por usuario y multi-viaje
+
+- Creaciones críticas con `Idempotency-Key` por intención y guardas síncronas anti doble toque.
+- Salida y Masas fail-closed: sin claim/plan confirmado no se escribe al ERP; cancelación real e
+  incertidumbre persistida que obliga a verificar antes de reenviar.
+- Bloqueo `erp.locked` al editar/borrar con override solo de Administrador y motivo.
+- Estado local namespaced por usuario, limpieza al cerrar sesión y credencial ERP no revelable que
+  exige Administrador y reautenticación para cambiarse.
+- Salida de más de 8 ítems en viajes disjuntos de hasta 8 bajo un claim renovable, con progreso y
+  recuperación sin reenviar lo confirmado.
 
 ### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
 

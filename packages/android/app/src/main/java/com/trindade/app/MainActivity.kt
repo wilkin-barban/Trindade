@@ -400,7 +400,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // El nombre viaja al ERP en cada documento: se guarda con la sesión, como el rol.
                     val sessionUsername = remember(signedIn, identityVersion) { authRepository.sessionUsername() }
-                    val sessionKey = remember(signedIn) { authRepository.sessionGeneration.toString() }
+                    val sessionKey = remember(signedIn, identityVersion) { "${authRepository.sessionGeneration}-${authRepository.sessionUserId() ?: 0}" }
                     val sessionScope = rememberCoroutineScope()
                     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -572,6 +572,9 @@ class MainActivity : ComponentActivity() {
                     val onBackAdminTab = { tab = Tab.DASHBOARD }
                     val onBackRegister = { registerOpen = false }
 
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.trindade.app.ui.LocalSessionKey provides sessionKey,
+                    ) {
                     when {
                         !signedIn && registerOpen -> {
                             BackHandler(onBack = onBackRegister)
@@ -710,7 +713,7 @@ class MainActivity : ComponentActivity() {
                             // es la barra superior, porque el «Voltar» duplicado se retiró.
                             val onBackMassasHistory = { massasHistoryOpen = false }
                             BackHandler(onBack = onBackMassasHistory)
-                            val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel = hiltViewModel()
+                            val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel = hiltViewModel(key = sessionKey + "-massas-history")
                             com.trindade.app.massas.MassasHistoryScreen(
                                 viewModel = historyViewModel,
                                 // Volver al lanzamiento es cerrar el archivo y quedar en el día de hoy: venir de
@@ -787,7 +790,7 @@ class MainActivity : ComponentActivity() {
                                     BackHandler(enabled = !drawerState.isOpen) {
                                         if (salidaHistoryOpen) salidaHistoryOpen = false else tab = Tab.DASHBOARD
                                     }
-                                    val salidaViewModel: com.trindade.app.salida.SalidaViewModel = hiltViewModel()
+                                    val salidaViewModel: com.trindade.app.salida.SalidaViewModel = hiltViewModel(key = sessionKey + "-salida")
                                     if (salidaHistoryOpen) {
                                         com.trindade.app.salida.SalidaHistoryScreen(
                                             viewModel = salidaViewModel,
@@ -816,14 +819,14 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Tab.MASSAS_LAUNCH -> {
                                     BackHandler(enabled = !drawerState.isOpen, onBack = onBackMassasLaunchTab)
-                                    val massasViewModel: com.trindade.app.massas.MassasLaunchViewModel = hiltViewModel()
+                                    val massasViewModel: com.trindade.app.massas.MassasLaunchViewModel = hiltViewModel(key = sessionKey + "-massas")
                                     // Las fechas rápidas del día abierto del historial salen del archivo del
                                     // servidor -- `/massas-launch/history` -- y no de un calendario local, igual que
                                     // en la web. La vista de día comparte el ViewModel del historial, así que la
                                     // lectura es la misma que la lista reusa al volver: una sola, no dos.
                                     val massasHistoryDates: List<String> = if (massasDayFromList) {
                                         val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel =
-                                            hiltViewModel()
+                                            hiltViewModel(key = sessionKey + "-massas-history")
                                         val historyState by historyViewModel.state.collectAsState()
                                         historyState.days.map { it.date }
                                     } else {
@@ -968,6 +971,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    }
                     if (updateAvailable && showMandatoryUpdateDialog) {
                         AlertDialog(
                             onDismissRequest = { /* Bloqueo obligatorio: tocar fuera no descarta */ },

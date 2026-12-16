@@ -38,6 +38,9 @@ interface TokenStore {
      */
     fun username(): String? = null
 
+    /** Id del usuario de la sesión: namespace del estado local. Null en sesión legacy sin id. */
+    fun userId(): Int? = null
+
     /**
      * Si la sesión debe cambiar la contraseña antes de usar la app, o null cuando no se sabe.
      *
@@ -80,6 +83,8 @@ interface TokenStore {
 
     /** El nombre de la sesión. El login lo escribe; `clear` lo borra con el resto. */
     fun saveUsername(username: String) = Unit
+
+    fun saveUserId(userId: Int) = Unit
 
     /**
      * Registra si la sesión debe cambiar la contraseña. Lo escriben el login, el refresh y la

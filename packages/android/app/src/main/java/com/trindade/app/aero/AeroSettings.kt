@@ -32,6 +32,10 @@ data class AeroSettings(
     val normalizedWsUrl: String? get() = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
 
     val ready: Boolean get() = normalizedWsUrl != null && username.isNotBlank() && password.isNotEmpty()
+
+    /** La credencial no se revela: ni en UI ni en logs, tampoco vía un `toString` accidental. */
+    override fun toString(): String =
+        "AeroSettings(wsUrl=$wsUrl, username=$username, password=<redacted>, userCode=$userCode)"
 }
 
 /**

@@ -380,8 +380,9 @@ private fun missingMessage(prerequisite: ReportGeneratorViewModel.Prerequisite):
 fun ReportGeneratorRoute(
     onCreated: (Int) -> Unit,
     onOpenHistory: () -> Unit,
-    viewModel: ReportGeneratorViewModel = hiltViewModel(),
+    providedViewModel: ReportGeneratorViewModel? = null,
 ) {
+    val viewModel: ReportGeneratorViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-generator")
     val state by viewModel.state.collectAsState()
 
     // Same reason as the detail's, from the other side: this form files today's report and the card above it is

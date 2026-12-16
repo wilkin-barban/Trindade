@@ -77,7 +77,7 @@ class StockCalculatorScreenTest {
     fun `tapping whatsapp or email share never opens opening-app dialog`() {
         val vm = loadedViewModel()
         composeRule.setContent {
-            TrindadeTheme { StockCalculatorScreen(role = "Administrador", viewModel = vm) }
+            TrindadeTheme { StockCalculatorScreen(role = "Administrador", providedViewModel = vm) }
         }
         composeRule.waitUntil(3_000) { !vm.state.value.loading }
 
@@ -100,7 +100,7 @@ class StockCalculatorScreenTest {
         }
         composeRule.setContent {
             CompositionLocalProvider(LocalContext provides failingContext) {
-                TrindadeTheme { StockCalculatorScreen(role = "Administrador", viewModel = vm) }
+                TrindadeTheme { StockCalculatorScreen(role = "Administrador", providedViewModel = vm) }
             }
         }
         composeRule.waitUntil(3_000) { !vm.state.value.loading }

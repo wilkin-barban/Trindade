@@ -958,7 +958,7 @@ class LoadingScreenTest {
                             staleReads++
                             stale.value = false
                         },
-                        viewModel = model,
+                        providedViewModel = model,
                     )
                 }
             }

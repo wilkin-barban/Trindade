@@ -53,6 +53,7 @@ fun MassasUnifiedTable(
     canEdit: (MassaIndividualLaunch) -> Boolean = { true },
     onEdit: (MassaIndividualLaunch) -> Unit = {},
     onDelete: (MassaIndividualLaunch) -> Unit = {},
+    onLockedOverride: (MassaIndividualLaunch) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val balance = massasBalance(rows)
@@ -126,6 +127,7 @@ fun MassasUnifiedTable(
                         canEdit = canEdit,
                         onEdit = onEdit,
                         onDelete = onDelete,
+                        onLockedOverride = onLockedOverride,
                     )
                 }
 
@@ -194,6 +196,7 @@ private fun UnifiedRow(
     canEdit: (MassaIndividualLaunch) -> Boolean,
     onEdit: (MassaIndividualLaunch) -> Unit,
     onDelete: (MassaIndividualLaunch) -> Unit,
+    onLockedOverride: (MassaIndividualLaunch) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -296,6 +299,8 @@ private fun UnifiedRow(
                 canEdit = canEdit,
                 onEdit = onEdit,
                 onDelete = onDelete,
+                isAdmin = isAdmin,
+                onLockedOverride = onLockedOverride,
             )
         }
     }

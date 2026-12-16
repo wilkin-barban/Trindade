@@ -704,8 +704,9 @@ fun ProfileRoute(
     onBack: () -> Unit,
     onSignedOut: () -> Unit,
     isMandatoryUpdate: Boolean = false,
-    viewModel: ProfileViewModel = hiltViewModel(),
+    providedViewModel: ProfileViewModel? = null,
 ) {
+    val viewModel: ProfileViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-profile")
     val state by viewModel.state.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.open() }

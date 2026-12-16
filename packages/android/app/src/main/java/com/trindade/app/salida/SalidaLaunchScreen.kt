@@ -98,6 +98,7 @@ internal fun SalidaLaunchBar(
     totalUnits: Int,
     submitting: Boolean,
     erpWaitSeconds: Int? = null,
+    tripProgress: SalidaTripProgress? = null,
     onCancelErpWait: () -> Unit = {},
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -116,6 +117,19 @@ internal fun SalidaLaunchBar(
                     text = stringResource(R.string.salida_products_count, products),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (submitting && tripProgress != null && tripProgress.tripCount > 1) {
+                    Text(
+                        text = stringResource(
+                            R.string.salida_trip_progress,
+                            tripProgress.tripIndex,
+                            tripProgress.tripCount,
+                            tripProgress.sentItems,
+                            tripProgress.totalItems,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("salida-trip-progress"),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.salida_units_format, totalUnits),
                     style = MaterialTheme.typography.titleMedium,
@@ -252,6 +266,7 @@ fun SalidaLaunchScreen(
             totalUnits = state.selection.totalUnits,
             submitting = state.submitting,
             erpWaitSeconds = state.erpWaitSeconds,
+            tripProgress = state.tripProgress,
             onCancelErpWait = viewModel::cancelErpWait,
             onLaunch = viewModel::requestLaunch,
         )

@@ -54,6 +54,13 @@ class KeystoreTokenStore @Inject constructor(
 
     override fun username(): String? = prefs.getString(KEY_USERNAME, null)
 
+    override fun userId(): Int? =
+        if (prefs.contains(KEY_USER_ID)) prefs.getInt(KEY_USER_ID, 0).takeIf { it > 0 } else null
+
+    override fun saveUserId(userId: Int) {
+        if (userId > 0) prefs.edit().putInt(KEY_USER_ID, userId).apply()
+    }
+
     // En claro, como el nombre: no es un secreto, es una puerta. La ausencia de la clave es el dato
     // «no se sabe» de la sesión legacy, así que se pregunta por la clave y no por un default.
     override fun mustChangePassword(): Boolean? =
@@ -136,6 +143,7 @@ class KeystoreTokenStore @Inject constructor(
         // is read or cleared.
         private const val KEY_ROLE = "role"
         private const val KEY_USERNAME = "username"
+        private const val KEY_USER_ID = "user_id"
         private const val KEY_MUST_CHANGE_PASSWORD = "must_change_password"
 
         const val KEY_ALIAS = "trindade.session.key"

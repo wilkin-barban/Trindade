@@ -131,8 +131,8 @@ class SalidaVerifySeatFoundTest {
 
         assertEquals(
             "la negativa dice de quién es la baja",
-            "Solo quien lanzó la baja puede reenviarla al ERP.",
-            vm.state.value.notice?.message,
+            com.trindade.app.R.string.salida_resend_not_owner,
+            vm.state.value.notice?.localizedMessage?.resId,
         )
         assertTrue("la negativa se anuncia como error", vm.state.value.notice?.isError == true)
         assertNull("nadie encoló el reenvío ajeno", outbox.loadFor(movement.id))
@@ -205,7 +205,7 @@ class SalidaVerifySeatFoundTest {
 
         assertTrue(
             "el operario lee que no se compartió por las fotos",
-            vm.state.value.notice?.message?.startsWith("No se compartió: faltan fotos") == true,
+            vm.state.value.notice?.localizedMessage?.resId == com.trindade.app.R.string.salida_share_photos_missing,
         )
         assertTrue("el aviso es un error, no un éxito", vm.state.value.notice?.isError == true)
         assertEquals("no se abre la hoja con el texto solo", 0, share.textCalls)
@@ -398,7 +398,7 @@ class SalidaVerifySeatFoundTest {
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
 
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
 
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }

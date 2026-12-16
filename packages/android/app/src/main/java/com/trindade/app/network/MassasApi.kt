@@ -209,10 +209,16 @@ interface MassasApi {
     suspend fun updateLaunch(
         @Path("id") id: Int,
         @Body request: UpdateMassasLaunchRequest,
+        @Header("X-Admin-Override") adminOverride: String? = null,
+        @Header("X-Override-Reason") overrideReason: String? = null,
     ): Response<MassaIndividualLaunch>
 
     @DELETE("api/massas-launch/{id}")
-    suspend fun deleteLaunch(@Path("id") id: Int): Response<DeleteMassasLaunchResponse>
+    suspend fun deleteLaunch(
+        @Path("id") id: Int,
+        @Header("X-Admin-Override") adminOverride: String? = null,
+        @Header("X-Override-Reason") overrideReason: String? = null,
+    ): Response<DeleteMassasLaunchResponse>
 
     /** The day as the report reads it: launches here plus the tablet production that reconciles with them. */
     @GET("api/massas-launch/report")

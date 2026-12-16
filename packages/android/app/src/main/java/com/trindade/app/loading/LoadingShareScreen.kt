@@ -254,8 +254,9 @@ fun LoadingShareRoute(
     modifier: Modifier = Modifier,
     mode: ShareCardMode = ShareCardMode.FROM_HISTORY,
     onEdit: (() -> Unit)? = null,
-    viewModel: LoadingShareViewModel = hiltViewModel(),
+    providedViewModel: LoadingShareViewModel? = null,
 ) {
+    val viewModel: LoadingShareViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-loading-share")
     val state by viewModel.state.collectAsState()
 
     LaunchedEffect(date) {

@@ -242,8 +242,9 @@ fun ReportEditRoute(
     reportId: Int,
     onBack: () -> Unit,
     onSaved: () -> Unit,
-    viewModel: ReportEditViewModel = hiltViewModel(),
+    providedViewModel: ReportEditViewModel? = null,
 ) {
+    val viewModel: ReportEditViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-edit")
     val state by viewModel.state.collectAsState()
     val openPhotoSource = rememberCompressedReportPhotoPicker(onCompressed = viewModel::addPendingPhoto)
 

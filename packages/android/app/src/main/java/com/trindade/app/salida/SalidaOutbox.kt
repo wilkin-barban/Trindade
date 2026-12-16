@@ -1,6 +1,8 @@
 package com.trindade.app.salida
 
 import android.content.Context
+import com.trindade.app.auth.TokenStore
+import com.trindade.app.auth.UserLocalState
 import androidx.core.content.edit
 
 /**
@@ -21,6 +23,13 @@ data class SalidaOutbox(
     val readAttemptId: String? = null,
     /** Códigos ERP de una cola legacy con payloads, pendientes de mapear a itemIds. */
     val legacyProductCodes: List<String> = emptyList(),
+    /**
+     * Incertidumbre: un viaje pudo escribir en el ERP y no contestó (timeout/cancelación en vuelo).
+     * Con esto marcado no se reenvía a ciegas: primero se verifica contra el espejo.
+     */
+    val uncertain: Boolean = false,
+    /** Total de items de la intención original, para mostrar progreso por viaje al recuperar. */
+    val totalItems: Int = 0,
 ) {
     val pendingCount: Int get() = itemIds.size + legacyProductCodes.size
     val isComplete: Boolean get() = pendingCount == 0
@@ -50,49 +59,58 @@ interface SalidaOutboxPort {
  * con una cola que no se puede interpretar, así que una lectura fallida se trata como "no hay nada pendiente" y
  * el operario puede volver a lanzar.
  */
-class SalidaOutboxStore(private val context: Context) : SalidaOutboxPort {
+class SalidaOutboxStore(
+    private val context: Context,
+    private val tokenStore: TokenStore? = null,
+) : SalidaOutboxPort {
 
     private fun prefs() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun keyFor(movementId: Int): String = "${KEY}_$movementId"
+    private fun prefix(): String? = UserLocalState.prefix(tokenStore?.userId())
 
-    private fun decodeLegacy(): SalidaOutbox? =
-        prefs().getString(KEY, null)?.let(::decode)
+    private fun keyFor(movementId: Int): String? = prefix()?.let { "$it${KEY}_$movementId" }
+
+    /** Cola legacy sin namespace: no se hereda ni se reenvía a nombre de otro usuario. */
+    private fun dropLegacy() {
+        val legacy = prefs().all.keys.filter { it == KEY || (it.startsWith("${KEY}_") && !it.startsWith("u")) }
+        if (legacy.isNotEmpty()) prefs().edit { legacy.forEach { remove(it) } }
+    }
+
+    private fun decodeLegacy(): SalidaOutbox? = null
 
     override fun save(outbox: SalidaOutbox) {
-        val removeLegacy = decodeLegacy()?.movementId == outbox.movementId
-        prefs().edit {
-            putString(keyFor(outbox.movementId), encode(outbox))
-            if (removeLegacy) remove(KEY)
-        }
+        dropLegacy()
+        val key = keyFor(outbox.movementId) ?: return
+        prefs().edit { putString(key, encode(outbox)) }
     }
 
     override fun load(): SalidaOutbox? {
+        dropLegacy()
+        val own = prefix() ?: return null
         val all = prefs().all
-        val keyed = all.keys
-            .filter { it.startsWith("${KEY}_") }
+        return all.keys
+            .filter { it.startsWith("$own${KEY}_") }
             .sorted()
             .firstNotNullOfOrNull { key -> (all[key] as? String)?.let(::decode) }
-        return keyed ?: decodeLegacy()
     }
 
-    override fun loadFor(movementId: Int): SalidaOutbox? =
-        prefs().getString(keyFor(movementId), null)?.let(::decode)
-            ?: decodeLegacy()?.takeIf { it.movementId == movementId }
+    override fun loadFor(movementId: Int): SalidaOutbox? {
+        dropLegacy()
+        val key = keyFor(movementId) ?: return null
+        return prefs().getString(key, null)?.let(::decode)
+    }
 
     override fun clearFor(movementId: Int) {
-        val removeLegacy = decodeLegacy()?.movementId == movementId
-        prefs().edit {
-            remove(keyFor(movementId))
-            if (removeLegacy) remove(KEY)
-        }
+        dropLegacy()
+        val key = keyFor(movementId) ?: return
+        prefs().edit { remove(key) }
     }
 
     override fun clear() {
-        val keys = prefs().all.keys.filter { it == KEY || it.startsWith("${KEY}_") }
-        prefs().edit {
-            keys.forEach { remove(it) }
-        }
+        dropLegacy()
+        val own = prefix() ?: return
+        val keys = prefs().all.keys.filter { it.startsWith("$own${KEY}_") }
+        prefs().edit { keys.forEach { remove(it) } }
     }
 
     /** Marca un viaje (hasta 8 items) como confirmado; si ya no queda ninguno, la cola se vacía. */
@@ -119,6 +137,8 @@ class SalidaOutboxStore(private val context: Context) : SalidaOutboxPort {
             append(']')
             outbox.attemptId?.let { append(",\"attemptId\":\"").append(escape(it)).append('"') }
             outbox.readAttemptId?.let { append(",\"readAttemptId\":\"").append(escape(it)).append('"') }
+            if (outbox.uncertain) append(",\"uncertain\":true")
+            if (outbox.totalItems > 0) append(",\"totalItems\":").append(outbox.totalItems)
             if (outbox.legacyProductCodes.isNotEmpty()) {
                 append(",\"legacyProductCodes\":[")
                 append(outbox.legacyProductCodes.joinToString(",") { "\"" + escape(it) + "\"" })
@@ -143,6 +163,8 @@ class SalidaOutboxStore(private val context: Context) : SalidaOutboxPort {
                 attemptId = root["attemptId"] as? String,
                 readAttemptId = root["readAttemptId"] as? String,
                 legacyProductCodes = legacyCodes,
+                uncertain = root["uncertain"] as? Boolean ?: false,
+                totalItems = (root["totalItems"] as? Number)?.toInt() ?: 0,
             )
         }.getOrNull()
 

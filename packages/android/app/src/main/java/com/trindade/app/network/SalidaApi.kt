@@ -16,6 +16,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
@@ -83,7 +84,11 @@ interface SalidaApi {
 
     /** Retira un borrador que el ERP todavía no confirmó. El servidor decide; la pantalla sólo ofrece. */
     @DELETE("api/salida/{movementId}")
-    suspend fun deleteMovement(@Path("movementId") movementId: Int): Response<Unit>
+    suspend fun deleteMovement(
+        @Path("movementId") movementId: Int,
+        @Header("X-Admin-Override") adminOverride: String? = null,
+        @Header("X-Override-Reason") overrideReason: String? = null,
+    ): Response<Unit>
 
     @DELETE("api/salida/photos/{photoId}")
     suspend fun deletePhoto(@Path("photoId") photoId: Int): Response<Unit>
