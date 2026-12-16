@@ -35,6 +35,22 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Auditoría de producción: unidad armed huérfana, trazabilidad y descartados del espejo
+
+- **Migración 24** crea `aero_movement_skipped_seats`: cada asiento ERP descartado del espejo
+  queda registrado con motivo (`missing_product_desc`, fecha/lado distinto, etc.), producto,
+  `ENT_LAN`, cantidad y operador. No cambia la regla de conciliación: el asiento sigue fuera
+  del espejo y una lectura con descartados sigue sin probar ausencia.
+- Una unidad de despacho `armed` cuyo ticket nunca se canjeó se resuelve `failed` al vencer
+  el ticket o tras la purga con gracia de 15 minutos (caso #557); un ticket canjeado nunca
+  se libera por esta vía.
+- Trazabilidad de filas idénticas: el backfill y la resolución contra snapshots solo asignan
+  un asiento visto por primera vez después de armar la unidad, en orden cronológico. La
+  migración repara las asignaciones reconciliadas que apuntaban a asientos anteriores a la
+  fila; un asiento exceso de un duplicado real queda sin asignar. Despliegue futuro: backup
+  aprobado, `db:migrate` 23→24, confirmar `current` en revisión 24 con 30 tablas; rollback
+  con backup previo e imagen anterior, nunca binario viejo contra DB24.
+
 ### Credencial ERP colocada por el Administrador
 
 - En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del

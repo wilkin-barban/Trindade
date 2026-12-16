@@ -370,8 +370,8 @@ function reconcileBackfilledUnits(db: Database.Database, units: BackfillUnit[]):
       `SELECT m.ent_lan, m.product_code, m.quantity, m.entry_date, m.operator_name,
               m.movement_type, s.created_at AS source_at, s.id AS snapshot_id
          FROM aero_movements m
-         JOIN aero_movement_snapshots s ON s.id = m.last_snapshot_id
-        ORDER BY m.ent_lan, m.id`,
+         JOIN aero_movement_snapshots s ON s.id = m.first_snapshot_id
+        ORDER BY s.created_at, m.ent_lan, m.id`,
     )
     .all() as Array<{
     ent_lan: number;
@@ -391,7 +391,11 @@ function reconcileBackfilledUnits(db: Database.Database, units: BackfillUnit[]):
       WHERE attempt_id = ? AND unit_index = ? AND status IN ('uncertain', 'confirmed')`,
   );
   const now = new Date().toISOString();
-  for (const unit of units) {
+  // Cronológico: con filas idénticas, la primera unidad toma el primer
+  // asiento visto por primera vez después de su armado; un asiento visto
+  // antes de que la fila existiera nunca es el suyo.
+  const chronological = [...units].sort((a, b) => a.armedAt.localeCompare(b.armedAt));
+  for (const unit of chronological) {
     if (unit.status !== 'uncertain' && unit.status !== 'confirmed') continue;
     const seat = seats.find(
       (candidate) =>
@@ -400,7 +404,7 @@ function reconcileBackfilledUnits(db: Database.Database, units: BackfillUnit[]):
         codeKey(candidate.product_code) === codeKey(unit.productCode) &&
         Math.round(candidate.quantity * 1000) === Math.round(unit.quantity * 1000) &&
         unit.operatorNames.map(operatorKey).includes(operatorKey(candidate.operator_name)) &&
-        (unit.uncertainSince === null || candidate.source_at > unit.uncertainSince) &&
+        candidate.source_at >= unit.armedAt &&
         !consumed.has(`${candidate.ent_lan}|${codeKey(candidate.product_code)}`),
     );
     if (!seat) continue;

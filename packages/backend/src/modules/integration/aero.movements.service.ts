@@ -39,10 +39,25 @@ export function aeroMovementsTableExists(db: Database.Database): boolean {
   return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(TABLE) !== undefined;
 }
 
+export function aeroSkippedSeatsTableExists(db: Database.Database): boolean {
+  return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'aero_movement_skipped_seats'").get() !== undefined;
+}
+
 export interface AeroMovementsRefusal {
   code: 'MASSAS_HISTORY_FROZEN' | 'AERO_MOVEMENTS_PROVENANCE_REQUIRED' | 'AERO_MOVEMENTS_RAW_INVALID' | 'AERO_MOVEMENTS_ATTEMPT_CONFLICT' | 'AERO_MOVEMENTS_ATTEMPT_NOT_FOUND' | 'AERO_MOVEMENTS_ATTEMPT_EXPIRED' | 'AERO_MOVEMENTS_ATTEMPT_FORBIDDEN';
   error: string;
   status: number;
+}
+
+export interface AeroSkippedSeat {
+  side: AeroMovementSide | null;
+  reason: string;
+  ent_lan: number | null;
+  product_code: string | null;
+  quantity: number | null;
+  entry_date: string | null;
+  operator_name: string | null;
+  movement_type: string | null;
 }
 
 export interface AeroSnapshotResult {
@@ -124,6 +139,7 @@ export function saveAeroMovementSnapshot(
     movements: readonly AeroMovementItemInput[];
     skipped: number;
     skippedBySide?: Partial<Record<AeroMovementSide, number>>;
+    skippedSeats?: readonly AeroSkippedSeat[];
     rawHash?: string | null;
     now?: Date;
     /**
@@ -195,6 +211,19 @@ export function saveAeroMovementSnapshot(
         snapshot_id: id,
       });
     }
+    // Detalle de descartados (revisión 24): motivo y campos seguros del
+    // asiento, sin cambiar la regla de conciliación. Sin esto, un espejo
+    // incompleto era solo un conteo y no se podía auditar qué faltaba.
+    if (args.skippedSeats && args.skippedSeats.length > 0 && aeroSkippedSeatsTableExists(db)) {
+      const insertSkipped = db.prepare(
+        `INSERT INTO aero_movement_skipped_seats
+           (snapshot_id, side, reason, ent_lan, product_code, quantity, entry_date, operator_name, movement_type, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const seat of args.skippedSeats) {
+        insertSkipped.run(id, seat.side, seat.reason, seat.ent_lan, seat.product_code, seat.quantity, seat.entry_date, seat.operator_name, seat.movement_type, syncedAt);
+      }
+    }
     // La misma transacción que guarda el espejo resuelve las unidades
     // inciertas/confirmadas de este día/lado contra esta lectura exacta.
     resolveDispatchUnitsFromSnapshot(db, {
@@ -233,9 +262,36 @@ function dateText(value: unknown): string | null {
   return match && isValidAeroDate(match[1]) ? match[1] : null;
 }
 
-function parseSeat(raw: unknown, date: string, sides: readonly AeroMovementSide[]): AeroMovementItemInput | null {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+function skippedSeatDetail(raw: unknown, reason: string, side: AeroMovementSide | null): AeroSkippedSeat {
+  const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const entLan = typeof record.ENT_LAN === 'number' ? record.ENT_LAN : Number(record.ENT_LAN);
+  const quantity = typeof record.PRO_QTD === 'number' ? record.PRO_QTD : Number.parseFloat(String(record.PRO_QTD));
+  const productCode = text(record.PRO_COD);
+  const operator = text(record.ENT_USU);
+  const movementType = text(record.ENTSAI);
+  return {
+    side,
+    reason,
+    ent_lan: Number.isInteger(entLan) && entLan > 0 ? entLan : null,
+    product_code: productCode ? productCode.slice(0, 32) : null,
+    quantity: Number.isFinite(quantity) ? quantity : null,
+    entry_date: dateText(record.ENT_DTA),
+    operator_name: operator ? repairErpText(operator).trim().toUpperCase().slice(0, 120) : null,
+    movement_type: movementType ? movementType.slice(0, 8) : null,
+  };
+}
+
+function parseSeat(
+  raw: unknown,
+  date: string,
+  sides: readonly AeroMovementSide[],
+): { seat: AeroMovementItemInput } | { skipped: AeroSkippedSeat } {
+  const side = sides.length === 1 ? sides[0]! : null;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { skipped: skippedSeatDetail(raw, 'invalid_seat', side) };
+  }
   const record = raw as Record<string, unknown>;
+  const declaredSide = record.ENTSAI === 'E' || record.ENTSAI === 'S' ? record.ENTSAI : side;
   const entLan = typeof record.ENT_LAN === 'number' ? record.ENT_LAN : Number(record.ENT_LAN);
   const quantity = typeof record.PRO_QTD === 'number' ? record.PRO_QTD : Number.parseFloat(String(record.PRO_QTD));
   const productCode = text(record.PRO_COD);
@@ -246,20 +302,30 @@ function parseSeat(raw: unknown, date: string, sides: readonly AeroMovementSide[
   const operatorName = rawOperator ? repairErpText(rawOperator).trim().toUpperCase() : null;
   const movementType = record.ENTSAI;
 
-  // PRO_DES vacío se descarta y se cuenta, como hoy: no se guarda por esta fase.
-  if (!Number.isInteger(entLan) || entLan <= 0) return null;
-  if (!Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) return null;
-  if (!productCode || productCode.length > 32 || !productDesc || productDesc.length > 160) return null;
-  if (!entryDate || entryDate !== date || !operatorName || operatorName.length > 120) return null;
-  if ((movementType !== 'E' && movementType !== 'S') || !sides.includes(movementType)) return null;
+  // PRO_DES vacío se descarta y se cuenta, como hoy: no se guarda en el espejo,
+  // pero desde la revisión 24 queda registrado el motivo y el asiento.
+  if (!Number.isInteger(entLan) || entLan <= 0) return { skipped: skippedSeatDetail(raw, 'invalid_ent_lan', declaredSide) };
+  if (!Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) return { skipped: skippedSeatDetail(raw, 'invalid_quantity', declaredSide) };
+  if (!productCode) return { skipped: skippedSeatDetail(raw, 'missing_product_code', declaredSide) };
+  if (productCode.length > 32) return { skipped: skippedSeatDetail(raw, 'product_code_too_long', declaredSide) };
+  if (!productDesc) return { skipped: skippedSeatDetail(raw, 'missing_product_desc', declaredSide) };
+  if (productDesc.length > 160) return { skipped: skippedSeatDetail(raw, 'product_desc_too_long', declaredSide) };
+  if (!entryDate) return { skipped: skippedSeatDetail(raw, 'invalid_entry_date', declaredSide) };
+  if (entryDate !== date) return { skipped: skippedSeatDetail(raw, 'entry_date_mismatch', declaredSide) };
+  if (!operatorName) return { skipped: skippedSeatDetail(raw, 'missing_operator', declaredSide) };
+  if (operatorName.length > 120) return { skipped: skippedSeatDetail(raw, 'operator_too_long', declaredSide) };
+  if (movementType !== 'E' && movementType !== 'S') return { skipped: skippedSeatDetail(raw, 'invalid_movement_type', declaredSide) };
+  if (!sides.includes(movementType)) return { skipped: skippedSeatDetail(raw, 'movement_type_mismatch', declaredSide) };
   return {
-    ent_lan: entLan,
-    product_code: productCode,
-    product_desc: productDesc,
-    quantity,
-    entry_date: entryDate,
-    operator_name: operatorName,
-    movement_type: movementType,
+    seat: {
+      ent_lan: entLan,
+      product_code: productCode,
+      product_desc: productDesc,
+      quantity,
+      entry_date: entryDate,
+      operator_name: operatorName,
+      movement_type: movementType,
+    },
   };
 }
 
@@ -268,6 +334,7 @@ export interface ParsedRawMovements {
   skipped: number;
   /** Descartados atribuidos al lado de cada sobre, en el orden de `sides`. */
   skippedBySide: Record<AeroMovementSide, number>;
+  skippedSeats: AeroSkippedSeat[];
 }
 
 /**
@@ -289,6 +356,7 @@ export function parseRawAeroMovements(
   const movements: AeroMovementItemInput[] = [];
   let skipped = 0;
   const skippedBySide: Record<AeroMovementSide, number> = { E: 0, S: 0 };
+  const skippedSeats: AeroSkippedSeat[] = [];
   for (let index = 0; index < responses.length; index += 1) {
     const response = responses[index];
     if (typeof response !== 'object' || response === null || Array.isArray(response)) return null;
@@ -297,9 +365,10 @@ export function parseRawAeroMovements(
     if (record.data.length > 1000) return null;
     const allowedSides = Array.isArray(rawResult) ? [sides[index]] : sides;
     for (const rawSeat of record.data) {
-      const seat = parseSeat(rawSeat, date, allowedSides);
-      if (seat) movements.push(seat);
+      const parsedSeat = parseSeat(rawSeat, date, allowedSides);
+      if ('seat' in parsedSeat) movements.push(parsedSeat.seat);
       else {
+        skippedSeats.push(parsedSeat.skipped);
         skipped += 1;
         // Con un sobre por lado el descartado pertenece a ese lado; con un
         // sobre único de dos lados se atribuye por ENTSAI si se puede leer y,
@@ -318,7 +387,7 @@ export function parseRawAeroMovements(
   // Duplicado exacto de clave en la misma lectura: gana el último, como el upsert.
   const byKey = new Map<string, AeroMovementItemInput>();
   for (const movement of movements) byKey.set(`${movement.ent_lan}|${movement.product_code}`, movement);
-  return { movements: [...byKey.values()], skipped, skippedBySide };
+  return { movements: [...byKey.values()], skipped, skippedBySide, skippedSeats };
 }
 
 export function hashRawAeroResult(rawResult: unknown): string {
@@ -411,6 +480,7 @@ export function ingestAeroReadAttempt(
       movements: parsed.movements,
       skipped: parsed.skipped,
       skippedBySide: parsed.skippedBySide,
+      skippedSeats: parsed.skippedSeats,
       rawHash,
       now,
       sourceStartedAt: attempt.created_at,
@@ -479,6 +549,7 @@ export function ingestBridgeTicketMovements(
     movements: parsed.movements,
     skipped: parsed.skipped,
     skippedBySide: parsed.skippedBySide,
+    skippedSeats: parsed.skippedSeats,
     rawHash: hashRawAeroResult(rawRead),
     now,
     // La auto-lectura del mismo ticket se resuelve por attempt; una lectura

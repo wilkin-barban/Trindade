@@ -48,6 +48,7 @@ describe('Aero movements storage with provenance', () => {
   beforeEach(() => {
     db.prepare('DELETE FROM aero_movements').run();
     db.prepare('DELETE FROM aero_movement_read_attempts').run();
+    db.prepare('DELETE FROM aero_movement_skipped_seats').run();
     db.prepare('DELETE FROM aero_movement_snapshots').run();
   });
 
@@ -118,6 +119,33 @@ describe('Aero movements storage with provenance', () => {
     assert.equal(parsed?.movements.length, 1);
     assert.equal(parsed?.movements[0].ent_lan, 36814);
     assert.equal(parsed?.skipped, 3);
+    assert.deepEqual(parsed?.skippedSeats.map((seat) => [seat.ent_lan, seat.product_code, seat.reason]), [
+      [36813, '000039', 'missing_product_desc'],
+      [36815, '001192', 'entry_date_mismatch'],
+      [36816, '001192', 'movement_type_mismatch'],
+    ]);
+  });
+
+  it('persists skipped-seat detail with the snapshot without storing the seat in the mirror', () => {
+    const attempt = issueAeroReadAttempt(db, { userId: fixtures.worker.id, date: TODAY, sides: ['E'] });
+    const saved = ingestAeroReadAttempt(db, {
+      userId: fixtures.worker.id,
+      isAdmin: false,
+      attemptId: attempt.attemptId,
+      rawResult: { success: true, data: [
+        { ENT_LAN: 36813, PRO_COD: '000039', PRO_DES: '', PRO_QTD: 528, ENT_DTA: TODAY, ENT_USU: 'JOSIANE', ENTSAI: 'E' },
+        { ENT_LAN: 36814, PRO_COD: '001192', PRO_DES: 'MASSA QUADRADA', PRO_QTD: 90, ENT_DTA: TODAY, ENT_USU: 'WILKIN', ENTSAI: 'E' },
+      ] },
+    });
+    assert.equal('skipped' in saved && saved.skipped, 1);
+    const rows = db.prepare(
+      'SELECT side, reason, ent_lan, product_code, quantity, operator_name FROM aero_movement_skipped_seats',
+    ).all();
+    assert.deepEqual(rows, [{
+      side: 'E', reason: 'missing_product_desc', ent_lan: 36813,
+      product_code: '000039', quantity: 528, operator_name: 'JOSIANE',
+    }]);
+    assert.equal(listAeroMovements(db, TODAY).some((row) => row.ent_lan === 36813), false);
   });
 
   it('read-attempt is one-use, owner-bound and identical retry is idempotent', () => {

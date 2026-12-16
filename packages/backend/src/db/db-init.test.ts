@@ -62,6 +62,8 @@ describe('Database Initialization', () => {
       'idempotency_keys',
       // Revisión 23 (Fase 4 anti-duplicado): unidad durable por cuerpo ERP.
       'aero_dispatch_units',
+      // Revisión 24: detalle de asientos ERP descartados del espejo.
+      'aero_movement_skipped_seats',
     ];
 
     for (const table of expected) {
