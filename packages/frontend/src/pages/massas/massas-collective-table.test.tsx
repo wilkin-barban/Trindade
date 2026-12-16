@@ -318,7 +318,11 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
     unmount();
     renderTable({ launches: [ALICE_LAUNCH], seats, isAdmin: true });
     expect(screen.getByTestId('massas-locked-111')).toBeInTheDocument();
-    expect(screen.getAllByTitle(/^(Editar|Editar lançamento)$/i).length).toBeGreaterThan(0);
+    // Admin bloqueado: nada de editar/excluir normal, solo desbloqueio explícito.
+    expect(screen.queryByTitle(/^(Editar|Editar lançamento)$/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/^(Eliminar|Borrar|Excluir)$/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('massas-override-edit-111')).toBeInTheDocument();
+    expect(screen.getByTestId('massas-override-delete-111')).toBeInTheDocument();
   });
 
   it('does not double count a launch the ERP already has', () => {

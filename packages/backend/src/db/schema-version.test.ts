@@ -14,6 +14,7 @@ import {
   REVISION_TWENTY_TABLES,
   REVISION_TWENTY_ONE_TABLES,
   REVISION_TWENTY_THREE_TABLES,
+  REVISION_TWENTY_FOUR_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -110,6 +111,7 @@ describe('schema revision', () => {
         ...REVISION_TWENTY_TABLES,
         ...REVISION_TWENTY_ONE_TABLES,
         ...REVISION_TWENTY_THREE_TABLES,
+        ...REVISION_TWENTY_FOUR_TABLES,
       ].sort(),
     );
   });
@@ -137,6 +139,9 @@ describe('schema revision', () => {
     // La 23 agrega `aero_dispatch_units`: a una base 22 no se le puede exigir.
     assert.equal(requiredTablesFor(22).includes('aero_dispatch_units'), false);
     assert.equal(requiredTablesFor(23).includes('aero_dispatch_units'), true);
+    // La 24 agrega el detalle de descartados: a una base 23 no se le puede exigir.
+    assert.equal(requiredTablesFor(23).includes('aero_movement_skipped_seats'), false);
+    assert.equal(requiredTablesFor(24).includes('aero_movement_skipped_seats'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {

@@ -74,7 +74,7 @@ describe('Fase 4: forma real del esquema', () => {
     db.pragma('user_version = 21');
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-    assert.equal(db.pragma('user_version', { simple: true }), 23);
+    assert.equal(db.pragma('user_version', { simple: true }), 24);
     assert.equal(readSchemaReport(db).verdict, 'current');
     assert.equal(migrateDatabase(db).outcome, 'already-current');
     db.close();

@@ -49,11 +49,16 @@ import {
  *   that blocks resending a launch/item whose trip may already have recorded
  *   in the ERP (timeout/uncertainty) until a later mirror read reconciles it
  *   or verifies it absent. Backfilled from redeemed tickets and live claims.
+ * - 24: adds `aero_movement_skipped_seats` (auditable detail of ERP seats
+ *   skipped from the mirror, without changing reconciliation), expires
+ *   orphaned `armed` dispatch units whose ticket never redeemed, and repairs
+ *   reconciled ENT_LAN assignments that pointed at seats first seen before
+ *   the launch existed.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -171,9 +176,17 @@ const TABLES_THROUGH_REVISION_TWENTY_TWO: readonly string[] = [
   ...REVISION_TWENTY_ONE_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+const TABLES_THROUGH_REVISION_TWENTY_THREE: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TWENTY_TWO,
   ...REVISION_TWENTY_THREE_TABLES,
+].sort();
+
+/** Revision 24 añade el detalle de asientos ERP descartados del espejo. */
+export const REVISION_TWENTY_FOUR_TABLES = ['aero_movement_skipped_seats'] as const;
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_THREE,
+  ...REVISION_TWENTY_FOUR_TABLES,
 ].sort();
 
 /**
@@ -201,7 +214,8 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 23) return SCHEMA_TABLES;
+  if (version >= 24) return SCHEMA_TABLES;
+  if (version >= 23) return TABLES_THROUGH_REVISION_TWENTY_THREE;
   // Revision 22 adds an index, not a table: 21 and 22 share the inventory.
   // Revision 23 adds aero_dispatch_units; asking a 22 database for it would
   // classify it incompatible and block the migration that creates it.

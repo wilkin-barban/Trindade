@@ -491,3 +491,22 @@ CREATE TABLE IF NOT EXISTS aero_dispatch_units (
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_status_date_side ON aero_dispatch_units(status, movement_date, side);
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_movement ON aero_dispatch_units(movement_id);
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_attempt ON aero_dispatch_units(attempt_id);
+
+-- Revision 24: detalle auditable de asientos ERP descartados del espejo.
+-- No cambia la regla de conciliación: el asiento sigue fuera del espejo y la
+-- lectura sigue incompleta; solo queda registrado motivo/producto/ENT_LAN.
+CREATE TABLE IF NOT EXISTS aero_movement_skipped_seats (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  snapshot_id   INTEGER NOT NULL REFERENCES aero_movement_snapshots(id) ON DELETE CASCADE,
+  side          TEXT CHECK (side IN ('E','S')),
+  reason        TEXT NOT NULL,
+  ent_lan       INTEGER,
+  product_code  TEXT,
+  quantity      REAL,
+  entry_date    TEXT,
+  operator_name TEXT,
+  movement_type TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_skipped_seats_snapshot ON aero_movement_skipped_seats(snapshot_id);
+CREATE INDEX IF NOT EXISTS idx_aero_skipped_seats_reason ON aero_movement_skipped_seats(reason);
