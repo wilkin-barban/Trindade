@@ -60,6 +60,7 @@ fun AdminIntegrationCard(
         onReauthPasswordChange = viewModel::setReauthPassword,
         onTest = viewModel::test,
         onSave = viewModel::save,
+        onDeleteCredential = viewModel::deleteCredential,
         onDismissMessage = viewModel::clearMessage,
         modifier = modifier,
     )
@@ -81,6 +82,7 @@ fun AdminIntegrationCard(
     onReauthPasswordChange: (String) -> Unit = {},
     onTest: () -> Unit,
     onSave: () -> Unit,
+    onDeleteCredential: () -> Unit = {},
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -143,7 +145,7 @@ fun AdminIntegrationCard(
                 onValueChange = onPasswordChange,
                 label = { Text(stringResource(R.string.admin_integration_password)) },
                 singleLine = true,
-                enabled = state.isAdmin,
+                enabled = state.permissions.canEditCredentials,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -154,27 +156,24 @@ fun AdminIntegrationCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (!state.isAdmin) {
-                Text(
-                    text = stringResource(R.string.admin_integration_admin_only),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                OutlinedTextField(
-                    value = state.reauthPassword,
-                    onValueChange = onReauthPasswordChange,
-                    label = { Text(stringResource(R.string.admin_integration_reauth_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.admin_integration_reauth_required),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = stringResource(R.string.admin_integration_own_credential),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = state.reauthPassword,
+                onValueChange = onReauthPasswordChange,
+                label = { Text(stringResource(R.string.admin_integration_reauth_password)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.admin_integration_reauth_required),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,7 +191,14 @@ fun AdminIntegrationCard(
                         if (state.isSaving) R.string.admin_integration_saving else R.string.admin_integration_save,
                     ),
                     onClick = onSave,
-                    enabled = state.ready && state.isAdmin && state.reauthPassword.isNotEmpty() && !state.isSaving,
+                    enabled = state.ready && state.reauthPassword.isNotEmpty() && !state.isSaving,
+                )
+            }
+            if (state.hasStoredPassword) {
+                AdminSecondaryButton(
+                    text = stringResource(R.string.admin_integration_delete),
+                    onClick = onDeleteCredential,
+                    enabled = state.reauthPassword.isNotEmpty() && !state.isSaving,
                 )
             }
         }

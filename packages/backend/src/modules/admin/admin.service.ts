@@ -563,13 +563,15 @@ export function updateTimeSlots(
 // ============================================================
 
 const USER_SELECT = `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active,
-  u.must_change_password, u.created_at
+  u.must_change_password,
+  EXISTS (SELECT 1 FROM aero_integration_settings v WHERE v.user_id = u.id AND v.password_ciphertext <> '') AS erp_credential_configured,
+  u.created_at
   FROM users u JOIN roles r ON u.role_id = r.id`;
 
-type UserDbRow = Omit<UserRow, 'must_change_password'> & { must_change_password: number };
+type UserDbRow = Omit<UserRow, 'must_change_password' | 'erp_credential_configured'> & { must_change_password: number; erp_credential_configured: number };
 
 function toUserRow(row: UserDbRow): UserRow {
-  return { ...row, must_change_password: row.must_change_password === 1 };
+  return { ...row, must_change_password: row.must_change_password === 1, erp_credential_configured: row.erp_credential_configured === 1 };
 }
 
 function getUser(db: Database.Database, id: number): UserRow {

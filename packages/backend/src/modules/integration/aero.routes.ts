@@ -28,6 +28,11 @@ import {
   type DispatchOutcome,
 } from '../massas/massas-dispatch.service.js';
 import { bridgeTicketByAttempt, newAeroAttemptId } from './aero.tickets.service.js';
+import { recordDispatchUnits, resolveDispatchUnitsOnRelease } from './aero.dispatch-units.service.js';
+
+const UNCERTAIN_MESSAGE =
+  'Este envio pode já ter sido gravado no ERP e ainda não foi verificado. ' +
+  'Verifique no ERP antes de reenviar, para não duplicar.';
 import { AeroPayloadError, buildAutoReadBody, buildMassasPayloadPlan } from './aero.payloads.service.js';
 
 /** El endpoint cuyo reclamo se audita cuando no concede: el mismo camino que registra este plugin. */
@@ -59,7 +64,7 @@ interface DispatchClaimDiagnosis {
   /** Lo que el cuerpo llevaba en `refused`. */
   refused: readonly { launchId: number; reason: string }[] | null;
   /** El motivo concreto, en las palabras con las que se va a leer el log. */
-  cause: 'not-claimed' | 'already-sent' | 'in-flight' | 'internal-error';
+  cause: 'not-claimed' | 'already-sent' | 'in-flight' | 'uncertain' | 'internal-error';
   /** El código por el que se filtra: el de la respuesta cuando lo tiene, el propio cuando no. */
   error: string;
   /** El código HTTP de la respuesta que el teléfono va a intentar interpretar. */
@@ -286,6 +291,10 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
         .filter(({ claim }) => claim !== undefined)
         .map(({ launchId }) => launchId)
         .filter((launchId) => releaseDispatchClaim(fastify.db, launchId, { userId, isAdmin, attemptId: parsed.data.attemptId }));
+      // Liberar afirma que ese viaje provablemente no escribió (rechazo
+      // definitivo Android o ticket web nunca canjeado); una unidad web ya
+      // canjeada no se resuelve acá y sigue incierta hasta verificar.
+      resolveDispatchUnitsOnRelease(fastify.db, { attemptId: parsed.data.attemptId, launchIds, userId, isAdmin });
       return { ok: true as const, released };
     }).immediate();
     if (!outcome.ok) return reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
@@ -331,6 +340,19 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
         });
         if (dispatch.refused.length > 0) return { ok: false, dispatch };
         const readAttempt = issueAeroReadAttempt(fastify.db, { userId, date: plan.date!, sides: ['E'] });
+        // El plan viaja en esta respuesta: desde acá el desenlace es incierto
+        // hasta el rechazo cierto liberado o una lectura posterior.
+        recordDispatchUnits(fastify.db, {
+          attemptId,
+          kind: 'massas',
+          source: 'android_claim',
+          userId,
+          movementDate: plan.date!,
+          side: 'E',
+          units: plan.units,
+          status: 'uncertain',
+          readAttemptId: readAttempt.attemptId,
+        });
         return { ok: true, dispatch, readAttempt };
       }).immediate();
     } catch (error) {
@@ -350,7 +372,9 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
         ? AERO_BRIDGE_ERROR_CODES.NOT_FOUND
         : refusal.reason === 'already-sent'
           ? AERO_BRIDGE_ERROR_CODES.ALREADY_SENT
-          : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT;
+          : refusal.reason === 'uncertain'
+            ? AERO_BRIDGE_ERROR_CODES.UNCERTAIN
+            : AERO_BRIDGE_ERROR_CODES.IN_FLIGHT;
       auditDispatchClaimWithoutGrant(request, {
         launchIds: plan.launchIds,
         claimed: outcome.dispatch.claimed,
@@ -364,7 +388,9 @@ export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
           ? 'Um dos lançamentos não existe'
           : refusal.reason === 'already-sent'
             ? 'Este lançamento já está no ERP.'
-            : 'Este lançamento já está sendo enviado por outro dispositivo.',
+            : refusal.reason === 'uncertain'
+              ? UNCERTAIN_MESSAGE
+              : 'Este lançamento já está sendo enviado por outro dispositivo.',
         code,
       ));
     }

@@ -27,6 +27,7 @@ import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { MassasCollectiveTable } from './massas/MassasCollectiveTable';
 import {
   canManagePendingRow,
+  canSendPendingRow,
   deriveDisplayName,
   massasUnifiedRows,
   type MassasUnifiedRow,
@@ -431,6 +432,7 @@ export function MassasHistoryPage() {
           reconciled: row.state === 'reconciled',
           inFlightLaunchIds: inFlight,
           launchId,
+          erpDispatchState: row.erpDispatchState,
         });
         if (state) locked.set(launchId, state);
       }
@@ -528,6 +530,10 @@ export function MassasHistoryPage() {
       // porque esconder un botón no autoriza la llamada que llegue igual.
       if (!canManagePendingRow(row, { userId: user?.id, isAdmin: user?.role === 'Administrador' })) {
         setNotice({ type: 'error', message: t('massas.unified.notOwner') });
+        return;
+      }
+      if (!canSendPendingRow(row, { userId: user?.id, isAdmin: user?.role === 'Administrador' })) {
+        setNotice({ type: 'error', message: t('massas.unified.uncertain') });
         return;
       }
       if (!aeroSettingsReady(aeroSettings)) {
@@ -632,7 +638,12 @@ export function MassasHistoryPage() {
   };
 
   const handleMovementsCallback = useCallback(
-    async (data: unknown, callback?: { attemptId?: string; bridgeVersion?: string }) => {
+    async (
+      data: unknown,
+      callback?: { attemptId?: string; bridgeVersion?: string },
+      options?: { presentation?: 'standalone' | 'folded' },
+    ): Promise<{ tone: 'ok' | 'warn' | 'error'; line: string | null }> => {
+      const folded = options?.presentation === 'folded';
       const pending = loadAeroPendingAttempt('movimentos');
       // Auto-read after a write carries the write trip's attempt; a plain read carries its own.
       const attempt =
@@ -668,12 +679,14 @@ export function MassasHistoryPage() {
             endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'movimentoitem'),
           },
         );
-        setSyncResult({
-          feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
-          detail,
-          message: t('massas.erp.readFailedDetail', { date: formatDateLabel(answeredDate) }),
-          dateLabel: formatDateLabel(answeredDate),
-        });
+        if (!folded) {
+          setSyncResult({
+            feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
+            detail,
+            message: t('massas.erp.readFailedDetail', { date: formatDateLabel(answeredDate) }),
+            dateLabel: formatDateLabel(answeredDate),
+          });
+        }
         void postAeroAuditEvent({
           event: 'read_history',
           phase: 'result',
@@ -687,7 +700,10 @@ export function MassasHistoryPage() {
           error: detail,
           snapshot: null,
         });
-        return;
+        return {
+          tone: 'error',
+          line: `${t('massas.erp.readFailedDetail', { date: formatDateLabel(answeredDate) })}\n${detail}`,
+        };
       }
 
       // El ERP puede devolver asientos de otro día en la misma respuesta. Guardarlos bajo la fecha consultada
@@ -773,14 +789,24 @@ export function MassasHistoryPage() {
         }
         clearMassasVerifyMarker(attempt?.attemptId);
         const feedback = movementsSyncFeedback({ status: 'ok', count: stored?.massas ?? 0 });
-        setSyncResult({
-          feedback: tone ? { ...feedback, tone } : feedback,
-          detail: discardedDetail
-            ? withAeroBridgeVersionWarning(discardedDetail, callback, t)
-            : withAeroBridgeVersionWarning('', callback, t) || null,
-          ...(message ? { message } : {}),
-          dateLabel: formatDateLabel(answeredDate),
-        });
+        const detail = discardedDetail
+          ? withAeroBridgeVersionWarning(discardedDetail, callback, t)
+          : withAeroBridgeVersionWarning('', callback, t) || null;
+        if (!folded) {
+          setSyncResult({
+            feedback: tone ? { ...feedback, tone } : feedback,
+            detail,
+            ...(message ? { message } : {}),
+            dateLabel: formatDateLabel(answeredDate),
+          });
+        }
+        const readLine =
+          message ??
+          t(feedback.messageKey, { count: feedback.count, date: formatDateLabel(answeredDate) });
+        return {
+          tone: discardedDetail ? 'warn' : (tone ?? feedback.tone),
+          line: detail ? `${readLine}\n${detail}` : readLine,
+        };
       } catch {
         clearMassasVerifyMarker(attempt?.attemptId);
         // La lectura llegó; lo que falló fue confirmarla en el espejo. El servidor puede haberla
@@ -792,12 +818,15 @@ export function MassasHistoryPage() {
           t,
         );
         setMirror((prev) => ({ ...prev, loading: false, error: detail }));
-        setSyncResult({
-          feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
-          detail: discarded,
-          message: detail,
-          dateLabel: formatDateLabel(answeredDate),
-        });
+        if (!folded) {
+          setSyncResult({
+            feedback: movementsSyncFeedback({ status: 'error', count: 0 }),
+            detail: discarded,
+            message: detail,
+            dateLabel: formatDateLabel(answeredDate),
+          });
+        }
+        return { tone: 'error', line: discarded ? `${detail}\n${discarded}` : detail };
       }
     },
     [aeroSettings.wsUrl, date, loadDay, loadMirror, t],
@@ -1300,10 +1329,15 @@ export function MassasHistoryPage() {
               )
             : null;
 
+        let foldedRead: { tone: 'ok' | 'warn' | 'error'; line: string | null } | null = null;
         if (hasValidRead) {
           clearAeroAutoRead();
-          void handleMovementsCallback(readData, parsed);
+          foldedRead = await handleMovementsCallback(readData, parsed, { presentation: 'folded' });
+          // A read that could not be confirmed must not be lost: re-arm the
+          // auto-read so closing the single dialog retries it.
+          if (foldedRead.tone === 'error') armAeroAutoRead(date);
         }
+        const readLine = foldedRead?.line ?? readFailure;
 
         if (parsed.action === 'entrada_lote') {
           const attempt = loadAeroPendingAttempt('entrada_lote');
@@ -1338,7 +1372,7 @@ export function MassasHistoryPage() {
                   inFlight: [],
                 }
               : null;
-            if (rest && rest.items.length > 0) {
+            if (rest && rest.items.length > 0 && !(foldedRead && foldedRead.tone !== 'ok')) {
               writeAeroQueue(rest);
               void triggerAeroSync(rest);
               return;
@@ -1349,27 +1383,32 @@ export function MassasHistoryPage() {
             setResultModal(
               batch.ok === 1
                 ? {
-                    type: 'success',
-                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmYes')}${readFailure ? `\n${readFailure}` : ''}`,
+                    type: foldedRead && foldedRead.tone !== 'ok' ? 'warn' : 'success',
+                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmYes')}${readLine ? `\n${readLine}` : ''}`,
                     sentToErp: true,
                   }
                 : {
                     type: 'error',
-                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmNo')}${readFailure ? `\n${readFailure}` : ''}`,
+                    message: `${label}: ${batch.message ?? t('massas.aero.syncConfirmNo')}${readLine ? `\n${readLine}` : ''}`,
                   },
             );
             return;
           }
 
-          const failedItems = batch.failedIndexes
-            .map((index) => sent[index])
+          // Solo el fallo cierto vuelve a la cola: el incierto o sin respuesta
+          // queda bloqueado en el servidor hasta verificar, y reencolarlo
+          // haría que el reintento del lote entero chocara con su 409.
+          const failedItems = batch.items
+            .filter(
+              (item) =>
+                !item.ok &&
+                ((item.answered && !item.uncertain) ||
+                  // Puente viejo: solo posteó el primer cuerpo; el resto nunca salió.
+                  (batch.legacyIncomplete === true && !item.answered)),
+            )
+            .map((item) => sent[item.index])
             .filter((item): item is NonNullable<typeof item> => item !== undefined);
-          const retryItems =
-            batch.state === 'complete'
-              ? []
-              : batch.state === 'partial' || batch.legacyIncomplete
-                ? failedItems
-                : sent;
+          const retryItems = batch.state === 'complete' ? [] : failedItems;
           const rest = queue ? { ...queue, items: [...retryItems, ...queue.items], inFlight: [] } : null;
           if (rest) writeAeroQueue(rest);
           else clearAeroQueue();
@@ -1382,19 +1421,26 @@ export function MassasHistoryPage() {
             detail: batch.message ?? t('massas.erp.batchNoDetail'),
           });
           setResultModal({
-            type: feedback.tone === 'ok' ? 'success' : feedback.tone === 'warn' ? 'warn' : 'error',
+            type:
+              feedback.tone === 'ok' && foldedRead && foldedRead.tone !== 'ok'
+                ? 'warn'
+                : feedback.tone === 'ok'
+                  ? 'success'
+                  : feedback.tone === 'warn'
+                    ? 'warn'
+                    : 'error',
             title: t(feedback.titleKey),
             message: withAeroBridgeVersionWarning(
               [
                 headline,
                 ...aeroBatchDetailLines(batch, sent.map(queueItemLabel), t),
-                ...(readFailure ? [readFailure] : []),
+                ...(readLine ? [readLine] : []),
               ].join('\n'),
               parsed,
               t,
             ),
             sentToErp: batch.ok > 0,
-            retryCount: batch.state === 'complete' ? undefined : batch.failed,
+            retryCount: retryItems.length > 0 ? retryItems.length : undefined,
           });
           return;
         }
@@ -1421,7 +1467,7 @@ export function MassasHistoryPage() {
         const queue = readAeroQueue();
         if (outcome.status === 'ok' && queue) {
           const rest = { ...queue, inFlight: [] };
-          if (rest.items.length > 0) {
+          if (rest.items.length > 0 && !(foldedRead && foldedRead.tone !== 'ok')) {
             writeAeroQueue(rest);
             void triggerAeroSync(rest);
             return;
@@ -1429,9 +1475,11 @@ export function MassasHistoryPage() {
         }
 
         const refused =
-          outcome.status !== 'ok' && queue
+          outcome.status !== 'ok' && !outcome.uncertain && queue
             ? { ...queue, items: [...queue.inFlight, ...queue.items], inFlight: [] }
-            : null;
+            : outcome.status !== 'ok' && queue
+              ? { ...queue, items: queue.items, inFlight: [] }
+              : null;
         if (refused && refused.items.length > 0) {
           writeAeroQueue(refused);
         } else {
@@ -1451,15 +1499,20 @@ export function MassasHistoryPage() {
                 })
               : `${label}: ${outcome.message || t('massas.aero.syncConfirmNo')}`;
         setResultModal({
-          type: outcome.status === 'ok' ? 'success' : 'error',
+          type:
+            outcome.status === 'ok' && foldedRead && foldedRead.tone !== 'ok'
+              ? 'warn'
+              : outcome.status === 'ok'
+                ? 'success'
+                : 'error',
           title: outcome.status === 'ok' ? t('massas.successTitle') : t('massas.errorTitle'),
           message: withAeroBridgeVersionWarning(
-            readFailure ? `${outcomeMessage}\n${readFailure}` : outcomeMessage,
+            readLine ? `${outcomeMessage}\n${readLine}` : outcomeMessage,
             parsed,
             t,
           ),
           sentToErp: outcome.status === 'ok',
-          retryCount: outcome.status === 'ok' ? undefined : 1,
+          retryCount: outcome.status === 'ok' || outcome.uncertain ? undefined : 1,
         });
       }
     })();

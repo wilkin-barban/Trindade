@@ -31,7 +31,10 @@ class SalidaMovementOwnershipTest {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `the movement belongs to the account that signed it`() {

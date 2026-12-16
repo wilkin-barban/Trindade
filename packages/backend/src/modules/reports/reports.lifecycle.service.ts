@@ -196,9 +196,20 @@ export function deactivateReport(db: Database.Database, reportId: number): boole
   return result.changes > 0;
 }
 
-export function activateReport(db: Database.Database, reportId: number): boolean {
-  const result = db.prepare("UPDATE reports SET is_active = 1, updated_at = datetime('now') WHERE id = ?").run(reportId);
-  return result.changes > 0;
+export type ActivateReportResult = 'activated' | 'not-found' | 'duplicate-active';
+
+export function activateReport(db: Database.Database, reportId: number): ActivateReportResult {
+  try {
+    const result = db.prepare("UPDATE reports SET is_active = 1, updated_at = datetime('now') WHERE id = ?").run(reportId);
+    return result.changes > 0 ? 'activated' : 'not-found';
+  } catch (error) {
+    // Revision 22: reactivating into a day/shift that already has its active
+    // report is refused by the index; the report stays inactive.
+    if (error instanceof Error && (error.message.includes('uq_reports_active_date_turno') || error.message.includes('UNIQUE constraint failed: reports.report_date, reports.turno'))) {
+      return 'duplicate-active';
+    }
+    throw error;
+  }
 }
 
 export function cleanupExpiredPhotos(db: Database.Database, photosDir: string, retentionDays = 30): { deleted: number; errors: number } {

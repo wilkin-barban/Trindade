@@ -11,7 +11,7 @@
  * devuelve `{}` para ella aunque haya un motivo escrito.
  */
 
-export type ErpLockState = 'claim_active' | 'sent' | 'partial' | 'reconciled';
+export type ErpLockState = 'claim_active' | 'sent' | 'partial' | 'reconciled' | 'uncertain';
 
 /** Clave i18n de la frase veraz para cada estado de bloqueo. */
 export const ERP_LOCK_MESSAGE_KEYS: Record<ErpLockState, string> = {
@@ -19,6 +19,7 @@ export const ERP_LOCK_MESSAGE_KEYS: Record<ErpLockState, string> = {
   sent: 'erpLock.sent',
   partial: 'erpLock.partial',
   reconciled: 'erpLock.reconciled',
+  uncertain: 'erpLock.uncertain',
 };
 
 /**
@@ -63,10 +64,13 @@ export function salidaLockState(
   movement: {
     erp?: { status: string } | null;
     reconciliation?: { status: string } | null;
+    erp_uncertain_item_ids?: number[];
+    erp_blocked_item_ids?: number[];
   } | null | undefined,
   outbox?: { currentTripPayloads?: number; retryState?: string } | null,
 ): ErpLockState | null {
   if (!movement) return null;
+  if ((movement.erp_uncertain_item_ids?.length ?? 0) > 0) return 'uncertain';
   if (movement.reconciliation?.status === 'reconciled') return 'reconciled';
   if (movement.erp?.status === 'partial' || movement.reconciliation?.status === 'partial') {
     return 'partial';
@@ -88,8 +92,11 @@ export function massasLockState(args: {
   reconciled: boolean;
   inFlightLaunchIds?: ReadonlySet<number> | readonly number[];
   launchId: number;
+  erpDispatchState?: 'uncertain' | 'confirmed' | 'reconciled' | null;
 }): ErpLockState | null {
-  if (args.reconciled) return 'reconciled';
+  if (args.erpDispatchState === 'uncertain') return 'uncertain';
+  if (args.reconciled || args.erpDispatchState === 'reconciled') return 'reconciled';
+  if (args.erpDispatchState === 'confirmed') return 'sent';
   const inFlight = args.inFlightLaunchIds;
   const claimed = inFlight instanceof Set ? inFlight.has(args.launchId) : ((inFlight ?? []) as readonly number[]).includes(args.launchId);
   return claimed ? 'claim_active' : null;

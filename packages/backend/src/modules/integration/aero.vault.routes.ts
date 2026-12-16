@@ -3,7 +3,7 @@ import { apiError } from '../../utils/api-error.js';
 import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
 import { claimSalidaMovement } from '../salida/salida-dispatch.service.js';
 import { requireRole } from '../auth/auth.middleware.js';
-import { verifyAdminReauth } from '../auth/reauth.service.js';
+import { verifyAdminReauth, verifyOwnReauth } from '../auth/reauth.service.js';
 import { log as auditLog } from '../audit/audit.service.js';
 import { optionalVaultKey } from './vault.crypto.js';
 import {
@@ -33,6 +33,11 @@ import {
   type RedeemBridgeTicketResult,
 } from './aero.tickets.service.js';
 import { normalizePinnedWsUrl, PLANT_WS_URL, PRODUCTION_PUBLIC_ORIGIN } from './aero.bridge-security.js';
+import { recordDispatchUnits } from './aero.dispatch-units.service.js';
+
+const UNCERTAIN_MESSAGE =
+  'Este envio pode já ter sido gravado no ERP e ainda não foi verificado. ' +
+  'Verifique no ERP antes de reenviar, para não duplicar.';
 import {
   AeroPayloadError,
   buildMassasPayloadPlan,
@@ -93,6 +98,10 @@ function bridgeTicketFromHeaders(headers: Record<string, string | string[] | und
   return token === '' ? null : token;
 }
 
+const testTicketAttempts = new Map<number, number[]>();
+const TEST_TICKET_LIMIT = 30;
+const TEST_TICKET_WINDOW_MS = 15 * 60_000;
+
 export async function aeroVaultRoutes(fastify: FastifyInstance) {
   const operatorGuard: preHandlerHookHandler[] = [
     fastify.authenticate,
@@ -104,14 +113,13 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     return reply.send(readAeroVaultSettings(fastify.db, request.user!.sub));
   });
 
-  // Fase 3 (9A): cambiar o borrar la credencial ERP exige Administrador
-  // reautenticado con su contraseña de cuenta actual en el cuerpo
-  // (`current_password`). Leer el cofre sigue abierto a cualquier operario
-  // autenticado y nunca devuelve la contraseña; usarlo (tickets) tampoco
-  // cambia. La fila sigue siendo por usuario: el Administrador cambia la suya.
+  // Cada cuenta cambia/borra solo su propia credencial ERP, reautenticada con
+  // su contraseña de cuenta actual (`current_password`). Leer el cofre nunca
+  // devuelve la contraseña. El Administrador no conoce la del trabajador:
+  // solo ve si está configurada (lista de usuarios) y puede resetearla abajo.
   async function requireVaultReauth(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
     const body = (request.body ?? {}) as { current_password?: unknown };
-    const outcome = await verifyAdminReauth(
+    const outcome = await verifyOwnReauth(
       fastify.db,
       { sub: request.user!.sub, role: request.user!.role },
       body.current_password,
@@ -167,6 +175,41 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
     return reply.status(204).send();
   });
 
+  // Reset admin de la credencial ERP de otra cuenta: borra su cofre sin ver
+  // el valor. Exige Administrador reautenticado; el trabajador la vuelve a
+  // configurar con su propio usuario/senha Aero32.
+  fastify.delete('/settings/users/:userId', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = (request.body ?? {}) as { current_password?: unknown };
+    const outcome = await verifyAdminReauth(
+      fastify.db,
+      { sub: request.user!.sub, role: request.user!.role },
+      body.current_password,
+    );
+    if (!outcome.ok) {
+      if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+      return reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
+    }
+    const targetId = Number.parseInt((request.params as { userId: string }).userId, 10);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return reply.status(400).send(apiError('Invalid user ID', 'AERO_VAULT_INVALID_USER'));
+    }
+    const target = fastify.db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) return reply.status(404).send(apiError('User not found', 'AERO_VAULT_USER_NOT_FOUND'));
+    deleteAeroVaultSettings(fastify.db, targetId);
+    try {
+      auditLog(fastify.db, {
+        userId: request.user!.sub,
+        action: 'erp_vault_admin_reset',
+        entityType: 'aero_vault',
+        entityId: targetId,
+        ipAddress: request.ip,
+      });
+    } catch (err) {
+      request.log.warn({ err, userId: request.user!.sub }, 'Vault admin reset audit record could not be persisted');
+    }
+    return reply.status(204).send();
+  });
+
   fastify.post('/bridge-tickets', { preHandler: operatorGuard }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = parseAeroBridgeTicketRequest(request.body);
     if (!parsed.ok) {
@@ -177,20 +220,47 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
       };
       return reply.status(400).send(apiError(messages[parsed.code] ?? INVALID_INTENT_MESSAGE, parsed.code));
     }
-    if (vaultKeyForRequest() === null) return vaultNotConfigured(reply);
+    const vaultKey = vaultKeyForRequest();
+    if (vaultKey === null) return vaultNotConfigured(reply);
 
     const userId = request.user!.sub;
     const isAdmin = request.user?.role === 'Administrador';
+    const intent = parsed.request;
+    const testCredential = intent.action === 'test' ? intent.testCredential : undefined;
+    if (intent.action === 'test') {
+      const nowMs = Date.now();
+      const attempts = (testTicketAttempts.get(userId) ?? []).filter((at) => nowMs - at <= TEST_TICKET_WINDOW_MS);
+      if (attempts.length >= TEST_TICKET_LIMIT) {
+        testTicketAttempts.set(userId, attempts);
+        reply.header('Retry-After', String(Math.ceil((attempts[0] + TEST_TICKET_WINDOW_MS - nowMs) / 1000)));
+        return reply.status(429).send(apiError(
+          'Muitos testes de conexão seguidos. Aguarde alguns minutos e tente de novo.',
+          'AERO_TEST_RATE_LIMITED',
+        ));
+      }
+      attempts.push(nowMs);
+      testTicketAttempts.set(userId, attempts);
+      if (testCredential) {
+        const outcome = await verifyOwnReauth(
+          fastify.db,
+          { sub: userId, role: request.user!.role },
+          testCredential.current_password,
+        );
+        if (!outcome.ok) {
+          if (outcome.retryAfterSeconds) reply.header('Retry-After', String(outcome.retryAfterSeconds));
+          return reply.status(outcome.status).send(apiError(outcome.message, outcome.code));
+        }
+      }
+    }
     const settings = aeroVaultSettingsRow(fastify.db, userId);
-    if (settings === null) {
+    if (settings === null && !testCredential) {
       return reply.status(503).send(apiError(VAULT_EMPTY_MESSAGE, AERO_VAULT_ERROR_CODES.NOT_CONFIGURED));
     }
     const publicOrigin = resolvePublicAppUrl();
-    if (publicOrigin === null || normalizePinnedWsUrl(settings.ws_url) === null) {
+    if (publicOrigin === null || (settings !== null && normalizePinnedWsUrl(settings.ws_url) === null)) {
       return reply.status(400).send(apiError(INVALID_DESTINATION_MESSAGE, AERO_BRIDGE_ERROR_CODES.INVALID_DESTINATION));
     }
 
-    const intent = parsed.request;
     let plan: AeroPayloadPlan;
     try {
       if (intent.action === 'entrada' || intent.action === 'entrada_lote') {
@@ -235,6 +305,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           if (refusal.reason === 'not-found') {
             return { ok: false, status: 404, code: AERO_BRIDGE_ERROR_CODES.NOT_FOUND, message: 'Um dos lançamentos não existe' };
           }
+          if (refusal.reason === 'uncertain') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.UNCERTAIN, message: UNCERTAIN_MESSAGE };
+          }
           const alreadySent = refusal.reason === 'already-sent';
           return {
             ok: false,
@@ -255,6 +328,12 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           if (dispatch.reason === 'not-found') {
             return { ok: false, status: 404, code: AERO_BRIDGE_ERROR_CODES.NOT_FOUND, message: 'Movimento não encontrado' };
           }
+          if (dispatch.reason === 'uncertain') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.UNCERTAIN, message: UNCERTAIN_MESSAGE };
+          }
+          if (dispatch.reason === 'already-sent') {
+            return { ok: false, status: 409, code: AERO_BRIDGE_ERROR_CODES.ALREADY_SENT, message: 'Este item já está no ERP.' };
+          }
           return {
             ok: false,
             status: 409,
@@ -265,6 +344,20 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
           };
         }
       }
+      // Unidades durables del viaje, armadas hasta el canje: si el ticket se
+      // canjea y el resultado se pierde, quedan inciertas y bloqueadas.
+      if (plan.units.length > 0 && plan.date !== null) {
+        recordDispatchUnits(fastify.db, {
+          attemptId,
+          kind: intent.action === 'saida' ? 'salida' : 'massas',
+          source: 'bridge_ticket',
+          userId,
+          movementDate: plan.date,
+          side: intent.action === 'saida' ? 'S' : 'E',
+          units: plan.units,
+          status: 'armed',
+        });
+      }
       const issued = issueBridgeTicket(fastify.db, {
         userId,
         action: intent.action,
@@ -272,7 +365,9 @@ export async function aeroVaultRoutes(fastify: FastifyInstance) {
         callbackUrl,
         publicAppUrl: publicOrigin,
         attemptId,
-        vaultVersion: settings.vault_version,
+        vaultVersion: settings?.vault_version ?? 1,
+        testCredential: testCredential ? { username: testCredential.username, password: testCredential.password } : undefined,
+        vaultKey,
         movementDate: plan.date,
         movementSides: plan.sides,
         launchGroups: intent.action === 'entrada' || intent.action === 'entrada_lote' ? intent.launchGroups : undefined,

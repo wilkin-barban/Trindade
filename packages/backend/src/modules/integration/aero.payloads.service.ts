@@ -19,6 +19,20 @@ export class AeroPayloadError extends Error {
 
 export type AeroMovementSide = 'E' | 'S';
 
+/**
+ * La identidad exacta de un cuerpo ERP, para la unidad de despacho durable:
+ * qué filas viajan, qué asiento debería aparecer (producto, unidades, nombres
+ * del operario) si el ERP lo grabó. Sale de las filas locales, nunca del cliente.
+ */
+export interface AeroPayloadUnit {
+  launchIds: number[];
+  movementId: number | null;
+  itemIds: number[];
+  productCode: string;
+  quantity: number;
+  operatorNames: string[];
+}
+
 export interface AeroPayloadPlan {
   payloads: Record<string, unknown>[];
   payloadBodies: string[];
@@ -28,6 +42,8 @@ export interface AeroPayloadPlan {
   launchIds: number[];
   movementId: number | null;
   itemIds: number[];
+  /** Un elemento por payload de escritura, en el mismo orden; vacío en lecturas/test. */
+  units: AeroPayloadUnit[];
 }
 
 function invalid(message: string): AeroPayloadError {
@@ -103,6 +119,7 @@ export function buildMassasPayloadPlan(
   if (rows.length !== allIds.length) throw notFound('Um dos lançamentos não existe');
 
   const payloads: Record<string, unknown>[] = [];
+  const units: AeroPayloadUnit[] = [];
   let date: string | null = null;
   for (const group of launchGroups) {
     const groupRows = group.map((id) => byId.get(id)!);
@@ -123,11 +140,19 @@ export function buildMassasPayloadPlan(
       if (!Number.isInteger(row.boxes) || row.boxes <= 0) throw invalid('Quantidade de caixas inválida');
       return sum + row.boxes;
     }, 0);
-    const units = boxes * product.unitsPerBox;
+    const totalUnits = boxes * product.unitsPerBox;
+    units.push({
+      launchIds: [...group],
+      movementId: null,
+      itemIds: [],
+      productCode: product.code,
+      quantity: totalUnits,
+      operatorNames: [first.username, first.display_name].filter((name) => name && name.trim() !== ''),
+    });
     payloads.push({
       PRO_COD: productCode(product.code),
       PRO_DES: product.name,
-      PRO_QTD: Math.round(units * 100),
+      PRO_QTD: Math.round(totalUnits * 100),
       PRO_CST: '000',
       ENT_DTA: first.launch_date,
       ENT_USU: operatorCode(first.display_name || first.username),
@@ -148,6 +173,7 @@ export function buildMassasPayloadPlan(
     launchIds: allIds,
     movementId: null,
     itemIds: [],
+    units,
   };
 }
 
@@ -156,6 +182,7 @@ interface SalidaMovementRow {
   movement_date: string;
   user_id: number;
   username: string;
+  display_name: string;
 }
 interface SalidaItemRow {
   id: number;
@@ -178,7 +205,7 @@ export function buildSalidaPayloadPlan(
     throw invalid('Informe de 1 a 8 itens da baixa, sem repetir');
   }
   const movement = db.prepare(
-    `SELECT m.id, m.movement_date, m.user_id, u.username
+    `SELECT m.id, m.movement_date, m.user_id, u.username, u.display_name
        FROM salida_movements m JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
   ).get(movementId) as SalidaMovementRow | undefined;
   if (!movement) throw notFound('Movimento não encontrado');
@@ -196,6 +223,16 @@ export function buildSalidaPayloadPlan(
     throw invalid('Todos os itens devem pertencer ao movimento informado');
   }
 
+  const units: AeroPayloadUnit[] = items.map((item) => ({
+    launchIds: [],
+    movementId,
+    itemIds: [item.id],
+    productCode: item.product_code,
+    quantity: item.quantity,
+    operatorNames: [movement.username, movement.display_name].filter(
+      (name) => name && name.trim() !== '',
+    ),
+  }));
   const payloads = items.map((item) => {
     const product = findSalidaProduct(item.product_code);
     if (!product) throw invalid(`Produto fora do catálogo de salidas: ${item.product_code}`);
@@ -223,6 +260,7 @@ export function buildSalidaPayloadPlan(
     launchIds: [],
     movementId,
     itemIds: items.map((item) => item.id),
+    units,
   };
 }
 
@@ -250,6 +288,7 @@ export function buildMovementsPayloadPlan(date: string, sides: readonly AeroMove
     launchIds: [],
     movementId: null,
     itemIds: [],
+    units: [],
   };
 }
 
@@ -264,6 +303,7 @@ export function buildTestPayloadPlan(): AeroPayloadPlan {
     launchIds: [],
     movementId: null,
     itemIds: [],
+    units: [],
   };
 }
 

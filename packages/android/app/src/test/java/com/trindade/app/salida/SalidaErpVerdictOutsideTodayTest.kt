@@ -309,6 +309,9 @@ class SalidaErpVerdictOutsideTodayTest {
                 matchedItemIds = emptyList(),
             ),
             erp = null,
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
     }
 }

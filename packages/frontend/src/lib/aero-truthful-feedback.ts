@@ -45,6 +45,8 @@ export function aeroMissingSetupMessage(
 
 const TICKET_CODE_KEYS: Record<string, string> = {
   AERO_BRIDGE_ALREADY_SENT: 'aeroFeedback.ticket.alreadySent',
+  AERO_BRIDGE_UNCERTAIN: 'aeroFeedback.ticket.uncertain',
+  SALIDA_ERP_UNCERTAIN: 'aeroFeedback.ticket.uncertain',
   AERO_BRIDGE_IN_FLIGHT: 'aeroFeedback.ticket.inFlight',
   AERO_BRIDGE_FORBIDDEN: 'aeroFeedback.ticket.forbidden',
   AERO_BRIDGE_INVALID_ACTION: 'aeroFeedback.ticket.invalidAction',
@@ -99,6 +101,11 @@ export function aeroTicketErrorMessage(
   return `${prefix}${t('aeroFeedback.ticket.unknown')}`;
 }
 
+/** O host respondeu e o ERP recusou por deadlock (-913): não é host inacessível. */
+export function isAeroDeadlockDetail(detail: string | null | undefined): boolean {
+  return typeof detail === 'string' && (/-913\b/.test(detail) || /deadlock/i.test(detail));
+}
+
 export interface AeroBridgeErrorInput extends AeroBridgeErrorDetail {
   code?: string | null;
   message?: string | null;
@@ -139,7 +146,8 @@ export function aeroBridgeErrorMessage(
   const code = (input.code ?? '').trim().toLowerCase();
   const lines: string[] = [];
   if (options.subject?.trim()) lines.push(options.subject.trim());
-  lines.push(t(BRIDGE_CODE_KEYS[code] ?? 'aeroFeedback.bridge.unknown'));
+  const deadlock = isAeroDeadlockDetail(input.message);
+  lines.push(t(deadlock ? 'aeroFeedback.bridge.deadlock' : (BRIDGE_CODE_KEYS[code] ?? 'aeroFeedback.bridge.unknown')));
 
   const endpoint = aeroSafeEndpointLabel(input.endpoint ?? options.endpoint);
   if (endpoint) lines.push(t('aeroFeedback.context.endpoint', { endpoint }));
@@ -198,6 +206,9 @@ export function aeroBatchDetailLines(
     lines.push(
       t('aeroFeedback.batch.failedItem', { product: label(item.index), detail: `${detail}${http}` }),
     );
+    if (isAeroDeadlockDetail(item.message) || isAeroDeadlockDetail(item.detail)) {
+      lines.push(t('aeroFeedback.bridge.deadlock'));
+    }
     if (item.uncertain) lines.push(t('aeroFeedback.context.uncertainWrite'));
   }
   if (batch.legacyIncomplete) lines.push(t('aeroFeedback.batch.legacyIncomplete'));

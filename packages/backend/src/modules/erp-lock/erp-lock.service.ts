@@ -31,6 +31,7 @@ export type ErpLockReason =
   | 'claim-active'
   | 'erp-sent'
   | 'erp-partial'
+  | 'erp-uncertain'
   | 'reconciled'
   | 'reconciled-partial';
 

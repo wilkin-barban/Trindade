@@ -15,14 +15,21 @@ import { AeroPayloadError, buildAutoReadBody, buildSalidaPayloadPlan } from '../
 import { issueAeroReadAttempt } from '../integration/aero.movements.service.js';
 import { newAeroAttemptId } from '../integration/aero.tickets.service.js';
 import {
+  applySalidaItemOutcomes,
+  recordDispatchUnits,
+  resolveDispatchUnitsOnRelease,
+} from '../integration/aero.dispatch-units.service.js';
+
+const SALIDA_UNCERTAIN_MESSAGE =
+  'Este envio pode já ter sido gravado no ERP e ainda não foi verificado. ' +
+  'Verifique no ERP antes de reenviar, para não duplicar.';
+import {
   findIdempotentReplay,
   IdempotencyConflictError,
   parseIdempotencyKey,
   runIdempotent,
 } from '../idempotency/idempotency.service.js';
 import {
-  assertErpUnlocked,
-  auditErpLockOverride,
   ERP_LOCK_ERROR_CODES,
   ErpLockedError,
   parseAdminOverride,
@@ -332,11 +339,42 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         status: parsed.data.status,
       });
       if (!check.ok) return { check, movement: null };
+      const claimRow = fastify.db
+        .prepare('SELECT item_ids FROM salida_movement_dispatches WHERE movement_id = ?')
+        .get(movementId) as { item_ids: string | null } | undefined;
+      let claimedItemIds: number[] = [];
+      try {
+        const parsedIds = JSON.parse(claimRow?.item_ids ?? '[]') as unknown;
+        claimedItemIds = Array.isArray(parsedIds)
+          ? parsedIds.filter((id): id is number => Number.isInteger(id) && id > 0)
+          : [];
+      } catch {
+        claimedItemIds = [];
+      }
+      const listed = [
+        ...(parsed.data.sentItemIds ?? []),
+        ...(parsed.data.failedItemIds ?? []),
+        ...(parsed.data.uncertainItemIds ?? []),
+      ];
+      if (!listed.every((id) => claimedItemIds.includes(id))) {
+        return {
+          check: { ok: false as const, reason: 'attempt-mismatch' as const },
+          movement: null,
+        };
+      }
       const movement = service.recordSalidaErpResult(fastify.db, {
         movementId,
         status: parsed.data.status,
         message: parsed.data.message,
         publicBaseUrl,
+      });
+      applySalidaItemOutcomes(fastify.db, {
+        movementId,
+        status: parsed.data.status,
+        sentItemIds: parsed.data.sentItemIds,
+        failedItemIds: parsed.data.failedItemIds,
+        uncertainItemIds: parsed.data.uncertainItemIds,
+        claimedItemIds,
       });
       return { check, movement };
     }).immediate();
@@ -422,14 +460,30 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       });
       if (!claim.claimed) return { claim, readAttempt: null };
       const readAttempt = issueAeroReadAttempt(fastify.db, { userId: request.user!.sub, date: plan.date!, sides: ['S'] });
+      recordDispatchUnits(fastify.db, {
+        attemptId,
+        kind: 'salida',
+        source: 'android_claim',
+        userId: request.user!.sub,
+        movementDate: plan.date!,
+        side: 'S',
+        units: plan.units,
+        status: 'uncertain',
+        readAttemptId: readAttempt.attemptId,
+      });
       return { claim, readAttempt };
     }).immediate();
     if (!outcome.claim.claimed || !outcome.readAttempt) {
+      const reason = outcome.claim.claimed === false ? outcome.claim.reason : null;
       return reply.status(409).send(apiError(
-        outcome.claim.claimed === false && outcome.claim.reason === 'items-overlap'
-          ? 'Um dos itens já viajou no intento anterior desta baixa.'
-          : 'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
-        SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
+        reason === 'uncertain'
+          ? SALIDA_UNCERTAIN_MESSAGE
+          : reason === 'already-sent'
+            ? 'Este item já está no ERP.'
+            : reason === 'items-overlap'
+              ? 'Um dos itens já viajou no intento anterior desta baixa.'
+              : 'Esta baixa já está sendo enviada ao ERP. Aguarde a resposta antes de tentar de novo.',
+        reason === 'uncertain' ? SALIDA_ERROR_CODES.ERP_UNCERTAIN : SALIDA_ERROR_CODES.DISPATCH_IN_FLIGHT,
       ));
     }
     return reply.status(200).send({
@@ -478,6 +532,14 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
     const released = current
       ? releaseSalidaMovement(fastify.db, movementId, { userId: request.user!.sub, isAdmin, attemptId: parsed.data.attemptId })
       : false;
+    // Aunque el claim ya haya vencido y sido purgado, el titular puede
+    // afirmar el rechazo cierto de su intento y resolver sus unidades.
+    resolveDispatchUnitsOnRelease(fastify.db, {
+      attemptId: parsed.data.attemptId,
+      movementId,
+      userId: request.user!.sub,
+      isAdmin,
+    });
     return reply.status(200).send({ movement_id: movementId, released });
   });
 
@@ -607,17 +669,9 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       throw error;
     }
 
-    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
-    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
-    const lockReasons = service.salidaMovementLockReasons(fastify.db, movementId);
-    let bypassed = false;
-    try {
-      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
-    } catch (error) {
-      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
-      throw error;
-    }
-
+    // Fase 4: la foto es control visual de la empresa, no forma parte del ERP. Anexarla tras
+    // lanzar/conciliar no edita productos ni cantidades, así que el bloqueo ERP (claim, enviado,
+    // parcial, conciliado) no aplica aquí; ese bloqueo sigue intacto para borrar el movimiento.
     if (service.countSalidaPhotos(fastify.db, movementId) >= service.MAX_SALIDA_PHOTOS) {
       return reply
         .status(409)
@@ -649,17 +703,6 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
             mimeType: detected,
             publicBaseUrl,
           });
-          if (bypassed && override.override) {
-            auditErpLockOverride(fastify.db, {
-              userId: request.user!.sub,
-              entityType: 'salida_movement',
-              entityId: movementId,
-              operation: 'photo_create',
-              reason: override.override.reason,
-              lockReasons,
-              ipAddress: request.ip,
-            });
-          }
           return { photo: saved };
         },
       });
@@ -778,32 +821,9 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         .send(apiError('Movimento de outro dia: fotos só podem ser apagadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
-    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
-    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
-    const lockReasons = service.salidaMovementLockReasons(fastify.db, stored.movement_id);
-    let bypassed = false;
-    try {
-      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
-    } catch (error) {
-      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
-      throw error;
-    }
-
-    const deleted = fastify.db.transaction(() => {
-      const row = service.deleteSalidaPhoto(fastify.db, photoId);
-      if (row && bypassed && override.override) {
-        auditErpLockOverride(fastify.db, {
-          userId: request.user!.sub,
-          entityType: 'salida_movement',
-          entityId: stored.movement_id,
-          operation: 'photo_delete',
-          reason: override.override.reason,
-          lockReasons,
-          ipAddress: request.ip,
-        });
-      }
-      return row;
-    }).immediate();
+    // Quitar la foto visual tampoco es edición ERP: mismo criterio que anexarla. El movimiento
+    // conciliado sigue sin poder borrarse; la evidencia de hoy se corrige entre el turno.
+    const deleted = service.deleteSalidaPhoto(fastify.db, photoId);
     if (!deleted) {
       return reply.status(404).send(apiError('Foto não encontrada', SALIDA_ERROR_CODES.NOT_FOUND));
     }

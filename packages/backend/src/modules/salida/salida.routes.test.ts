@@ -401,6 +401,8 @@ describe('salida routes', () => {
           'created_at',
           'display_name',
           'erp',
+          'erp_blocked_item_ids',
+          'erp_uncertain_item_ids',
           'id',
           'items',
           'movement_date',
@@ -846,7 +848,8 @@ describe('salida routes', () => {
 
       const second = await claim(movementId, wilkin());
       assert.equal(second.statusCode, 409, second.body);
-      assert.match(second.body, /SALIDA_DISPATCH_IN_FLIGHT/);
+      // El plan ya salió: la unidad incierta manda y pide verificar, no esperar el TTL.
+      assert.match(second.body, /SALIDA_ERP_UNCERTAIN/);
     });
 
     it('hands the movement back when the trip that took it releases it', async () => {
@@ -1164,8 +1167,9 @@ describe('salida routes', () => {
 
       const replacedId = await launchOne('1357', 5);
       const oldAttempt = await claimAttempt(replacedId);
-      db.prepare('UPDATE salida_movement_dispatches SET expires_at = ? WHERE movement_id = ?')
-        .run(new Date(Date.now() - 1000).toISOString(), replacedId);
+      // Liberar afirma rechazo cierto y resuelve la unidad; sin liberar, un
+      // claim vencido con desenlace incierto bloquea el reemplazo (anti-duplicado).
+      await releaseAttempt(replacedId, oldAttempt);
       const newAttempt = await claimAttempt(replacedId);
       const stale = await app.inject({
         method: 'POST',

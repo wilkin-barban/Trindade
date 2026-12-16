@@ -1,0 +1,713 @@
+import type Database from 'better-sqlite3';
+import { codeKey, operatorKey } from '../massas/massas-reconcile.js';
+import type { AeroMovementSide } from './aero.payloads.service.js';
+
+/**
+ * Unidades de despacho ERP durables (anti-duplicado por timeout/incertidumbre).
+ *
+ * El caso que cierra: Masas #546 viajó por Scriptable, el ticket se canjeó, el
+ * resultado nunca se guardó (timeout) y el ERP sí grabó el asiento; el reintento
+ * inmediato creó un segundo asiento porque el claim vencía y el ticket canjeado
+ * sin resultado se purgaba a los 15 minutos. Derivar el estado solo de
+ * tickets/claims no alcanza: ambos vencen y se purgan, Android no tiene ticket,
+ * un lote parcial mezcla desenlaces por cuerpo y la membresía de un snapshot
+ * viejo no se puede reconstruir desde el espejo actual. Por eso la revisión 23
+ * guarda una fila durable por cuerpo ERP (grupo de Masas o item de Salida).
+ *
+ * Ciclo de vida:
+ * - `armed`: ticket web emitido y todavía no canjeado. El sobre nunca salió;
+ *   no bloquea más allá del claim y muere con el ticket sin canjear.
+ * - `uncertain`: ticket canjeado sin resultado cierto, o claim Android (el plan
+ *   ya viaja en la respuesta) sin desenlace cierto registrado. Bloquea todo
+ *   ticket/claim nuevo que toque la fila hasta verificar el espejo.
+ * - `confirmed`: el ERP contestó éxito pero el espejo todavía no lo muestra.
+ *   También bloquea el reenvío: reenviar duplicaría; una lectura completa
+ *   posterior que no lo encuentra lo pasa a `verified_absent`.
+ * - `failed`: rechazo cierto del ERP o viaje que provablemente no escribió.
+ *   No bloquea: el reintento es seguro.
+ * - `reconciled`: una lectura posterior encontró el asiento coincidente.
+ *   Terminal, sin reenvío.
+ * - `verified_absent`: una lectura completa posterior (día/lado correctos,
+ *   sin asientos descartados) no encontró el asiento. Reintento seguro.
+ *
+ * La resolución contra el espejo ocurre al ingerir el snapshot, con la lista
+ * exacta de asientos de esa lectura, nunca reconstruyendo snapshots viejos.
+ */
+
+export type AeroDispatchUnitKind = 'massas' | 'salida';
+export type AeroDispatchUnitSource = 'bridge_ticket' | 'android_claim' | 'backfill';
+export type AeroDispatchUnitStatus =
+  | 'armed'
+  | 'uncertain'
+  | 'confirmed'
+  | 'failed'
+  | 'reconciled'
+  | 'verified_absent';
+
+/** Estados que impiden acuñar un ticket/claim nuevo para la misma fila. */
+export const BLOCKING_DISPATCH_UNIT_STATUSES: readonly AeroDispatchUnitStatus[] = [
+  'uncertain',
+  'confirmed',
+  'reconciled',
+];
+
+export interface AeroDispatchUnitInput {
+  launchIds: readonly number[];
+  movementId: number | null;
+  itemIds: readonly number[];
+  productCode: string;
+  /** Unidades que el asiento ERP debe traer (PRO_QTD / 100 del payload). */
+  quantity: number;
+  /** Nombres con los que el asiento puede nombrar al operario (username y display). */
+  operatorNames: readonly string[];
+}
+
+export interface AeroDispatchUnitRow {
+  id: number;
+  attempt_id: string;
+  unit_index: number;
+  kind: AeroDispatchUnitKind;
+  source: AeroDispatchUnitSource;
+  user_id: number;
+  movement_date: string;
+  side: AeroMovementSide;
+  launch_ids: string;
+  movement_id: number | null;
+  item_ids: string;
+  product_code: string;
+  quantity: number;
+  operator_names: string;
+  status: AeroDispatchUnitStatus;
+  armed_at: string;
+  uncertain_since: string | null;
+  resolved_at: string | null;
+  resolved_snapshot_id: number | null;
+  resolved_ent_lan: number | null;
+  read_attempt_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const TABLE = 'aero_dispatch_units';
+
+export function aeroDispatchUnitsTableExists(db: Database.Database): boolean {
+  return (
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(TABLE) !== undefined
+  );
+}
+
+function parseIds(raw: string): number[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is number => Number.isInteger(id) && id > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseNames(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function dispatchUnitLaunchIds(unit: AeroDispatchUnitRow): number[] {
+  return parseIds(unit.launch_ids);
+}
+
+export function dispatchUnitItemIds(unit: AeroDispatchUnitRow): number[] {
+  return parseIds(unit.item_ids);
+}
+
+/**
+ * Registra las unidades de un viaje. Idempotente por (attempt, índice): un
+ * reintento de la misma emisión no duplica filas ni resucita un desenlace.
+ */
+export function recordDispatchUnits(
+  db: Database.Database,
+  input: {
+    attemptId: string;
+    kind: AeroDispatchUnitKind;
+    source: AeroDispatchUnitSource;
+    userId: number;
+    movementDate: string;
+    side: AeroMovementSide;
+    units: readonly AeroDispatchUnitInput[];
+    status: 'armed' | 'uncertain';
+    readAttemptId?: string | null;
+    now?: Date;
+  },
+): void {
+  if (!aeroDispatchUnitsTableExists(db) || input.units.length === 0) return;
+  const now = (input.now ?? new Date()).toISOString();
+  const insert = db.prepare(
+    `INSERT INTO ${TABLE}
+       (attempt_id, unit_index, kind, source, user_id, movement_date, side, launch_ids,
+        movement_id, item_ids, product_code, quantity, operator_names, status, armed_at,
+        uncertain_since, read_attempt_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(attempt_id, unit_index) DO NOTHING`,
+  );
+  input.units.forEach((unit, index) => {
+    insert.run(
+      input.attemptId,
+      index,
+      input.kind,
+      input.source,
+      input.userId,
+      input.movementDate,
+      input.side,
+      JSON.stringify([...unit.launchIds]),
+      unit.movementId,
+      JSON.stringify([...unit.itemIds]),
+      unit.productCode,
+      unit.quantity,
+      JSON.stringify([...unit.operatorNames]),
+      input.status,
+      now,
+      input.status === 'uncertain' ? now : null,
+      input.readAttemptId ?? null,
+      now,
+      now,
+    );
+  });
+}
+
+/** El ticket se canjeó: el sobre salió y el desenlace ya es incierto hasta el resultado. */
+export function markDispatchUnitsRedeemed(
+  db: Database.Database,
+  attemptId: string | null,
+  now: Date = new Date(),
+): void {
+  if (!attemptId || !aeroDispatchUnitsTableExists(db)) return;
+  const nowIso = now.toISOString();
+  db.prepare(
+    `UPDATE ${TABLE}
+        SET status = 'uncertain', uncertain_since = COALESCE(uncertain_since, ?), updated_at = ?
+      WHERE attempt_id = ? AND status = 'armed'`,
+  ).run(nowIso, nowIso, attemptId);
+}
+
+
+function claimTableExists(db: Database.Database, name: string): boolean {
+  return (
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+  );
+}
+
+/**
+ * Una unidad resuelta como no grabada (`verified_absent` por lectura completa
+ * posterior, o `failed` cierto) libera su claim sin esperar el TTL: el claim
+ * se vence en el acto en vez de borrarse, para que el veredicto Salida de ese
+ * attempt todavía pueda registrarse contra la fila vencida. Caso Salida #66:
+ * deadlock -913 incierto, auto-lectura sin asiento, y el relanzamiento
+ * chocaba con el claim vivo hasta los 10 minutos aunque ya estaba verificado
+ * que el ERP no grabó.
+ */
+export function expireDispatchClaimsForResolvedUnits(
+  db: Database.Database,
+  units: readonly AeroDispatchUnitRow[],
+  nowIso: string,
+): void {
+  for (const unit of units) {
+    if (unit.kind === 'massas' && claimTableExists(db, 'massa_launch_dispatches')) {
+      const update = db.prepare(
+        `UPDATE massa_launch_dispatches SET expires_at = ?
+          WHERE launch_id = ? AND attempt_id = ? AND expires_at > ?`,
+      );
+      for (const launchId of dispatchUnitLaunchIds(unit)) {
+        update.run(nowIso, launchId, unit.attempt_id, nowIso);
+      }
+    }
+    if (unit.kind === 'salida' && unit.movement_id !== null && claimTableExists(db, 'salida_movement_dispatches')) {
+      db.prepare(
+        `UPDATE salida_movement_dispatches SET expires_at = ?
+          WHERE movement_id = ? AND attempt_id = ? AND expires_at > ?`,
+      ).run(nowIso, unit.movement_id, unit.attempt_id, nowIso);
+    }
+  }
+}
+
+/**
+ * ¿El claim vivo puede tomarse para relanzar estas filas sin esperar el TTL?
+ * Solo si cada fila pedida tiene unidades y todas resolvieron como no
+ * grabadas (`failed`/`verified_absent`): un `armed`/`uncertain`/`confirmed`/
+ * `reconciled` en cualquiera lo impide, y sin unidades (claim legacy) no hay
+ * prueba de nada y el claim se respeta.
+ */
+export function dispatchUnitsAllowClaimTakeover(
+  db: Database.Database,
+  filter: { kind: AeroDispatchUnitKind; launchIds?: readonly number[]; movementId?: number; itemIds?: readonly number[] },
+): boolean {
+  if (!aeroDispatchUnitsTableExists(db)) return false;
+  const wantedLaunch = new Set(filter.launchIds ?? []);
+  const wantedItems = new Set(filter.itemIds ?? []);
+  if (wantedLaunch.size === 0 && wantedItems.size === 0) return false;
+  const rows = db
+    .prepare(`SELECT * FROM ${TABLE} WHERE kind = ? ORDER BY id ASC`)
+    .all(filter.kind) as AeroDispatchUnitRow[];
+  const seenLaunch = new Set<number>();
+  const seenItems = new Set<number>();
+  for (const unit of rows) {
+    if (filter.movementId !== undefined && unit.movement_id !== filter.movementId) continue;
+    const launchIds = dispatchUnitLaunchIds(unit).filter((id) => wantedLaunch.has(id));
+    const itemIds = dispatchUnitItemIds(unit).filter((id) => wantedItems.has(id));
+    if (launchIds.length === 0 && itemIds.length === 0) continue;
+    if (unit.status !== 'failed' && unit.status !== 'verified_absent') return false;
+    for (const id of launchIds) seenLaunch.add(id);
+    for (const id of itemIds) seenItems.add(id);
+  }
+  return seenLaunch.size === wantedLaunch.size && seenItems.size === wantedItems.size;
+}
+
+export type DispatchUnitOutcome = 'confirmed' | 'failed' | 'uncertain';
+
+/**
+ * Aplica el desenlace cierto/incierto de cada cuerpo de un viaje, en orden.
+ * Un desenlace nunca degrada una unidad ya reconciliada/verificada ausente, y
+ * un `failed` tardío no pisa un `confirmed`: lo que el ERP aceptó no se
+ * des-acepta por un resultado repetido.
+ */
+export function applyDispatchUnitOutcomes(
+  db: Database.Database,
+  attemptId: string | null,
+  outcomes: readonly DispatchUnitOutcome[],
+  now: Date = new Date(),
+): void {
+  if (!attemptId || !aeroDispatchUnitsTableExists(db)) return;
+  const nowIso = now.toISOString();
+  const units = db
+    .prepare(`SELECT * FROM ${TABLE} WHERE attempt_id = ? ORDER BY unit_index ASC`)
+    .all(attemptId) as AeroDispatchUnitRow[];
+  const update = db.prepare(
+    `UPDATE ${TABLE} SET status = ?, uncertain_since = COALESCE(uncertain_since, ?),
+            resolved_at = ?, updated_at = ? WHERE id = ?`,
+  );
+  const failedUnits: AeroDispatchUnitRow[] = [];
+  units.forEach((unit, index) => {
+    const outcome = outcomes[index] ?? 'uncertain';
+    if (unit.status === 'reconciled' || unit.status === 'verified_absent') return;
+    if (unit.status === 'confirmed' && outcome !== 'confirmed') return;
+    if (unit.status === 'failed' && outcome === 'uncertain') return;
+    const status: AeroDispatchUnitStatus =
+      outcome === 'confirmed' ? 'confirmed' : outcome === 'failed' ? 'failed' : 'uncertain';
+    update.run(
+      status,
+      status === 'uncertain' ? nowIso : unit.uncertain_since,
+      status === 'uncertain' ? unit.resolved_at : nowIso,
+      nowIso,
+      unit.id,
+    );
+    if (status === 'failed') failedUnits.push(unit);
+  });
+  expireDispatchClaimsForResolvedUnits(db, failedUnits, nowIso);
+}
+
+/**
+ * Lee el desenlace por cuerpo del resultado guardado de un ticket Scriptable.
+ *
+ * `success: true` confirma; `uncertain: true` o un código de timeout/red/
+ * ilegible deja incierto; un `success: false` sin marca de incertidumbre es
+ * el ERP diciendo que no. Una respuesta ausente o ilegible nunca prueba que
+ * no se escribió: incierta.
+ */
+const UNCERTAIN_RESULT_CODES = new Set([
+  'erp_timeout',
+  'erp_unreachable',
+  'erp_http_error',
+  'bridge_unreadable',
+  'result_not_stored',
+  'result_not_found',
+  'wifi_required',
+  'timeout',
+]);
+
+export function dispatchOutcomesFromTicketResult(
+  data: unknown,
+  unitCount: number,
+): DispatchUnitOutcome[] {
+  let launch: unknown = data;
+  if (
+    typeof data === 'object' &&
+    data !== null &&
+    !Array.isArray(data) &&
+    'launch' in (data as Record<string, unknown>)
+  ) {
+    launch = (data as Record<string, unknown>).launch;
+  }
+  const answers = Array.isArray(launch) ? launch : [launch];
+  return Array.from({ length: unitCount }, (_, index) => {
+    const answer = answers[index];
+    if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return 'uncertain';
+    const record = answer as Record<string, unknown>;
+    if (record.success === true) return 'confirmed';
+    if (record.uncertain === true) return 'uncertain';
+    if (typeof record.code === 'string' && UNCERTAIN_RESULT_CODES.has(record.code)) return 'uncertain';
+    if (record.success === false) return 'failed';
+    return 'uncertain';
+  });
+}
+
+export function applyTicketResultToDispatchUnits(
+  db: Database.Database,
+  ticket: { attempt_id: string | null; action: string },
+  data: unknown,
+  now: Date = new Date(),
+): void {
+  if (!ticket.attempt_id || !aeroDispatchUnitsTableExists(db)) return;
+  if (ticket.action !== 'entrada' && ticket.action !== 'entrada_lote' && ticket.action !== 'saida') return;
+  const count = db
+    .prepare(`SELECT COUNT(*) AS n FROM ${TABLE} WHERE attempt_id = ?`)
+    .get(ticket.attempt_id) as { n: number };
+  if (count.n === 0) return;
+  applyDispatchUnitOutcomes(db, ticket.attempt_id, dispatchOutcomesFromTicketResult(data, count.n), now);
+}
+
+/**
+ * Liberar un claim solo resuelve lo que provablemente no escribió:
+ * - unidades Android liberadas por su titular (rechazo definitivo o
+ *   cancelación antes de enviar, según el contrato del cliente);
+ * - unidades web todavía `armed` (ticket nunca canjeado).
+ * Una unidad web ya canjeada queda incierta aunque se libere el claim: el
+ * backend no puede distinguir un rechazo del sobre de una escritura grabada.
+ */
+export function resolveDispatchUnitsOnRelease(
+  db: Database.Database,
+  input: {
+    attemptId: string;
+    launchIds?: readonly number[];
+    movementId?: number;
+    userId: number;
+    isAdmin?: boolean;
+  },
+  now: Date = new Date(),
+): void {
+  if (!aeroDispatchUnitsTableExists(db)) return;
+  const nowIso = now.toISOString();
+  const units = db
+    .prepare(`SELECT * FROM ${TABLE} WHERE attempt_id = ? ORDER BY unit_index ASC`)
+    .all(input.attemptId) as AeroDispatchUnitRow[];
+  const update = db.prepare(
+    `UPDATE ${TABLE} SET status = 'failed', resolved_at = ?, updated_at = ? WHERE id = ?`,
+  );
+  for (const unit of units) {
+    // El claim puede haber vencido y sido purgado antes de que el titular
+    // afirme el rechazo cierto; la unidad sigue siendo suya y solo él (o un
+    // Administrador) puede resolverla así.
+    if (unit.user_id !== input.userId && input.isAdmin !== true) continue;
+    if (unit.status !== 'armed' && unit.status !== 'uncertain') continue;
+    if (unit.source === 'bridge_ticket' && unit.status === 'uncertain') continue;
+    if (input.launchIds !== undefined) {
+      const ids = dispatchUnitLaunchIds(unit);
+      if (ids.length === 0 || !ids.every((id) => input.launchIds!.includes(id))) continue;
+    }
+    if (input.movementId !== undefined && unit.movement_id !== input.movementId) continue;
+    update.run(nowIso, nowIso, unit.id);
+  }
+}
+
+export interface BlockingDispatchUnit {
+  unit: AeroDispatchUnitRow;
+  launchIds: number[];
+  itemIds: number[];
+}
+
+/** Unidades que bloquean un reenvío, opcionalmente acotadas a filas/items. */
+export function blockingDispatchUnits(
+  db: Database.Database,
+  filter: { kind: AeroDispatchUnitKind; launchIds?: readonly number[]; movementId?: number; itemIds?: readonly number[] },
+): BlockingDispatchUnit[] {
+  if (!aeroDispatchUnitsTableExists(db)) return [];
+  const placeholders = BLOCKING_DISPATCH_UNIT_STATUSES.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE kind = ? AND status IN (${placeholders})
+        ORDER BY id ASC`,
+    )
+    .all(filter.kind, ...BLOCKING_DISPATCH_UNIT_STATUSES) as AeroDispatchUnitRow[];
+  return rows
+    .map((unit) => ({ unit, launchIds: dispatchUnitLaunchIds(unit), itemIds: dispatchUnitItemIds(unit) }))
+    .filter(({ unit, launchIds, itemIds }) => {
+      if (filter.launchIds !== undefined && !launchIds.some((id) => filter.launchIds!.includes(id))) {
+        return false;
+      }
+      if (filter.movementId !== undefined && unit.movement_id !== filter.movementId) return false;
+      if (filter.itemIds !== undefined && !itemIds.some((id) => filter.itemIds!.includes(id))) {
+        return false;
+      }
+      return true;
+    });
+}
+
+export interface DispatchSeatLike {
+  ent_lan: number;
+  product_code: string;
+  quantity: number;
+  entry_date: string;
+  operator_name: string;
+  movement_type: 'E' | 'S';
+}
+
+function roundUnits(value: number): number {
+  return Math.round(Number(value) * 1000) / 1000;
+}
+
+function unitMatchesSeat(unit: AeroDispatchUnitRow, seat: DispatchSeatLike): boolean {
+  if (seat.movement_type !== unit.side) return false;
+  if (String(seat.entry_date).slice(0, 10) !== unit.movement_date) return false;
+  if (codeKey(seat.product_code) !== codeKey(unit.product_code)) return false;
+  if (roundUnits(seat.quantity) !== roundUnits(unit.quantity)) return false;
+  const names = parseNames(unit.operator_names).map(operatorKey);
+  return names.includes(operatorKey(seat.operator_name));
+}
+
+/**
+ * Resuelve unidades inciertas/confirmadas contra una lectura ERP recién
+ * ingerida. Solo una lectura posterior al intento prueba algo:
+ * - la auto-lectura del mismo viaje (mismo attempt o read-attempt pareado)
+ *   se ejecutó después de las escrituras por construcción;
+ * - cualquier otra lectura debe haber empezado después de que la unidad se
+ *   volvió incierta (`sourceStartedAt`: canje del ticket de lectura o
+ *   emisión del read-attempt, nunca la hora de ingestión).
+ * Con asiento coincidente la unidad se concilia sin reenviar; sin asiento y
+ * sin descartados la lectura es completa y el reintento es seguro; con
+ * descartados no se puede probar la ausencia y sigue bloqueada.
+ */
+export function resolveDispatchUnitsFromSnapshot(
+  db: Database.Database,
+  input: {
+    snapshotId: number;
+    attemptId: string;
+    date: string;
+    sides: readonly AeroMovementSide[];
+    seats: readonly DispatchSeatLike[];
+    skipped: number;
+    sourceStartedAt: string | null;
+    now?: Date;
+  },
+): void {
+  if (!aeroDispatchUnitsTableExists(db) || input.sides.length === 0) return;
+  const nowIso = (input.now ?? new Date()).toISOString();
+  const sidePlaceholders = input.sides.map(() => '?').join(', ');
+
+  // Asientos ya atribuidos a unidades reconciliadas de este día/lado: un
+  // asiento es un documento y no puede liquidar dos unidades.
+  const consumed = new Set<string>();
+  const reconciled = db
+    .prepare(
+      `SELECT resolved_ent_lan, product_code FROM ${TABLE}
+        WHERE movement_date = ? AND side IN (${sidePlaceholders})
+          AND status = 'reconciled' AND resolved_ent_lan IS NOT NULL`,
+    )
+    .all(input.date, ...input.sides) as Array<{ resolved_ent_lan: number; product_code: string }>;
+  for (const row of reconciled) consumed.add(`${row.resolved_ent_lan}|${codeKey(row.product_code)}`);
+
+  const units = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE movement_date = ? AND side IN (${sidePlaceholders})
+          AND status IN ('uncertain', 'confirmed')
+        ORDER BY id ASC`,
+    )
+    .all(input.date, ...input.sides) as AeroDispatchUnitRow[];
+
+  const update = db.prepare(
+    `UPDATE ${TABLE}
+        SET status = ?, resolved_at = ?, resolved_snapshot_id = ?, resolved_ent_lan = ?, updated_at = ?
+      WHERE id = ?`,
+  );
+
+  const absentUnits: AeroDispatchUnitRow[] = [];
+  for (const unit of units) {
+    const sameTrip = unit.attempt_id === input.attemptId || unit.read_attempt_id === input.attemptId;
+    const startedAfter =
+      input.sourceStartedAt !== null &&
+      unit.uncertain_since !== null &&
+      input.sourceStartedAt >= unit.uncertain_since;
+    // Una unidad confirmada sin uncertain_since (éxito directo) se resuelve
+    // con cualquier lectura de su propio viaje o posterior a su armado.
+    const confirmedAfter =
+      unit.status === 'confirmed' &&
+      input.sourceStartedAt !== null &&
+      input.sourceStartedAt >= unit.armed_at;
+    if (!sameTrip && !startedAfter && !confirmedAfter) continue;
+
+    const seat = input.seats.find(
+      (candidate) =>
+        unitMatchesSeat(unit, candidate) &&
+        !consumed.has(`${candidate.ent_lan}|${codeKey(candidate.product_code)}`),
+    );
+    if (seat) {
+      consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
+      update.run('reconciled', nowIso, input.snapshotId, seat.ent_lan, nowIso, unit.id);
+    } else if (input.skipped === 0) {
+      update.run('verified_absent', nowIso, input.snapshotId, null, nowIso, unit.id);
+      absentUnits.push(unit);
+    }
+    // Con descartados y sin asiento coincidente no hay prueba de ausencia:
+    // la unidad sigue incierta/confirmada y bloqueada hasta verificar bien.
+  }
+  expireDispatchClaimsForResolvedUnits(db, absentUnits, nowIso);
+}
+
+/** Estado de despacho por lanzamiento para el DTO de Masas (solo bloqueantes). */
+export function massasDispatchStateByLaunch(
+  db: Database.Database,
+  date: string,
+): Map<number, 'uncertain' | 'confirmed' | 'reconciled'> {
+  const states = new Map<number, 'uncertain' | 'confirmed' | 'reconciled'>();
+  if (!aeroDispatchUnitsTableExists(db)) return states;
+  const rows = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE kind = 'massas' AND movement_date = ?
+          AND status IN ('uncertain', 'confirmed', 'reconciled')
+        ORDER BY id ASC`,
+    )
+    .all(date) as AeroDispatchUnitRow[];
+  for (const unit of rows) {
+    for (const launchId of dispatchUnitLaunchIds(unit)) {
+      const current = states.get(launchId);
+      // La incertidumbre manda sobre lo confirmado: es el estado que exige verificar.
+      if (current === 'uncertain') continue;
+      states.set(launchId, unit.status as 'uncertain' | 'confirmed' | 'reconciled');
+    }
+  }
+  return states;
+}
+
+/** Items bloqueados/inciertos por movimiento para el DTO de Salida. */
+export function salidaDispatchItemsByMovement(
+  db: Database.Database,
+  date: string,
+): Map<number, { uncertainItemIds: number[]; blockedItemIds: number[] }> {
+  const byMovement = new Map<number, { uncertainItemIds: number[]; blockedItemIds: number[] }>();
+  if (!aeroDispatchUnitsTableExists(db)) return byMovement;
+  const rows = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE kind = 'salida' AND movement_date = ?
+          AND status IN ('uncertain', 'confirmed', 'reconciled')
+        ORDER BY id ASC`,
+    )
+    .all(date) as AeroDispatchUnitRow[];
+  for (const unit of rows) {
+    if (unit.movement_id === null) continue;
+    const entry = byMovement.get(unit.movement_id) ?? { uncertainItemIds: [], blockedItemIds: [] };
+    for (const itemId of dispatchUnitItemIds(unit)) {
+      if (!entry.blockedItemIds.includes(itemId)) entry.blockedItemIds.push(itemId);
+      if (unit.status === 'uncertain' && !entry.uncertainItemIds.includes(itemId)) {
+        entry.uncertainItemIds.push(itemId);
+      }
+    }
+    byMovement.set(unit.movement_id, entry);
+  }
+  return byMovement;
+}
+
+/** Borra las unidades de un lanzamiento/movimiento retirado con override. */
+export function deleteDispatchUnitsFor(
+  db: Database.Database,
+  filter: { launchId?: number; movementId?: number },
+): void {
+  if (!aeroDispatchUnitsTableExists(db)) return;
+  if (filter.movementId !== undefined) {
+    db.prepare(`DELETE FROM ${TABLE} WHERE movement_id = ?`).run(filter.movementId);
+  }
+  if (filter.launchId !== undefined) {
+    const rows = db
+      .prepare(`SELECT id, launch_ids FROM ${TABLE} WHERE kind = 'massas'`)
+      .all() as Array<{ id: number; launch_ids: string }>;
+    const remove = db.prepare(`DELETE FROM ${TABLE} WHERE id = ?`);
+    for (const row of rows) {
+      if (parseIds(row.launch_ids).includes(filter.launchId)) remove.run(row.id);
+    }
+  }
+}
+
+/**
+ * Desenlace por item de un veredicto de Salida (Android/web).
+ *
+ * El veredicto agregado (`sent`/`partial`/`failed`) no dice qué item de un
+ * parcial grabó, rechazó con certeza o quedó incierto por timeout. Con las
+ * listas por item, solo el incierto queda bloqueado; sin listas, un `sent`
+ * confirma toda la cadena reclamada y un `partial`/`failed` no resuelve
+ * nada (fail-closed hasta verificar el espejo o liberar un rechazo cierto).
+ */
+export function applySalidaItemOutcomes(
+  db: Database.Database,
+  input: {
+    movementId: number;
+    status: 'sent' | 'partial' | 'failed';
+    sentItemIds?: readonly number[];
+    failedItemIds?: readonly number[];
+    uncertainItemIds?: readonly number[];
+    claimedItemIds: readonly number[];
+  },
+  now: Date = new Date(),
+): void {
+  if (!aeroDispatchUnitsTableExists(db)) return;
+  const hasLists =
+    input.sentItemIds !== undefined ||
+    input.failedItemIds !== undefined ||
+    input.uncertainItemIds !== undefined;
+  const outcomeByItem = new Map<number, DispatchUnitOutcome>();
+  if (hasLists) {
+    for (const id of input.sentItemIds ?? []) outcomeByItem.set(id, 'confirmed');
+    for (const id of input.failedItemIds ?? []) outcomeByItem.set(id, 'failed');
+    for (const id of input.uncertainItemIds ?? []) outcomeByItem.set(id, 'uncertain');
+  } else if (input.status === 'sent') {
+    for (const id of input.claimedItemIds) outcomeByItem.set(id, 'confirmed');
+  } else {
+    return;
+  }
+  if (outcomeByItem.size === 0) return;
+
+  const nowIso = now.toISOString();
+  const units = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE kind = 'salida' AND movement_id = ?
+          AND status IN ('armed', 'uncertain', 'confirmed')
+        ORDER BY id ASC`,
+    )
+    .all(input.movementId) as AeroDispatchUnitRow[];
+  const update = db.prepare(
+    `UPDATE ${TABLE} SET status = ?, uncertain_since = COALESCE(uncertain_since, ?),
+            resolved_at = ?, updated_at = ? WHERE id = ?`,
+  );
+  const failedUnits: AeroDispatchUnitRow[] = [];
+  for (const unit of units) {
+    const outcomes = dispatchUnitItemIds(unit)
+      .map((id) => outcomeByItem.get(id))
+      .filter((outcome): outcome is DispatchUnitOutcome => outcome !== undefined);
+    if (outcomes.length === 0) continue;
+    // Una unidad de Salida es un item; si alguna vez agrupara, la
+    // incertidumbre manda sobre el resto.
+    const outcome = outcomes.includes('uncertain')
+      ? 'uncertain'
+      : outcomes.includes('confirmed')
+        ? 'confirmed'
+        : 'failed';
+    if (unit.status === 'confirmed' && outcome !== 'confirmed') continue;
+    const status: AeroDispatchUnitStatus =
+      outcome === 'confirmed' ? 'confirmed' : outcome === 'failed' ? 'failed' : 'uncertain';
+    update.run(
+      status,
+      status === 'uncertain' ? nowIso : unit.uncertain_since,
+      status === 'uncertain' ? unit.resolved_at : nowIso,
+      nowIso,
+      unit.id,
+    );
+    if (status === 'failed') failedUnits.push(unit);
+  }
+  expireDispatchClaimsForResolvedUnits(db, failedUnits, nowIso);
+}

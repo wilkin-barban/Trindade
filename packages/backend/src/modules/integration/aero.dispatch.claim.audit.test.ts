@@ -228,8 +228,8 @@ describe('auditoría del reclamo de despacho', () => {
     const second = await claim([launchId], 'attempt-b');
 
     // Lo que importa es que la respuesta siga siendo el rechazo del reclamo y no un 500 por el log:
-    // el segundo intento encuentra el reclamo del primero en vuelo.
+    // el plan del primero ya salió, así que el segundo encuentra la fila incierta.
     assert.strictEqual(second.statusCode, 409);
-    assert.strictEqual(JSON.parse(second.body).code, 'AERO_BRIDGE_IN_FLIGHT');
+    assert.strictEqual(JSON.parse(second.body).code, 'AERO_BRIDGE_UNCERTAIN');
   });
 });

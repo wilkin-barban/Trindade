@@ -43,7 +43,15 @@ function schemaTables(db: Database.Database): string[] {
  */
 function revisionTenShape(db: Database.Database): void {
   for (const table of REVISION_ELEVEN_TABLES) db.exec(`DROP TABLE IF EXISTS ${table}`);
+  // The fixture starts from today's schema.sql, so it must also drop what a
+  // revision-10 database never had: the Fase 2 snapshot/read-attempt tables
+  // (whose FK would follow the rename below) and the attempt index. The
+  // migrations recreate them on the way to the supported revision.
   db.exec(`
+    DROP TABLE IF EXISTS aero_movement_read_attempts;
+    DROP TABLE IF EXISTS aero_movement_snapshots;
+    DROP TABLE IF EXISTS idempotency_keys;
+    DROP INDEX IF EXISTS uq_aero_bridge_tickets_attempt;
     DROP INDEX IF EXISTS idx_aero_bridge_tickets_user;
     DROP INDEX IF EXISTS idx_aero_bridge_tickets_expires;
     ALTER TABLE aero_bridge_tickets RENAME TO aero_bridge_tickets_revision10;
@@ -119,7 +127,10 @@ describe('schema revision 11', () => {
     assert.equal(requiredTablesFor(19).includes('aero_movement_snapshots'), false);
     // La 20 es su propio inventario: `idempotency_keys` entra en la 21 (Fase 3).
     assert.equal(requiredTablesFor(20).includes('idempotency_keys'), false);
-    assert.deepEqual([...requiredTablesFor(21)].sort(), [...SCHEMA_TABLES].sort());
+    assert.equal(requiredTablesFor(21).includes('idempotency_keys'), true);
+    // La 22 agrega solo un índice; `aero_dispatch_units` entra en la 23 (anti-duplicado).
+    assert.equal(requiredTablesFor(22).includes('aero_dispatch_units'), false);
+    assert.deepEqual([...requiredTablesFor(23)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

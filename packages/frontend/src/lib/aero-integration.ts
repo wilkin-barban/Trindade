@@ -507,8 +507,10 @@ export function aeroSettingsEditable(
 ): { wsUrl: boolean; credentials: boolean } {
   const username = String(user?.username ?? '').trim().toLowerCase();
   return {
-    wsUrl: username === AERO_WS_URL_OWNER,
-    credentials: Boolean(username) && user?.role === 'Administrador',
+    // Host de planta fijado: nadie lo mueve desde la pantalla.
+    wsUrl: false,
+    // Cada trabajador configura su propio usuario/senha Aero32.
+    credentials: Boolean(username) && (user?.role === 'Administrador' || user?.role === 'Trabalhador'),
   };
 }
 

@@ -35,6 +35,81 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 4: DB/recovery/reporte único, un solo mensaje Masas, credencial ERP propia, Testar conexão y foto visual de Salida
+
+- **Migración 22**: índice único parcial `uq_reports_active_date_turno` sobre
+  `reports(report_date, turno) WHERE is_active = 1`: un solo reporte activo por día/turno, con la
+  historia inactiva repetida permitida. Si ya existen duplicados activos, la migración se niega
+  (`refused`, sin escribir ni borrar/desactivar nada) y nombra fecha/turno e IDs para resolverlos a
+  mano antes de reintentar. Crear/reactivar hacia un turno ya activo responde 400 accionable en vez
+  de 500.
+- **Anti-duplicado por timeout/incertidumbre ERP (casos #546 y Salida #66)**: migración **23**
+  crea `aero_dispatch_units`, una fila durable por cuerpo ERP (grupo de Masas o item de Salida),
+  porque el ticket canjeado sin resultado se purga a los 15 minutos y el claim vence a los 10:
+  derivar la incertidumbre de esas tablas era exactamente el hueco que duplicó #546
+  (ENT_LAN 36869 y 36871). Tras un canje/envío con desenlace incierto (timeout, resultado
+  perdido, HTTP 5xx/408, respuesta ilegible o deadlock SQLSTATE -913), la fila/item queda
+  `uncertain` y el backend rechaza todo ticket/claim nuevo con 409 `AERO_BRIDGE_UNCERTAIN` /
+  `SALIDA_ERP_UNCERTAIN` hasta verificar el espejo con una lectura posterior del día/lado
+  correcto: si encuentra el asiento concilia sin reenviar, si una lectura completa (sin
+  asientos descartados) no lo encuentra pasa a `verified_absent`, vence el claim en el acto y
+  permite relanzar el mismo movimiento sin esperar el TTL (caso #66: deadlock -913 con
+  auto-lectura sin asiento). Sin lectura que lo resuelva sigue bloqueado con acción
+  **Verificar** en web y Android (pt/es); el mensaje de deadlock distingue «el host respondió y
+  el ERP rechazó por deadlock» de «host inalcanzable». En lote parcial solo bloquean las filas
+  inciertas: el veredicto Salida por item (`sentItemIds`/`failedItemIds`/`uncertainItemIds`)
+  deja reintentar el fallido cierto sin esperar a los demás. Android clasifica 5xx/408,
+  respuesta sin `success` y deadlock como inciertos (antes un 5xx podía liberar el claim y
+  duplicar) y auto-lee tras incertidumbre. El backfill 22→23 reconstruye unidades desde
+  tickets canjeados y claims huérfanos, reconciliando contra asientos del espejo posteriores
+  al intento; nunca declara ausente desde el espejo acumulado. Despliegue: parar la API,
+  backup aprobado, `db:migrate` 21→23, confirmar `verdict: current` en revisión 23 con
+  **29 tablas**, revisar las filas inciertas que el backfill deje bloqueadas (verificar, no
+  reenviar) y recién arrancar; publicar el APK nuevo después del backend. Rollback: restaurar
+  el backup previo y la imagen anterior; nunca binario viejo contra DB23 ni bajar
+  `user_version` a mano.
+- **Validación real de esquema**: `current` ya no mira solo nombres de tablas. En la revisión
+  soportada se compara la forma semántica contra `schema.sql` (columnas con tipo/nulabilidad/default/PK,
+  FK, CHECK e índices con unicidad/parcialidad/predicado) y se exige `foreign_key_check` limpio; una
+  columna o índice ausente, o una fila que viola una FK, clasifica `incompatible`. La deriva de forma
+  solo se juzga en la revisión soportada, para no bloquear migraciones de bases viejas.
+- **Restore recovery atómico**: el set se verifica en su lugar antes de tocar el destino
+  (manifiesto sin rutas que escapen, inventario exacto de assets, checksums, integridad SQLite y FK);
+  la DB/assets restaurados se preparan junto al destino y se verifican; el destino actual se respalda
+  en `pre-restore-<timestamp>-<set>` junto a la DB (copia SQLite consistente + assets, verificada) y el
+  intercambio es por rename conservando los originales hasta que el destino restaurado verifica. Si
+  algo falla, los originales vuelven y el destino queda intacto; el resultado nombra
+  `preRestoreBackupPath`. La verificación aislada también prepara en staging y renombra: un fallo no
+  deja un target parcial. Capturar un set que no verifica lo elimina en vez de dejar un manifiesto
+  confiable.
+- **Un solo mensaje al volver de Scriptable en Masas web**: el retorno compuesto
+  `{launch, read}` abría dos diálogos de éxito apilados (lectura y lanzamiento). Ahora la auto-lectura
+  se pliega en el único diálogo del lanzamiento, con su línea de lectura/conciliación; un parcial o
+  error de lanzamiento conserva su tono y reintento, y una lectura que no se pudo confirmar degrada el
+  éxito a aviso y rearma la auto-lectura al cerrar. La lectura pura `movimentos` sigue con su diálogo
+  propio. Sin cambio de contrato API ni de Scriptable.
+- **Credencial ERP propia por trabajador**: cada trabajador tiene su propio usuario/senha Aero32.
+  La Fase 3 solo dejaba cambiarla a un Administrador, así que Jaime (#543) creó el lanzamiento y
+  no pudo despacharlo. Ahora cada cuenta configura/cambia/borra solo la suya en Android y en el
+  cofre web, tras reautenticarse con su contraseña de Trindade; queda cifrada/no revelable,
+  namespaced por usuario, logout borra la local sin perder trabajo debido y otro usuario no la
+  hereda. El Administrador no la conoce ni la coloca: solo ve configurada/no en la lista de
+  usuarios y puede resetearla sin ver el valor. Host fijado de planta. Requiere APK firmado nuevo;
+  cada trabajador configura la suya en su propio teléfono tras actualizar (no comparten dispositivo; el namespace por usuario se mantiene por seguridad). #543 se envía desde
+  su fila existente, sin crear otro.
+- **Testar conexão ERP para todos los roles** (web y Android): prueba el usuario/senha escritos
+  antes de guardar —en web efímeros cifrados en memoria con reauth, sin guardarlos— o la
+  credencial guardada sin mostrarla, contra el host fijado y sin crear movimiento. Mensajes
+  distinguen éxito, credencial rechazada, host/red no alcanzado y timeout; freno de 30 pruebas web / 10 Android
+  por 15 minutos por cuenta/dispositivo.
+- **Foto visual de Salida tras conciliar**: la foto es control visual de la empresa y viaja en el
+  relatório de WhatsApp, no forma parte del ERP. Anexarla o quitarla hoy ya no responde
+  `erp.locked` en claim activo, enviado, parcial ni conciliado, para dueño, trabajador o
+  Administrador, con idempotencia intacta. El bloqueo ERP sigue intacto para borrar el movimiento
+  y editar/borrar productos. Web y Android ofrecen anexar/quitar y compartir texto + foto tras
+  conciliar.
+
+
 ### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)
 
 - **Idempotencia obligatoria en creaciones críticas**: `Idempotency-Key` (UUID) en

@@ -309,7 +309,11 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
       const { id } = request.params as { id: string };
       const reportId = parseInt(id, 10);
       if (isNaN(reportId)) return reply.status(400).send({ error: 'Invalid report ID' });
-      if (!lifecycle.activateReport(fastify.db, reportId)) return reply.status(404).send({ error: 'Report not found' });
+      const activated = lifecycle.activateReport(fastify.db, reportId);
+      if (activated === 'not-found') return reply.status(404).send({ error: 'Report not found' });
+      if (activated === 'duplicate-active') {
+        return reply.status(400).send({ error: 'Já existe um relatório ativo para este turno neste dia.' });
+      }
       auditLog(fastify.db, { userId: request.user!.sub, action: 'activate', entityType: 'report', entityId: reportId, ipAddress: request.ip });
       return reply.send({ success: true });
     }

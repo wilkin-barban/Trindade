@@ -149,10 +149,19 @@ class AeroErpClient @Inject constructor(
         }.fold(
             onSuccess = { response ->
                 if (!response.isSuccessful) {
+                    // El cuerpo de error trae la frase del ERP (p. ej. deadlock
+                    // -913 con HTTP 404): sin leerlo, un deadlock se contaba
+                    // como rechazo definitivo o como host inalcanzable.
+                    val detail = erpErrorDetail(runCatching { response.errorBody()?.string() }.getOrNull())
+                    val deadlock = isAeroDeadlockDetail(detail)
                     AeroWriteResult.Failed(
-                        "HTTP ${response.code()}",
+                        detail ?: "HTTP ${response.code()}",
                         httpStatus = response.code(),
-                        code = AeroFailureCode.ERP_REFUSED,
+                        code = if (deadlock) AeroFailureCode.ERP_DEADLOCK else AeroFailureCode.ERP_REFUSED,
+                        // 5xx/408 y deadlock: pudo grabar o no consta que no
+                        // grabó; incierto hasta verificar. Otro 4xx es rechazo cierto.
+                        uncertain = deadlock || response.code() >= 500 || response.code() == 408,
+                        deadlock = deadlock,
                     )
                 } else {
                     val parsed = readAeroWriteResult(response.body())
@@ -164,7 +173,14 @@ class AeroErpClient @Inject constructor(
                 }
             },
             onFailure = { error ->
-                AeroWriteResult.Failed(null, code = error.toAeroFailureCode())
+                // Transporte sin respuesta: pudo grabar. Incierto, salvo el
+                // rechazo cleartext previo a abrir el socket.
+                val code = error.toAeroFailureCode()
+                AeroWriteResult.Failed(
+                    null,
+                    code = code,
+                    uncertain = code != AeroFailureCode.CLEARTEXT_BLOCKED,
+                )
             },
         )
     }

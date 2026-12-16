@@ -120,6 +120,8 @@ export function AeroIntegrationPanel({
   const [vault, setVault] = useState<VaultState>({ status: 'loading', settings: null });
   /** One read per mount: re-reading after a save would overwrite what the save just answered. */
   const vaultSynced = useRef(false);
+  /** Fields the operator already typed into: the vault answer must not overwrite them. */
+  const draftEdited = useRef({ wsUrl: false, username: false, password: false });
   const [draft, setDraft] = useState({
     wsUrl: settings.wsUrl,
     username: settings.username,
@@ -201,9 +203,11 @@ export function AeroIntegrationPanel({
     const stored = vault.settings;
     if (!stored.configured) return;
     setDraft((current) => ({
-      wsUrl: stored.wsUrl ?? current.wsUrl,
-      username: stored.username ?? current.username,
-      password: '',
+      wsUrl: draftEdited.current.wsUrl ? current.wsUrl : (stored.wsUrl ?? current.wsUrl),
+      username: draftEdited.current.username
+        ? current.username
+        : (stored.username ?? current.username),
+      password: draftEdited.current.password ? current.password : '',
     }));
     onSettingsSaved(
       saveAeroSettings({
@@ -291,7 +295,10 @@ export function AeroIntegrationPanel({
       return;
     }
 
-    if (!normalizedUrl || !draft.username.trim() || !hasPassword) {
+    const typedPassword = draft.password;
+    const usernameChanged = vault.status === 'ready' && draft.username.trim() !== (vault.settings.username ?? '');
+    const useTyped = typedPassword.trim() !== '' || usernameChanged;
+    if (!normalizedUrl || !draft.username.trim() || (!hasPassword && !typedPassword)) {
       // A `requested` line carries no error: the attempt did not fail, it never became an attempt.
       void postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: draft.wsUrl.trim(), reason: null }),
@@ -308,13 +315,31 @@ export function AeroIntegrationPanel({
       return;
     }
 
+    if (useTyped && (!typedPassword || !currentPassword)) {
+      setNotice({
+        tone: 'error',
+        text: t(!typedPassword ? 'massas.aero.testTypedPasswordRequired' : 'massas.aero.currentPasswordRequired'),
+      });
+      return;
+    }
+
     setBusy('test');
 
     try {
       const ticket = await requestAeroBridgeTicket({
         action: 'test',
         callbackPath: aeroBridgeCallbackFor('test', `${window.location.pathname}?tab=integration`),
+        ...(useTyped
+          ? {
+              testCredential: {
+                username: draft.username.trim(),
+                password: typedPassword,
+                current_password: currentPassword,
+              },
+            }
+          : {}),
       });
+      if (useTyped) setCurrentPassword('');
       const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
       saveAeroPendingTest({
         destinationUrl: destination,
@@ -597,7 +622,7 @@ export function AeroIntegrationPanel({
             spellCheck={false}
             placeholder={t('massas.aero.urlPlaceholder')}
             value={draft.wsUrl}
-            onChange={(event) => setDraft((current) => ({ ...current, wsUrl: event.target.value }))}
+            onChange={(event) => { draftEdited.current.wsUrl = true; setDraft((current) => ({ ...current, wsUrl: event.target.value })); }}
             disabled={!canEditUrl || deviceLimited}
             readOnly={!canEditUrl || deviceLimited}
             aria-describedby="aero-ws-url-note"
@@ -625,7 +650,7 @@ export function AeroIntegrationPanel({
               spellCheck={false}
               autoComplete="off"
               value={draft.username}
-              onChange={(event) => setDraft((current) => ({ ...current, username: event.target.value }))}
+              onChange={(event) => { draftEdited.current.username = true; setDraft((current) => ({ ...current, username: event.target.value })); }}
               disabled={!canEditCredentials || deviceLimited}
               readOnly={!canEditCredentials}
               className="h-11 text-base"
@@ -643,7 +668,7 @@ export function AeroIntegrationPanel({
               autoComplete="new-password"
               placeholder={hasPassword ? t('massas.aero.passwordKeepPlaceholder') : ''}
               value={draft.password}
-              onChange={(event) => setDraft((current) => ({ ...current, password: event.target.value }))}
+              onChange={(event) => { draftEdited.current.password = true; setDraft((current) => ({ ...current, password: event.target.value })); }}
               disabled={!canEditCredentials || deviceLimited}
               readOnly={!canEditCredentials}
               className="h-11 text-base"
@@ -682,7 +707,7 @@ export function AeroIntegrationPanel({
         ) : (
           <p
             className="text-[11px] text-gray-500 leading-relaxed"
-            data-testid="aero-admin-only-credentials"
+            data-testid="aero-own-credentials"
           >
             {t('massas.aero.adminOnlyCredentials')}
           </p>

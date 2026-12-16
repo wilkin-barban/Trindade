@@ -23,6 +23,7 @@
 
 package com.trindade.app.contract.models
 
+import com.trindade.app.contract.models.AeroBridgeTicketRequestOneOf4TestCredential
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -33,6 +34,7 @@ import kotlinx.serialization.Contextual
  *
  * @param action 
  * @param callbackPath 
+ * @param testCredential 
  */
 @Serializable
 
@@ -42,7 +44,10 @@ data class AeroBridgeTicketRequestOneOf4 (
     val action: AeroBridgeTicketRequestOneOf4.Action,
 
     @SerialName(value = "callbackPath")
-    val callbackPath: kotlin.String? = null
+    val callbackPath: kotlin.String? = null,
+
+    @SerialName(value = "testCredential")
+    val testCredential: AeroBridgeTicketRequestOneOf4TestCredential? = null
 
 ) {
 

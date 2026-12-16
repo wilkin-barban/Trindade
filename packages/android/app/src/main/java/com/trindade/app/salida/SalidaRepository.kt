@@ -80,6 +80,9 @@ const val SALIDA_OUTSIDE_TODAY = "SALIDA_OUTSIDE_TODAY"
 /** El código con el que el servidor dice que otra cuenta tiene el reclamo del reenvío. */
 const val SALIDA_DISPATCH_IN_FLIGHT = "SALIDA_DISPATCH_IN_FLIGHT"
 
+/** El viaje anterior pudo grabar y no fue verificado: verificar antes de reenviar. */
+const val SALIDA_ERP_UNCERTAIN = "SALIDA_ERP_UNCERTAIN"
+
 /**
  * El código semántico del cuerpo de un error, cuando el servidor lo mandó.
  *
@@ -126,6 +129,7 @@ sealed interface SalidaErpOutcome {
         val readAttemptId: String? = null,
         /** Un viaje pudo escribir y no contestó: verificar antes de reenviar lo que falta. */
         val uncertain: Boolean = false,
+        val autoRead: AeroAutoReadOutcome = AeroAutoReadOutcome.NotAttempted,
     ) : SalidaErpOutcome
 
     data class Failed(
@@ -134,6 +138,7 @@ sealed interface SalidaErpOutcome {
         val attemptId: String? = null,
         val readAttemptId: String? = null,
         val uncertain: Boolean = false,
+        val autoRead: AeroAutoReadOutcome = AeroAutoReadOutcome.NotAttempted,
     ) : SalidaErpOutcome
 
     data object NotConfigured : SalidaErpOutcome
@@ -209,6 +214,10 @@ open class SalidaRepository @Inject constructor(
     open fun hasUncertainOutbox(movementId: Int): Boolean =
         outbox.loadFor(movementId)?.uncertain == true
 
+    /** Incertidumbre local o del servidor: verificar antes de reenviar. */
+    open fun hasUncertain(movement: SalidaCreateResponseMovement): Boolean =
+        hasUncertainOutbox(movement.id) || movement.erpUncertainItemIds.isNotEmpty()
+
     open fun pendingItemCount(movement: SalidaCreateResponseMovement?): Int {
         val fromOutbox = if (movement != null) outbox.loadFor(movement.id) else outbox.load()
         val queuedCount = fromOutbox?.pendingCount ?: 0
@@ -265,11 +274,23 @@ open class SalidaRepository @Inject constructor(
             )
         }
         val credentials = credentials() ?: return@withContext SalidaErpOutcome.NotConfigured
-        val itemIds = resolvePendingItemIds(pending, movement)
+        val resolvedItemIds = resolvePendingItemIds(pending, movement)
             ?: return@withContext SalidaErpOutcome.Failed(
                 "La cola pendiente no se pudo mapear a los items del movimiento; no se envió nada al ERP.",
             )
-        if (itemIds.isEmpty()) {
+        // Solo salen los items enviables: el incierto/confirmado del servidor
+        // queda bloqueado hasta verificar, sin frenar a los fallidos ciertos.
+        val blocked = movement?.erpBlockedItemIds?.toSet().orEmpty()
+        val itemIds = resolvedItemIds.filterNot { it in blocked }
+        if (itemIds.isNullOrEmpty()) {
+            if (blocked.isNotEmpty()) {
+                return@withContext SalidaErpOutcome.Failed(
+                    "uncertain-verify-first",
+                    attemptId = pending.attemptId,
+                    readAttemptId = pending.readAttemptId,
+                    uncertain = true,
+                )
+            }
             outbox.clearFor(pending.movementId)
             return@withContext SalidaErpOutcome.Skipped
         }
@@ -360,6 +381,9 @@ open class SalidaRepository @Inject constructor(
         var definitiveOnly = true
         var claimBlocked = false
         var inFlight = false
+        val sentItemIds = mutableListOf<Int>()
+        val failedItemIds = mutableListOf<Int>()
+        val uncertainItemIds = mutableListOf<Int>()
         // Plan inválido: su claim se libera recién después de registrar el veredicto de los
         // viajes anteriores; liberarlo en el acto borraría la prueba de ese veredicto.
         var releaseAfterRecordAttempt: String? = null
@@ -406,7 +430,13 @@ open class SalidaRepository @Inject constructor(
                         runCatching { claimResponse.errorBody()?.string() }.getOrNull(),
                     )
                     claimBlocked = true
-                    if (claimResponse.code() == 409 && code == SALIDA_DISPATCH_IN_FLIGHT && sent == 0 && failed == 0) {
+                    if (claimResponse.code() == 409 && code == SALIDA_ERP_UNCERTAIN) {
+                        // El servidor bloquea por incertidumbre: verificar, no reenviar a ciegas.
+                        uncertain = true
+                        definitiveOnly = false
+                        failed += trip.size
+                        if (message == null) message = "uncertain-verify-first"
+                    } else if (claimResponse.code() == 409 && code == SALIDA_DISPATCH_IN_FLIGHT && sent == 0 && failed == 0) {
                         inFlight = true
                     } else {
                         failed += trip.size
@@ -458,6 +488,7 @@ open class SalidaRepository @Inject constructor(
                     when (result) {
                         is AeroWriteResult.Ok -> {
                             sent++
+                            sentItemIds += itemId
                             owed = owed - itemId
                             persist()
                             onProgress(SalidaTripProgress(sentBase + sent, totalItems, tripIndex + 1, trips.size))
@@ -465,13 +496,19 @@ open class SalidaRepository @Inject constructor(
                         is AeroWriteResult.Failed -> {
                             failed++
                             if (message == null) message = result.message ?: "HTTP ${result.httpStatus}"
-                            if (result.httpStatus == null) {
+                            if (result.isUncertain) {
+                                // Timeout, 5xx/408, ilegible o deadlock -913:
+                                // incierto hasta verificar; no se sigue escribiendo.
+                                // Los no intentados de la cadena son fallo cierto.
                                 uncertain = true
                                 definitiveOnly = false
+                                uncertainItemIds += itemId
+                                failedItemIds += owed.filter { it != itemId }
                                 failed += owed.size - 1
                                 stop = true
                                 break
                             }
+                            failedItemIds += itemId
                         }
                     }
                 }
@@ -492,7 +529,14 @@ open class SalidaRepository @Inject constructor(
                     val interruptedStatus =
                         if (sent > 0 || priorPartial) SalidaErpResultRequest.Status.partial
                         else SalidaErpResultRequest.Status.failed
-                    recordStatus(movementId, interruptedStatus, lastPlan!!.attemptId)
+                    recordStatus(
+                        movementId,
+                        interruptedStatus,
+                        lastPlan!!.attemptId,
+                        sentItemIds = sentItemIds,
+                        failedItemIds = failedItemIds,
+                        uncertainItemIds = if (uncertain) owed.filterNot { it in failedItemIds } else uncertainItemIds,
+                    )
                 }
                 // Cancelación antes de cualquier escritura: release con attempt, después de
                 // registrar. Con escritura en vuelo o ya enviada, el claim no se libera.
@@ -519,14 +563,19 @@ open class SalidaRepository @Inject constructor(
 
         val attemptId = lastPlan?.attemptId
         val readAttemptId = lastPlan?.readAttemptId
+        // La auto-lectura posterior también resuelve la incertidumbre en el
+        // servidor: concilia el asiento o verifica su ausencia y libera el
+        // claim sin esperar el TTL (caso #66 deadlock -913).
+        val autoRead = if ((sent > 0 || uncertain) && lastPlan != null) {
+            autoReadSalida(movementId, credentials, lastPlan!!)
+        } else {
+            AeroAutoReadOutcome.NotAttempted
+        }
         val outcome = when {
-            sent == total && failed == 0 -> {
-                val autoRead = lastPlan?.let { autoReadSalida(movementId, credentials, it) }
-                    ?: AeroAutoReadOutcome.NotAttempted
+            sent == total && failed == 0 ->
                 SalidaErpOutcome.Complete(sent, autoRead = autoRead, attemptId = attemptId, readAttemptId = readAttemptId)
-            }
-            sent > 0 -> SalidaErpOutcome.Partial(sent, failed, message, attemptId = attemptId, readAttemptId = readAttemptId, uncertain = uncertain)
-            else -> SalidaErpOutcome.Failed(message, attemptId = attemptId, readAttemptId = readAttemptId, uncertain = uncertain)
+            sent > 0 -> SalidaErpOutcome.Partial(sent, failed, message, attemptId = attemptId, readAttemptId = readAttemptId, uncertain = uncertain, autoRead = autoRead)
+            else -> SalidaErpOutcome.Failed(message, attemptId = attemptId, readAttemptId = readAttemptId, uncertain = uncertain, autoRead = autoRead)
         }
         val status = when {
             sent == total && failed == 0 -> SalidaErpResultRequest.Status.sent
@@ -536,7 +585,16 @@ open class SalidaRepository @Inject constructor(
         // Sin plan válido no viajó nada en este intento: no se registra veredicto (el servidor
         // lo rechazaría sin attempt vigente y un `failed` ajeno pisaría el estado real). Con
         // plan, el veredicto va atado a su attempt y antes de cualquier release.
-        val refusal = lastPlan?.let { recordStatus(movementId, status, it.attemptId) }
+        val refusal = lastPlan?.let {
+            recordStatus(
+                movementId,
+                status,
+                it.attemptId,
+                sentItemIds = sentItemIds,
+                failedItemIds = failedItemIds,
+                uncertainItemIds = uncertainItemIds,
+            )
+        }
         // Release solo si nada se envió, no hubo incertidumbre y todo fallo fue definitivo;
         // el claim de un plan inválido se libera acá, ya registrado el veredicto anterior.
         if (sent == 0 && failed > 0 && definitiveOnly && !uncertain && !claimBlocked && lastPlan != null) {
@@ -631,7 +689,8 @@ open class SalidaRepository @Inject constructor(
     ): SalidaOutbox? {
         if (movement == null) return null
         val erpStatus = movement.erp?.status
-        val existingUncertain = outbox.loadFor(movement.id)?.uncertain == true
+        val existingUncertain = outbox.loadFor(movement.id)?.uncertain == true ||
+            movement.erpUncertainItemIds.isNotEmpty()
         if (erpStatus != null && erpStatus != SalidaMovementErp.Status.failed &&
             !(allowSent && erpStatus == SalidaMovementErp.Status.sent) &&
             !(allowSent && existingUncertain && erpStatus == SalidaMovementErp.Status.partial)
@@ -642,6 +701,7 @@ open class SalidaRepository @Inject constructor(
         }
         val itemIds = movement.items
             .filter { !allowSent || it.id !in movement.reconciliation.matchedItemIds }
+            .filter { allowSent || it.id !in movement.erpBlockedItemIds }
             .map { it.id }
         if (itemIds.isEmpty()) return null
         val existing = outbox.loadFor(movement.id)
@@ -802,11 +862,24 @@ open class SalidaRepository @Inject constructor(
         movementId: Int,
         status: SalidaErpResultRequest.Status,
         attemptId: String?,
+        sentItemIds: List<Int> = emptyList(),
+        failedItemIds: List<Int> = emptyList(),
+        uncertainItemIds: List<Int> = emptyList(),
     ): SalidaErpVerdictRefusal? {
         // Sin attempt del plan el servidor rechaza el veredicto: ni se intenta fabricarlo.
         if (attemptId.isNullOrBlank()) return SalidaErpVerdictRefusal.RECORD_FAILED
+        val hasLists = sentItemIds.isNotEmpty() || failedItemIds.isNotEmpty() || uncertainItemIds.isNotEmpty()
         val response = runCatchingCancellable {
-            api.recordErpResult(movementId, SalidaErpResultRequest(status = status, attemptId = attemptId))
+            api.recordErpResult(
+                movementId,
+                SalidaErpResultRequest(
+                    status = status,
+                    attemptId = attemptId,
+                    sentItemIds = if (hasLists) sentItemIds else null,
+                    failedItemIds = if (hasLists) failedItemIds else null,
+                    uncertainItemIds = if (hasLists) uncertainItemIds else null,
+                ),
+            )
         }
             .getOrNull() ?: return SalidaErpVerdictRefusal.RECORD_FAILED
         if (response.isSuccessful) return null

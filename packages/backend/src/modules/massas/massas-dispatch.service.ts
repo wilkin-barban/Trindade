@@ -1,4 +1,8 @@
 import type Database from 'better-sqlite3';
+import {
+  blockingDispatchUnits,
+  dispatchUnitsAllowClaimTakeover,
+} from '../integration/aero.dispatch-units.service.js';
 
 /**
  * Claim de despacho de Masas atado a un attempt del servidor.
@@ -9,7 +13,7 @@ import type Database from 'better-sqlite3';
  */
 export const DISPATCH_TTL_MS = 10 * 60 * 1000;
 
-export type DispatchRefusalReason = 'already-sent' | 'in-flight' | 'not-found';
+export type DispatchRefusalReason = 'already-sent' | 'in-flight' | 'not-found' | 'uncertain';
 export interface DispatchRefusal { launchId: number; reason: DispatchRefusalReason }
 export interface DispatchOutcome {
   claimed: number[];
@@ -45,6 +49,20 @@ export function claimLaunchesForDispatch(
   return db.transaction((): DispatchOutcome => {
     const refused: DispatchRefusal[] = [];
     const renewed: number[] = [];
+    // Anti-duplicado por incertidumbre: una fila cuyo viaje anterior pudo
+    // grabar en el ERP (o ya confirmó) no se reclama de nuevo hasta que una
+    // lectura posterior la concilie o la verifique ausente. Presentar el
+    // attempt anterior no lo sortea: renovar es para grupos disjuntos del
+    // viaje siguiente, no para reenviar la misma fila a ciegas.
+    const blocking = blockingDispatchUnits(db, { kind: 'massas', launchIds: unique });
+    const blockingByLaunch = new Map<number, 'uncertain' | 'already-sent'>();
+    for (const { unit, launchIds } of blocking) {
+      for (const launchId of launchIds) {
+        if (!unique.includes(launchId)) continue;
+        const reason = unit.status === 'uncertain' ? 'uncertain' : 'already-sent';
+        if (blockingByLaunch.get(launchId) !== 'uncertain') blockingByLaunch.set(launchId, reason);
+      }
+    }
     for (const launchId of unique) {
       const row = db.prepare('SELECT ent_lan FROM massa_launches WHERE id = ?').get(launchId) as
         | { ent_lan: number | null }
@@ -60,14 +78,29 @@ export function claimLaunchesForDispatch(
       const current = db.prepare(
         'SELECT user_id, attempt_id, expires_at FROM massa_launch_dispatches WHERE launch_id = ?',
       ).get(launchId) as { user_id: number; attempt_id: string | null; expires_at: string } | undefined;
+      const liveClaim = current !== undefined && current.expires_at > nowIso;
+      const canRenewLive =
+        liveClaim &&
+        options.previousAttemptId !== undefined &&
+        options.previousAttemptId !== null &&
+        current.attempt_id === options.previousAttemptId &&
+        (current.user_id === userId || options.isAdmin === true);
+      const blockedReason = blockingByLaunch.get(launchId);
+      if (blockedReason) {
+        // La incertidumbre manda sobre «en vuelo»: el plan ya salió y la
+        // escritura pudo grabarse; el código claro es verificar, no esperar.
+        refused.push({ launchId, reason: blockedReason });
+        continue;
+      }
       if (current && current.expires_at > nowIso) {
-        const canRenew =
-          options.previousAttemptId !== undefined &&
-          options.previousAttemptId !== null &&
-          current.attempt_id === options.previousAttemptId &&
-          (current.user_id === userId || options.isAdmin === true);
-        if (!canRenew) refused.push({ launchId, reason: 'in-flight' });
-        else renewed.push(launchId);
+        const canRenew = canRenewLive;
+        // Verificado ausente/fallido cierto: el claim vivo no frena el
+        // relanzamiento hasta el TTL (caso Salida #66, mismo hueco en Masas).
+        const canTakeOver =
+          !canRenew &&
+          dispatchUnitsAllowClaimTakeover(db, { kind: 'massas', launchIds: [launchId] });
+        if (!canRenew && !canTakeOver) refused.push({ launchId, reason: 'in-flight' });
+        else if (canRenew) renewed.push(launchId);
       }
     }
     if (refused.length > 0) {

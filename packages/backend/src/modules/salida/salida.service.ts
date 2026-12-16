@@ -7,6 +7,10 @@ import { getSaoPauloDateString } from '../../utils/date.js';
 import { findSalidaProduct } from './salida.catalog.js';
 import { reconcileSalidaMovement } from './salida-reconcile.js';
 import {
+  deleteDispatchUnitsFor,
+  salidaDispatchItemsByMovement,
+} from '../integration/aero.dispatch-units.service.js';
+import {
   assertErpUnlocked,
   auditErpLockOverride,
   type ErpLockReason,
@@ -216,6 +220,7 @@ function readMovementsOfDate(
     else photosByMovement.set(row.movement_id, [photo]);
   }
 
+  const dispatchItems = salidaDispatchItemsByMovement(db, date);
   // One set for the whole day: seats are spent in oldest launch order and may also be inspected by ERP-only reads.
   return movements.map((movement) => {
     const items = itemsByMovement.get(movement.id) ?? [];
@@ -259,6 +264,8 @@ function readMovementsOfDate(
         matched_item_ids: reconciliation.matchedItemIds,
       },
       erp,
+      erp_uncertain_item_ids: dispatchItems.get(movement.id)?.uncertainItemIds ?? [],
+      erp_blocked_item_ids: dispatchItems.get(movement.id)?.blockedItemIds ?? [],
     };
   });
 }
@@ -480,8 +487,9 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
  * envíos: si el día la agrega, se limpia acá.
  */
 /**
- * Causas por las que un movimiento ya tocó el ERP y no se borra ni se le tocan
- * las fotos sin override de Administrador (Fase 3, 8A):
+ * Causas por las que un movimiento ya tocó el ERP y no se borra sin override
+ * de Administrador (Fase 3, 8A). Las fotos visuales no usan este bloqueo: no
+ * forman parte del ERP y se anexan/quitan tras conciliar (Fase 4).
  * - `claim-active`: un viaje de despacho está en curso (claim sin vencer).
  * - `erp-sent` / `erp-partial`: el veredicto registrado del viaje.
  * - `reconciled` / `reconciled-partial`: el espejo del día ya trae asientos de
@@ -506,6 +514,9 @@ export function salidaMovementLockReasons(
   if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
   if (row.erp_status === 'sent') reasons.push('erp-sent');
   if (row.erp_status === 'partial') reasons.push('erp-partial');
+  if ((salidaDispatchItemsByMovement(db, row.movement_date).get(movementId)?.blockedItemIds.length ?? 0) > 0) {
+    reasons.push('erp-uncertain');
+  }
 
   const movement = listSalidaMovements(db, { date: row.movement_date }).find(({ id }) => id === movementId);
   if (movement?.reconciliation.status === 'reconciled') reasons.push('reconciled');
@@ -553,6 +564,7 @@ export function deleteSalidaMovement(
     db.prepare('DELETE FROM salida_movement_items WHERE movement_id = ?').run(params.id);
     // El claim muere con el movimiento aunque la conexión no tenga FK activas.
     db.prepare('DELETE FROM salida_movement_dispatches WHERE movement_id = ?').run(params.id);
+    deleteDispatchUnitsFor(db, { movementId: params.id });
     db.prepare('DELETE FROM salida_movements WHERE id = ?').run(params.id);
     if (bypassed && params.override) {
       auditErpLockOverride(db, {

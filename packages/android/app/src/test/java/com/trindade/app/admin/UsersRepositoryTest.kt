@@ -202,6 +202,6 @@ class UsersRepositoryTest {
         .setResponseCode(code).setBody(body).addHeader("Content-Type", "application/json")
 
     private companion object {
-        const val user = """{"id":1,"username":"operador","display_name":"Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":false,"created_at":"2026-01-01"}"""
+        const val user = """{"id":1,"username":"operador","display_name":"Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":false,"erp_credential_configured":false,"created_at":"2026-01-01"}"""
     }
 }

@@ -105,6 +105,7 @@ open class MassasRepository @Inject constructor(
             response.code() == 409 -> {
                 val code = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
                 when {
+                    code.contains("AERO_BRIDGE_UNCERTAIN") -> DispatchClaim.Uncertain
                     code.contains("AERO_BRIDGE_ALREADY_SENT") -> DispatchClaim.AlreadySent
                     code.contains("AERO_BRIDGE_IN_FLIGHT") -> DispatchClaim.InFlight
                     else -> DispatchClaim.Unknown(response.code())
@@ -271,6 +272,8 @@ sealed interface DispatchClaim {
     /** Plan concedido: attempt, payloads verbatim y read-attempt. Sin esto no se escribe en el ERP. */
     data class Granted(val plan: AeroDispatchClaimed) : DispatchClaim
     data object AlreadySent : DispatchClaim
+    /** El viaje anterior pudo grabar y no fue verificado: verificar, no reenviar. */
+    data object Uncertain : DispatchClaim
     data object InFlight : DispatchClaim
     data object NotOwner : DispatchClaim
 

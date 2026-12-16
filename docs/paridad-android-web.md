@@ -211,6 +211,30 @@ Android declara la misma intención que la web y ejecuta el mismo plan del servi
    backend Fase 2) y su Salida fail-open podría intentar escribir sin plan. El despliegue debe
    coordinar el APK nuevo; esta fase no sube `versionCode` ni publica APK.
 
+## Fase 4: anti-duplicado por incertidumbre (paridad web/Android)
+
+El backend es la autoridad en ambas plataformas: cada cuerpo ERP tiene una unidad durable
+(`aero_dispatch_units`, revisión 23) y una fila/item `uncertain`/`confirmed`/`reconciled`
+rechaza ticket/claim nuevo con 409 `AERO_BRIDGE_UNCERTAIN` / `SALIDA_ERP_UNCERTAIN` hasta
+que una lectura posterior del día/lado correcto concilie el asiento o verifique su ausencia
+(lectura completa, sin descartados). Verificado ausente o fallido cierto vence el claim en
+el acto y permite relanzar sin esperar el TTL.
+
+- **Web**: el DTO trae `erp_dispatch_state` (Masas) y `erp_uncertain_item_ids` /
+  `erp_blocked_item_ids` (Salida); la UI no ofrece reenvío de lo bloqueado, muestra
+  **Verificar** y el mensaje distingue deadlock -913 (el host respondió) de host
+  inalcanzable, en pt/es. El veredicto Salida viaja por item
+  (`sentItemIds`/`failedItemIds`/`uncertainItemIds`): en lote parcial solo bloquea el
+  incierto.
+- **Android**: el mismo DTO bloquea el envío y muestra verificar aunque no haya outbox
+  local. Timeout/transporte, HTTP 5xx/408, respuesta sin `success` legible y deadlock
+  -913 son inciertos (no liberan claim ni reintentan a ciegas) y disparan auto-lectura con
+  el read-attempt del plan; `success: false` explícito u otro 4xx es rechazo cierto
+  liberable. El claim rechazado por incertidumbre se muestra como verificar primero.
+- **Rollout**: desplegar backend antes que el APK nuevo (el contrato generado exige los
+  campos nuevos) y actualizar los Android cuanto antes: un APK viejo que libere tras un
+  5xx afirmaría un rechazo cierto que no probó.
+
 ## 5. Contrato del puente Web vs Comunicación directa en Android
 
 ### 5.1 Flujo del puente web (iOS / Scriptable)

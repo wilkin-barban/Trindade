@@ -131,7 +131,7 @@ class AeroErpClientTest {
         )
 
         assertEquals(
-            AeroWriteResult.Failed("HTTP 500", httpStatus = 500, code = AeroFailureCode.ERP_REFUSED),
+            AeroWriteResult.Failed("HTTP 500", httpStatus = 500, code = AeroFailureCode.ERP_REFUSED, uncertain = true),
             result,
         )
     }
@@ -143,7 +143,42 @@ class AeroErpClientTest {
 
         val result = client.postVerbatim(url, "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""")
 
-        assertEquals(AeroWriteResult.Failed(null, code = AeroFailureCode.REFUSED_CONNECTION), result)
+        assertEquals(
+            AeroWriteResult.Failed(null, code = AeroFailureCode.REFUSED_CONNECTION, uncertain = true),
+            result,
+        )
+    }
+
+    @Test
+    fun `deadlock -913 is uncertain and named as deadlock, not unreachable`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(404)
+                .setBody("{\"success\":false,\"message\":\"deadlock update conflicts SQLSTATE -913\"}"),
+        )
+
+        val result = client.postVerbatim(
+            wsUrl(), "wilkin", "secret", "saidasitem", """{"PRO_COD":"001673"}""",
+        ) as AeroWriteResult.Failed
+
+        assertEquals(404, result.httpStatus)
+        assertEquals(true, result.uncertain)
+        assertEquals(true, result.deadlock)
+        assertEquals(AeroFailureCode.ERP_DEADLOCK, result.failure.code)
+    }
+
+    @Test
+    fun `a 200 without success is uncertain, an explicit refusal is certain`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{\"data\":[]}"))
+        val unreadable = client.postVerbatim(
+            wsUrl(), "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""",
+        ) as AeroWriteResult.Failed
+        assertEquals(true, unreadable.uncertain)
+
+        server.enqueue(MockResponse().setBody("{\"success\":false,\"message\":\"Produto sem saldo\"}"))
+        val refused = client.postVerbatim(
+            wsUrl(), "wilkin", "secret", "entradasitem", """{"PRO_COD":"001192"}""",
+        ) as AeroWriteResult.Failed
+        assertEquals(false, refused.uncertain)
     }
 
     @Test

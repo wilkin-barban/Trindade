@@ -32,6 +32,13 @@ export const MassaIndividualLaunchSchema = z
     // Con default, el contrato no rompe a los clientes que ya construían el tipo sin este campo.
     created_at: z.string(),
     updated_at: z.string(),
+    /**
+     * Estado durable del último despacho ERP de esta fila: `uncertain` exige
+     * verificar el espejo antes de reenviar (pudo grabar pese al timeout),
+     * `confirmed` ya lo aceptó el ERP sin asiento espejado todavía y
+     * `reconciled` ya tiene asiento. Null: nada bloquea el envío.
+     */
+    erp_dispatch_state: z.enum(['uncertain', 'confirmed', 'reconciled']).nullable(),
   })
   .strict();
 

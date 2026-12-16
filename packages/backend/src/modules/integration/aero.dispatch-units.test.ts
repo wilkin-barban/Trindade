@@ -1,0 +1,547 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type Database from 'better-sqlite3';
+import jwt from 'jsonwebtoken';
+import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-helper.js';
+import { getSaoPauloDateString } from '../../utils/date.js';
+import { PLANT_WS_URL } from './aero.bridge-security.js';
+import { saveAeroVaultSettings } from './aero.settings.service.js';
+import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
+import { migrateDispatchUnits } from '../../db/dispatch-units-migration.js';
+
+/**
+ * Regresión anti-duplicado por timeout/incertidumbre ERP.
+ *
+ * Caso real: Masas #546 (MASSA ROLO 2KG, 27 cajas = 162 unidades), ticket
+ * Scriptable canjeado, timeout sin resultado guardado, el ERP sí grabó el
+ * asiento ENT_LAN 36869 y el reintento inmediato creó el duplicado 36871.
+ * La fila incierta tiene que quedar bloqueada en el backend —no solo en la
+ * UI— hasta que una lectura posterior concilie el asiento o verifique su
+ * ausencia en una lectura completa del día/lado correcto.
+ */
+describe('anti-duplicado por incertidumbre ERP', () => {
+  let app: Awaited<ReturnType<typeof buildTestApp>>['app'];
+  let db: Database.Database;
+  let fixtures: TestFixtures;
+  const today = getSaoPauloDateString();
+  const vaultKey = Buffer.from(TEST_VAULT_KEY, 'base64');
+  let headers: Record<string, string>;
+
+  before(async () => {
+    const built = await buildTestApp();
+    app = built.app;
+    db = built.db;
+    fixtures = built.fixtures;
+    saveAeroVaultSettings(
+      db,
+      fixtures.admin.id,
+      { wsUrl: PLANT_WS_URL, username: 'ADMIN', password: 'erp-password' },
+      vaultKey,
+    );
+    const token = jwt.sign(
+      {
+        sub: fixtures.admin.id,
+        username: fixtures.admin.username,
+        role: 'Administrador',
+        security_version: 1,
+      },
+      fixtures.jwtSecret,
+    );
+    headers = { authorization: `Bearer ${token}` };
+  });
+  after(async () => {
+    await app.close();
+    db.close();
+  });
+
+  function launch(code: string, boxes: number, explicitId?: number): number {
+    const now = new Date().toISOString();
+    const row = explicitId
+      ? db
+          .prepare(
+            `INSERT INTO massa_launches (id, launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+          )
+          .run(explicitId, today, code, boxes, fixtures.admin.id, now, now)
+      : db
+          .prepare(
+            `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+             VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+          )
+          .run(today, code, boxes, fixtures.admin.id, now, now);
+    return Number(row.lastInsertRowid);
+  }
+
+  async function issueTicket(payload: Record<string, unknown>) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/bridge-tickets',
+      headers,
+      payload,
+    });
+  }
+
+  async function redeem(ticket: string) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/bridge-tickets/redeem',
+      headers: { 'x-trindade-ticket': ticket },
+    });
+  }
+
+  async function storeResult(ticket: string, data: unknown) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/bridge-tickets/result',
+      headers: { 'x-trindade-ticket': ticket },
+      payload: { data },
+    });
+  }
+
+  function expireMassasClaim(launchId: number) {
+    db.prepare(
+      "UPDATE massa_launch_dispatches SET expires_at = '2000-01-01T00:00:00.000Z' WHERE launch_id = ?",
+    ).run(launchId);
+  }
+
+  function unitStatus(attemptId: string, unitIndex = 0): string | undefined {
+    return db
+      .prepare('SELECT status FROM aero_dispatch_units WHERE attempt_id = ? AND unit_index = ?')
+      .pluck()
+      .get(attemptId, unitIndex) as string | undefined;
+  }
+
+  /** Verificar = lectura movimentos del lado correcto, canjeada y guardada. */
+  async function verifyRead(side: 'E' | 'S', seats: unknown[]) {
+    const issued = await issueTicket({ action: 'movimentos', date: today, sides: [side] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket } = issued.json() as { ticket: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, { success: true, data: seats });
+    assert.equal(stored.statusCode, 200, stored.body);
+    return stored.json() as { snapshotId: number | null };
+  }
+
+  it('caso #546: canjeado sin resultado bloquea el reintento y la lectura con asiento concilia sin reenviar', async () => {
+    const launchId = launch('1047', 27, 546);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    // Timeout: el resultado nunca se guarda. El ERP sí grabó ENT_LAN 36869.
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    expireMassasClaim(launchId);
+    const retry = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(retry.statusCode, 409, retry.body);
+    assert.equal(retry.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    // Android tampoco puede reclamarla: el backend es la autoridad.
+    const androidClaim = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/dispatch-claims',
+      headers,
+      payload: { launchGroups: [[launchId]] },
+    });
+    assert.equal(androidClaim.statusCode, 409, androidClaim.body);
+    assert.equal(androidClaim.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    // El DTO nombra el estado para que la UI ofrezca Verificar, no reenviar.
+    const day = await app.inject({ method: 'GET', url: `/api/massas-launch?date=${today}`, headers });
+    assert.equal(day.statusCode, 200, day.body);
+    const dto = (day.json().launches as Array<{ id: number; erp_dispatch_state: string | null }>).find(
+      (row) => row.id === launchId,
+    );
+    assert.equal(dto?.erp_dispatch_state, 'uncertain');
+
+    // Verificar: la lectura posterior trae el asiento coincidente.
+    await verifyRead('E', [
+      {
+        ENT_LAN: 36869,
+        PRO_COD: '001047',
+        PRO_DES: 'MASSA ROLO 2KG',
+        PRO_QTD: 162,
+        ENT_DTA: today,
+        ENT_USU: fixtures.admin.username.toUpperCase(),
+        ENTSAI: 'E',
+      },
+    ]);
+    assert.equal(unitStatus(attemptId), 'reconciled');
+    const resolvedEntLan = db
+      .prepare('SELECT resolved_ent_lan FROM aero_dispatch_units WHERE attempt_id = ?')
+      .pluck()
+      .get(attemptId);
+    assert.equal(resolvedEntLan, 36869);
+
+    // Conciliada: ningún reenvío, con código de ya-en-ERP y no de incertidumbre.
+    const afterReconcile = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(afterReconcile.statusCode, 409, afterReconcile.body);
+    assert.equal(afterReconcile.json().code, 'AERO_BRIDGE_ALREADY_SENT');
+  });
+
+  it('lectura completa posterior sin asiento permite el reintento seguro; sin lectura sigue bloqueado', async () => {
+    const launchId = launch('5000', 4);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    expireMassasClaim(launchId);
+
+    const blocked = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    // Una lectura del lado equivocado no prueba nada de esta fila.
+    await verifyRead('S', []);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+    const stillBlocked = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(stillBlocked.statusCode, 409);
+    assert.equal(stillBlocked.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    // Lectura completa del día/lado correcto sin el asiento: reintento seguro.
+    await verifyRead('E', []);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+    const retry = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(retry.statusCode, 201, retry.body);
+  });
+
+  it('una lectura con asientos descartados no prueba la ausencia', async () => {
+    const launchId = launch('22', 2);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    expireMassasClaim(launchId);
+
+    await verifyRead('E', [
+      {
+        ENT_LAN: 39999,
+        PRO_COD: '000039',
+        PRO_DES: '',
+        PRO_QTD: 528,
+        ENT_DTA: today,
+        ENT_USU: 'JOSIANE',
+        ENTSAI: 'E',
+      },
+    ]);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+    const blocked = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.json().code, 'AERO_BRIDGE_UNCERTAIN');
+  });
+
+  it('lote parcial: solo la fila incierta bloquea; la fallida cierta reintenta y la confirmada no se reenvía', async () => {
+    const confirmed = launch('1047', 1);
+    const uncertain = launch('5000', 1);
+    const failed = launch('22', 1);
+    const issued = await issueTicket({
+      action: 'entrada_lote',
+      launchGroups: [[confirmed], [uncertain], [failed]],
+    });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [
+        { success: true, message: 'Gravado' },
+        { success: false, code: 'erp_timeout', uncertain: true, message: 'timeout' },
+        { success: false, message: 'Produto sem saldo' },
+      ],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId, 0), 'confirmed');
+    assert.equal(unitStatus(attemptId, 1), 'uncertain');
+    assert.equal(unitStatus(attemptId, 2), 'failed');
+
+    for (const id of [confirmed, uncertain, failed]) expireMassasClaim(id);
+
+    const failedRetry = await issueTicket({ action: 'entrada', launchGroups: [[failed]] });
+    assert.equal(failedRetry.statusCode, 201, failedRetry.body);
+
+    const uncertainRetry = await issueTicket({ action: 'entrada', launchGroups: [[uncertain]] });
+    assert.equal(uncertainRetry.statusCode, 409);
+    assert.equal(uncertainRetry.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    const confirmedRetry = await issueTicket({ action: 'entrada', launchGroups: [[confirmed]] });
+    assert.equal(confirmedRetry.statusCode, 409);
+    assert.equal(confirmedRetry.json().code, 'AERO_BRIDGE_ALREADY_SENT');
+  });
+
+  it('Android Masas: claim sin desenlace bloquea tras vencer; liberar un rechazo cierto lo resuelve', async () => {
+    const launchId = launch('1047', 3);
+    const claim = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/dispatch-claims',
+      headers,
+      payload: { launchGroups: [[launchId]] },
+    });
+    assert.equal(claim.statusCode, 201, claim.body);
+    const { attemptId } = claim.json() as { attemptId: string };
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    expireMassasClaim(launchId);
+    const retry = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/dispatch-claims',
+      headers,
+      payload: { launchGroups: [[launchId]] },
+    });
+    assert.equal(retry.statusCode, 409, retry.body);
+    assert.equal(retry.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    const release = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/dispatch-claims/release',
+      headers,
+      payload: { launchIds: [launchId], attemptId },
+    });
+    assert.equal(release.statusCode, 200, release.body);
+    assert.equal(unitStatus(attemptId), 'failed');
+
+    const afterRelease = await app.inject({
+      method: 'POST',
+      url: '/api/integration/aero/dispatch-claims',
+      headers,
+      payload: { launchGroups: [[launchId]] },
+    });
+    assert.equal(afterRelease.statusCode, 201, afterRelease.body);
+  });
+
+  function salidaMovement(itemCount: number): { movementId: number; itemIds: number[] } {
+    const now = new Date().toISOString();
+    const movementId = Number(
+      db
+        .prepare('INSERT INTO salida_movements (movement_date, user_id, created_at) VALUES (?, ?, ?)')
+        .run(today, fixtures.admin.id, now).lastInsertRowid,
+    );
+    const codes = ['1356', '1357', '1358'];
+    const itemIds = Array.from({ length: itemCount }, (_, index) =>
+      Number(
+        db
+          .prepare(
+            `INSERT INTO salida_movement_items (movement_id, product_code, product_name, block, quantity, position)
+             VALUES (?, ?, ?, 'embalagens', ?, ?)`,
+          )
+          .run(movementId, codes[index], `ITEM ${index}`, 10 + index, index).lastInsertRowid,
+      ),
+    );
+    return { movementId, itemIds };
+  }
+
+  it('Salida: claim Android incierto bloquea el mismo item y verificar ausente lo libera', async () => {
+    const { movementId, itemIds } = salidaMovement(2);
+    const claim = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(claim.statusCode, 200, claim.body);
+    const { attemptId } = claim.json() as { attemptId: string };
+    assert.equal(unitStatus(attemptId, 0), 'uncertain');
+    assert.equal(unitStatus(attemptId, 1), 'uncertain');
+
+    db.prepare(
+      "UPDATE salida_movement_dispatches SET expires_at = '2000-01-01T00:00:00.000Z' WHERE movement_id = ?",
+    ).run(movementId);
+    const retry = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(retry.statusCode, 409, retry.body);
+    assert.equal(retry.json().code, 'SALIDA_ERP_UNCERTAIN');
+
+    const list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    assert.equal(list.statusCode, 200, list.body);
+    const dto = (
+      list.json().movements as Array<{ id: number; erp_uncertain_item_ids: number[] }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_uncertain_item_ids, itemIds);
+
+    await verifyRead('S', []);
+    assert.equal(unitStatus(attemptId, 0), 'verified_absent');
+    const afterVerify = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(afterVerify.statusCode, 200, afterVerify.body);
+  });
+
+  it('Salida parcial con desenlace por item: el fallido cierto reintenta sin esperar al confirmado', async () => {
+    const { movementId, itemIds } = salidaMovement(2);
+    const claim = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(claim.statusCode, 200, claim.body);
+    const { attemptId } = claim.json() as { attemptId: string };
+
+    const verdict = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/erp-result`,
+      headers,
+      payload: {
+        status: 'partial',
+        message: null,
+        attemptId,
+        sentItemIds: [itemIds[0]],
+        failedItemIds: [itemIds[1]],
+        uncertainItemIds: [],
+      },
+    });
+    assert.equal(verdict.statusCode, 200, verdict.body);
+    assert.equal(unitStatus(attemptId, 0), 'confirmed');
+    assert.equal(unitStatus(attemptId, 1), 'failed');
+
+    db.prepare(
+      "UPDATE salida_movement_dispatches SET expires_at = '2000-01-01T00:00:00.000Z' WHERE movement_id = ?",
+    ).run(movementId);
+    const failedRetry = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds: [itemIds[1]] },
+    });
+    assert.equal(failedRetry.statusCode, 200, failedRetry.body);
+  });
+
+
+  it('caso Salida #66: deadlock incierto verificado ausente libera el claim y relanza sin esperar el TTL', async () => {
+    const now = new Date().toISOString();
+    const movementId = Number(
+      db
+        .prepare(
+          'INSERT INTO salida_movements (id, movement_date, user_id, created_at) VALUES (66, ?, ?, ?)',
+        )
+        .run(today, fixtures.admin.id, now).lastInsertRowid,
+    );
+    const itemId = Number(
+      db
+        .prepare(
+          `INSERT INTO salida_movement_items (movement_id, product_code, product_name, block, quantity, position)
+           VALUES (?, '1673', 'GORDURA VEGETAL', 'materia-prima', 6, 0)`,
+        )
+        .run(movementId).lastInsertRowid,
+    );
+
+    const issued = await issueTicket({ action: 'saida', movementId, itemIds: [itemId] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+
+    // El host respondió HTTP 404 con deadlock SQLSTATE -913: incierto hasta
+    // que la auto-lectura S posterior (sin el asiento) pruebe que no grabó.
+    const stored = await storeResult(ticket, {
+      launch: [
+        {
+          success: false,
+          code: 'erp_http_error',
+          uncertain: true,
+          httpStatus: 404,
+          message: 'deadlock update conflicts with concurrent update SQLSTATE -913',
+        },
+      ],
+      read: { success: true, data: [] },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+
+    // Claim liberado en el acto (vencido, no borrado): el veredicto failed de
+    // ese attempt todavía se registra y el relanzamiento no espera 10 min.
+    const claim = db
+      .prepare('SELECT expires_at FROM salida_movement_dispatches WHERE movement_id = ?')
+      .get(movementId) as { expires_at: string };
+    assert.ok(claim.expires_at <= new Date().toISOString(), claim.expires_at);
+
+    const verdict = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/erp-result`,
+      headers,
+      payload: {
+        status: 'failed',
+        message: 'deadlock SQLSTATE -913',
+        attemptId,
+        uncertainItemIds: [itemId],
+      },
+    });
+    assert.equal(verdict.statusCode, 200, verdict.body);
+    // El veredicto incierto tardío no degrada lo verificado ausente.
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+
+    const relaunch = await issueTicket({ action: 'saida', movementId, itemIds: [itemId] });
+    assert.equal(relaunch.statusCode, 201, relaunch.body);
+  });
+
+  it('Salida incierta sin lectura posterior sigue bloqueada con 409 incierto, no en-vuelo', async () => {
+    const { movementId, itemIds } = salidaMovement(1);
+    const issued = await issueTicket({ action: 'saida', movementId, itemIds });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [
+        {
+          success: false,
+          code: 'erp_http_error',
+          uncertain: true,
+          httpStatus: 404,
+          message: 'deadlock SQLSTATE -913',
+        },
+      ],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+
+    const relaunch = await issueTicket({ action: 'saida', movementId, itemIds });
+    assert.equal(relaunch.statusCode, 409, relaunch.body);
+    assert.equal(relaunch.json().code, 'AERO_BRIDGE_UNCERTAIN');
+  });
+
+  it('backfill 22→23: ticket canjeado sin resultado y claim huérfano nacen inciertos y bloquean', () => {
+    const now = new Date().toISOString();
+    const ticketLaunch = launch('1047', 27);
+    db.prepare(
+      `INSERT INTO aero_bridge_tickets
+         (token_hash, user_id, action, endpoint, body, bodies, callback_url, expires_at, used_at,
+          created_at, attempt_id, movement_date, movement_sides, launch_groups)
+       VALUES (?, ?, 'entrada', 'entradasitem', ?, NULL, ?, ?, ?, ?, 'backfill-546', ?, '["E"]', ?)`,
+    ).run(
+      'backfill-hash-546',
+      fixtures.admin.id,
+      JSON.stringify({
+        PRO_COD: '001047',
+        PRO_DES: 'MASSA ROLO 2KG',
+        PRO_QTD: 16200,
+        ENT_USU: fixtures.admin.username.toUpperCase(),
+      }),
+      'https://trindademasas.duckdns.org/massas-history',
+      now,
+      now,
+      now,
+      today,
+      JSON.stringify([[ticketLaunch]]),
+    );
+
+    const claimLaunch = launch('5000', 2);
+    db.prepare(
+      `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+       VALUES (?, ?, ?, ?, 'backfill-claim')`,
+    ).run(claimLaunch, fixtures.admin.id, now, now);
+
+    migrateDispatchUnits(db);
+    assert.equal(db.pragma('user_version', { simple: true }), 23);
+    assert.equal(unitStatus('backfill-546'), 'uncertain');
+    assert.equal(unitStatus('backfill-claim'), 'uncertain');
+
+    const retry = claimLaunchesForDispatch(db, [ticketLaunch], fixtures.admin.id, {
+      attemptId: 'backfill-retry',
+    });
+    assert.deepEqual(retry.refused, [{ launchId: ticketLaunch, reason: 'uncertain' }]);
+  });
+});

@@ -3,6 +3,10 @@ import { aeroMovementsTableExists, listAeroMovements } from '../integration/aero
 import { MASSAS, type StockProduct } from '../stock/stock.catalog.js';
 import { normalizeOperatorName, resolveOperatorLink, resolveOperatorUserId } from './massas-operator.js';
 import { reconcileMassasDay } from './massas-reconcile.js';
+import {
+  deleteDispatchUnitsFor,
+  massasDispatchStateByLaunch,
+} from '../integration/aero.dispatch-units.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import {
   assertErpUnlocked,
@@ -35,6 +39,8 @@ export interface MassaIndividualLaunch {
   /** Alguien dijo que este lanzamiento ya está cargado en la tablet (servidor desde la revisión 15). */
   created_at: string;
   updated_at: string;
+  /** Estado durable del despacho ERP que bloquea reenviar; null si nada bloquea. */
+  erp_dispatch_state: 'uncertain' | 'confirmed' | 'reconciled' | null;
 }
 
 export interface MassasLaunchDayView {
@@ -103,6 +109,7 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
     )
     .all(date) as RawLaunchRow[];
 
+  const dispatchStates = massasDispatchStateByLaunch(db, date);
   const launches: MassaIndividualLaunch[] = rows.map((row) => {
     const product = findMassaProduct(row.product_code);
     const unitsPerBox = product?.unitsPerBox ?? 0;
@@ -119,6 +126,7 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
       ent_lan: row.ent_lan ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      erp_dispatch_state: dispatchStates.get(row.id) ?? null,
     };
   });
 
@@ -301,6 +309,7 @@ export function createMassaLaunches(
         ent_lan: insertedRow.ent_lan ?? null,
         created_at: insertedRow.created_at,
         updated_at: insertedRow.updated_at,
+        erp_dispatch_state: null,
       });
     }
     return created;
@@ -358,6 +367,9 @@ export function massaLaunchLockReasons(
     .get(launch.id) as { expires_at: string } | undefined;
   if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
   if (launch.ent_lan !== null) reasons.push('erp-sent');
+  // Una fila incierta/confirmada no se edita ni se borra sin override: el ERP
+  // puede tener ya el asiento con la cantidad original.
+  if (massasDispatchStateByLaunch(db, launch.launch_date).has(launch.id)) reasons.push('erp-uncertain');
   if (aeroMovementsTableExists(db)) {
     const seats = listAeroMovements(db, launch.launch_date);
     if (seats.length > 0) {
@@ -456,6 +468,7 @@ export function updateMassaLaunch(
     ent_lan: row.ent_lan ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    erp_dispatch_state: massasDispatchStateByLaunch(db, row.launch_date).get(row.id) ?? null,
   };
 }
 
@@ -496,6 +509,7 @@ export function deleteMassaLaunch(
     // El claim muere con el lanzamiento aunque la conexión no tenga FK activas:
     // un claim huérfano bloquearía un id reciclado que nunca viajó.
     db.prepare('DELETE FROM massa_launch_dispatches WHERE launch_id = ?').run(params.id);
+    deleteDispatchUnitsFor(db, { launchId: params.id });
     db.prepare('DELETE FROM massa_launches WHERE id = ?').run(params.id);
     if (bypassed && params.override) {
       auditErpLockOverride(db, {

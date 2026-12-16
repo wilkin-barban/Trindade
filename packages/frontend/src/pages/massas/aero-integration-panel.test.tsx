@@ -19,7 +19,7 @@ const vault = vi.hoisted(() => ({
   fetchError: null as Error | null,
   saves: [] as Array<{ wsUrl: string; username: string; password?: string; currentPassword?: string }>,
   deletes: [] as string[],
-  tickets: [] as Array<{ action: string; callbackPath?: string }>,
+  tickets: [] as Array<{ action: string; callbackPath?: string; testCredential?: unknown }>,
   ticketError: null as Error | null,
 }));
 
@@ -48,7 +48,7 @@ vi.mock('../../lib/aero-vault', async () => {
       vault.deletes.push(currentPassword);
       vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
     },
-    requestAeroBridgeTicket: async (input: { action: string; callbackPath?: string }) => {
+    requestAeroBridgeTicket: async (input: { action: string; callbackPath?: string; testCredential?: unknown }) => {
       vault.tickets.push(input);
       if (vault.ticketError) throw vault.ticketError;
       return {
@@ -218,10 +218,33 @@ describe('AeroIntegrationPanel', () => {
     renderPanel({ canEditCredentials: false });
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
-    expect(screen.getByTestId('aero-admin-only-credentials')).toBeInTheDocument();
+    expect(screen.getByTestId('aero-own-credentials')).toBeInTheDocument();
     expect(screen.queryByTestId('aero-current-password')).not.toBeInTheDocument();
     expect(screen.getByTestId('aero-ws-pass')).toHaveValue('');
     expect(screen.getByTestId('aero-save')).toBeDisabled();
+  });
+
+  it('tests typed credentials before saving, with reauth and without saving them', async () => {
+    vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
+    renderPanel({ settings: { ...LOCAL, username: 'JAIME' } });
+    await waitFor(() => expect(screen.getByTestId('aero-test')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByTestId('aero-ws-pass'), { target: { value: 'senha-escrita' } });
+    fireEvent.click(screen.getByTestId('aero-test'));
+    await waitFor(() =>
+      expect(screen.getByTestId('aero-notice')).toHaveTextContent('contraseña actual de Trindade'),
+    );
+    expect(vault.tickets).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
+    fireEvent.click(screen.getByTestId('aero-test'));
+    await waitFor(() => expect(vault.tickets).toHaveLength(1));
+    expect(vault.tickets[0]?.testCredential).toEqual({
+      username: 'JAIME',
+      password: 'senha-escrita',
+      current_password: 'mi-clave',
+    });
+    expect(vault.saves).toHaveLength(0);
   });
 
   it('clears the vault on the server and only then forgets it here', async () => {

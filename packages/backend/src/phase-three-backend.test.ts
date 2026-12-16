@@ -444,67 +444,89 @@ describe('phase three backend', () => {
       assert.ok(JSON.parse(blockedPartial.body).details.reasons.includes('reconciled-partial'));
     });
 
-    it('claim activo bloquea fotos; override de admin las permite y audita', async () => {
-      const id = await launchSalida([{ code: '1307', quantity: 2 }]);
-      const claim = await app.inject({
-        method: 'POST', url: `/api/salida/${id}/dispatch-claim`, headers: admin(),
-        payload: { itemIds: (db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ?').all(id) as { id: number }[]).map((r) => r.id) },
-      });
-      assert.equal(claim.statusCode, 200, claim.body);
-
-      const upload = (headers: Record<string, string>) => {
+    it('la foto visual se anexa y se quita tras claim, enviado, parcial y conciliado; el movimiento sigue bloqueado', async () => {
+      // La foto es control visual de la empresa y viaja en el relatório de WhatsApp: no forma
+      // parte del ERP, así que ningún estado ERP la bloquea. Borrar el movimiento sí sigue
+      // bloqueado en todos esos estados.
+      const upload = (movementId: number, headers: Record<string, string>, idempotencyKey = key()) => {
         const { body, boundary } = multipart(fakeJpeg);
         return app.inject({
-          method: 'POST', url: `/api/salida/${id}/photos`,
-          headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` },
+          method: 'POST', url: `/api/salida/${movementId}/photos`,
+          headers: {
+            ...headers,
+            'content-type': `multipart/form-data; boundary=${boundary}`,
+            'idempotency-key': idempotencyKey,
+          },
           payload: body,
         });
       };
+      const removePhoto = (photoId: number, headers: Record<string, string>) =>
+        app.inject({ method: 'DELETE', url: `/api/salida/photos/${photoId}`, headers });
 
-      const blocked = await upload(admin());
-      assert.equal(blocked.statusCode, 409, blocked.body);
-      assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
-      assert.ok(JSON.parse(blocked.body).details.reasons.includes('claim-active'));
-
-      const blockedDelete = await delMovement(id, admin());
-      assert.equal(blockedDelete.statusCode, 409, blockedDelete.body);
-      assert.equal(JSON.parse(blockedDelete.body).code, 'erp.locked');
-
-      const allowed = await upload({
-        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'foto de evidencia tardia',
+      // Claim activo: el trabajador anexa y quita la foto; borrar el movimiento sigue 409.
+      const claimed = await launchSalida([{ code: '1307', quantity: 2 }]);
+      const claim = await app.inject({
+        method: 'POST', url: `/api/salida/${claimed}/dispatch-claim`, headers: admin(),
+        payload: { itemIds: (db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ?').all(claimed) as { id: number }[]).map((r) => r.id) },
       });
-      assert.equal(allowed.statusCode, 201, allowed.body);
-      const photoId = JSON.parse(allowed.body).photo.id as number;
-      const audit = db.prepare(
-        `SELECT details FROM audit_logs
-          WHERE action = 'erp_lock_override' AND entity_type = 'salida_movement' AND entity_id = ?
-          ORDER BY id DESC LIMIT 1`,
-      ).get(id) as { details: string } | undefined;
-      assert.ok(audit, 'override de foto auditado');
-      assert.equal(JSON.parse(audit.details).operation, 'photo_create');
+      assert.equal(claim.statusCode, 200, claim.body);
+      const claimPhotoKey = key();
+      const claimPhoto = await upload(claimed, worker(), claimPhotoKey);
+      assert.equal(claimPhoto.statusCode, 201, claimPhoto.body);
+      const claimPhotoId = JSON.parse(claimPhoto.body).photo.id as number;
+      // Idempotencia intacta: el reintento con la misma clave devuelve la misma foto.
+      const claimReplay = await upload(claimed, worker(), claimPhotoKey);
+      assert.equal(claimReplay.statusCode, 201, claimReplay.body);
+      assert.equal(JSON.parse(claimReplay.body).photo.id, claimPhotoId);
+      assert.equal(count('SELECT COUNT(*) AS total FROM salida_photos WHERE movement_id = ?', claimed), 1);
+      assert.equal((await removePhoto(claimPhotoId, worker())).statusCode, 200);
+      const blockedClaimDelete = await delMovement(claimed, admin());
+      assert.equal(blockedClaimDelete.statusCode, 409, blockedClaimDelete.body);
+      assert.equal(JSON.parse(blockedClaimDelete.body).code, 'erp.locked');
 
-      const blockedPhotoDelete = await app.inject({
-        method: 'DELETE', url: `/api/salida/photos/${photoId}`, headers: admin(),
-      });
-      assert.equal(blockedPhotoDelete.statusCode, 409, blockedPhotoDelete.body);
-      assert.equal(JSON.parse(blockedPhotoDelete.body).code, 'erp.locked');
+      // Enviado y parcial: admin y trabajador anexan/quitan sin override.
+      for (const status of ['sent', 'partial'] as const) {
+        const id = await launchSalida([{ code: '1355', quantity: 3 }]);
+        db.prepare('UPDATE salida_movements SET erp_status = ? WHERE id = ?').run(status, id);
+        const attached = await upload(id, worker());
+        assert.equal(attached.statusCode, 201, attached.body);
+        const photoId = JSON.parse(attached.body).photo.id as number;
+        assert.equal((await removePhoto(photoId, admin())).statusCode, 200);
+        const blocked = await delMovement(id, admin());
+        assert.equal(blocked.statusCode, 409, blocked.body);
+        assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
+      }
 
-      const allowedPhotoDelete = await app.inject({
-        method: 'DELETE', url: `/api/salida/photos/${photoId}`,
-        headers: { ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'foto equivocada' },
-      });
-      assert.equal(allowedPhotoDelete.statusCode, 200, allowedPhotoDelete.body);
+      // Conciliado por espejo: la foto entra, queda en la lectura del día para compartir por
+      // WhatsApp (publicUrl presente) y el movimiento sigue sin poder borrarse.
+      const reconciled = await launchSalida([{ code: '1361', quantity: 13 }]);
+      db.prepare(
+        `INSERT INTO aero_movements
+           (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+         VALUES (?, ?, '1361', 'SALIDA', 13, ?, ?, 'S', ?)`,
+      ).run(today, 910103, today, fixtures.admin.username.toUpperCase(), new Date().toISOString());
+      const reconciledPhoto = await upload(reconciled, worker());
+      assert.equal(reconciledPhoto.statusCode, 201, reconciledPhoto.body);
+      const day = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers: worker() });
+      assert.equal(day.statusCode, 200, day.body);
+      const shared = (JSON.parse(day.body).movements as { id: number; photos: { publicUrl?: string }[] }[])
+        .find((movement) => movement.id === reconciled);
+      assert.equal(shared?.photos.length, 1);
+      assert.ok(shared?.photos[0]?.publicUrl, 'la foto conciliada viaja en el relatório compartido');
+      const blockedReconciledDelete = await delMovement(reconciled, admin());
+      assert.equal(blockedReconciledDelete.statusCode, 409, blockedReconciledDelete.body);
+      assert.equal(JSON.parse(blockedReconciledDelete.body).code, 'erp.locked');
     });
   });
 
   describe('reauth y vault', () => {
-    it('POST /api/auth/reauth: solo admin con su contraseña, sin tokens', async () => {
+    it('POST /api/auth/reauth: cualquier rol con su contraseña, sin tokens', async () => {
       const asWorker = await app.inject({
         method: 'POST', url: '/api/auth/reauth', headers: worker(),
         payload: { password: fixtures.worker.password },
       });
-      assert.equal(asWorker.statusCode, 403, asWorker.body);
-      assert.equal(JSON.parse(asWorker.body).code, 'auth.admin_required');
+      assert.equal(asWorker.statusCode, 200, asWorker.body);
+      assert.deepEqual(JSON.parse(asWorker.body), { ok: true, role: 'Trabalhador' });
 
       const wrong = await app.inject({
         method: 'POST', url: '/api/auth/reauth', headers: admin(),
@@ -524,16 +546,22 @@ describe('phase three backend', () => {
       assert.equal('refreshToken' in body, false);
     });
 
-    it('vault: cambio y borrado exigen admin + current_password; nunca revela', async () => {
+    it('vault: cada cuenta cambia/borra la suya con current_password; nunca revela', async () => {
       const erpPassword = 'senha-erp-fase-tres';
       const base = { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: erpPassword };
 
       const asWorker = await app.inject({
         method: 'PUT', url: '/api/integration/aero/settings', headers: worker(),
-        payload: { ...base, current_password: fixtures.worker.password },
+        payload: { ...base, username: 'JAIME', current_password: fixtures.worker.password },
       });
-      assert.equal(asWorker.statusCode, 403, asWorker.body);
-      assert.equal(JSON.parse(asWorker.body).code, 'auth.admin_required');
+      assert.equal(asWorker.statusCode, 200, asWorker.body);
+      assert.equal(JSON.parse(asWorker.body).username, 'JAIME');
+      assert.equal(asWorker.body.includes(erpPassword), false);
+      const workerDelete = await app.inject({
+        method: 'DELETE', url: '/api/integration/aero/settings', headers: worker(),
+        payload: { current_password: fixtures.worker.password },
+      });
+      assert.equal(workerDelete.statusCode, 204, workerDelete.body);
 
       const wrong = await app.inject({
         method: 'PUT', url: '/api/integration/aero/settings', headers: admin(),
@@ -640,7 +668,7 @@ describe('phase three backend', () => {
   });
 
   describe('migración 20 → 21', () => {
-    it('crea idempotency_keys y llega a rev21 sin tocar datos', () => {
+    it('crea idempotency_keys y llega a la revisión soportada sin tocar datos', () => {
       const fresh = new Database(':memory:');
       try {
         fresh.exec(readFileSync(join(import.meta.dirname, 'db/schema.sql'), 'utf-8'));
@@ -649,7 +677,7 @@ describe('phase three backend', () => {
         fresh.pragma('user_version = 20');
         const result = migrateDatabase(fresh);
         assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-        assert.equal(fresh.pragma('user_version', { simple: true }), 21);
+        assert.equal(fresh.pragma('user_version', { simple: true }), 23);
         const table = fresh.prepare(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'",
         ).get();

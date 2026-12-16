@@ -11,6 +11,7 @@ import { Lock } from 'lucide-react';
 import {
   canCreateOperatorRow,
   canManagePendingRow,
+  canSendPendingRow,
   seatNeedsReactivation,
   seatOwnerStatus,
   canImportRow,
@@ -166,7 +167,7 @@ export function MassasUnifiedTable({
                     <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900">
                       <span className="truncate">{row.operatorName}</span>
                       <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATE_CLASS[row.state]}`}>
-                        {t(STATE_LABEL[row.state])}
+                        {t(row.erpDispatchState === 'uncertain' ? 'massas.unified.stateUncertain' : STATE_LABEL[row.state])}
                       </span>
                     </p>
                     <p className="mt-0.5 truncate text-sm text-gray-600">{row.productName}</p>
@@ -175,6 +176,16 @@ export function MassasUnifiedTable({
                     </p>
                     {/* The number alone could read as closed boxes; the note says the last one is open, and
                         only when there is a remainder to explain. */}
+                    {row.erpDispatchState === 'uncertain' && (
+                      <p className="mt-0.5 text-[11px] font-medium text-amber-700" data-testid={`massas-uncertain-${row.key}`}>
+                        {t('massas.unified.uncertain')}
+                      </p>
+                    )}
+                    {row.erpDispatchState === 'confirmed' && (
+                      <p className="mt-0.5 text-[11px] font-medium text-amber-700" data-testid={`massas-confirmed-${row.key}`}>
+                        {t('massas.unified.confirmed')}
+                      </p>
+                    )}
                     {row.openBoxUnits > 0 && (
                       <p className="mt-0.5 text-[11px] text-amber-700" data-testid={`massas-open-box-${row.key}`}>
                         {t('massas.unified.openBox')}
@@ -254,7 +265,7 @@ export function MassasUnifiedTable({
 
                     {row.state === 'pendingErp' && canManagePendingRow(row, { userId: currentUserId, isAdmin }) && (
                       <>
-                        {onVerifyErp && (
+                        {onVerifyErp && row.erpDispatchState !== 'reconciled' && (
                           <button
                             type="button"
                             onClick={() => onVerifyErp(row)}
@@ -266,7 +277,7 @@ export function MassasUnifiedTable({
                             {t('massas.unified.verify', 'Verificar no ERP')}
                           </button>
                         )}
-                        {onSendToErp && (
+                        {onSendToErp && canSendPendingRow(row, { userId: currentUserId, isAdmin }) && (
                           <button
                             type="button"
                             onClick={() => onSendToErp(row)}

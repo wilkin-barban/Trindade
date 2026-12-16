@@ -48,6 +48,12 @@ export interface MassaIndividualLaunch {
   /** The ERP seat this launch was imported from; null when it was typed here. */
   ent_lan?: number | null;
   /**
+   * Estado durable del último viaje ERP según el servidor: `uncertain` pudo
+   * grabar y bloquea el reenvío hasta verificar; `confirmed`/`reconciled` ya
+   * están en el ERP. `null`/ausente = sin bloqueo (backend viejo incluido).
+   */
+  erp_dispatch_state?: 'uncertain' | 'confirmed' | 'reconciled' | null;
+  /**
    * Alguien dijo que este lanzamiento ya está cargado en la tablet.
    *
    * Vive en el servidor desde la revisión 15: los dos clientes leen la misma palabra en vez de guardar cada uno la

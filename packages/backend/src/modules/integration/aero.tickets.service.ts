@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { decryptSecret } from './vault.crypto.js';
+import { decryptSecret, encryptSecret, type VaultSecret } from './vault.crypto.js';
 import { aeroVaultSettingsRow, type AeroVaultSettingsRow } from './aero.settings.service.js';
 import type { AeroBridgeActionName, AeroBridgeEnvelopeContract, AeroBridgeStep } from './aero.vault.schema.js';
 import {
+  PLANT_WS_URL,
   isPinnedBridgeCallbackUrl,
   normalizePinnedWsUrl,
   resolvePinnedBridgeCallbackUrl,
@@ -11,6 +12,10 @@ import {
 } from './aero.bridge-security.js';
 import { buildAutoReadBody, type AeroMovementSide } from './aero.payloads.service.js';
 import { ingestBridgeTicketMovements } from './aero.movements.service.js';
+import {
+  applyTicketResultToDispatchUnits,
+  markDispatchUnitsRedeemed,
+} from './aero.dispatch-units.service.js';
 
 /**
  * Tickets de puente de un solo uso.
@@ -27,6 +32,9 @@ export const DEFAULT_BRIDGE_CALLBACK_PATH = '/massas-launch';
 const REDEEM_PATH = '/api/integration/aero/bridge-tickets/redeem';
 const RESULT_PATH = '/api/integration/aero/bridge-tickets/result';
 const TABLE = 'aero_bridge_tickets';
+
+/** Credencial de prueba escrita y aún no guardada: cifrada, solo en memoria, muere con el ticket. */
+const ephemeralTestCredentials = new Map<string, { username: string; secret: VaultSecret; expiresAt: number }>();
 
 export const BRIDGE_ENDPOINT_BY_ACTION: Record<AeroBridgeActionName, string> = {
   entrada: 'entradasitem',
@@ -136,6 +144,8 @@ export interface IssueBridgeTicketInput {
   launchGroups?: number[][];
   movementId?: number | null;
   itemIds?: number[];
+  testCredential?: { username: string; password: string };
+  vaultKey?: Buffer;
 }
 
 export function issueBridgeTicket(
@@ -180,6 +190,13 @@ export function issueBridgeTicket(
     );
   })();
 
+  if (input.action === 'test' && input.testCredential && input.vaultKey) {
+    ephemeralTestCredentials.set(input.attemptId, {
+      username: input.testCredential.username,
+      secret: encryptSecret(input.testCredential.password, input.vaultKey),
+      expiresAt: now.getTime() + BRIDGE_TICKET_TTL_MS,
+    });
+  }
   return { ticket: token, ticketUrl: bridgeTicketRedeemUrl(input.publicAppUrl), expiresAt, attemptId: input.attemptId };
 }
 
@@ -247,11 +264,33 @@ export function redeemBridgeTicket(
     if (publicOrigin === null || !isPinnedBridgeCallbackUrl(ticket.action, ticket.callback_url, publicOrigin, ticket.attempt_id)) {
       return { ok: false, code: 'AERO_BRIDGE_INVALID_DESTINATION' };
     }
-    const settings = aeroVaultSettingsRow(db, ticket.user_id);
+    const ephemeral = ticket.action === 'test' && ticket.attempt_id
+      ? ephemeralTestCredentials.get(ticket.attempt_id)
+      : undefined;
+    if (ephemeral && ephemeral.expiresAt <= now.getTime()) {
+      ephemeralTestCredentials.delete(ticket.attempt_id!);
+      return { ok: false, code: 'AERO_TICKET_UNUSABLE' };
+    }
+    const stored = aeroVaultSettingsRow(db, ticket.user_id);
+    const settings: AeroVaultSettingsRow | null = ephemeral
+      ? {
+          id: 0,
+          user_id: ticket.user_id,
+          ws_url: PLANT_WS_URL,
+          erp_username: ephemeral.username,
+          password_ciphertext: ephemeral.secret.ciphertext,
+          password_iv: ephemeral.secret.iv,
+          password_tag: ephemeral.secret.tag,
+          key_version: ephemeral.secret.keyVersion,
+          vault_version: ticket.vault_version ?? 1,
+          created_at: ticket.created_at,
+          updated_at: ticket.created_at,
+        }
+      : stored;
     if (!settings || normalizePinnedWsUrl(settings.ws_url) === null) {
       return { ok: false, code: 'AERO_BRIDGE_INVALID_DESTINATION' };
     }
-    if (ticket.vault_version !== null && ticket.vault_version !== settings.vault_version) {
+    if (!ephemeral && ticket.vault_version !== null && ticket.vault_version !== settings.vault_version) {
       return { ok: false, code: 'AERO_BRIDGE_INVALID_DESTINATION' };
     }
     // Descifrar antes de quemar: una clave mala deja el ticket utilizable tras corregirla.
@@ -264,8 +303,13 @@ export function redeemBridgeTicket(
       },
       key,
     );
+    if (ephemeral && ticket.attempt_id) ephemeralTestCredentials.delete(ticket.attempt_id);
     const claimed = db.prepare(`UPDATE ${TABLE} SET used_at = ? WHERE id = ? AND used_at IS NULL`).run(nowIso, ticket.id);
     if (claimed.changes !== 1) return { ok: false, code: 'AERO_TICKET_UNUSABLE' };
+    // Desde el canje el desenlace es incierto hasta que el resultado cierto
+    // o una lectura posterior lo resuelva: la fila queda bloqueada para
+    // reenvío aunque el claim venza y el ticket se purgue.
+    markDispatchUnitsRedeemed(db, ticket.attempt_id, now);
     return { ok: true, envelope: buildBridgeEnvelope(ticket, settings, password, publicOrigin) };
   }).immediate();
 }
@@ -302,6 +346,11 @@ export function storeBridgeTicketResult(
     if (ticket.used_at === null) return { ok: false, code: 'AERO_TICKET_RESULT_NOT_REDEEMED' };
     if (ticket.result !== null) {
       if (ticket.result !== serialized) return { ok: false, code: 'AERO_TICKET_RESULT_CONFLICT' };
+      try {
+        applyTicketResultToDispatchUnits(db, ticket, JSON.parse(ticket.result) as unknown, now);
+      } catch {
+        // Resultado ilegible: las unidades quedan inciertas, que es la verdad.
+      }
       const existing = ingestBridgeTicketMovements(db, ticket, now);
       return {
         ok: true,
@@ -319,6 +368,7 @@ export function storeBridgeTicketResult(
       ticket.id,
     );
     const stored = { ...ticket, result: serialized, result_at: now.toISOString() };
+    applyTicketResultToDispatchUnits(db, stored, data, now);
     const snapshot = ingestBridgeTicketMovements(db, stored, now);
     return {
       ok: true,

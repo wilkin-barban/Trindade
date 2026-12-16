@@ -883,7 +883,7 @@ describe('schema migration', () => {
     assert.equal(result.to, SCHEMA_VERSION);
     // La migración de la 14 se prueba desde una base 13; el build ya está por delante, así que los pasos
     // siguientes corren encima y el sello final es el de esta build.
-    assert.equal(SCHEMA_VERSION, 21);
+    assert.equal(SCHEMA_VERSION, 23);
     assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     const columns = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);

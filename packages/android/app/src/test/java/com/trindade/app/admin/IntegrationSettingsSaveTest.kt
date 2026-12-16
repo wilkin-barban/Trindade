@@ -63,6 +63,7 @@ class IntegrationSettingsSaveTest {
         var failOnSave: Boolean = false,
     ) : AeroSettingsPort {
         var saves = 0
+        var clears = 0
 
         override fun load(): AeroSettings = stored
 
@@ -73,6 +74,11 @@ class IntegrationSettingsSaveTest {
         }
 
         override fun isConfigured(): Boolean = stored.ready
+
+        override fun clearCredential() {
+            clears++
+            stored = AeroSettings(wsUrl = stored.wsUrl)
+        }
 
         override fun syncedAt(date: String): String? = null
 
@@ -98,6 +104,7 @@ class IntegrationSettingsSaveTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         store = RecordingStore()
+        reachability.calls = 0
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
         viewModel = IntegrationSettingsViewModel(
             store = store,
@@ -195,12 +202,27 @@ class IntegrationSettingsSaveTest {
     }
 
     @Test
-    fun `a non admin cannot change the erp credential`() {
-        tokenStore.currentRole = "Trabajador"
-        fillIn()
+    fun `a worker configures tests and deletes only their own erp credential`() {
+        tokenStore.currentRole = "Trabalhador"
+        fillIn(username = "JAIME")
+        viewModel.test()
+        assertEquals(1, reachability.calls)
         viewModel.save()
-        assertEquals(0, store.saves)
-        assertEquals(R.string.admin_integration_admin_only, viewModel.state.value.message?.resId)
+        assertEquals(1, store.saves)
+        assertEquals("JAIME", store.stored.username)
+        viewModel.setReauthPassword("trindade-password")
+        viewModel.deleteCredential()
+        assertEquals(1, store.clears)
+        assertFalse(viewModel.state.value.hasStoredPassword)
+        assertEquals(R.string.admin_integration_deleted, viewModel.state.value.message?.resId)
+    }
+
+    @Test
+    fun `connection test is rate limited`() {
+        fillIn()
+        repeat(11) { viewModel.test() }
+        assertEquals(10, reachability.calls)
+        assertEquals(R.string.admin_integration_test_rate_limited, viewModel.state.value.message?.resId)
     }
 
     @Test

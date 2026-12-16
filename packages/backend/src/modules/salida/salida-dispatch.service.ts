@@ -1,4 +1,8 @@
 import type Database from 'better-sqlite3';
+import {
+  blockingDispatchUnits,
+  dispatchUnitsAllowClaimTakeover,
+} from '../integration/aero.dispatch-units.service.js';
 
 /**
  * Claim de Salida atado a attempt e items.
@@ -21,7 +25,7 @@ export type SalidaDispatchClaim =
       renewed: boolean;
       claimedItemIds: number[];
     }
-  | { claimed: false; movementId: number; reason: 'in-flight' | 'not-found' | 'items-overlap' };
+  | { claimed: false; movementId: number; reason: 'in-flight' | 'not-found' | 'items-overlap' | 'uncertain' | 'already-sent' };
 
 export interface ClaimSalidaOptions {
   attemptId: string;
@@ -62,6 +66,19 @@ export function claimSalidaMovement(
       | { user_id: number; attempt_id: string | null; item_ids: string | null; expires_at: string }
       | undefined;
 
+    // Anti-duplicado por incertidumbre, por item: solo los items inciertos o
+    // ya confirmados bloquean; un viaje siguiente con items disjuntos sigue.
+    // Renovar con el attempt anterior no sortea el bloqueo del mismo item.
+    // La incertidumbre manda sobre «en vuelo»: el plan ya salió y la
+    // escritura pudo grabarse; el código claro es verificar, no esperar.
+    const blocking = blockingDispatchUnits(db, { kind: 'salida', movementId, itemIds });
+    if (blocking.length > 0) {
+      if (blocking.some(({ unit }) => unit.status === 'uncertain')) {
+        return { claimed: false, movementId, reason: 'uncertain' };
+      }
+      return { claimed: false, movementId, reason: 'already-sent' };
+    }
+
     let renewed = false;
     let claimedItemIds = itemIds;
     if (current && current.expires_at > nowIso) {
@@ -70,13 +87,22 @@ export function claimSalidaMovement(
         options.previousAttemptId !== null &&
         current.attempt_id === options.previousAttemptId &&
         (current.user_id === userId || options.isAdmin === true);
-      if (!canRenew) return { claimed: false, movementId, reason: 'in-flight' };
       const previousItems = parseItemIds(current.item_ids);
-      if (itemIds.some((id) => previousItems.includes(id))) {
+      const overlaps = itemIds.some((id) => previousItems.includes(id));
+      // Caso #66: deadlock incierto verificado ausente por la lectura
+      // posterior. El claim vivo no puede frenar el relanzamiento del mismo
+      // movimiento hasta el TTL; se toma el claim conservando la cadena de
+      // items para la cobertura del veredicto. Sin lectura que lo resuelva,
+      // la unidad sigue incierta y el bloqueo de arriba ya rechazó.
+      const canTakeOver =
+        overlaps &&
+        dispatchUnitsAllowClaimTakeover(db, { kind: 'salida', movementId, itemIds });
+      if (!canRenew && !canTakeOver) return { claimed: false, movementId, reason: 'in-flight' };
+      if (overlaps && !canTakeOver) {
         return { claimed: false, movementId, reason: 'items-overlap' };
       }
-      renewed = true;
-      claimedItemIds = [...previousItems, ...itemIds];
+      renewed = canRenew && !overlaps;
+      claimedItemIds = [...new Set([...previousItems, ...itemIds])];
     }
 
     db.prepare(

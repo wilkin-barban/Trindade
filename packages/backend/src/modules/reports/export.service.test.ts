@@ -267,8 +267,8 @@ describe('Export Service (Generador Inteligente)', () => {
   it('shortens the category divider lines by 10% (16 chars) and inserts cold chamber warnings when thresholds are exceeded', () => {
     // Insert a new report with no user notes but with high cold chamber temperatures
     db.prepare(`
-      INSERT INTO reports (id, user_id, turno, report_date, notes, created_at)
-      VALUES (200, 10, 'tarde', '2026-06-12', NULL, '2026-06-12 18:00:00')
+      INSERT INTO reports (id, user_id, turno, report_date, notes, created_at, is_active)
+      VALUES (200, 10, 'tarde', '2026-06-12', NULL, '2026-06-12 18:00:00', 0)
     `).run();
 
     // Chamber 1 at 5°C (warning >4)

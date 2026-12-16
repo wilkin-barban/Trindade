@@ -1388,7 +1388,7 @@ describe('Admin Routes', () => {
     it('DELETE /admin/categories/:id returns 400 when category has tasks referenced in reports', async () => {
       // Create a report and report item referencing Task 1 (which belongs to Category 1)
       const reportResult = db.prepare(
-        "INSERT INTO reports (user_id, turno, report_date, is_editable) VALUES (1, 'tarde', '2026-06-16', 1)"
+        "INSERT INTO reports (user_id, turno, report_date, is_editable, is_active) VALUES (1, 'tarde', '2026-06-16', 1, 0)"
       ).run();
       const reportId = reportResult.lastInsertRowid;
 
@@ -1432,7 +1432,7 @@ describe('Admin Routes', () => {
       // Task 1 exists in seed. Let's create a report.
       // We can use db directly since we are in integration tests and have access to db
       const reportResult = db.prepare(
-        "INSERT INTO reports (user_id, turno, report_date, is_editable) VALUES (1, 'tarde', '2026-06-16', 1)"
+        "INSERT INTO reports (user_id, turno, report_date, is_editable, is_active) VALUES (1, 'tarde', '2026-06-16', 1, 0)"
       ).run();
       const reportId = reportResult.lastInsertRowid;
 

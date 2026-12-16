@@ -214,7 +214,11 @@ describe('MassasHistoryPage', () => {
       )}&aero_bridge=2.3.0`,
     );
 
-    expect(await screen.findByTestId('massa-result-modal')).toBeInTheDocument();
+    const resultModal = await screen.findByTestId('massa-result-modal');
+    // One return, one message: the auto-read folds into the launch dialog
+    // instead of stacking a second success dialog behind it.
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
+    expect(resultModal).toHaveTextContent(/línea de masa leída del ERP|linha de massa lida do ERP/);
 
     await waitFor(() => {
       expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', {
@@ -229,12 +233,64 @@ describe('MassasHistoryPage', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('massa-result-modal')).not.toBeInTheDocument();
     });
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
 
     // Verify post was NEVER called for bridge-tickets
     const bridgeTicketCalls = post.mock.calls.filter(
       (call) => typeof call[0] === 'string' && call[0].includes('bridge-tickets'),
     );
     expect(bridgeTicketCalls).toHaveLength(0);
+  });
+
+  it('folds a failed read confirmation into the single launch dialog and re-arms auto-read', async () => {
+    const composite = {
+      launch: [{ success: true, data: { ENT_LAN: 101 } }],
+      read: {
+        success: true,
+        data: [
+          {
+            ENT_LAN: 101,
+            PRO_COD: '001192',
+            PRO_DES: 'MASSA DE PASTEL',
+            PRO_QTD: 30,
+            ENT_DTA: saoPauloToday(),
+            ENT_USU: 'WILKIN',
+            ENTSAI: 'E',
+          },
+        ],
+      },
+    };
+    saveAeroPendingAttempt({
+      action: 'entrada_lote',
+      attemptId: 'attempt-composite-read-fails',
+      startedAt: Date.now(),
+      date: saoPauloToday(),
+    });
+    post.mockImplementation(async (url: string) => {
+      if (url === '/integration/aero/movements/from-ticket') throw new Error('store refused');
+      if (url.includes('bridge-tickets')) {
+        return { ticket: 'B'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-auto-read-again' };
+      }
+      return {};
+    });
+    renderPage(
+      `/massas-history?date=${saoPauloToday()}&aero_attempt=attempt-composite-read-fails&aero_action=entrada_lote&aero_data=${encodeURIComponent(
+        JSON.stringify(composite),
+      )}&aero_bridge=2.3.0`,
+    );
+
+    const resultModal = await screen.findByTestId('massa-result-modal');
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
+    expect(resultModal).toHaveTextContent(/no pudo guardarla|não conseguiu guardá-la/);
+
+    fireEvent.click(screen.getByTestId('massa-result-close'));
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith(
+        '/integration/aero/bridge-tickets',
+        expect.objectContaining({ action: 'movimentos' }),
+      );
+    });
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
   });
 
   it('falls back to auto-read when read is missing or failed (S3)', async () => {

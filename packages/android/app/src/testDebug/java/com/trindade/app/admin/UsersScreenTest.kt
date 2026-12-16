@@ -66,6 +66,7 @@ class UsersScreenTest {
         roleName = roleName,
         isActive = isActive,
         mustChangePassword = mustChangePassword,
+        erpCredentialConfigured = false,
         createdAt = createdAt,
     )
 

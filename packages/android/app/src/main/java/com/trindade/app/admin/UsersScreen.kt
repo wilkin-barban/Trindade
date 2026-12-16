@@ -130,6 +130,13 @@ fun UsersScreen(
                     }
                     Text(roleText)
                     Text(if (user.isActive == 1) stringResource(R.string.admin_status_active) else stringResource(R.string.admin_status_inactive))
+                    Text(
+                        text = stringResource(
+                            if (user.erpCredentialConfigured) R.string.admin_users_erp_configured
+                            else R.string.admin_users_erp_not_configured,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                     if (user.mustChangePassword) {
                         Text(
                             text = stringResource(R.string.admin_users_must_change_badge),

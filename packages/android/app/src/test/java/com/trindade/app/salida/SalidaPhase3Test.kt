@@ -110,7 +110,10 @@ class SalidaPhase3Test {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `a refused claim writes nothing to the erp and releases nothing`() = runBlocking {
@@ -157,8 +160,10 @@ class SalidaPhase3Test {
     @Test
     fun `a cut after a confirmed trip never resends the confirmed items`() = runBlocking {
         repeat(8) { server.enqueue(MockResponse().setBody("""{"success":true}""")) }
-        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"success":false}"""))
-        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"success":false}"""))
+        // Rechazos ciertos (422): un 500 sería incierto y bloquearía el reintento.
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"success":false}"""))
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"success":false}"""))
+        server.enqueue(MockResponse().setBody("""{"success":true,"data":[]}""")) // auto-lectura
         val first = repository.sendToErp(movement(63, 10), "wilkin")
         assertTrue(first is SalidaErpOutcome.Partial)
         assertEquals(listOf(6308, 6309), outbox.loadFor(63)?.itemIds)
@@ -171,7 +176,7 @@ class SalidaPhase3Test {
         val recoveryClaim = api.claimRequests.last()
         assertEquals(listOf(6308, 6309), recoveryClaim.first)
         assertEquals(previousAttempt, recoveryClaim.second)
-        assertEquals(13, server.requestCount)
+        assertEquals(14, server.requestCount)
     }
 
     @Test

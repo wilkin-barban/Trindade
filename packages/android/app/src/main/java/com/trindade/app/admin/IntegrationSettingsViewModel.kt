@@ -146,16 +146,7 @@ class IntegrationSettingsViewModel @Inject constructor(
     fun save() {
         val current = _state.value
         if (current.isSaving) return
-        // Cambiar la credencial ERP exige Administrador; el servidor también lo decide en reauth.
-        val isAdmin = current.isAdmin ||
-            authRepository.sessionRole() == com.trindade.app.auth.RolePolicy.ADMIN
-        if (!isAdmin) {
-            _state.value = current.copy(
-                message = UiText.of(R.string.admin_integration_admin_only),
-                messageIsError = true,
-            )
-            return
-        }
+        // Cada trabajador cambia solo su propia credencial ERP, con reauth Trindade.
         val stored = store.load()
         val target = AeroSettings(
             wsUrl = if (current.permissions.canEditWsUrl) current.wsUrl else stored.wsUrl,
@@ -211,15 +202,68 @@ class IntegrationSettingsViewModel @Inject constructor(
         }
     }
 
+    /** Borra solo la credencial propia de este dispositivo, tras reauth. */
+    fun deleteCredential() {
+        val current = _state.value
+        if (current.isSaving) return
+        if (current.reauthPassword.isEmpty()) {
+            _state.value = current.copy(
+                message = UiText.of(R.string.admin_integration_reauth_required),
+                messageIsError = true,
+            )
+            return
+        }
+        _state.value = current.copy(isSaving = true, message = null, messageIsError = false)
+        viewModelScope.launch {
+            val confirmed = authRepository.reauth(current.reauthPassword)
+            if (!confirmed) {
+                _state.value = _state.value.copy(
+                    isSaving = false,
+                    reauthPassword = "",
+                    message = UiText.of(R.string.admin_integration_reauth_failed),
+                    messageIsError = true,
+                )
+                return@launch
+            }
+            val failure = runCatching { store.clearCredential() }.exceptionOrNull()
+            _state.value = _state.value.copy(
+                username = if (failure == null) "" else _state.value.username,
+                password = "",
+                userCode = if (failure == null) "" else _state.value.userCode,
+                hasStoredPassword = failure != null && _state.value.hasStoredPassword,
+                reauthPassword = "",
+                isConfigured = failure != null && _state.value.isConfigured,
+                isSaving = false,
+                message = UiText.of(
+                    if (failure == null) R.string.admin_integration_deleted
+                    else R.string.admin_integration_save_failed,
+                ),
+                messageIsError = failure != null,
+            )
+        }
+    }
+
     /**
      * Probes the plant with what the form holds, not with what is stored.
      *
      * Otherwise the operator would have to save an address they are still unsure about before finding out
      * whether it is right, and would then have to remember to undo it.
      */
+    private val testAttempts = mutableListOf<Long>()
+
     fun test() {
         val current = _state.value
         if (current.isTesting) return
+        val now = System.currentTimeMillis()
+        testAttempts.removeAll { now - it > TEST_WINDOW_MS }
+        if (testAttempts.size >= TEST_LIMIT) {
+            _state.value = current.copy(
+                message = UiText.of(R.string.admin_integration_test_rate_limited),
+                messageIsError = true,
+            )
+            return
+        }
+        testAttempts += now
         val settings = AeroSettings(
             wsUrl = current.wsUrl,
             username = current.username.trim(),
@@ -331,3 +375,6 @@ private fun describe(
 private inline fun <T> MutableStateFlow<T>.update(transform: (T) -> T) {
     value = transform(value)
 }
+
+private const val TEST_LIMIT = 10
+private const val TEST_WINDOW_MS = 15 * 60_000L

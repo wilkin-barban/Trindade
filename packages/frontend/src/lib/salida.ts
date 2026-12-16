@@ -353,6 +353,14 @@ export interface SalidaMovement {
   total_units: number;
   reconciliation?: SalidaReconciliation | null;
   erp?: SalidaMovementErp | null;
+  /**
+   * Items cuyo último viaje pudo grabar en el ERP sin desenlace cierto,
+   * según el servidor. Bloquean su reenvío hasta verificar, aunque este
+   * navegador no tenga outbox local. Ausente = backend viejo, sin bloqueo.
+   */
+  erp_uncertain_item_ids?: number[];
+  /** Items bloqueados para reenvío: inciertos más confirmados/conciliados. */
+  erp_blocked_item_ids?: number[];
 }
 
 /**
@@ -411,8 +419,38 @@ export function isSalidaReadOnly(date: string, today: string = saoPauloToday()):
  * de toda la planta, así que la oferta es del dueño del movimiento o de un administrador: la tarjeta esconde el
  * botón y la página vuelve a preguntar lo mismo antes de armar el viaje.
  */
+/**
+ * Items que hoy se pueden (re)enviar: ni bloqueados por el servidor
+ * (inciertos/confirmados) ni ya conciliados con un asiento. En un lote
+ * parcial solo los inciertos esperan verificación; los fallidos ciertos
+ * siguen siendo enviables.
+ */
+export function salidaSendableItemIds(
+  movement:
+    | (Pick<SalidaMovement, 'reconciliation'> &
+        Partial<Pick<SalidaMovement, 'items' | 'erp_blocked_item_ids' | 'erp_uncertain_item_ids'>>)
+    | null
+    | undefined,
+): number[] {
+  if (!movement?.items) return [];
+  const blocked = new Set([
+    ...(movement.erp_blocked_item_ids ?? []),
+    ...(movement.erp_uncertain_item_ids ?? []),
+    ...(movement.reconciliation?.matched_item_ids ?? []),
+  ]);
+  return movement.items.map((item) => item.id).filter((id) => !blocked.has(id));
+}
+
+/** Enviables conocidos: solo con el bloqueo del servidor presente; sin él, un parcial no se adivina. */
+function salidaKnownSendableCount(
+  movement: Pick<SalidaMovement, 'reconciliation'> &
+    Partial<Pick<SalidaMovement, 'items' | 'erp_blocked_item_ids' | 'erp_uncertain_item_ids'>>,
+): number {
+  return movement.erp_blocked_item_ids === undefined ? 0 : salidaSendableItemIds(movement).length;
+}
+
 export function salidaOffersResend(
-  movement: Pick<SalidaMovement, 'username' | 'erp' | 'reconciliation'>,
+  movement: Pick<SalidaMovement, 'username' | 'erp' | 'reconciliation' | 'erp_uncertain_item_ids' | 'erp_blocked_item_ids' | 'items'>,
   viewerUsername: string | null | undefined,
   isAdmin: boolean,
   /**
@@ -428,11 +466,19 @@ export function salidaOffersResend(
   // en Android (`SalidaViewModel.isPending`), porque el veredicto lo escribe el teléfono y el asiento lo escribe el ERP.
   const reconciliation = movement.reconciliation?.status ?? null;
   if (reconciliation === 'reconciled') return false;
+  // Incertidumbre del servidor: verificar primero los items inciertos. Si
+  // quedan items enviables (fallidos ciertos de un parcial), esos sí salen.
+  if (
+    (movement.erp_uncertain_item_ids?.length ?? 0) > 0 &&
+    !hasOwedTrip &&
+    salidaKnownSendableCount(movement) === 0
+  ) return false;
   const status = movement.erp?.status ?? null;
   const isPending = status === null || status === 'failed' || hasOwedTrip ||
+    (status === 'partial' && salidaKnownSendableCount(movement) > 0) ||
     (verifiedMissing && status === 'sent' && salidaPrimaryStatus(movement) === 'unconfirmed');
   if (!isPending) return false;
-  if (reconciliation === 'partial' && !hasOwedTrip) return false;
+  if (reconciliation === 'partial' && !hasOwedTrip && salidaKnownSendableCount(movement) === 0) return false;
   if (isAdmin) return true;
   const cleanViewer = String(viewerUsername ?? '').trim().toLowerCase();
   const cleanOwner = String(movement.username ?? '').trim().toLowerCase();
@@ -440,17 +486,17 @@ export function salidaOffersResend(
 }
 
 export function canRelaunchSalida(
-  movement: Pick<SalidaMovement, 'erp' | 'reconciliation'> | null | undefined,
+  movement: (Pick<SalidaMovement, 'erp' | 'reconciliation'> & Partial<Pick<SalidaMovement, 'erp_uncertain_item_ids' | 'erp_blocked_item_ids' | 'items'>>) | null | undefined,
   isToday = true,
 ): boolean {
   if (!isToday) return false;
   if (!movement) return false;
-  if (movement.reconciliation?.status === 'reconciled' || movement.reconciliation?.status === 'partial') {
-    return false;
-  }
-  if (movement.erp?.status === 'sent' || movement.erp?.status === 'partial') {
-    return false;
-  }
+  const sendable = movement.items ? salidaKnownSendableCount(movement) : null;
+  if ((movement.erp_uncertain_item_ids?.length ?? 0) > 0 && sendable === 0) return false;
+  if (movement.reconciliation?.status === 'reconciled') return false;
+  if (movement.reconciliation?.status === 'partial') return sendable !== null && sendable > 0;
+  if (movement.erp?.status === 'sent') return false;
+  if (movement.erp?.status === 'partial') return sendable !== null && sendable > 0;
   return movement.erp === null || movement.erp === undefined || movement.erp.status === 'failed';
 }
 
@@ -506,6 +552,14 @@ export interface SalidaErpResultBody {
   message?: string | null;
   /** Attempt del claim/ticket que probó el viaje; el servidor lo exige y lo verifica. */
   attemptId: string;
+  /**
+   * Desenlace por item del viaje, disjunto: solo el incierto bloquea su
+   * reenvío; el fallido cierto puede reintentar sin esperar la verificación
+   * de los demás.
+   */
+  sentItemIds?: number[];
+  failedItemIds?: number[];
+  uncertainItemIds?: number[];
 }
 
 /** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
@@ -1533,10 +1587,12 @@ export function salidaTripOverdue(outbox: SalidaOutbox | null | undefined, now =
  */
 export function salidaOutboxNeedsVerify(
   outbox: SalidaOutbox | null | undefined,
-  movement?: Pick<SalidaMovement, 'reconciliation'> | null,
+  movement?: Pick<SalidaMovement, 'reconciliation' | 'erp_uncertain_item_ids'> | null,
 ): boolean {
-  if (!outbox || outbox.trips.length === 0) return false;
   if (movement?.reconciliation?.status === 'reconciled') return false;
+  // La incertidumbre del servidor manda aunque este navegador no tenga outbox.
+  if ((movement?.erp_uncertain_item_ids?.length ?? 0) > 0) return true;
+  if (!outbox || outbox.trips.length === 0) return false;
   return outbox.currentTripPayloads !== undefined || outbox.retryState === 'review';
 }
 
