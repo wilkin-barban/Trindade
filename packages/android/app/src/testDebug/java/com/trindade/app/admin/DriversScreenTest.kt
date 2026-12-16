@@ -139,7 +139,7 @@ class DriversScreenTest {
         assertEquals(DriversViewModel.CASA, type)
     }
 
-    @Test fun `worker can create fletero and edit only own fletero without toggle`() {
+    @Test fun `worker is read only and sees no create or edit controls`() {
         var edited = 0
         var typeChanges = 0
         render(state(
@@ -147,10 +147,11 @@ class DriversScreenTest {
             drivers = listOf(driver(1, 7), driver(2, 8), driver(3, 7, AdminDriverResponseDriver.DriverType.casa)),
         ), onEdit = { edited++ }, onDriverTypeChange = { typeChanges++ })
 
-        composeRule.onNodeWithText("Novo motorista").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Editar").assertCountEquals(1)
-        composeRule.onNodeWithText("Editar").performScrollTo().performClick()
-        assertEquals(1, edited)
+        // D1: read-only means no create button and no edit, not even on the worker's own fletero.
+        composeRule.onNodeWithText("Novo motorista").assertDoesNotExist()
+        composeRule.onAllNodesWithText("Editar").assertCountEquals(0)
+        assertEquals(0, edited)
+        composeRule.onAllNodesWithText("Somente leitura").assertCountEquals(4)
         composeRule.onNodeWithText("Tipo do motorista").assertDoesNotExist()
         composeRule.onNodeWithText("Desativar").assertDoesNotExist()
         composeRule.onNodeWithText("Excluir").assertDoesNotExist()

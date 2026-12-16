@@ -82,19 +82,26 @@ class TasksViewModelTest {
         assertFalse(failed.state.value.loading)
     }
 
-    @Test fun `worker may edit own active task but cannot toggle or delete any task`() {
+    @Test fun `worker is read only in admin tasks and cannot create edit toggle or delete`() {
+        // D1 regression: the card said read-only while "New task" opened the full form for a worker.
         val api = CatalogApi(taskRows = listOf(task(7, 3, 42, 1), task(8, 4, 42, 0), task(9, 4, 99, 1)))
-        val model = model(api)
+        val model = model(api, role = "Trabalhador")
         model.load()
-        assertTrue(model.state.value.canEdit(model.state.value.tasks[0]))
+        assertFalse(model.state.value.canCreate)
+        assertFalse(model.state.value.canEdit(model.state.value.tasks[0]))
         assertFalse(model.state.value.canEdit(model.state.value.tasks[1]))
         assertFalse(model.state.value.canEdit(model.state.value.tasks[2]))
         assertFalse(model.state.value.canToggle(model.state.value.tasks[0]))
         assertFalse(model.state.value.canDelete(model.state.value.tasks[0]))
+        model.edit(model.state.value.tasks[0])
+        assertNull(model.state.value.editingId)
+        model.onCategoryChange("3")
+        model.onNamePtChange("Nova")
+        model.save()
         model.toggle(model.state.value.tasks[0])
         model.requestDelete(model.state.value.tasks[0])
         model.confirmDelete()
-        assertEquals(0, api.updates + api.deletes)
+        assertEquals(0, api.creates + api.updates + api.deletes)
     }
 
     @Test fun `worker identity must be known before an unowned task can be edited`() {
@@ -279,17 +286,13 @@ class TasksViewModelTest {
         val workerApi = CatalogApi(taskRows = listOf(task(7, 3, 42, 1)))
         val workerModel = model(workerApi, role = "Trabalhador")
         workerModel.load()
+        // Read-only (D1): even the worker's own row opens no form and saves nothing.
         workerModel.edit(workerModel.state.value.tasks.single())
-        assertEquals(7, workerModel.state.value.editingId)
-        // The row changes owner between opening the form and submitting it.
-        workerApi.taskRows = listOf(task(7, 3, 99, 1))
-        workerModel.load()
+        assertNull(workerModel.state.value.editingId)
+        workerModel.onCategoryChange("3")
+        workerModel.onNamePtChange("Nova")
         workerModel.save()
-        assertEquals(0, workerApi.updates)
-        workerApi.taskRows = listOf(task(7, 3, 42, 1))
-        workerModel.load()
-        workerModel.save()
-        assertEquals(1, workerApi.updates)
+        assertEquals(0, workerApi.creates + workerApi.updates)
     }
 
     @Test fun `failed reload clears deleteTarget and permission check blocks unconfirmed or unauthorized deletion`() {
@@ -410,7 +413,7 @@ class TasksViewModelTest {
         assertNull(pendingModel.state.value.deleteTarget)
     }
 
-    private fun model(api: CatalogApi, role: String = "Trabalhador") = TasksViewModel(
+    private fun model(api: CatalogApi, role: String = "Administrador") = TasksViewModel(
         TasksRepository(api), AuthRepository(ProfileApi(role), Store(), Json),
     )
 

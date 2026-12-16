@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -46,6 +47,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -313,7 +315,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app forces its light theme, so the system bars must not follow the system's dark mode:
+        // the default edge-to-edge style turned the status-bar icons white over the light background
+        // and the clock/battery vanished (D1). Light bars keep dark icons in both system modes.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
         setContent {
             TrindadeTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -329,7 +343,12 @@ class MainActivity : ComponentActivity() {
                     AppRoot {
                     var signedIn by rememberSaveable { mutableStateOf(authRepository.hasSession()) }
                     var updateAvailable by rememberSaveable { mutableStateOf(false) }
+                    // Solo la evidencia comparable bloquea (D1): sin buildNumber comparable el aviso es
+                    // descartable y la app sigue usable, con el punto en el perfil como recordatorio.
+                    var mandatoryUpdate by rememberSaveable { mutableStateOf(false) }
                     var showMandatoryUpdateDialog by rememberSaveable { mutableStateOf(false) }
+                    var showOptionalUpdateDialog by rememberSaveable { mutableStateOf(false) }
+                    var optionalUpdateDismissed by rememberSaveable { mutableStateOf(false) }
                     var openReportTarget by remember { mutableStateOf<OpenReportTarget?>(null) }
                     var registerOpen by rememberSaveable { mutableStateOf(false) }
                     var editingReportId by remember { mutableStateOf<Int?>(null) }
@@ -416,8 +435,11 @@ class MainActivity : ComponentActivity() {
                                     currentBuildNumber = com.trindade.app.BuildConfig.APP_VERSION_CODE,
                                 )
                                 updateAvailable = availability.isUpdateAvailable
-                                if (availability.isUpdateAvailable) {
+                                mandatoryUpdate = availability.isMandatory
+                                if (availability.isMandatory) {
                                     showMandatoryUpdateDialog = true
+                                } else if (availability.isUpdateAvailable && !optionalUpdateDismissed) {
+                                    showOptionalUpdateDialog = true
                                 }
                             }
                         }
@@ -473,7 +495,10 @@ class MainActivity : ComponentActivity() {
                         gateFailed = false
                         signedIn = false
                         updateAvailable = false
+                        mandatoryUpdate = false
                         showMandatoryUpdateDialog = false
+                        showOptionalUpdateDialog = false
+                        optionalUpdateDismissed = false
                     }
 
                     val onBackReportEdit = { editingReportId = null }
@@ -609,7 +634,7 @@ class MainActivity : ComponentActivity() {
                                 sessionScope.launch { authRepository.logout() }
                             },
                         )
-                        updateAvailable -> {
+                        mandatoryUpdate -> {
                             BackHandler(enabled = true) {
                                 showMandatoryUpdateDialog = true
                             }
@@ -972,7 +997,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     }
-                    if (updateAvailable && showMandatoryUpdateDialog) {
+                    if (mandatoryUpdate && showMandatoryUpdateDialog) {
                         AlertDialog(
                             onDismissRequest = { /* Bloqueo obligatorio: tocar fuera no descarta */ },
                             title = {
@@ -995,6 +1020,46 @@ class MainActivity : ComponentActivity() {
                                         text = stringResource(R.string.mandatory_update_action),
                                         fontWeight = FontWeight.Bold,
                                     )
+                                }
+                            },
+                        )
+                    }
+                    if (!mandatoryUpdate && updateAvailable && showOptionalUpdateDialog) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                optionalUpdateDismissed = true
+                                showOptionalUpdateDialog = false
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.optional_update_title),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.optional_update_message),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showOptionalUpdateDialog = false
+                                        profileOpen = true
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.optional_update_action))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        optionalUpdateDismissed = true
+                                        showOptionalUpdateDialog = false
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.optional_update_dismiss))
                                 }
                             },
                         )

@@ -266,6 +266,10 @@
     <string name="mandatory_update_title">Atualização Obrigatória</string>
     <string name="mandatory_update_message">Uma nova versão do aplicativo Trindade está disponível. É obrigatório atualizar para continuar utilizando o aplicativo.</string>
     <string name="mandatory_update_action">Ir para Atualização</string>
+    <string name="optional_update_title">Atualização disponível</string>
+    <string name="optional_update_message">Há uma atualização disponível para o aplicativo Trindade. Você pode atualizar agora ou continuar usando o aplicativo.</string>
+    <string name="optional_update_action">Ver atualização</string>
+    <string name="optional_update_dismiss">Agora não</string>
     <string name="mandatory_update_banner">Atualização obrigatória pendente. Baixe e instale a nova versão para desbloquear os demais módulos.</string>
     <string name="loading_retry">Tentar de novo</string>
     <string name="loading_title">Cronograma de carregamento</string>
@@ -273,7 +277,7 @@
          happened, and one sentence says why nothing on this day can be added until it is reactivated. -->
     <string name="loading_batch_deactivated">O lote deste dia está desativado. Reative-o no histórico para carregar de novo.</string>
     <string name="loading_closed_day">Este dia já passou. Apenas consulta.</string>
-    <string name="loading_fleteros">%1$d/%2$d fleteros</string>
+    <string name="loading_fleteros">%1$d/%2$d fleteros na hora</string>
     <string name="loading_add_entry">Adicionar</string>
     <string name="loading_pick_driver">Motorista</string>
     <string name="loading_pick_vehicle">Veículo</string>
@@ -750,6 +754,13 @@
     <string name="erp_sync_report_loading">O relatório ainda está carregando. Tente de novo.</string>
     <string name="salida_sync_up_to_date">Espelho do dia em dia: nenhuma baixa pendente de envio.</string>
     <string name="salida_status_pending">Pendente</string>
+    <string name="salida_status_failed">Falha no envio</string>
+    <string name="salida_failed_title">Falha no envio ao ERP</string>
+    <string name="salida_partial_title">Envio parcial ao ERP</string>
+    <string name="salida_failed_reason">Motivo: %1$s</string>
+    <string name="salida_failed_no_reason">O ERP não informou o motivo.</string>
+    <string name="salida_last_attempt">Última tentativa: %1$s</string>
+    <string name="salida_failed_verify_hint">Verifique no ERP antes de enviar de novo para não duplicar.</string>
     <string name="salida_photos_count">Fotos (%1$d)</string>
     <string name="salida_photo_delete">Excluir foto</string>
     <string name="salida_photo_add">Adicionar foto</string>

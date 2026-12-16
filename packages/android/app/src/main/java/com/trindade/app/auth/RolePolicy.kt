@@ -42,15 +42,16 @@ object RolePolicy {
         /** Session only: the schedule grid and its history. The `loading` routes carry no role guard. */
         LOADING,
 
-        /** `catalogGuard`: both roles read and write task types. */
+        /** `catalogGuard` reads for both roles; writing task types is the administrator's (D1 read-only). */
         CATALOG_TASKS,
 
-        /** `catalogGuard`: both roles read and write drivers. */
+        /** `catalogGuard` reads for both roles; writing drivers is the administrator's (D1 read-only). */
         CATALOG_DRIVERS,
 
         /**
          * The panel's door, which both roles open: behind it sit the two `catalogGuard` surfaces a worker
-         * keeps current (tasks and drivers) and the `adminGuard` ones only the administrator sees. The
+         * reads (tasks and drivers, read-only for the worker) and the `adminGuard` ones only the
+         * administrator sees. The
          * door is shared and each card inside answers for itself, which is why this entry is not
          * [CATEGORIES] -- a worker gets the door and not the administrator's cards.
          */

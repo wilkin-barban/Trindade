@@ -75,10 +75,17 @@ class SalidaErpStateTest {
     }
 
     @Test
-    fun `partial and pending keep their own sentence`() {
+    fun `partial failed and pending keep their own sentence`() {
         assertEquals(SalidaCardState.Partial, salidaCardState("failed", "partial"))
         assertEquals(SalidaCardState.Partial, salidaCardState("partial", "pending"))
-        assertEquals(SalidaCardState.Pending, salidaCardState("failed", "pending"))
+        // D1: failed is not "Pendente" -- the attempt happened and the card must say so.
+        assertEquals(SalidaCardState.Failed, salidaCardState("failed", "pending"))
         assertEquals(SalidaCardState.Pending, salidaCardState(null, "pending"))
+    }
+
+    @Test
+    fun `last attempt reads in plant time`() {
+        assertEquals("19/11/2026 07:00", salidaLastAttemptLabel("2026-11-19T10:00:00.000Z"))
+        assertEquals("not-a-date", salidaLastAttemptLabel("not-a-date"))
     }
 }

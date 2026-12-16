@@ -130,20 +130,21 @@ class TasksScreenTest {
     }
 
     @Test
-    fun `worker may edit only own active task and sees no admin controls`() {
+    fun `worker is read only and sees no create or edit controls`() {
         var edits = 0
         render(
             state(role = TasksViewModel.WORKER, tasks = listOf(task(1, 7), task(2, 7, active = 0), task(3, 8))),
             onEdit = { edits++ },
         )
 
-        composeRule.onNodeWithText("Editar").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(1, edits)
+        // D1: no "Nova tarefa", no "Editar" -- not even on the worker's own active task.
+        composeRule.onNodeWithText("Nova tarefa").assertDoesNotExist()
+        composeRule.onNodeWithText("Editar").assertDoesNotExist()
+        assertEquals(0, edits)
         composeRule.onNodeWithText("Câmara fria 2").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("Somente leitura").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Somente leitura").assertCountEquals(4)
         composeRule.onNodeWithText("Desativar").assertDoesNotExist()
         composeRule.onNodeWithText("Excluir").assertDoesNotExist()
-        composeRule.onNodeWithText("Nova tarefa").performScrollTo().assertIsDisplayed()
     }
 
     @Test

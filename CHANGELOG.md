@@ -35,6 +35,19 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Diseño D1 Android: seguridad y verdad en pantalla
+
+- El trabajador queda en **solo lectura real** en el Panel Admin de Android: Tareas y Conductores ya no
+  ofrecen crear/editar (ni lo propio) y el ViewModel rechaza el guardado; el alta rápida de fletero en
+  Horários sigue disponible fuera del panel.
+- El contador de Horários rotula su ventana horaria («na hora» / «en la hora»): cuenta fleteros hasta
+  59 minutos a cada lado, como la web, así un slot vacío junto a uno ocupado ya no parece un error.
+- Salida `failed`/`partial` muestra panel con motivo y última tentativa, estado propio «Falha no envio»
+  y acción segura: verificar en el ERP antes de reenviar; sin ausencia probada no hay reenvío ciego.
+- Sin `buildNumber` comparable, la actualización de la misma versión es un aviso descartable y no bloquea
+  la app; el bloqueo queda para versión mayor o `buildNumber` mayor comprobable.
+- Con el sistema en modo oscuro, los iconos de la barra de estado siguen visibles sobre el tema claro.
+
 ### Credencial ERP colocada por el Administrador
 
 - En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del

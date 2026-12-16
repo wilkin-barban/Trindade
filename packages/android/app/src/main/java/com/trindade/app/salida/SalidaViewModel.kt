@@ -732,8 +732,14 @@ class SalidaViewModel @Inject constructor(
 
     fun verifyMovement(movement: SalidaCreateResponseMovement) {
         val current = state.value
+        // D1: failed verifies too -- it is the safe action before any resend, never a blind retry.
         if (movement.movementDate != saoPauloDate() ||
-            (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) != SalidaCardState.Unconfirmed && !isUncertain(movement))
+            !salidaNeedsVerifyBeforeResend(
+                movement,
+                verifiedMissing = movement.id in current.verifiedMissingMovementIds ||
+                    (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !isUncertain(movement)),
+                uncertain = isUncertain(movement),
+            )
         ) return
         if (current.verifyingMovementId != null) {
             _state.value = current.copy(erpError = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_sync_in_progress))
@@ -759,7 +765,7 @@ class SalidaViewModel @Inject constructor(
                             val verifiedAbsent = refreshed.erpVerifiedAbsentItemIds.isNotEmpty() && !isUncertain(refreshed)
                             _state.value = state.value.copy(
                                 history = history,
-                                verifiedMissingMovementIds = if (verifiedAbsent || ((salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(movement)) && !isUncertain(refreshed))) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds - movement.id,
+                                verifiedMissingMovementIds = if (verifiedAbsent || ((salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Unconfirmed || salidaCardState(refreshed.erp?.status?.value, refreshed.reconciliation.status.value) == SalidaCardState.Failed || isUncertain(movement)) && !isUncertain(refreshed) && refreshed.reconciliation.status.value.lowercase() != "reconciled")) state.value.verifiedMissingMovementIds + movement.id else state.value.verifiedMissingMovementIds - movement.id,
                                 notice = if (isUncertain(refreshed)) {
                                     SalidaNotice(
                                         "",
@@ -796,13 +802,23 @@ class SalidaViewModel @Inject constructor(
         resendInFlight = true
         val job = viewModelScope.launch {
             try {
-                if (movement != null && (movement.movementDate != saoPauloDate() || !salidaOffersResend(movement, viewerUsername, viewerIsAdmin, isPending(movement) || (movement.id in state.value.verifiedMissingMovementIds && (salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed || isUncertain(movement)))))) {
+                val verifiedMissing = movement != null &&
+                    (movement.id in state.value.verifiedMissingMovementIds ||
+                        (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !isUncertain(movement)))
+                // D1: the same rule the card draws -- a failed movement without a proven absence is
+                // refused here too, so no caller can resend it blind.
+                if (movement != null && (movement.movementDate != saoPauloDate() || !salidaOffersResend(
+                        movement, viewerUsername, viewerIsAdmin,
+                        isPending = isPending(movement),
+                        verifiedMissing = verifiedMissing,
+                        uncertain = isUncertain(movement),
+                    ))
+                ) {
                     _state.value = _state.value.copy(
                         notice = SalidaNotice("", isError = true, localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.salida_resend_not_owner)),
                     )
                     return@launch
                 }
-                val verifiedMissing = movement != null && movement.id in state.value.verifiedMissingMovementIds
                 if (movement != null) _state.value = state.value.copy(verifiedMissingMovementIds = state.value.verifiedMissingMovementIds - movement.id)
                 val expectedItems = repository.pendingItemCount(movement)
                 _state.value = _state.value.copy(erpWaitSeconds = 0)

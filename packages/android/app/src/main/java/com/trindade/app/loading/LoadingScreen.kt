@@ -319,6 +319,8 @@ private fun SlotBlock(
         ) {
             Text(text = slot, style = MaterialTheme.typography.titleMedium)
 
+            // The label names the rolling hour ("na hora"): the count includes fleteros up to 59 minutes
+            // either side, so an empty slot next to an occupied one truthfully reads 1/3.
             val counter = stringResource(R.string.loading_fleteros, fleteroCount, FleteroQuota.LIMIT)
             Text(
                 text = if (exceeded) "$counter ⚠" else counter,
