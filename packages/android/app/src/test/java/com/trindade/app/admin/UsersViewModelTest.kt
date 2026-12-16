@@ -573,7 +573,7 @@ class UsersViewModelTest {
         roleId: Int,
         roleName: String,
         active: Int,
-    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, "now")
+    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, false, "now")
 }
 
 private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) : AdminApi {
@@ -590,7 +590,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     var firstRead: CompletableDeferred<List<AdminUserResponseUser>>? = null
     var failRead = false
     var writeResult: UserWriteResult = UserWriteResult.Saved(
-        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, false, "now")
+        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, false, false, "now")
     )
 
     override suspend fun users(): Response<AdminUsersResponse> {
@@ -631,7 +631,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     private fun userResponse(): Response<AdminUserResponse> = when (val result = writeResult) {
         is UserWriteResult.Saved -> Response.success(
             AdminUserResponse(
-                result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, false, "now"),
+                result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, false, false, "now"),
                 temporaryPassword = result.temporaryPassword,
             )
         )

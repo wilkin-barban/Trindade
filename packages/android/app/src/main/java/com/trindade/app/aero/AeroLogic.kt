@@ -443,9 +443,10 @@ data class AeroSettingsPermissions(
 )
 
 fun aeroSettingsEditable(username: String?): AeroSettingsPermissions {
-    val clean = username?.trim().orEmpty().lowercase()
+    val clean = username?.trim().orEmpty()
     return AeroSettingsPermissions(
-        canEditWsUrl = clean == AERO_WS_URL_OWNER,
+        // Host de planta fijado para todos; cada cuenta edita solo su credencial ERP.
+        canEditWsUrl = false,
         canEditCredentials = clean.isNotEmpty(),
     )
 }

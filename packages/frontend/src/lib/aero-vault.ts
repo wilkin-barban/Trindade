@@ -46,7 +46,11 @@ export type AeroBridgeTicketIntent =
       callbackPath?: string;
     }
   | { action: 'movimentos'; date: string; sides: readonly AeroMovementSide[]; callbackPath?: string }
-  | { action: 'test'; callbackPath?: string };
+  | {
+      action: 'test';
+      callbackPath?: string;
+      testCredential?: { username: string; password: string; current_password: string };
+    };
 
 export interface AeroBridgeTicket {
   ticket: string;
@@ -229,6 +233,9 @@ function ticketBody(intent: AeroBridgeTicketIntent): Record<string, unknown> {
   } else if (intent.action === 'movimentos') {
     body.date = intent.date;
     body.sides = [...intent.sides];
+  }
+  if (intent.action === 'test' && intent.testCredential) {
+    body.testCredential = { ...intent.testCredential };
   }
   if (intent.callbackPath !== undefined) body.callbackPath = intent.callbackPath;
   return body;

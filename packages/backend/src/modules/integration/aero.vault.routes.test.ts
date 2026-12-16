@@ -7,7 +7,6 @@ import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-help
 import { createSalidaMovement } from '../salida/salida.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
-import { deleteAeroVaultSettings, saveAeroVaultSettings } from './aero.settings.service.js';
 
 const ORIGIN = 'https://trindade.test';
 
@@ -41,39 +40,23 @@ describe('ERP vault and bridge tickets', () => {
     password = 'senha-do-erp',
     wsUrl = 'http://192.168.25.250:1453/api',
   ) {
-    // Fase 3: un Trabalhador ya no configura su cofre por la API (admin+reauth).
-    // Los tests de tickets siembran su fila directo, como quedó guardada antes.
-    if (token === workerToken) {
-      const saved = saveAeroVaultSettings(
-        db,
-        fixtures.worker.id,
-        { wsUrl, username, password },
-        Buffer.from(TEST_VAULT_KEY, 'base64'),
-      );
-      return {
-        statusCode: saved.ok ? 200 : 400,
-        body: JSON.stringify(saved.ok ? saved.settings : { code: saved.code }),
-        json: () => (saved.ok ? saved.settings : { code: saved.code }),
-      };
-    }
+    // Cada cuenta configura su propia credencial Aero32 con su reauth.
+    const current_password = token === workerToken ? fixtures.worker.password : fixtures.admin.password;
     return app.inject({
       method: 'PUT',
       url: '/api/integration/aero/settings',
       headers: auth(token),
-      payload: { wsUrl, username, password, current_password: fixtures.admin.password },
+      payload: { wsUrl, username, password, current_password },
     });
   }
 
   async function clearAs(token: string) {
-    if (token === workerToken) {
-      deleteAeroVaultSettings(db, fixtures.worker.id);
-      return { statusCode: 204 };
-    }
+    const current_password = token === workerToken ? fixtures.worker.password : fixtures.admin.password;
     return app.inject({
       method: 'DELETE',
       url: '/api/integration/aero/settings',
       headers: auth(token),
-      payload: { current_password: fixtures.admin.password },
+      payload: { current_password },
     });
   }
 
@@ -136,55 +119,81 @@ describe('ERP vault and bridge tickets', () => {
       }
     });
 
-    it('refuses a worker changing the vault, and never shows another operator row', async () => {
-      // Fase 3 (9A): cambiar/borrar la credencial ERP es de Administrador
-      // reautenticado. La fila del worker sembrada se lee, no se toca por API.
+    it('worker configures and changes only their own vault; admin sees state and can reset without value', async () => {
       const seeded = await configureAs(workerToken, 'ALICE');
-      assert.equal(seeded.statusCode, 200);
+      assert.equal(seeded.statusCode, 200, seeded.body);
       assert.equal(seeded.json().username, 'ALICE');
+      assert.equal(seeded.body.includes('senha-do-erp'), false);
 
-      const put = await app.inject({
+      const wrongReauth = await app.inject({
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(workerToken),
         payload: {
           wsUrl: 'http://192.168.25.250:1453/api',
           username: 'ALICE',
-          password: 'otra-senha',
+          password: 'senha-nueva',
+          current_password: 'no-es-mi-clave',
+        },
+      });
+      assert.equal(wrongReauth.statusCode, 401);
+      assert.equal(wrongReauth.json().code, 'auth.reauth_failed');
+
+      const changed = await app.inject({
+        method: 'PUT',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+        payload: {
+          wsUrl: 'http://192.168.25.250:1453/api',
+          username: 'ALICE',
+          password: 'senha-nueva',
           current_password: fixtures.worker.password,
         },
       });
-      assert.equal(put.statusCode, 403);
-      assert.equal(put.json().code, 'auth.admin_required');
-
-      const del = await app.inject({
-        method: 'DELETE',
-        url: '/api/integration/aero/settings',
-        headers: auth(workerToken),
-        payload: { current_password: fixtures.worker.password },
-      });
-      assert.equal(del.statusCode, 403);
-      assert.equal(del.json().code, 'auth.admin_required');
+      assert.equal(changed.statusCode, 200, changed.body);
+      assert.equal(changed.body.includes('senha-nueva'), false);
 
       const own = await app.inject({
         method: 'GET',
         url: '/api/integration/aero/settings',
         headers: auth(workerToken),
       });
-      assert.equal(own.statusCode, 200);
       assert.equal(own.json().configured, true);
       assert.equal(own.json().username, 'ALICE');
-      assert.equal(own.body.includes('senha-do-erp'), false, 'la contraseña ERP nunca se devuelve');
 
       const wilkin = await app.inject({
         method: 'GET',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
       });
-      assert.equal(wilkin.statusCode, 200);
       assert.equal(wilkin.json().configured, false, 'the worker vault is not the wilkin vault');
 
-      assert.equal((await clearAs(workerToken)).statusCode, 204);
+      const users = await app.inject({
+        method: 'GET',
+        url: '/api/admin/users',
+        headers: auth(wilkinToken),
+      });
+      assert.equal(users.statusCode, 200, users.body);
+      const listedWorker = users.json().users.find((u: { id: number }) => u.id === fixtures.worker.id);
+      assert.equal(listedWorker.erp_credential_configured, true);
+      assert.equal(users.body.includes('senha-nueva'), false, 'admin solo ve estado, nunca el valor');
+
+      const workerResetOther = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.admin.id}`,
+        headers: auth(workerToken),
+        payload: { current_password: fixtures.worker.password },
+      });
+      assert.equal(workerResetOther.statusCode, 403);
+      assert.equal(workerResetOther.json().code, 'auth.admin_required');
+
+      const adminReset = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { current_password: 'wilkin-pass' },
+      });
+      assert.equal(adminReset.statusCode, 204, adminReset.body);
       const cleared = await app.inject({
         method: 'GET',
         url: '/api/integration/aero/settings',
@@ -272,6 +281,55 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(response.json().code, 'AERO_VAULT_PASSWORD_REQUIRED');
     });
 
+    it('worker tests typed credentials ephemerally without saving or revealing them', async () => {
+      await clearAs(workerToken);
+      const wrongReauth = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          testCredential: { username: 'JAIME', password: 'senha-escrita', current_password: 'errada' },
+        },
+      });
+      assert.equal(wrongReauth.statusCode, 401, wrongReauth.body);
+
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          testCredential: {
+            username: 'JAIME',
+            password: 'senha-escrita',
+            current_password: fixtures.worker.password,
+          },
+        },
+      });
+      assert.equal(issued.statusCode, 201, issued.body);
+      assert.equal(issued.body.includes('senha-escrita'), false);
+
+      const redeemed = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets/redeem',
+        headers: { 'x-trindade-ticket': issued.json().ticket },
+      });
+      assert.equal(redeemed.statusCode, 200, redeemed.body);
+      assert.equal(redeemed.json().url, 'http://192.168.25.250:1453/api/usuarios');
+      assert.equal(
+        redeemed.json().headers.Authorization,
+        `Basic ${Buffer.from('JAIME:senha-escrita').toString('base64')}`,
+      );
+
+      const read = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+      });
+      assert.equal(read.json().configured, false, 'probar no guarda la credencial');
+    });
+
     it('deletes the vault and its pending tickets, and only then reports it gone', async () => {
       await configure();
       const issued = await app.inject({
@@ -284,7 +342,7 @@ describe('ERP vault and bridge tickets', () => {
 
       const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
 
       const read = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
       assert.equal(read.json().configured, false);
@@ -434,7 +492,7 @@ describe('ERP vault and bridge tickets', () => {
 
       const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
 
       const read = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
       assert.equal(read.json().configured, false);
@@ -488,7 +546,7 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(ticketCount('WHERE used_at IS NULL'), 1, 'the worker ticket is not the admin one');
 
       assert.equal((await clearAs(workerToken)).statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
     });
 
     it('stores only the hash of a random one-time token with a short TTL', async () => {

@@ -266,7 +266,7 @@ private fun screenPreparedRelease() = PreparedRelease(
 )
 
 private class ScreenFakeAdminApi : AdminApi {
-    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, "now"))
+    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, false, "now"))
     override suspend fun users(): Response<AdminUsersResponse> = Response.success(AdminUsersResponse(rows))
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> =
         Response.success(AdminUserResponse(rows.first(), temporaryPassword = "TempDoServidor123"))

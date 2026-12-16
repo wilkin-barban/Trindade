@@ -35,7 +35,7 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
-### Fase 4: DB/recovery/reporte único y un solo mensaje al volver de Scriptable
+### Fase 4: DB/recovery/reporte único, un solo mensaje Masas, credencial ERP propia, Testar conexão y foto visual de Salida
 
 - **Migración 22**: índice único parcial `uq_reports_active_date_turno` sobre
   `reports(report_date, turno) WHERE is_active = 1`: un solo reporte activo por día/turno, con la
@@ -64,7 +64,27 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   se pliega en el único diálogo del lanzamiento, con su línea de lectura/conciliación; un parcial o
   error de lanzamiento conserva su tono y reintento, y una lectura que no se pudo confirmar degrada el
   éxito a aviso y rearma la auto-lectura al cerrar. La lectura pura `movimentos` sigue con su diálogo
-  propio y Salida no cambia (ya fusionaba). Sin cambio de contrato API ni de Scriptable.
+  propio. Sin cambio de contrato API ni de Scriptable.
+- **Credencial ERP propia por trabajador**: cada trabajador tiene su propio usuario/senha Aero32.
+  La Fase 3 solo dejaba cambiarla a un Administrador, así que Jaime (#543) creó el lanzamiento y
+  no pudo despacharlo. Ahora cada cuenta configura/cambia/borra solo la suya en Android y en el
+  cofre web, tras reautenticarse con su contraseña de Trindade; queda cifrada/no revelable,
+  namespaced por usuario, logout borra la local sin perder trabajo debido y otro usuario no la
+  hereda. El Administrador no la conoce ni la coloca: solo ve configurada/no en la lista de
+  usuarios y puede resetearla sin ver el valor. Host fijado de planta. Requiere APK firmado nuevo;
+  cada trabajador configura la suya en su propio teléfono tras actualizar (no comparten dispositivo; el namespace por usuario se mantiene por seguridad). #543 se envía desde
+  su fila existente, sin crear otro.
+- **Testar conexão ERP para todos los roles** (web y Android): prueba el usuario/senha escritos
+  antes de guardar —en web efímeros cifrados en memoria con reauth, sin guardarlos— o la
+  credencial guardada sin mostrarla, contra el host fijado y sin crear movimiento. Mensajes
+  distinguen éxito, credencial rechazada, host/red no alcanzado y timeout; freno de 30 pruebas web / 10 Android
+  por 15 minutos por cuenta/dispositivo.
+- **Foto visual de Salida tras conciliar**: la foto es control visual de la empresa y viaja en el
+  relatório de WhatsApp, no forma parte del ERP. Anexarla o quitarla hoy ya no responde
+  `erp.locked` en claim activo, enviado, parcial ni conciliado, para dueño, trabajador o
+  Administrador, con idempotencia intacta. El bloqueo ERP sigue intacto para borrar el movimiento
+  y editar/borrar productos. Web y Android ofrecen anexar/quitar y compartir texto + foto tras
+  conciliar.
 
 
 ### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)

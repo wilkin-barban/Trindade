@@ -92,6 +92,7 @@ interface User {
   is_active: number;
   /** True while the server-issued temporary password is still in force for this account. */
   must_change_password?: boolean;
+  erp_credential_configured?: boolean;
 }
 
 /** What creating or resetting an account answers: the user, and the one-time temporary password. */
@@ -901,6 +902,21 @@ export function AdminDashboard() {
     } finally {
       setResettingPassword(false);
       guard.release();
+    }
+  }
+
+  async function resetErpCredential(worker: User) {
+    if (!window.confirm(t('admin.workers.erpResetConfirm', { username: worker.username }))) return;
+    const currentPassword = window.prompt(t('admin.workers.erpResetPasswordPrompt'));
+    if (!currentPassword) return;
+    try {
+      await api.del(`/integration/aero/settings/users/${worker.id}`, {
+        body: JSON.stringify({ current_password: currentPassword }),
+      });
+      setWorkers((current) => current.map((w) => w.id === worker.id ? { ...w, erp_credential_configured: false } : w));
+      setSuccess(t('admin.workers.erpResetDone'));
+    } catch {
+      setError(t('admin.workers.erpResetError'));
     }
   }
 
@@ -1737,6 +1753,12 @@ export function AdminDashboard() {
                       <td className="py-2 pr-2">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
+                          <span
+                            data-testid={`admin-worker-erp-${w.id}`}
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${w.erp_credential_configured ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}
+                          >
+                            {w.erp_credential_configured ? t('admin.workers.erpConfigured') : t('admin.workers.erpNotConfigured')}
+                          </span>
                           {w.must_change_password && (
                             <span
                               data-testid={`admin-worker-must-change-${w.id}`}
@@ -1769,6 +1791,16 @@ export function AdminDashboard() {
                                     >
                                       {w.is_active ? t('admin.deactivate') : t('admin.activate')}
                                     </Button>
+                                    {w.erp_credential_configured && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        data-testid={`admin-worker-erp-reset-${w.id}`}
+                                        onClick={() => void resetErpCredential(w)}
+                                      >
+                                        {t('admin.workers.erpReset')}
+                                      </Button>
+                                    )}
                                     <Button
                                       size="sm"
                                       variant="destructive"

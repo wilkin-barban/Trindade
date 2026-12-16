@@ -45,7 +45,7 @@ export function SalidaMovementCard({
   verifying = false,
   resending = false,
   readOnly = false,
-  /** Las fotos son de quien lanzó el movimiento: las de otro operario se ven y no se tocan. */
+  /** Foto visual del turno: se anexa/quita hoy aunque el movimiento ya esté conciliado en el ERP. */
   canManagePhotos = true,
   /**
    * Retirar un borrador. La pantalla lo pasa sólo cuando el servidor lo va a aceptar -- el dueño o el
@@ -168,7 +168,8 @@ export function SalidaMovementCard({
         : 'border-gray-300 bg-gray-100 text-gray-700';
 
   const full = movement.photos.length >= SALIDA_MAX_PHOTOS;
-  const canAddPhoto = !readOnly && !full;
+  // El bloqueo ERP no toca la foto visual: conciliado/enviado/parcial igual anexa y comparte.
+  const canAddPhoto = canManagePhotos && !readOnly && !full;
   const help = t('salida.photoHelp', { count: movement.photos.length, max: SALIDA_MAX_PHOTOS });
 
   return (
@@ -277,7 +278,7 @@ export function SalidaMovementCard({
                     <span className="text-[11px] font-semibold leading-tight text-gray-700">
                       {t('salida.photoUnavailable')}
                     </span>
-                    {!readOnly && (
+                    {canManagePhotos && !readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}
@@ -307,7 +308,7 @@ export function SalidaMovementCard({
                         onError={() => markPhotoUnavailable(photo.id)}
                       />
                     </a>
-                    {!readOnly && (
+                    {canManagePhotos && !readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}

@@ -631,7 +631,7 @@
     <string name="massas_aero_batch_partial">%1$d de %2$d masas sincronizadas; %3$d siguen pendientes.</string>
     <string name="massas_aero_dispatch_local_only">Lanzamientos guardados en este dispositivo. La integración con el ERP no está configurada, así que no fueron a la fábrica: reenvialos desde la tabla después de configurarla.</string>
     <string name="massas_aero_pending_hint">%1$d pendiente(s): enviá desde la tabla cuando vuelva la red de la fábrica.</string>
-    <string name="massas_aero_not_configured">Configurá la integración con el ERP en Administración antes de sincronizar.</string>
+    <string name="massas_aero_not_configured">Configura tu propio usuario y contraseña del ERP en Administración antes de sincronizar.</string>
     <string name="massas_aero_sync_done">Movimientos del ERP sincronizados: %1$d registro(s).</string>
     <string name="massas_success">¡Lanzamiento registrado con éxito!</string>
     <string name="massas_collective_summary">Resumen Colectivo del Día</string>
@@ -1159,7 +1159,7 @@
     <string name="report_erp_sync_success">Movimientos del ERP sincronizados.</string>
     <string name="report_erp_sync_failed">Fallo al sincronizar con ERP: %1$s</string>
     <string name="report_salida_read_error">No se pudo leer las salidas del ERP.</string>
-    <string name="report_erp_not_configured">Configure la integración con el ERP en Administración antes de sincronizar.</string>
+    <string name="report_erp_not_configured">Configura tu propio usuario y contraseña del ERP en Administración antes de sincronizar.</string>
     <!-- Tabla unificada de masas: los tres estados que puede tener un día. -->
     <string name="massas_empty_day">Sin lanzamientos en este día.</string>
     <string name="massas_unified_title">Producción del día</string>
@@ -1195,12 +1195,12 @@
     <string name="admin_integration_password">Contraseña del ERP</string>
     <string name="admin_integration_test">Probar conexión</string>
     <string name="admin_integration_save">Guardar</string>
-    <string name="admin_integration_locked">Sólo el propietario cambia la dirección.</string>
+    <string name="admin_integration_locked">Dirección de la fábrica fija; no se puede cambiar.</string>
     <string name="admin_integration_saving">Guardando…</string>
     <string name="admin_integration_saved">Configuración guardada en este dispositivo.</string>
     <string name="admin_integration_save_failed">No se pudo guardar la configuración en este dispositivo. Probá de nuevo.</string>
     <string name="admin_integration_incomplete">Completá la dirección, el usuario y la contraseña.</string>
-    <string name="aero_failure_not_configured">Configurá la integración con el ERP en Administración.</string>
+    <string name="aero_failure_not_configured">Configura tu propio usuario y contraseña del ERP en Administración.</string>
     <string name="aero_failure_different_network">El celular no está en el Wi-Fi de la fábrica. Conectalo y volvé a intentar.</string>
     <string name="aero_failure_host_unreachable">La red de la fábrica está ahí, pero el ERP no respondió en la dirección configurada.</string>
     <string name="aero_failure_cleartext_blocked">La dirección del ERP usa HTTP y este APK no permite conexión sin HTTPS para ese host. Ajustá la dirección o la política de red.</string>
@@ -1293,13 +1293,19 @@
     <string name="salida_erp_complete">Baja registrada y enviada al ERP (%1$d productos).</string>
     <string name="salida_erp_partial">Baja registrada. El ERP recibió %1$d y rechazó %2$d.</string>
     <string name="salida_erp_failed_pending">Baja registrada en Trindade. El ERP no la recibió: queda pendiente.</string>
-    <string name="salida_erp_not_configured">Baja registrada en Trindade. Falta el acceso al ERP para enviarla.</string>
+    <string name="salida_erp_not_configured">Baja registrada en Trindade. Configura tu propio usuario y contraseña del ERP en Administración para enviarla.</string>
     <string name="salida_erp_stored">Baja registrada en Trindade.</string>
     <string name="salida_erp_in_flight">Baja registrada en Trindade. Otra cuenta la está enviando al ERP: esperá la respuesta antes de reintentar.</string>
     <string name="salida_delete_failed">No se pudo excluir el movimiento.</string>
     <string name="admin_integration_reauth_password">Tu contraseña de Trindade</string>
-    <string name="admin_integration_reauth_required">Para cambiar la credencial del ERP, confirmá tu contraseña de Trindade. Solo el Administrador puede cambiarla.</string>
+    <string name="admin_integration_reauth_required">Para guardar o borrar tu credencial del ERP, confirma tu contraseña de Trindade. Probar usa el usuario/contraseña escritos o los ya guardados, sin mostrar la contraseña.</string>
     <string name="admin_integration_reauth_failed">Contraseña de Trindade no confirmada. La credencial del ERP no se cambió.</string>
-    <string name="admin_integration_admin_only">Solo el Administrador puede cambiar la credencial del ERP.</string>
+    <string name="admin_integration_admin_only">Configura tu propio usuario y contraseña del ERP Aero32.</string>
     <string name="admin_integration_password_stored">Contraseña ya guardada en este dispositivo (no se muestra). Escribí una nueva para cambiarla.</string>
+    <string name="admin_integration_own_credential">Cada trabajador tiene su propio usuario y contraseña del ERP Aero32. Nadie más los ve.</string>
+    <string name="admin_integration_delete">Borrar mi credencial ERP</string>
+    <string name="admin_integration_deleted">Tu credencial ERP se borró de este dispositivo.</string>
+    <string name="admin_integration_test_rate_limited">Demasiadas pruebas seguidas. Espera unos minutos y vuelve a intentar.</string>
+    <string name="admin_users_erp_configured">ERP configurado</string>
+    <string name="admin_users_erp_not_configured">ERP sin configurar</string>
 </resources>

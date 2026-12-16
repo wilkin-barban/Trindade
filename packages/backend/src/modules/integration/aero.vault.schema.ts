@@ -100,6 +100,14 @@ export const AeroBridgeTicketBodySchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('test'),
     callbackPath: CallbackPathSchema,
+    // Probar valores escritos antes de guardar: efímeros, con reauth propia,
+    // solo contra el host fijado y sin crear movimiento. Sin esto se prueba
+    // la credencial guardada en el cofre propio, sin mostrarla.
+    testCredential: z.object({
+      username: z.string().trim().min(1).max(64),
+      password: z.string().min(1).max(256),
+      current_password: z.string().min(1).max(256),
+    }).strict().optional(),
   }).strict(),
 ]);
 

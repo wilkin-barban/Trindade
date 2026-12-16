@@ -250,6 +250,15 @@ otros escritores de la base durante la ventana.
    migración se niega por duplicados activos, la API sigue detenida: resolver los duplicados a mano
    (la migración no borra ni desactiva nada) y repetir.
 
+   **Android Fase 4:** publicar y activar el APK firmado nuevo antes de que los trabajadores lo
+   actualicen. Tras actualizar, cada trabajador, en su propio teléfono (no comparten dispositivo), entra con su cuenta, abre Integración ERP,
+   configura su propio usuario/senha Aero32 confirmando su contraseña de Trindade y pulsa
+   **Testar conexão ERP** (prueba lo escrito antes de guardar o lo guardado sin mostrarlo).
+   El Administrador no coloca la credencial de nadie: solo ve configurada/no y puede resetearla
+   sin ver el valor. El lanzamiento pendiente #543 de Jaime se envía desde su fila existente tras
+   que Jaime configure la suya, sin crear otro lanzamiento. La foto visual de Salida se puede
+   anexar/quitar y compartir por WhatsApp tras conciliar; no requiere override ni paso extra.
+
 5. Si la migración o la validación fallan, mantener la API detenida y usar el rollback de la sección 9,
    escenario B, con la copia final. No arrancar un binario viejo contra una base migrada.
 

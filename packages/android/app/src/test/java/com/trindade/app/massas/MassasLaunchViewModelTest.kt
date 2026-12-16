@@ -2016,6 +2016,7 @@ class MassasLaunchViewModelTest {
                     roleName = "Trabalhador",
                     isActive = 1,
                     mustChangePassword = false,
+                    erpCredentialConfigured = false,
                     createdAt = "now",
                 )
                 return retrofit2.Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))

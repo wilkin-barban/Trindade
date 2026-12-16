@@ -295,7 +295,10 @@ export function AeroIntegrationPanel({
       return;
     }
 
-    if (!normalizedUrl || !draft.username.trim() || !hasPassword) {
+    const typedPassword = draft.password;
+    const usernameChanged = vault.status === 'ready' && draft.username.trim() !== (vault.settings.username ?? '');
+    const useTyped = typedPassword.trim() !== '' || usernameChanged;
+    if (!normalizedUrl || !draft.username.trim() || (!hasPassword && !typedPassword)) {
       // A `requested` line carries no error: the attempt did not fail, it never became an attempt.
       void postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: draft.wsUrl.trim(), reason: null }),
@@ -312,13 +315,31 @@ export function AeroIntegrationPanel({
       return;
     }
 
+    if (useTyped && (!typedPassword || !currentPassword)) {
+      setNotice({
+        tone: 'error',
+        text: t(!typedPassword ? 'massas.aero.testTypedPasswordRequired' : 'massas.aero.currentPasswordRequired'),
+      });
+      return;
+    }
+
     setBusy('test');
 
     try {
       const ticket = await requestAeroBridgeTicket({
         action: 'test',
         callbackPath: aeroBridgeCallbackFor('test', `${window.location.pathname}?tab=integration`),
+        ...(useTyped
+          ? {
+              testCredential: {
+                username: draft.username.trim(),
+                password: typedPassword,
+                current_password: currentPassword,
+              },
+            }
+          : {}),
       });
+      if (useTyped) setCurrentPassword('');
       const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
       saveAeroPendingTest({
         destinationUrl: destination,

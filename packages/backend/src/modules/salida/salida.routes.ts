@@ -21,8 +21,6 @@ import {
   runIdempotent,
 } from '../idempotency/idempotency.service.js';
 import {
-  assertErpUnlocked,
-  auditErpLockOverride,
   ERP_LOCK_ERROR_CODES,
   ErpLockedError,
   parseAdminOverride,
@@ -607,17 +605,9 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       throw error;
     }
 
-    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
-    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
-    const lockReasons = service.salidaMovementLockReasons(fastify.db, movementId);
-    let bypassed = false;
-    try {
-      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
-    } catch (error) {
-      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
-      throw error;
-    }
-
+    // Fase 4: la foto es control visual de la empresa, no forma parte del ERP. Anexarla tras
+    // lanzar/conciliar no edita productos ni cantidades, así que el bloqueo ERP (claim, enviado,
+    // parcial, conciliado) no aplica aquí; ese bloqueo sigue intacto para borrar el movimiento.
     if (service.countSalidaPhotos(fastify.db, movementId) >= service.MAX_SALIDA_PHOTOS) {
       return reply
         .status(409)
@@ -649,17 +639,6 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
             mimeType: detected,
             publicBaseUrl,
           });
-          if (bypassed && override.override) {
-            auditErpLockOverride(fastify.db, {
-              userId: request.user!.sub,
-              entityType: 'salida_movement',
-              entityId: movementId,
-              operation: 'photo_create',
-              reason: override.override.reason,
-              lockReasons,
-              ipAddress: request.ip,
-            });
-          }
           return { photo: saved };
         },
       });
@@ -778,32 +757,9 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
         .send(apiError('Movimento de outro dia: fotos só podem ser apagadas hoje.', SALIDA_ERROR_CODES.HISTORY_FROZEN));
     }
 
-    const override = parseAdminOverride(request.headers, request.user?.role === 'Administrador');
-    if (!override.ok) return reply.status(override.status).send(apiError(override.message, override.code));
-    const lockReasons = service.salidaMovementLockReasons(fastify.db, stored.movement_id);
-    let bypassed = false;
-    try {
-      bypassed = assertErpUnlocked(lockReasons, override.override).bypassed;
-    } catch (error) {
-      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
-      throw error;
-    }
-
-    const deleted = fastify.db.transaction(() => {
-      const row = service.deleteSalidaPhoto(fastify.db, photoId);
-      if (row && bypassed && override.override) {
-        auditErpLockOverride(fastify.db, {
-          userId: request.user!.sub,
-          entityType: 'salida_movement',
-          entityId: stored.movement_id,
-          operation: 'photo_delete',
-          reason: override.override.reason,
-          lockReasons,
-          ipAddress: request.ip,
-        });
-      }
-      return row;
-    }).immediate();
+    // Quitar la foto visual tampoco es edición ERP: mismo criterio que anexarla. El movimiento
+    // conciliado sigue sin poder borrarse; la evidencia de hoy se corrige entre el turno.
+    const deleted = service.deleteSalidaPhoto(fastify.db, photoId);
     if (!deleted) {
       return reply.status(404).send(apiError('Foto não encontrada', SALIDA_ERROR_CODES.NOT_FOUND));
     }

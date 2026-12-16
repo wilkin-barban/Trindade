@@ -60,7 +60,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"}]}"""),
+                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"}]}"""),
             )
 
             val response = runBlocking { wireApi(server).users() }
@@ -95,7 +95,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(201)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":102,"username":"novo_admin","display_name":"Novo Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+                    .setBody("""{"user":{"id":102,"username":"novo_admin","display_name":"Novo Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -144,7 +144,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(201)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":101,"username":"novo_operador","display_name":"Novo Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+                    .setBody("""{"user":{"id":101,"username":"novo_operador","display_name":"Novo Operador","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -191,7 +191,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker Atualizado","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker Atualizado","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -244,7 +244,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":0,"must_change_password":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":0,"must_change_password":false,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val payload = buildJsonObject {
@@ -354,7 +354,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
+                    .setBody("""{"user":{"id":$USER_ID,"username":"worker","display_name":"Worker","role_id":2,"role_name":"Trabalhador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z"},"temporary_password":"TempDoServidor123"}"""),
             )
 
             val response = runBlocking { wireApi(server).resetUserPassword(USER_ID) }

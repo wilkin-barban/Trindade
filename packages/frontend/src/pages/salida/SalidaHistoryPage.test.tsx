@@ -927,6 +927,42 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
     expect(args.photos?.length).toBe(2);
   });
 
+  it('a reconciled movement still offers attaching and removing visual photos and shares them', async () => {
+    const reconciledWithPhoto = {
+      ...RECONCILED,
+      photos: WITH_PHOTO.photos.slice(0, 1),
+    };
+    get.mockImplementation(async (url: string) =>
+      url.startsWith('/salida/history')
+        ? { days: [{ date: '2026-11-13', total_units: 20, movements: [reconciledWithPhoto] }] }
+        : {},
+    );
+    upload.mockReset();
+    upload.mockResolvedValue({ photo: WITH_PHOTO.photos[0] });
+    del.mockReset();
+    del.mockResolvedValue({ success: true });
+
+    await renderReady('/salida-history?date=2026-11-13');
+
+    // Conciliado en el ERP: la foto visual no es edición ERP, el picker sigue ofrecido.
+    expect(screen.getByTestId('salida-locked-1')).toBeInTheDocument();
+    expect(screen.getByTestId('salida-photo-picker-1')).toBeInTheDocument();
+    const input = screen.getByTestId('salida-photo-input');
+    const file = new File([new Uint8Array([1, 2, 3])], 'evidencia.jpg', { type: 'image/jpeg' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    expect(upload.mock.calls[0]![0]).toBe('/salida/1/photos');
+    expect(upload.mock.calls[0]![3]).toHaveProperty('Idempotency-Key');
+
+    fireEvent.click(screen.getByTestId('salida-photo-delete-71'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/salida/photos/71'));
+
+    fireEvent.click(screen.getByTestId('salida-share-1'));
+    await waitFor(() => expect(shareSalidaMock).toHaveBeenCalledTimes(1));
+    expect(shareSalidaMock.mock.calls[0]![0].photos?.length).toBe(1);
+    expect(shareSalidaMock.mock.calls[0]![0].text).toContain('EMBALAG. NHOQUE 1kg');
+  });
+
   it('replaces the bare empty paragraph with an icon, a sentence and a launch action', async () => {
     get.mockImplementation(async (url: string) =>
       url.startsWith('/salida/history')

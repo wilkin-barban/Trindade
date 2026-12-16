@@ -56,24 +56,16 @@ export type ReauthOutcome =
   | { ok: false; status: 401 | 403 | 429; code: string; message: string; retryAfterSeconds?: number };
 
 /**
- * La puerta completa de un cambio de credencial ERP: Administrador +
- * contraseña de cuenta actual. La usan `POST /api/auth/reauth` (Android, antes
- * de cambiar su credencial local) y el cofre web (`PUT`/`DELETE /settings`,
- * con `current_password` en el cuerpo).
+ * La puerta de un cambio de credencial ERP propia: cualquier rol autenticado
+ * confirma su contraseña de cuenta actual. Cada trabajador tiene su propio
+ * usuario/senha Aero32; el Administrador no la conoce ni la coloca. La usan
+ * `POST /api/auth/reauth` (Android) y el cofre web (`PUT`/`DELETE /settings`).
  */
-export async function verifyAdminReauth(
+export async function verifyOwnReauth(
   db: Database.Database,
   user: { sub: number; role: string },
   password: unknown,
 ): Promise<ReauthOutcome> {
-  if (user.role !== 'Administrador') {
-    return {
-      ok: false,
-      status: 403,
-      code: REAUTH_ERROR_CODES.ADMIN_REQUIRED,
-      message: 'Somente um administrador pode alterar a credencial do ERP.',
-    };
-  }
   const now = Date.now();
   const failures = recentFailures(user.sub, now);
   if (failures.length >= REAUTH_FAILURE_LIMIT) {
@@ -98,4 +90,21 @@ export async function verifyAdminReauth(
   }
   reauthFailures.delete(user.sub);
   return { ok: true };
+}
+
+/** Solo para acciones sobre la credencial de otra cuenta (reset admin sin ver el valor). */
+export async function verifyAdminReauth(
+  db: Database.Database,
+  user: { sub: number; role: string },
+  password: unknown,
+): Promise<ReauthOutcome> {
+  if (user.role !== 'Administrador') {
+    return {
+      ok: false,
+      status: 403,
+      code: REAUTH_ERROR_CODES.ADMIN_REQUIRED,
+      message: 'Somente um administrador pode redefinir a credencial do ERP de outra conta.',
+    };
+  }
+  return verifyOwnReauth(db, user, password);
 }

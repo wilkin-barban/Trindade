@@ -23,7 +23,7 @@ import {
   isBootstrapRequired,
   registerWorkerUser,
 } from './auth.service.js';
-import { verifyAdminReauth } from './reauth.service.js';
+import { verifyOwnReauth } from './reauth.service.js';
 import {
   issueSession,
   revokeSession,
@@ -565,8 +565,8 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
     }
   );
 
-  // POST /api/auth/reauth — Administrador + contraseña de cuenta actual.
-  // Android lo usa antes de cambiar su credencial ERP local; la web manda la
+  // POST /api/auth/reauth — contraseña de cuenta actual, cualquier rol.
+  // Android lo usa antes de cambiar su propia credencial ERP local; la web manda la
   // contraseña en el propio cuerpo del cambio del cofre. No emite tokens ni
   // extiende la sesión: un sí suelto no deja ventana que otra petición aproveche.
   fastify.post(
@@ -580,7 +580,7 @@ export async function authRoutes(fastify: FastifyInstance, options: AuthRoutesOp
           code: 'auth.reauth_failed',
         });
       }
-      const outcome = await verifyAdminReauth(
+      const outcome = await verifyOwnReauth(
         fastify.db,
         { sub: request.user!.sub, role: request.user!.role },
         parse.data.password,

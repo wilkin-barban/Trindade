@@ -693,9 +693,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'post',
     path: '/api/auth/reauth',
-    summary: 'Confirm an Administrador with the current account password',
+    summary: 'Confirm the current account password (any role)',
     description:
-      'Fase 3: Android lo llama antes de cambiar su credencial ERP local. Exige sesión de Administrador y ' +
+      'Android lo llama antes de cambiar su propia credencial ERP local. Cada trabajador tiene su usuario/senha Aero32: exige sesión y ' +
       '`password` = contraseña de cuenta actual. No emite tokens nuevos ni extiende la sesión: solo confirma ' +
       'en el momento. El cofre web no usa este endpoint: manda `current_password` en el propio cambio.',
     tags: ['auth'],
@@ -704,7 +704,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       200: jsonResponse('Confirmed: { ok: true, role }', ReauthResponseSchema),
       400: errorResponse('The body failed validation (`auth.reauth_failed`)'),
       401: errorResponse('Missing/invalid token, or wrong current password (`auth.reauth_failed`)'),
-      403: errorResponse('Not an Administrador (`auth.admin_required`), or password change required'),
+      403: errorResponse('Password change required'),
       429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
     },
   });
@@ -2358,7 +2358,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       'The ERP password is stored encrypted in SQLite and never leaves the server; this endpoint answers only ' +
       'whether a password is stored. Per authenticated operator (`Administrador` or `Trabalhador`): each account ' +
-      'reads only its own row. The address remains owner-only in the panel. Answers 503 ' +
+      'reads only its own row. The address is pinned to the plant host. Answers 503 ' +
       '`AERO_VAULT_NOT_CONFIGURED` until `AERO_VAULT_KEY` is present and a password has been saved.',
     tags: ['integration'],
     responses: {
@@ -2372,11 +2372,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'put',
     path: '/api/integration/aero/settings',
-    summary: "Save the ERP connection settings and, optionally, its password (Administrador reautenticado)",
+    summary: "Save my own ERP credential (reautenticado con mi contraseña de cuenta)",
     description:
-      'Fase 3: cambiar la credencial ERP exige Administrador + `current_password` (contraseña de cuenta ' +
-      'actual) en el cuerpo; un Trabalhador responde 403 `auth.admin_required` y una contraseña de cuenta ' +
-      'incorrecta 401 `auth.reauth_failed`. La fila sigue siendo por usuario: el Administrador cambia la suya. ' +
+      'Cada cuenta guarda solo su propia credencial Aero32 con `current_password` (contraseña de cuenta ' +
+      'actual) en el cuerpo; una contraseña de cuenta incorrecta responde 401 `auth.reauth_failed`. ' +
+      'El Administrador no conoce ni coloca la del trabajador. ' +
       'A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty ' +
       '`password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api ' +
       '(trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. ' +
@@ -2390,7 +2390,6 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
         ErrorEnvelopeSchema,
       ),
       401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
-      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
       429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
       503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
     },
@@ -2399,9 +2398,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'delete',
     path: '/api/integration/aero/settings',
-    summary: 'Delete the stored ERP credentials and the pending tickets (Administrador reautenticado)',
+    summary: 'Delete my own stored ERP credential and pending tickets (reautenticado)',
     description:
-      'Fase 3: borrar la credencial es cambiarla: exige Administrador + `current_password` en el cuerpo. ' +
+      'Borrar la propia credencial exige `current_password` en el cuerpo. ' +
       'Removes the caller\'s vault row and unused bridge tickets. Signing out does NOT do this: the whole ' +
       'point of the vault is that the next session and the next tab reuse it.',
     tags: ['integration'],
@@ -2409,7 +2408,28 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       204: { description: 'Deleted' },
       401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin reset of another account ERP credential without seeing its value',
+    description:
+      'Administrador reautenticado borra el cofre ERP de otra cuenta y sus tickets pendientes. ' +
+      'Nunca devuelve ni revela la credencial; el trabajador la vuelve a configurar con su propio usuario/senha Aero32.',
+    tags: ['integration'],
+    request: {
+      params: z.object({ userId: z.string() }),
+      ...jsonRequest(AeroVaultSettingsDeleteRequestSchema),
+    },
+    responses: {
+      204: { description: 'Reset' },
+      400: errorResponse('Invalid user ID'),
+      401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
       403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
       429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
     },
   });

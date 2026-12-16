@@ -217,7 +217,7 @@ class AeroLogicTest {
 
     @Test
     fun `the plant address stays with the owner while credentials belong to every operator`() {
-        assertEquals(AeroSettingsPermissions(true, true), aeroSettingsEditable("Wilkin"))
+        assertEquals(AeroSettingsPermissions(false, true), aeroSettingsEditable("Wilkin"))
         assertEquals(AeroSettingsPermissions(false, true), aeroSettingsEditable("jefferson"))
         assertEquals(AeroSettingsPermissions(false, false), aeroSettingsEditable(null))
     }

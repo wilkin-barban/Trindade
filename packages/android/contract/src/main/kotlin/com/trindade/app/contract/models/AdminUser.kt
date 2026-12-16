@@ -38,6 +38,7 @@ import kotlinx.serialization.Contextual
  * @param roleName 
  * @param isActive 
  * @param mustChangePassword 
+ * @param erpCredentialConfigured 
  * @param createdAt 
  */
 @Serializable
@@ -64,6 +65,9 @@ data class AdminUser (
 
     @SerialName(value = "must_change_password")
     val mustChangePassword: kotlin.Boolean,
+
+    @SerialName(value = "erp_credential_configured")
+    val erpCredentialConfigured: kotlin.Boolean,
 
     @SerialName(value = "created_at")
     val createdAt: kotlin.String

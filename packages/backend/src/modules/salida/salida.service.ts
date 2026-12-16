@@ -480,8 +480,9 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
  * envíos: si el día la agrega, se limpia acá.
  */
 /**
- * Causas por las que un movimiento ya tocó el ERP y no se borra ni se le tocan
- * las fotos sin override de Administrador (Fase 3, 8A):
+ * Causas por las que un movimiento ya tocó el ERP y no se borra sin override
+ * de Administrador (Fase 3, 8A). Las fotos visuales no usan este bloqueo: no
+ * forman parte del ERP y se anexan/quitan tras conciliar (Fase 4).
  * - `claim-active`: un viaje de despacho está en curso (claim sin vencer).
  * - `erp-sent` / `erp-partial`: el veredicto registrado del viaje.
  * - `reconciled` / `reconciled-partial`: el espejo del día ya trae asientos de

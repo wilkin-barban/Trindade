@@ -214,6 +214,8 @@ export const UserSchema = z
     role_name: z.string(),
     is_active: z.number().int(),
     must_change_password: z.boolean(),
+    /** Solo estado: el Administrador nunca ve la credencial ERP del trabajador. */
+    erp_credential_configured: z.boolean(),
     created_at: z.string(),
   })
   .strict();

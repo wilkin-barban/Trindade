@@ -97,6 +97,8 @@ class SalidaMovementShareTest {
 
     /** The reads this screen does on open answer nothing; what is asserted here is the share, not the day. */
     private class QuietSalidaApi : SalidaApi {
+        var uploads = 0
+        var photoDeletes = 0
         override suspend fun catalog(): Response<SalidaCatalogResponse> = Response.success(null)
         override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = Response.success(null)
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
@@ -115,10 +117,15 @@ class SalidaMovementShareTest {
         override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> =
             Response.success(null)
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
-        override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
-            Response.success(null)
+        override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> {
+            uploads++
+            return Response.success(null)
+        }
         override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
-        override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deletePhoto(photoId: Int): Response<Unit> {
+            photoDeletes++
+            return Response.success(Unit)
+        }
     }
 
     private class FixedSettings(private val current: AeroSettings) : AeroSettingsPort {
@@ -139,8 +146,8 @@ class SalidaMovementShareTest {
         override suspend fun log(request: AeroAuditLogRequest) = Unit
     }
 
-    private fun repository() = SalidaRepository(
-        api = QuietSalidaApi(),
+    private fun repository(api: QuietSalidaApi = QuietSalidaApi()) = SalidaRepository(
+        api = api,
         erpClient = AeroErpClient(NetworkModule.provideJson()),
         settings = FixedSettings(AeroSettings(wsUrl = "http://127.0.0.1:9/api", username = "w", password = "p")),
         outbox = InMemoryOutbox(),
@@ -158,7 +165,10 @@ class SalidaMovementShareTest {
         publicUrl = url ?: "https://host/api/salida/photos/$id.jpg",
     )
 
-    private fun movement(photos: List<SalidaMovementPhotosInner>) = SalidaCreateResponseMovement(
+    private fun movement(
+        photos: List<SalidaMovementPhotosInner>,
+        reconciled: Boolean = false,
+    ) = SalidaCreateResponseMovement(
         id = 77,
         movementDate = "2026-11-20",
         userId = 1,
@@ -169,9 +179,13 @@ class SalidaMovementShareTest {
         photos = photos,
         totalUnits = 3,
         reconciliation = SalidaMovementReconciliation(
-            status = SalidaMovementReconciliation.Status.pending,
-            entLans = emptyList(),
-            matchedItemIds = emptyList(),
+            status = if (reconciled) {
+                SalidaMovementReconciliation.Status.reconciled
+            } else {
+                SalidaMovementReconciliation.Status.pending
+            },
+            entLans = if (reconciled) listOf(4242) else emptyList(),
+            matchedItemIds = if (reconciled) listOf(10) else emptyList(),
         ),
         erp = null,
     )
@@ -198,8 +212,9 @@ class SalidaMovementShareTest {
     private fun viewModel(
         share: ShareManager? = null,
         photos: ReportPhotoFiles? = null,
+        api: QuietSalidaApi = QuietSalidaApi(),
     ): SalidaViewModel = SalidaViewModel(
-        repository(),
+        repository(api),
         shareManager = share,
         photoFiles = photos,
     ).also { created += it }
@@ -220,6 +235,29 @@ class SalidaMovementShareTest {
         )
         assertEquals(2, share.photos.size)
         // El texto es de esta baja, con su operario, no el resumen del día.
+        assertTrue(share.text.orEmpty().contains("WILKIN"))
+    }
+
+    @Test
+    fun `a reconciled movement attaches removes and shares its visual photo`() = runTest {
+        val share = RecordingShareManager()
+        val photos = RecordingPhotoFiles()
+        val api = QuietSalidaApi()
+        val viewModel = viewModel(share = share, photos = photos, api = api)
+        val reconciled = movement(listOf(photo(1)), reconciled = true)
+
+        // La foto visual no es edición ERP: anexar y quitar no piden override.
+        viewModel.attachPhoto(reconciled.id, byteArrayOf(1, 2, 3))
+        repeat(50) { if (api.uploads == 0) Thread.sleep(20) }
+        assertEquals(1, api.uploads)
+        viewModel.deletePhoto(1)
+        repeat(50) { if (api.photoDeletes == 0) Thread.sleep(20) }
+        assertEquals(1, api.photoDeletes)
+
+        val handled = viewModel.shareMovementWithPhotos(reconciled)
+        advanceUntilIdle()
+        assertTrue(handled)
+        assertEquals(1, share.photos.size)
         assertTrue(share.text.orEmpty().contains("WILKIN"))
     }
 

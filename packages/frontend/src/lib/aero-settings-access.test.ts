@@ -10,16 +10,16 @@ import { DEFAULT_AERO_SETTINGS, aeroSettingsEditable } from './aero-integration'
  * the opposite -- they belong to the person holding the phone, and nobody else can type them for him.
  */
 describe('aeroSettingsEditable', () => {
-  it('locks the address for everyone except the account that owns the integration', () => {
-    assert.equal(aeroSettingsEditable({ username: 'wilkin', role: 'Administrador' }).wsUrl, true);
-    assert.equal(aeroSettingsEditable({ username: 'wilkin', role: 'Trabalhador' }).wsUrl, true);
+  it('locks the plant address for everyone', () => {
+    assert.equal(aeroSettingsEditable({ username: 'wilkin', role: 'Administrador' }).wsUrl, false);
+    assert.equal(aeroSettingsEditable({ username: 'wilkin', role: 'Trabalhador' }).wsUrl, false);
     assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Administrador' }).wsUrl, false);
     assert.equal(aeroSettingsEditable({ username: 'bruno', role: 'Trabalhador' }).wsUrl, false);
     assert.equal(aeroSettingsEditable(null).wsUrl, false);
   });
 
-  it('Fase 3: only an administrator may change the ERP credential', () => {
-    assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Trabalhador' }).credentials, false);
+  it('each account may change only its own ERP credential', () => {
+    assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Trabalhador' }).credentials, true);
     assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Administrador' }).credentials, true);
     assert.equal(aeroSettingsEditable(null).credentials, false);
   });
