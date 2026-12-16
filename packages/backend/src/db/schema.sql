@@ -223,6 +223,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_reports_date     ON reports(report_date);
 CREATE INDEX IF NOT EXISTS idx_reports_user     ON reports(user_id);
 CREATE INDEX IF NOT EXISTS idx_reports_turno    ON reports(turno);
+-- Revision 22: one active report per plant day and shift. Inactive history may repeat the slot.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reports_active_date_turno ON reports(report_date, turno) WHERE is_active = 1;
 CREATE INDEX IF NOT EXISTS idx_audit_user       ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created    ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_schedules_date   ON loading_schedules(schedule_date);

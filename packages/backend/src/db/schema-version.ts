@@ -1,4 +1,10 @@
 import type Database from 'better-sqlite3';
+import {
+  foreignKeyViolations,
+  observeSchemaShape,
+  schemaShapeIssues,
+  type ForeignKeyViolation,
+} from './schema-shape.js';
 
 /**
  * Schema revision stamped into `PRAGMA user_version` by a fresh installation.
@@ -32,11 +38,14 @@ import type Database from 'better-sqlite3';
  *   ticket/claim attempt ids and vault_version; legacy mirror rows keep snapshot ids NULL.
  * - 21: adds `idempotency_keys`, the stored answer of each critical creation so a client
  *   retry with the same `Idempotency-Key` replays it instead of duplicating the record.
+ * - 22: adds the partial UNIQUE index on the active report of a day/shift and
+ *   holds a current database to the real shape of `schema.sql` (columns,
+ *   foreign keys, indexes and CHECK constraints), not only to table names.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -176,6 +185,7 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
+  // Revision 22 adds an index, not a table: 21 and 22 share the inventory.
   if (version >= 21) return SCHEMA_TABLES;
   // Revision 20 predates idempotency keys; asking it for the table would classify it
   // `incompatible` and block the very migration that creates it.
@@ -217,6 +227,9 @@ export type SchemaObservation = {
   version: number;
   integrity: string;
   tables: string[];
+  /** Shape drift against `schema.sql`; only judged at the supported revision. */
+  shapeIssues?: string[];
+  foreignKeyViolations?: ForeignKeyViolation[];
 };
 
 export type SchemaVerdict =
@@ -238,6 +251,8 @@ export type SchemaReport = {
   tables: string[];
   missingTables: string[];
   unexpectedTables: string[];
+  shapeIssues: string[];
+  foreignKeyViolations: ForeignKeyViolation[];
   verdict: SchemaVerdict;
   summary: string;
 };
@@ -265,11 +280,18 @@ export function classifySchema(
   const required = requiredTablesFor(observation.version);
   const missingTables = required.filter((table) => !tables.includes(table));
   const unexpectedTables = tables.filter((table) => !SCHEMA_TABLES.includes(table));
+  const shapeIssues = observation.shapeIssues ?? [];
+  const fkViolations = observation.foreignKeyViolations ?? [];
 
   let verdict: SchemaVerdict;
   if (observation.integrity !== 'ok') verdict = 'incompatible';
   else if (observation.version > expectedVersion) verdict = 'newer';
   else if (missingTables.length > 0) verdict = 'incompatible';
+  else if (fkViolations.length > 0) verdict = 'incompatible';
+  // Shape is judged only at the supported revision: an older database is
+  // missing later columns and indexes by design, and that absence is exactly
+  // what the migration repairs.
+  else if (observation.version === expectedVersion && shapeIssues.length > 0) verdict = 'incompatible';
   else if (observation.version === 0) verdict = 'unversioned';
   else if (observation.version < expectedVersion) verdict = 'outdated';
   else verdict = 'current';
@@ -281,8 +303,19 @@ export function classifySchema(
     tables,
     missingTables,
     unexpectedTables,
+    shapeIssues,
+    foreignKeyViolations: fkViolations,
     verdict,
-    summary: summarize(verdict, observation.version, expectedVersion, missingTables, tables, unexpectedTables),
+    summary: summarize(
+      verdict,
+      observation.version,
+      expectedVersion,
+      missingTables,
+      tables,
+      unexpectedTables,
+      shapeIssues,
+      fkViolations,
+    ),
   };
 }
 
@@ -293,6 +326,8 @@ function summarize(
   missingTables: string[],
   tables: string[],
   unexpectedTables: string[],
+  shapeIssues: string[] = [],
+  fkViolations: ForeignKeyViolation[] = [],
 ): string {
   const extra = unexpectedTables.length > 0 ? `; unexpected tables: ${unexpectedTables.join(', ')}` : '';
   switch (verdict) {
@@ -305,9 +340,14 @@ function summarize(
     case 'newer':
       return `revision ${version} is newer than the supported revision ${expectedVersion}; this build must not touch it${extra}`;
     case 'incompatible':
-      return missingTables.length > 0
-        ? `missing tables: ${missingTables.join(', ')}${extra}`
-        : 'integrity check failed';
+      if (missingTables.length > 0) return `missing tables: ${missingTables.join(', ')}${extra}`;
+      if (fkViolations.length > 0) {
+        return `foreign key violations: ${fkViolations
+          .map((violation) => `${violation.table} row ${violation.rowid ?? '?'} -> ${violation.parent}`)
+          .join(', ')}${extra}`;
+      }
+      if (shapeIssues.length > 0) return `schema shape differs: ${shapeIssues.join('; ')}${extra}`;
+      return 'integrity check failed';
   }
 }
 
@@ -321,7 +361,7 @@ export function observeSchema(db: Database.Database): SchemaObservation {
       .pluck()
       .all() as string[]
   ).sort();
-  return { version, integrity, tables };
+  return { version, integrity, tables, foreignKeyViolations: foreignKeyViolations(db) };
 }
 
 /** Classify a database against the supported revision. Performs no writes. */
@@ -329,7 +369,11 @@ export function readSchemaReport(
   db: Database.Database,
   expectedVersion: number = SCHEMA_VERSION,
 ): SchemaReport {
-  return classifySchema(observeSchema(db), expectedVersion);
+  const observation = observeSchema(db);
+  if (observation.version === expectedVersion && observation.integrity === 'ok') {
+    observation.shapeIssues = schemaShapeIssues(observeSchemaShape(db));
+  }
+  return classifySchema(observation, expectedVersion);
 }
 
 /** Render one report as the lines the status command prints. */
@@ -342,6 +386,14 @@ export function formatReport(databasePath: string, report: SchemaReport): string
   ];
   if (report.missingTables.length > 0) lines.push(`missing tables: ${report.missingTables.join(', ')}`);
   if (report.unexpectedTables.length > 0) lines.push(`unexpected tables: ${report.unexpectedTables.join(', ')}`);
+  if (report.shapeIssues.length > 0) lines.push(`shape issues: ${report.shapeIssues.join('; ')}`);
+  if (report.foreignKeyViolations.length > 0) {
+    lines.push(
+      `foreign key violations: ${report.foreignKeyViolations
+        .map((violation) => `${violation.table} row ${violation.rowid ?? '?'} -> ${violation.parent}`)
+        .join(', ')}`,
+    );
+  }
   lines.push(`verdict: ${report.verdict} — ${report.summary}`);
   return lines;
 }

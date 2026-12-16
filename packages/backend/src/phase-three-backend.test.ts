@@ -640,7 +640,7 @@ describe('phase three backend', () => {
   });
 
   describe('migración 20 → 21', () => {
-    it('crea idempotency_keys y llega a rev21 sin tocar datos', () => {
+    it('crea idempotency_keys y llega a la revisión soportada sin tocar datos', () => {
       const fresh = new Database(':memory:');
       try {
         fresh.exec(readFileSync(join(import.meta.dirname, 'db/schema.sql'), 'utf-8'));
@@ -649,7 +649,7 @@ describe('phase three backend', () => {
         fresh.pragma('user_version = 20');
         const result = migrateDatabase(fresh);
         assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-        assert.equal(fresh.pragma('user_version', { simple: true }), 21);
+        assert.equal(fresh.pragma('user_version', { simple: true }), 22);
         const table = fresh.prepare(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'",
         ).get();

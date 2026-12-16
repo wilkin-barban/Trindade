@@ -25,6 +25,17 @@ async function normalizeReportNotesToPortuguese(notes: string | null | undefined
   return translated.trim() || cleaned;
 }
 
+/** The partial UNIQUE index of revision 22, named so its refusal reads as the plant rule. */
+export function isActiveReportUniqueViolation(err: unknown): boolean {
+  // SQLite names the columns, not the index: "UNIQUE constraint failed:
+  // reports.report_date, reports.turno" is this index and no other.
+  const message = err instanceof Error ? err.message : '';
+  return (
+    message.includes('uq_reports_active_date_turno') ||
+    message.includes('UNIQUE constraint failed: reports.report_date, reports.turno')
+  );
+}
+
 interface TemperatureTaskConfig {
   name_pt: string;
   temperature_readings: number;
@@ -120,6 +131,11 @@ export function insertReport(
   try {
     reportId = transaction();
   } catch (err: any) {
+    // The read above cannot close the race between two writers; the index
+    // can, and its refusal is the same plant rule, not a database error.
+    if (isActiveReportUniqueViolation(err)) {
+      throw Object.assign(new Error('reportAlreadyExists'), { statusCode: 400 });
+    }
     if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
       throw Object.assign(new Error('Violação de restrição de banco de dados (ID inválido ou duplicado).'), { statusCode: 400 });
     }
@@ -225,6 +241,9 @@ export async function updateReport(
   try {
     tx();
   } catch (err: any) {
+    if (isActiveReportUniqueViolation(err)) {
+      return { error: 'Já existe um relatório ativo para este turno neste dia.', status: 400 };
+    }
     if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
       return { error: 'Violação de restrição de banco de dados (ID inválido ou duplicado).', status: 400 };
     }

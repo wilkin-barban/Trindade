@@ -43,7 +43,15 @@ function schemaTables(db: Database.Database): string[] {
  */
 function revisionTenShape(db: Database.Database): void {
   for (const table of REVISION_ELEVEN_TABLES) db.exec(`DROP TABLE IF EXISTS ${table}`);
+  // The fixture starts from today's schema.sql, so it must also drop what a
+  // revision-10 database never had: the Fase 2 snapshot/read-attempt tables
+  // (whose FK would follow the rename below) and the attempt index. The
+  // migrations recreate them on the way to the supported revision.
   db.exec(`
+    DROP TABLE IF EXISTS aero_movement_read_attempts;
+    DROP TABLE IF EXISTS aero_movement_snapshots;
+    DROP TABLE IF EXISTS idempotency_keys;
+    DROP INDEX IF EXISTS uq_aero_bridge_tickets_attempt;
     DROP INDEX IF EXISTS idx_aero_bridge_tickets_user;
     DROP INDEX IF EXISTS idx_aero_bridge_tickets_expires;
     ALTER TABLE aero_bridge_tickets RENAME TO aero_bridge_tickets_revision10;

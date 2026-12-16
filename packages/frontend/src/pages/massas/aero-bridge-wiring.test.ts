@@ -256,7 +256,9 @@ describe('aero bridge wiring: a launch of many products leaves once', () => {
   it('closes the single-product trip instead of draining an empty queue', () => {
     // Un producto viaja por `entrada` y vuelve confirmado: la cola ya no tiene nada pendiente.
     assert.ok(history.includes('const rest = { ...queue, inFlight: [] };'));
-    assert.ok(history.includes('if (rest.items.length > 0) {'));
+    // A folded read warning pauses on the single dialog instead of draining
+    // straight into the next trip and losing the warning.
+    assert.ok(history.includes('if (rest.items.length > 0 && !(foldedRead && foldedRead.tone !== \'ok\')) {'));
     assert.ok(history.includes("t('massas.aero.syncConfirmYes')"));
   });
 

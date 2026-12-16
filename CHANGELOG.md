@@ -35,6 +35,38 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Fase 4: DB/recovery/reporte único y un solo mensaje al volver de Scriptable
+
+- **Migración 22**: índice único parcial `uq_reports_active_date_turno` sobre
+  `reports(report_date, turno) WHERE is_active = 1`: un solo reporte activo por día/turno, con la
+  historia inactiva repetida permitida. Si ya existen duplicados activos, la migración se niega
+  (`refused`, sin escribir ni borrar/desactivar nada) y nombra fecha/turno e IDs para resolverlos a
+  mano antes de reintentar. Crear/reactivar hacia un turno ya activo responde 400 accionable en vez
+  de 500. Despliegue: parar la API, backup aprobado, `db:migrate` 21→22, confirmar
+  `verdict: current` en revisión 22 con 28 tablas y recién arrancar. Rollback: restaurar el backup
+  previo y la imagen anterior; nunca binario viejo contra DB22 ni bajar `user_version` a mano.
+- **Validación real de esquema**: `current` ya no mira solo nombres de tablas. En la revisión
+  soportada se compara la forma semántica contra `schema.sql` (columnas con tipo/nulabilidad/default/PK,
+  FK, CHECK e índices con unicidad/parcialidad/predicado) y se exige `foreign_key_check` limpio; una
+  columna o índice ausente, o una fila que viola una FK, clasifica `incompatible`. La deriva de forma
+  solo se juzga en la revisión soportada, para no bloquear migraciones de bases viejas.
+- **Restore recovery atómico**: el set se verifica en su lugar antes de tocar el destino
+  (manifiesto sin rutas que escapen, inventario exacto de assets, checksums, integridad SQLite y FK);
+  la DB/assets restaurados se preparan junto al destino y se verifican; el destino actual se respalda
+  en `pre-restore-<timestamp>-<set>` junto a la DB (copia SQLite consistente + assets, verificada) y el
+  intercambio es por rename conservando los originales hasta que el destino restaurado verifica. Si
+  algo falla, los originales vuelven y el destino queda intacto; el resultado nombra
+  `preRestoreBackupPath`. La verificación aislada también prepara en staging y renombra: un fallo no
+  deja un target parcial. Capturar un set que no verifica lo elimina en vez de dejar un manifiesto
+  confiable.
+- **Un solo mensaje al volver de Scriptable en Masas web**: el retorno compuesto
+  `{launch, read}` abría dos diálogos de éxito apilados (lectura y lanzamiento). Ahora la auto-lectura
+  se pliega en el único diálogo del lanzamiento, con su línea de lectura/conciliación; un parcial o
+  error de lanzamiento conserva su tono y reintento, y una lectura que no se pudo confirmar degrada el
+  éxito a aviso y rearma la auto-lectura al cerrar. La lectura pura `movimentos` sigue con su diálogo
+  propio y Salida no cambia (ya fusionaba). Sin cambio de contrato API ni de Scriptable.
+
+
 ### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)
 
 - **Idempotencia obligatoria en creaciones críticas**: `Idempotency-Key` (UUID) en

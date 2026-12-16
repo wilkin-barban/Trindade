@@ -13,6 +13,12 @@ import { migrateSalida } from './salida-migration.js';
 import { migratePasswordChangeAndGuestRemoval } from './password-change-guest-removal-migration.js';
 import { applyAeroTrustMigration } from './aero-trust-migration.js';
 import { migrateIdempotencyKeys } from './idempotency-migration.js';
+import {
+  DuplicateActiveReportsError,
+  SchemaShapeMigrationError,
+  duplicateActiveReports,
+  migrateReportUniqueAndShape,
+} from './report-unique-shape-migration.js';
 import { SCHEMA_VERSION, readSchemaReport, stampSchemaVersion, type SchemaReport } from './schema-version.js';
 
 export type MigrateResult =
@@ -243,6 +249,18 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     return { outcome: 'already-current', report: before };
   }
 
+  // Revision 22 cannot create its UNIQUE index over duplicated active
+  // reports, and it must never choose one to delete. Refuse before any step
+  // writes, whatever revision the database is coming from.
+  const duplicates = duplicateActiveReports(db);
+  if (duplicates.length > 0) {
+    return {
+      outcome: 'refused',
+      reason: new DuplicateActiveReportsError(duplicates).message,
+      report: before,
+    };
+  }
+
   let rebuiltTemperatures = false;
 
   // Steps are ordered oldest-first. `apply` is only invoked when `before.version`
@@ -298,12 +316,20 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 19, apply: () => migratePasswordChangeAndGuestRemoval(db) },
     { to: 20, apply: () => applyAeroTrustMigration(db) },
     { to: 21, apply: () => migrateIdempotencyKeys(db) },
+    { to: 22, apply: () => migrateReportUniqueAndShape(db) },
   ];
 
-  for (const step of steps) {
-    if (before.version < step.to) {
-      step.apply();
+  try {
+    for (const step of steps) {
+      if (before.version < step.to) {
+        step.apply();
+      }
     }
+  } catch (error) {
+    if (error instanceof DuplicateActiveReportsError || error instanceof SchemaShapeMigrationError) {
+      return { outcome: 'refused', reason: error.message, report: readSchemaReport(db) };
+    }
+    throw error;
   }
 
   // Guard the step list against drifting from the revision this build claims to support:

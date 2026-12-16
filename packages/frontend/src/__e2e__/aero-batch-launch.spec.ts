@@ -228,11 +228,15 @@ test.describe('a launch of many products leaves once', () => {
     const result = page.locator('[data-testid="massa-result-modal"]');
     await expect(result).toBeVisible({ timeout: 28_000 });
     await expect(result).toContainText('Sincronizado com o ERP');
+    // One return, one message: the auto-read folds into this dialog; no
+    // second success dialog waits behind it.
+    await expect(page.locator('[data-testid="aero-sync-result-modal"]')).toHaveCount(0);
 
     // Close the verdict dialog: it must NOT navigate to scriptable:///run/... (no second trip)
     const close = result.locator('[data-testid="massa-result-close"]');
     await close.click();
     await expect(result).toHaveCount(0);
+    await expect(page.locator('[data-testid="aero-sync-result-modal"]')).toHaveCount(0);
 
     // Remains on massas-history without launching another bridge trip
     expect(page.url()).toContain('/massas-history');
