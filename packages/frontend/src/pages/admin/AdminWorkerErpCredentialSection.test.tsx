@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '../../i18n/config';
 
 const calls = vi.hoisted(() => ({
   saves: [] as Array<{ userId: number; username: string; password?: string; currentPassword: string }>,
   tickets: [] as unknown[],
+  deletes: [] as Array<{ userId: number; currentPassword: string }>,
+  failDelete: false,
 }));
 
 vi.mock('../../lib/aero-vault', async () => {
@@ -32,7 +35,11 @@ vi.mock('../../lib/aero-vault', async () => {
         updatedAt: '2026-12-16T11:05:00.000Z',
       };
     },
-    deleteAdminAeroVaultSettings: async () => undefined,
+    deleteAdminAeroVaultSettings: async (userId: number, currentPassword: string) => {
+      calls.deletes.push({ userId, currentPassword });
+      if (calls.failDelete) throw new Error('wrong admin password');
+      return undefined;
+    },
     requestAeroBridgeTicket: async (input: unknown) => {
       calls.tickets.push(input);
       throw new Error('stop before Scriptable navigation in test');
@@ -43,6 +50,14 @@ vi.mock('../../lib/aero-vault', async () => {
 const { AdminWorkerErpCredentialSection } = await import('./AdminWorkerErpCredentialSection');
 
 describe('AdminWorkerErpCredentialSection', () => {
+  beforeEach(async () => {
+    calls.saves.length = 0;
+    calls.tickets.length = 0;
+    calls.deletes.length = 0;
+    calls.failDelete = false;
+    await i18n.changeLanguage('pt-BR');
+  });
+
   it('shows configured state without the password and saves a replacement with admin reauth', async () => {
     const onConfiguredChange = vi.fn();
     render(
@@ -99,5 +114,68 @@ describe('AdminWorkerErpCredentialSection', () => {
       targetUserId: 42,
       current_password: 'admin-pass',
     });
+  });
+
+  it('deletes only after the own confirmation dialog, never window.confirm', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const promptSpy = vi.spyOn(window, 'prompt');
+    const onConfiguredChange = vi.fn();
+    render(
+      <AdminWorkerErpCredentialSection
+        userId={42}
+        initialConfigured
+        onConfiguredChange={onConfiguredChange}
+      />,
+    );
+    await screen.findByTestId('admin-worker-erp-status');
+    fireEvent.change(screen.getByTestId('admin-worker-erp-current-password'), {
+      target: { value: 'admin-pass' },
+    });
+    fireEvent.click(screen.getByTestId('admin-worker-erp-delete'));
+
+    // El diálogo pregunta antes de borrar nada.
+    expect(await screen.findByTestId('admin-worker-erp-delete-dialog')).toBeInTheDocument();
+    expect(calls.deletes).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('admin-worker-erp-delete-dialog-confirm'));
+
+    await waitFor(() => expect(calls.deletes).toEqual([{ userId: 42, currentPassword: 'admin-pass' }]));
+    await waitFor(() =>
+      expect(screen.queryByTestId('admin-worker-erp-delete-dialog')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId('admin-worker-erp-notice')).toHaveTextContent('Credencial ERP apagada.');
+    expect(onConfiguredChange).toHaveBeenCalledWith(false);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(promptSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+    promptSpy.mockRestore();
+  });
+
+  it('keeps a rejected delete inline in the dialog and surfaces it on cancel', async () => {
+    calls.failDelete = true;
+    render(
+      <AdminWorkerErpCredentialSection
+        userId={42}
+        initialConfigured
+        onConfiguredChange={vi.fn()}
+      />,
+    );
+    await screen.findByTestId('admin-worker-erp-status');
+    fireEvent.change(screen.getByTestId('admin-worker-erp-current-password'), {
+      target: { value: 'senha-errada' },
+    });
+    fireEvent.click(screen.getByTestId('admin-worker-erp-delete'));
+    fireEvent.click(await screen.findByTestId('admin-worker-erp-delete-dialog-confirm'));
+
+    const alert = await screen.findByTestId('admin-worker-erp-delete-dialog-error');
+    expect(alert).toHaveTextContent('Não foi possível apagar a credencial ERP');
+    expect(screen.getByTestId('admin-worker-erp-delete-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('admin-worker-erp-delete-dialog-cancel'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('admin-worker-erp-delete-dialog')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId('admin-worker-erp-notice')).toHaveTextContent(
+      'Não foi possível apagar a credencial ERP',
+    );
   });
 });
