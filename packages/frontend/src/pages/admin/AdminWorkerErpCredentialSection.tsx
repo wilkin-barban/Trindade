@@ -14,6 +14,7 @@ import { markAeroBridgePending } from '../../lib/aero-watchdog';
 import { saoPauloToday } from '../../lib/date';
 import { saveAeroPendingTest } from '../../lib/aero-test';
 import { AERO_PLANT_WS_URL } from '../../lib/aero-vault';
+import { AdminErpCredentialConfirmDialog } from './AdminErpCredentialConfirmDialog';
 
 /**
  * Credencial Aero32 de un trabajador, colocada por el Administrador.
@@ -38,6 +39,10 @@ export function AdminWorkerErpCredentialSection({
   const [password, setPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | 'delete' | null>(null);
+  // El borrado confirma en diálogo propio, no con window.confirm: la contraseña del
+  // admin ya está tipeada y enmascarada en esta sección, y un rechazo se lee inline.
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteDialogError, setDeleteDialogError] = useState('');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -87,14 +92,20 @@ export function AdminWorkerErpCredentialSection({
     }
   }
 
-  async function remove() {
+  function requestRemove() {
     if (!currentPassword) {
       setNotice({ tone: 'error', text: t('admin.workers.erpCredential.currentRequired') });
       return;
     }
-    if (!window.confirm(t('admin.workers.erpCredential.deleteConfirm'))) return;
+    setDeleteDialogError('');
+    setDeleteConfirmOpen(true);
+  }
+
+  async function confirmRemove() {
+    if (busy !== null) return;
     setBusy('delete');
     setNotice(null);
+    setDeleteDialogError('');
     try {
       await deleteAdminAeroVaultSettings(userId, currentPassword);
       setSettings({
@@ -109,12 +120,22 @@ export function AdminWorkerErpCredentialSection({
       setPassword('');
       setCurrentPassword('');
       onConfiguredChange(false);
+      setDeleteConfirmOpen(false);
       setNotice({ tone: 'ok', text: t('admin.workers.erpCredential.deleted') });
     } catch {
-      setNotice({ tone: 'error', text: t('admin.workers.erpCredential.deleteError') });
+      // Inline en el diálogo, que queda abierto: la contraseña se corrige ahí mismo.
+      setDeleteDialogError(t('admin.workers.erpCredential.deleteError'));
     } finally {
       setBusy(null);
     }
+  }
+
+  function cancelRemove() {
+    if (busy === 'delete') return;
+    setDeleteConfirmOpen(false);
+    // Si hubo un rechazo, la frase no se pierde al cerrar: queda en el aviso de la sección.
+    if (deleteDialogError) setNotice({ tone: 'error', text: deleteDialogError });
+    setDeleteDialogError('');
   }
 
   async function test() {
@@ -254,12 +275,25 @@ export function AdminWorkerErpCredentialSection({
           variant="outline"
           className="h-12 min-h-[48px] w-full whitespace-normal text-red-700"
           disabled={busy !== null || !configured}
-          onClick={() => void remove()}
+          onClick={requestRemove}
           data-testid="admin-worker-erp-delete"
         >
           {t('admin.workers.erpCredential.delete')}
         </Button>
       </div>
+      {deleteConfirmOpen && (
+        <AdminErpCredentialConfirmDialog
+          title={t('admin.workers.erpCredential.delete')}
+          description={t('admin.workers.erpCredential.deleteConfirm')}
+          confirmLabel={t('admin.workers.erpCredential.delete')}
+          busyLabel={t('admin.saving')}
+          busy={busy === 'delete'}
+          error={deleteDialogError}
+          testId="admin-worker-erp-delete-dialog"
+          onCancel={cancelRemove}
+          onConfirm={() => void confirmRemove()}
+        />
+      )}
     </section>
   );
 }

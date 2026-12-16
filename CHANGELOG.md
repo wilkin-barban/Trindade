@@ -46,6 +46,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   cambia o borra. El trabajador sigue pudiendo configurar, editar, probar y borrar la suya; desde
   Android ese cambio también se guarda en su vault servidor.
 
+- El reset de la credencial ERP desde la tabla de trabajadores y su borrado desde Editar
+  usuario ya no usan los diálogos del navegador (`window.confirm`/`window.prompt`, que en el
+  iPhone mostraban la contraseña del administrador en claro): confirman en un diálogo propio
+  con la contraseña enmascarada, error inline sin cerrar y textos en portugués y español.
+
 ### Histórico de Salida: verificar solo salidas y enviar tras ausencia probada
 
 - Verificar un movimiento de Salida en web y Android lee solo el lado **S** del ERP; asientos
