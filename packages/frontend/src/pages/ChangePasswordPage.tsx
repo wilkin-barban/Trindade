@@ -9,6 +9,7 @@ import { Input } from '../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { DeveloperCredit } from '../components/ui/DeveloperCredit';
+import { useSyncGuard } from '../lib/use-submission-guard';
 
 /**
  * The one screen a temporary password may reach.
@@ -28,6 +29,7 @@ export function ChangePasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submitGuard = useSyncGuard();
 
   if (isLoading) {
     return (
@@ -69,6 +71,7 @@ export function ChangePasswordPage() {
       return;
     }
 
+    if (!submitGuard.tryAcquire()) return;
     setSubmitting(true);
     try {
       await api.post('/auth/change-password', { currentPassword, newPassword });
@@ -84,6 +87,7 @@ export function ChangePasswordPage() {
       }
     } finally {
       setSubmitting(false);
+      submitGuard.release();
     }
   }
 

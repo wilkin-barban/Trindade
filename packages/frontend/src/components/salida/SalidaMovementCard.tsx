@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, ImageOff, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Camera, ImageOff, Lock, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { formatDateLabel } from '../../lib/date';
@@ -9,6 +9,8 @@ import {
   SALIDA_MAX_PHOTOS,
   canRelaunchSalida,
   salidaOutboxIsOwed,
+  salidaOutboxNeedsVerify,
+  salidaTripProgress,
   type SalidaOutbox,
   salidaEntLans,
   salidaPhotoRejection,
@@ -21,6 +23,8 @@ import {
   type SalidaMovement,
 } from '../../lib/salida';
 import { api } from '../../api/client';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
+import { erpLockMessageKey, type ErpLockState } from '../../lib/erp-lock';
 
 /**
  * One movement of the history, as a card: what left, when, by whom, and whether the company agreed.
@@ -48,6 +52,7 @@ export function SalidaMovementCard({
    * Administrador, y el ERP sin confirmar -- y abre la confirmación.
    */
   onDelete,
+  lockState = null,
 }: {
   movement: SalidaMovement;
   timeLabel: string;
@@ -67,6 +72,11 @@ export function SalidaMovementCard({
   readOnly?: boolean;
   canManagePhotos?: boolean;
   onDelete?: (movement: SalidaMovement) => void;
+  /**
+   * Fase 3 (8A): bloqueo ERP conocido. La tarjeta lo dice; el borrado solo se
+   * ofrece si la pantalla pasa onDelete (admin, vía override con motivo).
+   */
+  lockState?: ErpLockState | null;
 }) {
   const { t } = useTranslation();
   // The retention cleanup deletes the file and its row together, so a card drawn from a cached page can point at
@@ -76,11 +86,16 @@ export function SalidaMovementCard({
   const [uploading, setUploading] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState('');
+  const uploadGuard = useSyncGuard();
+  const photoGuards = useKeyedSyncGuards();
+  const photoIntents = useKeyedIdempotencyIntents();
 
   const markPhotoUnavailable = (photoId: number) =>
     setUnavailablePhotos((current) => new Set(current).add(photoId));
 
   const handleDeletePhoto = async (photoId: number) => {
+    const guard = photoGuards(`salida-photo-delete:${photoId}`);
+    if (!guard.tryAcquire()) return;
     setDeletingPhotoId(photoId);
     setPhotoError('');
     try {
@@ -90,6 +105,7 @@ export function SalidaMovementCard({
       setPhotoError(t('salida.photoDeleteError'));
     } finally {
       setDeletingPhotoId(null);
+      guard.release();
     }
   };
 
@@ -110,23 +126,36 @@ export function SalidaMovementCard({
       );
       return;
     }
+    if (!uploadGuard.tryAcquire()) return;
     setPhotoError('');
     setUploading(true);
     try {
       for (const file of fileList) {
         const form = new FormData();
         form.append('file', file);
-        await api.upload(`/salida/${movement.id}/photos`, form);
+        const intent = photoIntents(
+          `salida-photo:${movement.id}:${file.name}:${file.size}:${file.lastModified}`,
+        );
+        await api.upload(`/salida/${movement.id}/photos`, form, false, intent.headersFor({
+          movementId: movement.id,
+          name: file.name,
+          size: file.size,
+          lastModified: file.lastModified,
+        }));
+        intent.succeed();
       }
       onRefresh?.();
     } catch {
       setPhotoError(t('salida.photoUploadError'));
     } finally {
       setUploading(false);
+      uploadGuard.release();
     }
   };
 
   const status = salidaPrimaryStatus(movement);
+  const progress = salidaTripProgress(queuedRetry);
+  const needsVerify = salidaOutboxNeedsVerify(queuedRetry, movement);
   const entLans = salidaEntLans(movement);
   const blocks = SALIDA_BLOCKS.filter((block) => movement.items.some((item) => item.block === block));
   const label = (block: SalidaBlock): string => t(`salida.blocks.${block}`);
@@ -208,6 +237,29 @@ export function SalidaMovementCard({
             </p>
           )}
         </div>
+
+        {progress && progress.totalTrips > 1 && (
+          <p className="mt-2 text-xs font-medium text-amber-800" data-testid={`salida-trip-progress-${movement.id}`}>
+            {t('salida.tripProgress', {
+              current: progress.currentTrip,
+              total: progress.totalTrips,
+              confirmed: progress.confirmedItems,
+              products: progress.totalItems,
+              remaining: progress.remainingItems,
+            })}
+          </p>
+        )}
+        {needsVerify && (
+          <p className="mt-1 text-xs text-amber-800" data-testid={`salida-trip-uncertain-${movement.id}`}>
+            {t('salida.tripUncertain')}
+          </p>
+        )}
+        {lockState && (
+          <p className="mt-1 flex items-start gap-1 text-xs text-amber-800" data-testid={`salida-locked-${movement.id}`}>
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{t(erpLockMessageKey(lockState))}</span>
+          </p>
+        )}
 
         {/* La evidencia, con la densidad de un producto: miniaturas o una fila que dice que no hay, y la ayuda
             de formatos en 11 px. El selector gigante se fue a la grilla de acciones, del tamaño de los demás. */}
@@ -352,7 +404,7 @@ export function SalidaMovementCard({
                 data-testid={`salida-verify-${movement.id}`}
               >
                 <Search className={`h-4 w-4 ${verifying ? 'animate-pulse' : ''}`} />
-                {verifying ? t('salida.verifying') : t('salida.verifyErp')}
+                {verifying ? t('salida.verifying') : needsVerify ? t('salida.tripVerifyFirst') : t('salida.verifyErp')}
               </Button>
             )}
             {(queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) && onResend && (
@@ -366,7 +418,7 @@ export function SalidaMovementCard({
                 data-testid={`salida-resend-${movement.id}`}
               >
                 <RefreshCw className={`h-4 w-4 ${resending ? 'animate-spin' : ''}`} />
-                {resending ? t('salida.resendingErp') : t('salida.resendErp')}
+                {resending ? t('salida.resendingErp') : progress && progress.completedTrips > 0 ? t('salida.tripContinue') : t('salida.resendErp')}
               </Button>
             )}
             {onDelete && (

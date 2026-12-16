@@ -19,6 +19,7 @@ import {
   saveAeroSettings,
   type AeroSettings,
 } from '../../lib/aero-integration';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
 
 /**
  * The hint under a new-password field.
@@ -327,6 +328,9 @@ export function AdminDashboard() {
   // Form state
   const [showForm, setShowForm] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
+  const formGuard = useSyncGuard();
+  const actionGuards = useKeyedSyncGuards();
+  const createIntents = useKeyedIdempotencyIntents();
   const [editingId, setEditingId] = useState<number | null>(null);
   const isEditingOwnUser = activeTab === 'workers' && editingId !== null && editingId === user?.id;
 
@@ -566,6 +570,8 @@ export function AdminDashboard() {
 
   async function confirmDelete() {
     if (!deleteEntity || deleteId === null) return;
+    const guard = actionGuards(`admin-delete:${deleteEntity}:${deleteId}`);
+    if (!guard.tryAcquire()) return;
     setError('');
     setSuccess('');
     try {
@@ -579,6 +585,7 @@ export function AdminDashboard() {
         setError(t('ui.error'));
       }
     } finally {
+      guard.release();
       setDeleteConfirmOpen(false);
       setDeleteEntity('');
       setDeleteId(null);
@@ -587,11 +594,15 @@ export function AdminDashboard() {
   }
 
   async function toggleActive(entity: string, id: number, currentActive: number) {
+    const guard = actionGuards(`admin-toggle:${entity}:${id}`);
+    if (!guard.tryAcquire()) return;
     try {
       await api.patch(`/admin/${entity}/${id}`, { is_active: currentActive === 1 ? 0 : 1 });
       reloadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.statusError'));
+    } finally {
+      guard.release();
     }
   }
 
@@ -610,6 +621,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -631,13 +643,16 @@ export function AdminDashboard() {
       if (editingId) {
         await api.patch(`/admin/categories/${editingId}`, payload);
       } else {
-        await api.post('/admin/categories', payload);
+        const intent = createIntents('admin-create:categories');
+        await api.post('/admin/categories', payload, { headers: intent.headersFor(payload) });
+        intent.succeed();
       }
       reloadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveCategoryError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -659,6 +674,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -684,7 +700,9 @@ export function AdminDashboard() {
       if (editingId) {
         await api.patch(`/admin/tasks/${editingId}`, payload);
       } else {
-        await api.post('/admin/tasks', payload);
+        const intent = createIntents('admin-create:tasks');
+        await api.post('/admin/tasks', payload, { headers: intent.headersFor(payload) });
+        intent.succeed();
       }
       setSuccess(t(isEditing ? 'admin.taskUpdateSuccess' : 'admin.taskCreateSuccess'));
       reloadData();
@@ -692,6 +710,7 @@ export function AdminDashboard() {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveTaskError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -702,6 +721,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -716,11 +736,14 @@ export function AdminDashboard() {
           driver_type: isWorker ? 'fletero' : driverType,
         });
       } else {
-        await api.post('/admin/drivers', {
+        const driverBody = {
           name: trimmedName,
           phone: !isWorker && driverType === 'casa' ? null : cleanPhone(driverPhone) || undefined,
           driver_type: isWorker ? 'fletero' : driverType,
-        });
+        };
+        const intent = createIntents('admin-create:drivers');
+        await api.post('/admin/drivers', driverBody, { headers: intent.headersFor(driverBody) });
+        intent.succeed();
       }
       setSuccess(t(isEditing ? 'admin.driverUpdateSuccess' : 'admin.driverCreateSuccess'));
       reloadData();
@@ -728,6 +751,7 @@ export function AdminDashboard() {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveDriverError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -739,6 +763,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -749,16 +774,20 @@ export function AdminDashboard() {
           license_plate: trimmedPlate,
         });
       } else {
-        await api.post('/admin/vehicles', {
+        const vehicleBody = {
           description: trimmedDesc,
           license_plate: trimmedPlate,
-        });
+        };
+        const intent = createIntents('admin-create:vehicles');
+        await api.post('/admin/vehicles', vehicleBody, { headers: intent.headersFor(vehicleBody) });
+        intent.succeed();
       }
       reloadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveVehicleError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -774,6 +803,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -795,11 +825,16 @@ export function AdminDashboard() {
       } else {
         const roleId = parseInt(workerRoleId, 10);
         // No password is chosen here: the server issues the temporary and returns it once.
-        const created = await api.post<TemporaryPasswordResponse>('/admin/users', {
+        const userBody = {
           username: trimmedUsername,
           display_name: trimmedDisplayName,
           role_id: isNaN(roleId) ? ROLE_ID.worker : roleId,
+        };
+        const intent = createIntents('admin-create:users');
+        const created = await api.post<TemporaryPasswordResponse>('/admin/users', userBody, {
+          headers: intent.headersFor(userBody),
         });
+        intent.succeed();
         reloadData();
         if (created?.temporary_password) {
           setTemporaryDialog({
@@ -830,6 +865,7 @@ export function AdminDashboard() {
       }
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -842,7 +878,9 @@ export function AdminDashboard() {
    * refuses it, and Profile is where a person changes their own password.
    */
   async function confirmResetPassword() {
-    if (!resetConfirm || resettingPassword) return;
+    if (!resetConfirm) return;
+    const guard = actionGuards(`admin-reset:${resetConfirm.id}`);
+    if (!guard.tryAcquire()) return;
     setResettingPassword(true);
     setError('');
     setSuccess('');
@@ -862,6 +900,7 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.workers.resetPasswordError'));
     } finally {
       setResettingPassword(false);
+      guard.release();
     }
   }
 
@@ -886,6 +925,7 @@ export function AdminDashboard() {
         return;
       }
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     try {
       if (displayNameChanged) {
@@ -925,6 +965,7 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.profile.saveError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -932,6 +973,7 @@ export function AdminDashboard() {
     e.preventDefault();
     if (!slotInput.trim()) return;
     const updated = [...timeSlots, slotInput.trim()].sort();
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     try {
       await api.put('/admin/time-slots', { time_slots: updated });
@@ -940,12 +982,14 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.updateTimeSlotsError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
       setSlotInput('');
     }
   }
 
   async function handleRemoveTimeSlot(slot: string) {
     const updated = timeSlots.filter((s) => s !== slot);
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     try {
       await api.put('/admin/time-slots', { time_slots: updated });
@@ -954,6 +998,7 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.removeTimeSlotError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 

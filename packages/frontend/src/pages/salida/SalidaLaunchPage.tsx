@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { History } from 'lucide-react';
 import { api } from '../../api/client';
+import { useIdempotencyIntent, useSyncGuard } from '../../lib/use-submission-guard';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardContent } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
@@ -34,6 +35,8 @@ import {
   clearSalidaLastMovement,
   readSalidaLastMovement,
   salidaOutboxIsOwed,
+  salidaOutboxNeedsVerify,
+  salidaTripProgress,
   salidaActionableErrorMessage,
   salidaDateLine,
   salidaItemsFromQuantities,
@@ -75,6 +78,9 @@ export function SalidaLaunchPage() {
   const [activeBlocks, setActiveBlocks] = useState<SalidaBlock[]>([...SALIDA_BLOCKS]);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const launchGuard = useSyncGuard();
+  const launchIntent = useIdempotencyIntent();
+  const resendGuard = useSyncGuard();
   // The launch goes through a confirmation, like a Masas launch: the operator reads what is leaving before the
   // ticket is armed. Nothing leaves the page until Confirmar.
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -140,7 +146,17 @@ export function SalidaLaunchPage() {
           return;
         }
         const movement = body.movements.find((entry) => entry.id === outbox.movementId);
-        if (movement && salidaOutboxIsOwed(outbox, [movement])) setRetryMovement(movement);
+        if (movement?.reconciliation?.status === 'reconciled') {
+          clearSalidaOutbox(undefined, outbox.movementId);
+          setOutbox(readSalidaOutbox());
+          return;
+        }
+        if (
+          movement &&
+          (salidaOutboxIsOwed(outbox, [movement]) || salidaOutboxNeedsVerify(outbox, movement))
+        ) {
+          setRetryMovement(movement);
+        }
         // A status can describe one trip, not the entire queue. Only a valid day response
         // that no longer contains the movement proves this queue has no target.
         if (!body.movements.some((movement) => movement.id === outbox.movementId)) {
@@ -185,7 +201,11 @@ export function SalidaLaunchPage() {
     const { trip } = takeSalidaTrip(queued);
     if (!trip) return false;
 
-    const tripRef = { index: 1, total: queued?.trips.length ?? 1 };
+    const progress = salidaTripProgress(queued);
+    const tripRef = {
+      index: progress?.currentTrip ?? 1,
+      total: progress?.totalTrips ?? queued?.trips.length ?? 1,
+    };
     const itemIds = resolveSalidaTripItemIds(trip, movement.items);
     if (!itemIds) {
       // Legacy trip whose codes do not map to this movement: refuse safely, send nothing.
@@ -274,7 +294,7 @@ export function SalidaLaunchPage() {
     async (movement: SalidaMovement): Promise<boolean> => {
       const trips = buildSalidaTrips(movement.items);
       if (trips.length === 0) return false;
-      writeSalidaOutbox({ movementId: movement.id, date, trips, startedAt: new Date().toISOString() });
+      writeSalidaOutbox({ movementId: movement.id, date, trips, startedAt: new Date().toISOString(), totalTrips: trips.length, completedTrips: 0 });
       setOutbox(readSalidaOutbox());
       return sendNextTrip(movement);
     },
@@ -314,18 +334,28 @@ export function SalidaLaunchPage() {
 
   /** Confirmar: from here the movement is written and the trip is armed, exactly as before the dialog existed. */
   const handleConfirmLaunch = async () => {
+    // Guarda síncrona: el segundo toque en el mismo tick no crea otro movimiento.
+    if (!launchGuard.tryAcquire()) return;
     setConfirmOpen(false);
     setSubmitting(true);
     setNotice(null);
-    const outcome = await submitSalida(items, {
-      create: async (list) => {
-        const body = await api.post<{ movement: SalidaMovement }>('/salida', { items: list });
-        return body.movement;
-      },
-      sendToErp: (movement) => sendToErp(movement),
-    });
-
-    setSubmitting(false);
+    let outcome;
+    try {
+      outcome = await submitSalida(items, {
+        create: async (list) => {
+          const createBody = { items: list };
+          const body = await api.post<{ movement: SalidaMovement }>('/salida', createBody, {
+            headers: launchIntent.headersFor(createBody),
+          });
+          launchIntent.succeed();
+          return body.movement;
+        },
+        sendToErp: (movement) => sendToErp(movement),
+      });
+    } finally {
+      setSubmitting(false);
+      launchGuard.release();
+    }
 
     if (!outcome.movement) {
       setNotice({
@@ -363,10 +393,16 @@ export function SalidaLaunchPage() {
   };
 
   const handleResend = async () => {
+    if (!resendGuard.tryAcquire()) return;
     setErpSending(true);
     setNotice(null);
-    const sent = await sendNextTrip(retryMovement ?? undefined);
-    setErpSending(false);
+    let sent = false;
+    try {
+      sent = await sendNextTrip(retryMovement ?? undefined);
+    } finally {
+      setErpSending(false);
+      resendGuard.release();
+    }
     if (!sent) {
       setNotice({
         type: 'error',
@@ -412,26 +448,57 @@ export function SalidaLaunchPage() {
         </p>
       )}
 
-      {outbox && retryMovement?.id === outbox.movementId && (
+      {outbox && retryMovement?.id === outbox.movementId && (() => {
+        const progress = salidaTripProgress(outbox);
+        const needsVerify = salidaOutboxNeedsVerify(outbox, retryMovement);
+        return (
         <div
           role="status"
           className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
           data-testid="salida-outbox"
         >
           <p className="font-semibold">{t('salida.pendingTitle')}</p>
-          <p className="mt-0.5">{t('salida.pendingBody')}</p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void handleResend()}
-            disabled={erpSending}
-            className="mt-2 min-h-[44px]"
-            data-testid="salida-resend-erp"
-          >
-            {erpSending ? t('salida.resendingErp') : t('salida.resendErp')}
-          </Button>
+          <p className="mt-0.5">{needsVerify ? t('salida.tripUncertain') : t('salida.pendingBody')}</p>
+          {progress && progress.totalTrips > 1 && (
+            <p className="mt-1 font-medium" data-testid="salida-trip-progress">
+              {t('salida.tripProgress', {
+                current: progress.currentTrip,
+                total: progress.totalTrips,
+                confirmed: progress.confirmedItems,
+                products: progress.totalItems,
+                remaining: progress.remainingItems,
+              })}
+            </p>
+          )}
+          {needsVerify ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate(`/salida-history?date=${outbox.date}`)}
+              className="mt-2 min-h-[44px]"
+              data-testid="salida-verify-first"
+            >
+              {t('salida.tripVerifyFirst')}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleResend()}
+              disabled={erpSending}
+              className="mt-2 min-h-[44px]"
+              data-testid="salida-resend-erp"
+            >
+              {erpSending
+                ? t('salida.resendingErp')
+                : progress && progress.completedTrips > 0
+                  ? t('salida.tripContinue')
+                  : t('salida.resendErp')}
+            </Button>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       <MessageDialog
         open={notice !== null && success === null}

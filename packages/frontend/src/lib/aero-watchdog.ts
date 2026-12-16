@@ -11,6 +11,7 @@
  * Scriptable, not a state the integration is in.
  */
 import type { StorageLike } from './aero-integration';
+import { userScopedStorage } from './user-storage';
 
 export const AERO_BRIDGE_MARK_KEY = 'trindade.aero.bridge-pending.v1';
 
@@ -30,7 +31,9 @@ export interface AeroBridgeMark {
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }

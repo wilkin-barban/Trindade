@@ -29,6 +29,7 @@ import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import { triggerAeroMovementsSync } from '../lib/aero-mirror';
 import { aeroSyncRefusedEvent, postAeroAuditEvent } from '../lib/aero-audit';
 import { saveAeroReportsMovementsAttempt } from '../lib/aero-pending-attempt';
+import { useIdempotencyIntent, useKeyedIdempotencyIntents, useSyncGuard } from '../lib/use-submission-guard';
 
 
 interface PendingPhoto {
@@ -68,6 +69,9 @@ export function ReportsPage() {
   const [photoError, setPhotoError] = useState('');
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
   const [createdReportId, setCreatedReportId] = useState<number | null>(null);
+  const submitGuard = useSyncGuard();
+  const reportIntent = useIdempotencyIntent();
+  const photoIntents = useKeyedIdempotencyIntents();
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
   // Company access is a device setting, read once: without it the button refreshes the day it already read
   // instead of promising a sync it cannot start. The password is not part of it any more -- the server keeps
@@ -281,13 +285,21 @@ export function ReportsPage() {
     for (const pendingPhoto of pendingPhotos) {
       const formData = new FormData();
       formData.append('file', pendingPhoto.file);
-      await api.upload(`/reports/${reportId}/photos`, formData);
+      const intent = photoIntents(`report-photo:${pendingPhoto.id}`);
+      await api.upload(`/reports/${reportId}/photos`, formData, false, intent.headersFor({
+        reportId,
+        name: pendingPhoto.file.name,
+        size: pendingPhoto.file.size,
+        lastModified: pendingPhoto.file.lastModified,
+      }));
+      intent.succeed();
     }
   }
 
   // ---- Submit ----
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!submitGuard.tryAcquire()) return;
     setError('');
     setSubmitting(true);
 
@@ -306,6 +318,7 @@ export function ReportsPage() {
       setActionTitle(t('reports.actionSaveFailedReport'));
       setActionMessage(t('reports.temperaturesRequired'));
       setSubmitting(false);
+      submitGuard.release();
       return;
     }
 
@@ -325,12 +338,16 @@ export function ReportsPage() {
     try {
       let reportId = createdReportId;
       if (!reportId) {
-        const data = await api.post<{ report: { id: number } }>('/reports', {
+        const reportBody = {
           turno,
           notes: notes.trim() || undefined,
           items,
           temperatures,
+        };
+        const data = await api.post<{ report: { id: number } }>('/reports', reportBody, {
+          headers: reportIntent.headersFor(reportBody),
         });
+        reportIntent.succeed();
         reportId = data.report.id;
         setCreatedReportId(reportId);
       }
@@ -355,6 +372,7 @@ export function ReportsPage() {
       }
     } finally {
       setSubmitting(false);
+      submitGuard.release();
     }
   }
 

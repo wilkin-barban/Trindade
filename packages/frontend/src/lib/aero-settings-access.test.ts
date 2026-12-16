@@ -18,8 +18,8 @@ describe('aeroSettingsEditable', () => {
     assert.equal(aeroSettingsEditable(null).wsUrl, false);
   });
 
-  it('lets any operator keep his own credentials', () => {
-    assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Trabalhador' }).credentials, true);
+  it('Fase 3: only an administrator may change the ERP credential', () => {
+    assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Trabalhador' }).credentials, false);
     assert.equal(aeroSettingsEditable({ username: 'alice', role: 'Administrador' }).credentials, true);
     assert.equal(aeroSettingsEditable(null).credentials, false);
   });

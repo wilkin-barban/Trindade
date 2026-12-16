@@ -141,6 +141,22 @@ describe('aero vault settings', () => {
     });
   });
 
+  it('Fase 3: sends current_password for reauth and omits it when empty', async () => {
+    const client = new FakeClient(configured);
+    await saveAeroVaultSettings(
+      { wsUrl: configured.wsUrl!, username: 'WILKIN', password: 'nova', currentPassword: 'minha-senha' },
+      client,
+    );
+    assert.equal(putBody(client).current_password, 'minha-senha');
+
+    const blank = new FakeClient(configured);
+    await saveAeroVaultSettings(
+      { wsUrl: configured.wsUrl!, username: 'WILKIN', currentPassword: '' },
+      blank,
+    );
+    assert.equal('current_password' in putBody(blank), false);
+  });
+
   it('omits the password key for an empty string so saving cannot mean clearing it', async () => {
     const client = new FakeClient(configured);
 

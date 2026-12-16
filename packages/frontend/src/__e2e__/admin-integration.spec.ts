@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { IPHONE_UA, getE2EIdentities, loginViaApi } from './auth-helpers';
-import { AERO_OWNER, loginAeroOwnerForApi, resetAeroVault } from './aero-owner';
+import { AERO_OWNER, acceptVaultReauth, loginAeroOwnerForApi, resetAeroVault } from './aero-owner';
 
 /**
  * The company integration, where the plant keeps it now.
@@ -16,6 +16,7 @@ test.describe('integration tab in the admin panel', () => {
     // The vault is one row in the server, shared by the whole run: «already written» means an empty vault
     // where the panel starts from the plant's own default.
     await resetAeroVault(page);
+    await acceptVaultReauth(page);
     await page.goto('/admin');
     await page.locator('[data-testid="admin-tab-integration"]').click();
 
@@ -44,7 +45,7 @@ test.describe('integration tab in the admin panel', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test('a worker keeps his own credentials and never the plant address', async ({ page }) => {
+  test('a worker sees the credentials read-only and never the plant address', async ({ page }) => {
     const identities = await getE2EIdentities(page);
     await loginViaApi(page, identities.worker);
     await page.goto('/admin');
@@ -56,8 +57,12 @@ test.describe('integration tab in the admin panel', () => {
     await expect(url).toBeDisabled();
     await expect(url).toHaveValue('http://192.168.25.250:1453/api');
 
-    await expect(page.locator('[data-testid="aero-ws-user"]')).toBeEditable();
-    await expect(page.locator('[data-testid="aero-ws-pass"]')).toBeEditable();
+    // Fase 3: la credencial ERP solo la cambia un Administrador con reauth;
+    // un operario la ve de solo lectura y se le dice por qué.
+    await expect(page.locator('[data-testid="aero-ws-user"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="aero-ws-pass"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="aero-admin-only-credentials"]')).toBeVisible();
+    await expect(page.locator('[data-testid="aero-current-password"]')).toHaveCount(0);
 
     // Production no longer carries the technical settings.
     await page.goto('/massas-launch');
@@ -90,6 +95,7 @@ test.describe('integration tab in the admin panel', () => {
    */
   test('saving keeps the password out of the device and in the server vault', async ({ page }) => {
     await resetAeroVault(page);
+    await acceptVaultReauth(page);
     await page.goto('/admin');
     await page.locator('[data-testid="admin-tab-integration"]').click();
 
@@ -105,6 +111,7 @@ test.describe('integration tab in the admin panel', () => {
     // what it deliberately does not keep on disk.
     await page.locator('[data-testid="aero-ws-user"]').fill('wilkin');
     await pass.fill('segredo-do-erp');
+    await page.locator('[data-testid="aero-current-password"]').fill(AERO_OWNER.password);
     await page.locator('[data-testid="aero-save"]').click();
     await expect(page.getByText(/Configuración guardada|Configuração salva/)).toBeVisible();
 
@@ -117,7 +124,7 @@ test.describe('integration tab in the admin panel', () => {
     expect(JSON.stringify(storage)).not.toContain('segredo-do-erp');
     expect(storage.legacy).toBeNull();
     // Only the address and the user are cached locally: a save that added a secret did not move the plant.
-    expect(storage.local['trindade.aero.integration.v1'] ?? '').toContain('192.168.25.250');
+    expect(Object.entries(storage.local).find(([key]) => key.endsWith('trindade.aero.integration.v1'))?.[1] ?? '').toContain('192.168.25.250');
 
     // The vault answered, so the screen can say it: configured, secret on the server, field empty again.
     await expect(page.locator('[data-testid="aero-state"]')).toContainText(/Configurado/);

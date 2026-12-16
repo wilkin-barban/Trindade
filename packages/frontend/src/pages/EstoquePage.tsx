@@ -32,30 +32,13 @@ import {
   saveAeroPendingAttempt,
 } from '../lib/aero-pending-attempt';
 import type { StockDay, StockProduct } from '../lib/stock';
+import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
 
 const ESTOQUE_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.estoque-movimentos-attempt.v1';
 const estoqueMovementsStorage = {
-  getItem: () => {
-    try {
-      return localStorage.getItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (_key: string, value: string) => {
-    try {
-      localStorage.setItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY, value);
-    } catch {
-      /* ignore */
-    }
-  },
-  removeItem: () => {
-    try {
-      localStorage.removeItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      /* ignore */
-    }
-  },
+  getItem: () => getUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY),
+  setItem: (_key: string, value: string) => setUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY, value),
+  removeItem: () => removeUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY),
 };
 
 interface MessageDialogState {

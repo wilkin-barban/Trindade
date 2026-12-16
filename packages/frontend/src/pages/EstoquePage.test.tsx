@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userScopedKey } from '../lib/user-storage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../i18n/config';
@@ -436,8 +437,7 @@ describe('EstoquePage', () => {
       saved: 1, skipped: 0, massas: 1, insumos: 0, snapshotId: 1,
       sourceKind: 'bridge_ticket', attemptId: 'attempt-estoque-1', date: '2026-11-13', sides: ['E'],
     });
-    localStorage.setItem(
-      'trindade.aero.estoque-movimentos-attempt.v1',
+    localStorage.setItem(userScopedKey('trindade.aero.estoque-movimentos-attempt.v1', 1),
       JSON.stringify({ action: 'movimentos', attemptId: 'attempt-estoque-1', startedAt: 1, date: '2026-11-13' }),
     );
 

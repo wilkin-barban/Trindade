@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { ArrowLeft, ClipboardX } from 'lucide-react';
 import { api, ApiClientError } from '../../api/client';
 import { resolveApiErrorKey } from '../../lib/api-error-normalizer';
+import { getUserItem, removeUserItem, setUserItem } from '../../lib/user-storage';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../../components/ui/button';
 import { LoadingSpinner } from '../../components/ui/loading-spinner';
@@ -16,7 +17,10 @@ import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroSalidaClaim } from '../../lib/aero-vault';
 import { confirmAeroMovementsFromTicket, readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
-import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaPrimaryStatus, salidaSeatsOfDay } from '../../lib/salida';
+import { salidaOffersDelete, salidaOffersResend, salidaOutboxIsOwed, salidaOutboxNeedsVerify, salidaPrimaryStatus, salidaSeatsOfDay, salidaTripProgress, settleSalidaOutboxAfterVerify } from '../../lib/salida';
+import { AdminOverrideDialog } from '../../components/ui/admin-override-dialog';
+import { isErpLockedError, overrideHeaders, salidaLockState, type ErpLockState } from '../../lib/erp-lock';
+import { useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
 import {
   SalidaSuccessDialog,
   type SalidaErpOutcome,
@@ -95,7 +99,24 @@ function nextSalidaOutboxOnFailure(
     ...(retryState !== undefined ? { retryState } : {}),
     ...(queued.attemptId ? { attemptId: queued.attemptId } : {}),
     ...(queued.claimedItemIds?.length ? { claimedItemIds: queued.claimedItemIds } : {}),
+    ...(queued.totalTrips ? { totalTrips: queued.totalTrips } : {}),
+    ...(queued.completedTrips !== undefined ? { completedTrips: queued.completedTrips } : {}),
   };
+}
+
+/**
+ * Fase 3 (10A): una verificación que sí leyó el ERP liquida el outbox —cabeza
+ * confirmada se descarta sin reenviar, cabeza ausente queda lista para
+ * reenviar, cabeza a medias queda en revisión— en vez de dejar la
+ * incertidumbre solo en memoria de la pantalla.
+ */
+function applyVerifySettlement(movement: SalidaMovement): void {
+  const queued = readSalidaOutbox(undefined, movement.id);
+  const settlement = settleSalidaOutboxAfterVerify(queued, movement);
+  if (settlement.action === 'clear') clearSalidaOutbox(undefined, movement.id);
+  else if (settlement.action === 'ready' || settlement.action === 'review') {
+    writeSalidaOutbox(settlement.outbox);
+  }
 }
 
 /** One day of the history, as `GET /api/salida/history` serves it. */
@@ -106,7 +127,7 @@ const SALIDA_VERIFY_KEY = 'trindade.aero.salida-verify.v1';
 
 function saveVerifyMarker(marker: { movementId: number; date: string; attemptId: string }): void {
   try {
-    localStorage.setItem(
+    setUserItem(
       SALIDA_VERIFY_KEY,
       JSON.stringify({ ...marker, landed: false, savedAt: Date.now() }),
     );
@@ -123,7 +144,7 @@ function readVerifyMarker(): {
   savedAt?: number;
 } | null {
   try {
-    const raw = localStorage.getItem(SALIDA_VERIFY_KEY);
+    const raw = getUserItem(SALIDA_VERIFY_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       movementId?: unknown;
@@ -155,7 +176,7 @@ function markVerifyLanded(attemptId?: string): void {
   const marker = readVerifyMarker();
   if (!marker || (attemptId && marker.attemptId !== attemptId)) return;
   try {
-    localStorage.setItem(
+    setUserItem(
       SALIDA_VERIFY_KEY,
       JSON.stringify({ ...marker, landed: true }),
     );
@@ -167,7 +188,7 @@ function markVerifyLanded(attemptId?: string): void {
 function clearVerifyMarker(attemptId?: string): void {
   try {
     if (attemptId && readVerifyMarker()?.attemptId !== attemptId) return;
-    localStorage.removeItem(SALIDA_VERIFY_KEY);
+    removeUserItem(SALIDA_VERIFY_KEY);
   } catch {
     // idem
   }
@@ -210,9 +231,9 @@ function salidaVerdictMessage(
 }
 
 const salidaMovementsStorage = {
-  getItem: () => localStorage.getItem(SALIDA_MOVEMENTS_ATTEMPT_KEY),
-  setItem: (_key: string, value: string) => localStorage.setItem(SALIDA_MOVEMENTS_ATTEMPT_KEY, value),
-  removeItem: () => localStorage.removeItem(SALIDA_MOVEMENTS_ATTEMPT_KEY),
+  getItem: () => getUserItem(SALIDA_MOVEMENTS_ATTEMPT_KEY),
+  setItem: (_key: string, value: string) => setUserItem(SALIDA_MOVEMENTS_ATTEMPT_KEY, value),
+  removeItem: () => removeUserItem(SALIDA_MOVEMENTS_ATTEMPT_KEY),
 };
 
 export interface SalidaHistoryDay {
@@ -256,6 +277,14 @@ export function SalidaHistoryPage() {
   // se recuerda es qué movimiento se estaba verificando, para poder decir si el ERP no lo tiene cuando la lectura
   // vuelve -- el puente abandona la página y el estado de React no sobrevive.
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  const isAdmin = user?.role === 'Administrador';
+  const verifyGuard = useSyncGuard();
+  const resendGuard = useSyncGuard();
+  const deleteGuard = useSyncGuard();
+  const [overrideTarget, setOverrideTarget] = useState<{
+    movement: SalidaMovement;
+    lockState: ErpLockState | null;
+  } | null>(null);
   // Movimientos que se verificaron y el ERP sigue sin tener: son los únicos que pueden reenviarse aunque su
   // transmisión diga «enviada». Se recalcula con cada lectura; no se escribe en el servidor.
   const [verifiedMissing, setVerifiedMissing] = useState<ReadonlySet<number>>(new Set());
@@ -270,7 +299,7 @@ export function SalidaHistoryPage() {
   const SALIDA_PHONE_STORAGE_KEY = 'trindade.salida.whatsapp-phone.v1';
   const [phone, setPhoneState] = useState<string>(() => {
     try {
-      return localStorage.getItem(SALIDA_PHONE_STORAGE_KEY) ?? '';
+      return getUserItem(SALIDA_PHONE_STORAGE_KEY) ?? '';
     } catch {
       return '';
     }
@@ -280,7 +309,7 @@ export function SalidaHistoryPage() {
   const setPhone = useCallback((val: string) => {
     setPhoneState(val);
     try {
-      localStorage.setItem(SALIDA_PHONE_STORAGE_KEY, val);
+      setUserItem(SALIDA_PHONE_STORAGE_KEY, val);
     } catch {
       /* storage blocked */
     }
@@ -353,6 +382,8 @@ export function SalidaHistoryPage() {
             .flatMap((entry) => entry.movements)
             .find((movement) => movement.id === marker.movementId);
           if (verified) {
+            applyVerifySettlement(verified);
+            setOutbox(readSalidaOutbox());
             const status = salidaPrimaryStatus(verified);
             if (status === 'unconfirmed') {
               setVerifiedMissing((current) => new Set(current).add(marker.movementId));
@@ -420,41 +451,53 @@ export function SalidaHistoryPage() {
   const [deleteTarget, setDeleteTarget] = useState<SalidaMovement | null>(null);
   const [noticeDialog, setNoticeDialog] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
-  const confirmDeleteMovement = useCallback(async () => {
-    const target = deleteTarget;
-    if (!target) return;
-    setDeleteTarget(null);
-    try {
-      await api.del(`/salida/${target.id}`);
-      // Lo que el teléfono debía por ese movimiento se retira con él: si el outbox quedaba, la pantalla seguía
-      // anunciando un pendiente de envío que ya no existe.
-      clearSalidaOutbox(undefined, target.id);
-      setOutbox(readSalidaOutbox());
-      if (readSalidaLastMovement()?.id === target.id) clearSalidaLastMovement();
-      setNoticeDialog({
-        tone: 'success',
-        message: t('salida.deleteDoneDetail', {
-          products: salidaProductsLabel(target),
-          operator: target.username,
-          date: formatDateLabel(target.movement_date),
-        }),
-      });
-      await load();
-      setErpRefetchKey((key) => key + 1);
-    } catch (error) {
-      const known =
-        error instanceof ApiClientError ? resolveApiErrorKey(error.status, error.message, error.code) : null;
-      setNoticeDialog({
-        tone: 'error',
-        message: t('salida.deleteFailedDetail', {
-          products: salidaProductsLabel(target),
-          operator: target.username,
-          date: formatDateLabel(target.movement_date),
-          detail: known ? t(known) : t('salida.deleteFailed'),
-        }),
-      });
-    }
-  }, [deleteTarget, load, t]);
+  const confirmDeleteMovement = useCallback(
+    async (override?: { movement: SalidaMovement; reason: string }) => {
+      const target = override?.movement ?? deleteTarget;
+      if (!target) return;
+      if (!deleteGuard.tryAcquire()) return;
+      setDeleteTarget(null);
+      try {
+        await api.del(`/salida/${target.id}`, {
+          headers: overrideHeaders(isAdmin, override?.reason),
+        });
+        // Lo que el teléfono debía por ese movimiento se retira con él: si el outbox quedaba, la pantalla seguía
+        // anunciando un pendiente de envío que ya no existe.
+        clearSalidaOutbox(undefined, target.id);
+        setOutbox(readSalidaOutbox());
+        if (readSalidaLastMovement()?.id === target.id) clearSalidaLastMovement();
+        setNoticeDialog({
+          tone: 'success',
+          message: t('salida.deleteDoneDetail', {
+            products: salidaProductsLabel(target),
+            operator: target.username,
+            date: formatDateLabel(target.movement_date),
+          }),
+        });
+        await load();
+        setErpRefetchKey((key) => key + 1);
+      } catch (error) {
+        if (isAdmin && !override && isErpLockedError(error)) {
+          setOverrideTarget({ movement: target, lockState: null });
+          return;
+        }
+        const known =
+          error instanceof ApiClientError ? resolveApiErrorKey(error.status, error.message, error.code) : null;
+        setNoticeDialog({
+          tone: 'error',
+          message: t('salida.deleteFailedDetail', {
+            products: salidaProductsLabel(target),
+            operator: target.username,
+            date: formatDateLabel(target.movement_date),
+            detail: known ? t(known) : t('salida.deleteFailed'),
+          }),
+        });
+      } finally {
+        deleteGuard.release();
+      }
+    },
+    [deleteTarget, deleteGuard, isAdmin, load, t],
+  );
 
   // Only a successful, unfiltered read of the queued date can settle the local queue.
   useEffect(() => {
@@ -610,6 +653,8 @@ export function SalidaHistoryPage() {
                   ?.flatMap((entry) => entry.movements)
                   .find((movement) => movement.id === marker.movementId);
                 if (verified) {
+                  applyVerifySettlement(verified);
+                  setOutbox(readSalidaOutbox());
                   if (salidaPrimaryStatus(verified) === 'unconfirmed') {
                     setVerifiedMissing((current) => new Set(current).add(marker.movementId));
                   }
@@ -849,6 +894,8 @@ export function SalidaHistoryPage() {
               retryState: 'ready',
               attemptId: attempt.attemptId,
               claimedItemIds: [...new Set([...(queued.claimedItemIds ?? []), ...tripItemIds])],
+              totalTrips: salidaTripProgress(queued)?.totalTrips ?? queued.trips.length,
+              completedTrips: (salidaTripProgress(queued)?.completedTrips ?? 0) + 1,
             });
             setOutbox(readSalidaOutbox());
           } else {
@@ -1015,6 +1062,7 @@ export function SalidaHistoryPage() {
    */
   const verifyMovement = async (movement: SalidaMovement) => {
     if (verifyingId !== null) return;
+    if (!verifyGuard.tryAcquire()) return;
     if (!navigator.locks) {
       setErpNote({ tone: 'error', message: t('salida.erpSyncLockUnavailable') });
       return;
@@ -1095,11 +1143,15 @@ export function SalidaHistoryPage() {
       });
     } finally {
       setVerifyingId(null);
+      // Si la página se va al puente, la guarda queda tomada a propósito: al
+      // volver, la pantalla se recarga y la guarda nace libre.
+      if (!loadAeroPendingAttempt('movimentos', salidaMovementsStorage)) verifyGuard.release();
     }
   };
 
   const resendToErp = async (movement: SalidaMovement) => {
     if (isReadOnly) return;
+    if (!resendGuard.tryAcquire()) return;
     // La tarjeta ya no dibuja el botón de una baja ajena; esto es la misma regla del lado de la acción, porque
     // esconder un botón no autoriza el viaje que llegue igual.
     if (
@@ -1142,11 +1194,17 @@ export function SalidaHistoryPage() {
         date: movement.movement_date,
         trips,
         startedAt: new Date().toISOString(),
+        totalTrips: trips.length,
+        completedTrips: 0,
       };
       writeSalidaOutbox(queue);
       setOutbox(readSalidaOutbox());
 
-      const tripRef = { index: 1, total: trips.length };
+      const progress = salidaTripProgress(queue);
+      const tripRef = {
+        index: progress?.currentTrip ?? 1,
+        total: progress?.totalTrips ?? trips.length,
+      };
       const placeholder = newAeroAttempt();
       if (!await reserveSalidaAttempt({ action: 'saida', ...placeholder, date: movement.movement_date })) {
         setNotice({ type: 'error', message: t('salida.resendBusy') });
@@ -1217,6 +1275,7 @@ export function SalidaHistoryPage() {
       });
     } finally {
       setResendingId(null);
+      resendGuard.release();
     }
   };
 
@@ -1433,10 +1492,13 @@ export function SalidaHistoryPage() {
               onShare={(target) => void shareMovement(target)}
               queuedRetry={readSalidaOutbox(undefined, movement.id) ?? undefined}
               onVerifyErp={
-                !isReadOnly && salidaPrimaryStatus(movement) === 'unconfirmed'
+                !isReadOnly &&
+                (salidaPrimaryStatus(movement) === 'unconfirmed' ||
+                  salidaOutboxNeedsVerify(readSalidaOutbox(undefined, movement.id), movement))
                   ? (target) => void verifyMovement(target)
                   : undefined
               }
+              lockState={salidaLockState(movement, readSalidaOutbox(undefined, movement.id))}
               verifying={verifyingId === movement.id}
               onResend={
                 salidaOffersResend(
@@ -1455,7 +1517,17 @@ export function SalidaHistoryPage() {
               // La evidencia es del turno: cualquier cuenta firma la foto de una baja de hoy. El pasado
               // no tiene acciones y el envío al ERP conserva su propia regla de propiedad.
               canManagePhotos={!isReadOnly}
-              onDelete={salidaOffersDelete(movement, user?.username, Boolean(user?.role === 'Administrador')) ? setDeleteTarget : undefined}
+              onDelete={
+                salidaOffersDelete(movement, user?.username, isAdmin)
+                  ? setDeleteTarget
+                  : isAdmin && salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
+                    ? (target) =>
+                        setOverrideTarget({
+                          movement: target,
+                          lockState: salidaLockState(target, readSalidaOutbox(undefined, target.id)),
+                        })
+                    : undefined
+              }
             />
           ))}
         </div>
@@ -1481,6 +1553,17 @@ export function SalidaHistoryPage() {
         </div>
       )}
 
+      <AdminOverrideDialog
+        open={overrideTarget !== null}
+        lockState={overrideTarget?.lockState ?? null}
+        subject={overrideTarget ? salidaMovementSubject(overrideTarget.movement) : ''}
+        onClose={() => setOverrideTarget(null)}
+        onConfirm={(reason) => {
+          const target = overrideTarget;
+          setOverrideTarget(null);
+          if (target && isAdmin) void confirmDeleteMovement({ movement: target.movement, reason });
+        }}
+      />
       <ConfirmDialog
         open={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
@@ -1520,7 +1603,19 @@ export function SalidaHistoryPage() {
 
       {!days.failed && outbox?.date === date && salidaOutboxIsOwed(outbox, dayMovements) && (
         <p className="text-xs text-amber-800" data-testid="salida-history-outbox">
-          {t('salida.pendingTitle')} · {outbox.trips.length}
+          {t('salida.pendingTitle')}
+          {(() => {
+            const progress = salidaTripProgress(outbox);
+            return progress && progress.totalTrips > 1
+              ? ` · ${t('salida.tripProgress', {
+                  current: progress.currentTrip,
+                  total: progress.totalTrips,
+                  confirmed: progress.confirmedItems,
+                  products: progress.totalItems,
+                  remaining: progress.remainingItems,
+                })}`
+              : ` · ${outbox.trips.length}`;
+          })()}
         </p>
       )}
 
