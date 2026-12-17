@@ -1553,7 +1553,7 @@ export function AdminDashboard() {
                         <Badge active={cat.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -1571,6 +1571,7 @@ export function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="destructive"
+                            className="admin-card-action-destructive"
                             onClick={() => triggerDelete('categories', cat.id, isSpanish && cat.name_es ? cat.name_es : cat.name_pt)}
                           >
                             {t('ui.delete')}
@@ -1629,7 +1630,7 @@ export function AdminDashboard() {
                           <Badge active={task.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                         </td>
                         <td className="py-2">
-                          <div className="flex items-center gap-2">
+                          <div className="admin-card-actions flex items-center gap-2">
                             {canEditTask(task) ? (
                               <Button
                                 size="sm"
@@ -1653,6 +1654,7 @@ export function AdminDashboard() {
                                 <Button
                                   size="sm"
                                   variant="destructive"
+                                  className="admin-card-action-destructive"
                                   onClick={() => triggerDelete('tasks', task.id, taskName)}
                                 >
                                   {t('ui.delete')}
@@ -1703,7 +1705,7 @@ export function AdminDashboard() {
                         <Badge active={d.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           {canEditDriver(d) ? (
                             <Button
                               size="sm"
@@ -1759,7 +1761,7 @@ export function AdminDashboard() {
                         <Badge active={v.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -1777,6 +1779,7 @@ export function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="destructive"
+                            className="admin-card-action-destructive"
                             onClick={() => triggerDelete('vehicles', v.id, v.description)}
                           >
                             {t('ui.delete')}
@@ -1858,7 +1861,9 @@ export function AdminDashboard() {
                         </div>
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        {/* En el teléfono estas acciones van en rejilla (index.css): en una fila
+                            flex las etiquetas se pisaban. En escritorio sigue siendo la fila. */}
+                        <div className="admin-card-actions flex items-center gap-2">
                           {(() => {
                             const isCurrentUser = w.id === user.id;
                             return (
@@ -1883,6 +1888,7 @@ export function AdminDashboard() {
                                       <Button
                                         size="sm"
                                         variant="outline"
+                                        className="admin-card-action-wide"
                                         data-testid={`admin-worker-erp-reset-${w.id}`}
                                         onClick={() => openErpReset(w)}
                                       >
@@ -1892,6 +1898,7 @@ export function AdminDashboard() {
                                     <Button
                                       size="sm"
                                       variant="destructive"
+                                      className="admin-card-action-destructive"
                                       onClick={() => triggerDelete('users', w.id, w.username)}
                                     >
                                       {t('ui.delete')}
