@@ -192,6 +192,11 @@
     <!-- The two group headings of the navigation drawer, as the web sidebar writes them. -->
     <string name="nav_section_operations">OPERAÇÕES</string>
     <string name="nav_section_administration">ADMINISTRAÇÃO</string>
+    <string name="nav_section_histories">HISTÓRICOS</string>
+    <string name="nav_massas_short">Massas</string>
+    <string name="nav_salida_short">Saída</string>
+    <string name="launch_disabled_reason">Informe uma quantidade para habilitar o lançamento.</string>
+    <string name="share_disabled_reason">Sem dados para compartilhar ainda.</string>
     <string name="nav_tasks">Tarefas</string>
     <string name="nav_drivers">Motoristas</string>
     <string name="nav_categories">Categorias</string>

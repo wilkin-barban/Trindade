@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -104,9 +106,10 @@ internal fun SalidaLaunchBar(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().navigationBarsPadding(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
+      Column {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -139,7 +142,11 @@ internal fun SalidaLaunchBar(
             Button(
                 onClick = onLaunch,
                 enabled = products > 0 && !submitting,
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag(SALIDA_LAUNCH_BAR_TAG),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(SALIDA_LAUNCH_BAR_TAG),
+                colors = ButtonDefaults.buttonColors(
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 Text(
                     when {
@@ -162,12 +169,22 @@ internal fun SalidaLaunchBar(
                 )
                 OutlinedButton(
                     onClick = onCancelErpWait,
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(stringResource(R.string.salida_erp_cancel_wait))
                 }
             }
         }
+        if (products == 0 && !submitting) {
+            Text(
+                text = stringResource(R.string.launch_disabled_reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
+                    .testTag("salida-launch-disabled-reason"),
+            )
+        }
+      }
     }
 }
 

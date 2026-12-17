@@ -303,7 +303,7 @@ export function AuditPage() {
           ) : (
             <>
               <div className="overflow-x-auto w-full">
-                <table className="w-full text-sm min-w-[750px]">
+                <table className="responsive-card-table w-full text-sm min-w-[750px]">
                   <thead>
                     <tr className="border-b text-left text-xs text-gray-500 uppercase">
                       <th className="py-2 pr-2 w-36">{t('audit.table.dateTime')}</th>

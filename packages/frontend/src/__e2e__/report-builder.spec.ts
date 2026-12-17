@@ -190,7 +190,7 @@ test.describe('Report Builder — Element Types', () => {
     const bar = page.locator('[data-testid="report-save-bar"]');
     await expect(bar).toBeVisible();
     await expect(bar).toHaveClass(/fixed/);
-    await expect(bar).toHaveClass(/bottom-0/);
+    await expect(bar).toHaveClass(/bottom-\[calc\(4\.75rem\+env\(safe-area-inset-bottom,0px\)\)\]/);
 
     const viewport = page.viewportSize();
     const box = await bar.boundingBox();

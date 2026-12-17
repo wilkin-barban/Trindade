@@ -5,7 +5,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -102,9 +104,13 @@ private val TrindadeShapes = Shapes(
 
 @Composable
 fun TrindadeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = TrindadeLightColorScheme,
-        shapes = TrindadeShapes,
-        content = content,
-    )
+    // D2: piso táctil de 48dp para todo control interactivo diario (chips, radios, switches,
+    // botones de texto), también con guantes/manos mojadas en planta.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
+        MaterialTheme(
+            colorScheme = TrindadeLightColorScheme,
+            shapes = TrindadeShapes,
+            content = content,
+        )
+    }
 }

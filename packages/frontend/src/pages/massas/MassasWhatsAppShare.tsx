@@ -64,6 +64,9 @@ export function MassasWhatsAppShare({
                 <Send className="mr-2 h-4 w-4" />
                 {t('massas.openWhatsApp')}
               </Button>
+              {disabled && (
+                <p className="text-xs font-medium text-gray-700" data-testid="massas-share-disabled-reason">{t('ui.shareDisabledReason')}</p>
+              )}
             </div>
           </div>
 

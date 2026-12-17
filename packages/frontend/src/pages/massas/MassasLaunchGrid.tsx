@@ -130,10 +130,10 @@ export function MassasLaunchGrid({
           })}
         </div>
 
-        {/* Action Row: Barra de lançar fixa no mobile (sticky bottom-0 com sm:static) */}
+        {/* Action Row: Barra de lançar fixa no mobile (sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] com sm:static) */}
         {!readOnly && (
           <div
-            className="sticky bottom-0 z-10 -mx-4 -mb-4 mt-6 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:rounded-xl sm:border sm:shadow-sm"
+            className="safe-bottom-bar sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 -mb-4 mt-6 border-t border-gray-200 bg-white/95 px-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:rounded-xl sm:border sm:shadow-sm"
             data-testid="massas-summary-bar"
             role="group"
             aria-label={t('massas.totalToLaunch', 'Total Geral a Lançar')}
@@ -158,6 +158,7 @@ export function MassasLaunchGrid({
                 </div>
               </dl>
 
+              <div className="flex flex-col gap-1 sm:items-end">
               <Button
                 type="button"
                 onClick={onLaunch}
@@ -169,6 +170,12 @@ export function MassasLaunchGrid({
                 {submitting ? t('massas.launching') : t('massas.launch')}
                 {totalLaunchBoxes > 0 && ` (${totalLaunchBoxes} cx)`}
               </Button>
+              {itemsToLaunch.length === 0 && !submitting && (
+                <p className="text-xs font-medium text-gray-700" data-testid="massas-launch-disabled-reason">
+                  {t('ui.launchDisabledReason')}
+                </p>
+              )}
+              </div>
             </div>
           </div>
         )}

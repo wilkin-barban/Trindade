@@ -35,6 +35,21 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Diseño D2: usabilidad diaria web y Android (sobre D1)
+
+- Piso táctil: 44 px en controles diarios web a 390 px (enlaces, filas checkbox/radio/switch,
+  pestañas Admin, días Assaí, cerrar Ayuda, borrar foto) y 48 dp en Android vía LocalMinimumInteractiveComponentSize (chips de filtro/histórico, radios, switches, botones).
+- Tablas Admin/Auditoría web como tarjetas en móvil: acciones siempre visibles, sin scroll
+  horizontal escondido.
+- Barras inferiores de Lançamento/Saída con safe-area y padding de contenido en web y Android;
+  no tapan la última fila ni quedan bajo la navegación diaria.
+- Deshabilitados legibles (gris con texto oscuro, sin opacidad pálida) y motivo visible junto a
+  Lanzar/WhatsApp cuando falta cantidad o datos, en pt/es.
+- Navegación diaria directa: barra inferior móvil web y Android con Dashboard, Relatórios,
+  Horários, Massas y Saída; menú/cajón agrupado en Operaciones, Históricos, Herramientas y
+  Administración. Estoque sigue solo para el administrador, fuera de Operaciones y rotulado
+  «não operativo / no operativo». Sin cambios de rutas ni roles.
+
 ### Diseño D1 Android: seguridad y verdad en pantalla
 
 - El trabajador queda en **solo lectura real** en el Panel Admin de Android: Tareas y Conductores ya no

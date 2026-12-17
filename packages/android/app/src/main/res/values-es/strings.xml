@@ -190,6 +190,11 @@
     <string name="nav_brand_title">Trindade Massas</string>
     <string name="nav_section_operations">OPERACIONES</string>
     <string name="nav_section_administration">ADMINISTRACIÓN</string>
+    <string name="nav_section_histories">HISTÓRICOS</string>
+    <string name="nav_massas_short">Masas</string>
+    <string name="nav_salida_short">Salida</string>
+    <string name="launch_disabled_reason">Ingresa una cantidad para habilitar el lanzamiento.</string>
+    <string name="share_disabled_reason">Todavía no hay datos para compartir.</string>
     <string name="nav_menu">Menú</string>
     <string name="nav_tasks">Tareas</string>
     <string name="nav_drivers">Choferes</string>
