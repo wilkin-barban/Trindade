@@ -184,13 +184,14 @@ test.describe('Report Builder — Element Types', () => {
 
   test('the save bar is pinned to the bottom of the phone', async ({ page }) => {
     // El reporte son treinta casillas y cinco temperaturas: el botón que lo cierra tiene que estar siempre en el
-    // pie, como la barra de Salida. Se comprueba la clase y que el botón quede dentro del viewport en 390 px.
+    // pie, como la barra de Salida. Se comprueba la clase y que el botón quede dentro del viewport en 390 px; que
+    // su borde toque la navegación diaria, sin hueco, lo mide launch-bars-geometry.
     // La barra es fija sólo en el teléfono: en escritorio vuelve al flujo del formulario a propósito.
     await page.setViewportSize({ width: 390, height: 844 });
     const bar = page.locator('[data-testid="report-save-bar"]');
     await expect(bar).toBeVisible();
     await expect(bar).toHaveClass(/fixed/);
-    await expect(bar).toHaveClass(/bottom-\[calc\(4\.75rem\+env\(safe-area-inset-bottom,0px\)\)\]/);
+    await expect(bar).toHaveClass(/bottom-\[var\(--daily-nav-height\)\]/);
 
     const viewport = page.viewportSize();
     const box = await bar.boundingBox();

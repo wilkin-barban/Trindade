@@ -125,7 +125,7 @@ remediaciones de esa etapa y el checklist que Android debe cumplir.
 - **Referencia web**: `packages/frontend/src/pages/MassasLaunchPage.tsx` y `packages/frontend/src/pages/MassasHistoryPage.tsx`.
 - **Mudas al histórico**: Las secciones `Produção do dia`, `Lançamentos Individuais`, `Resumo Coletivo do Dia` y `Compartilhar por WhatsApp` salieron de la pantalla de lanzamiento y se incorporaron en `MassasHistoryPage.tsx`.
 - **Diseño de tarjetas**: La sección `Produção do dia` se re-estiliza como tarjetas individuales de lanzamiento en el histórico, homologando la lectura visual con las tarjetas de Salida.
-- **Barra de lanzamiento fija (sticky)**: En vista móvil, el botón/barra de lanzamiento se fija al pie de la pantalla (`bottom-0 sticky`).
+- **Barra de lanzamiento fija**: En vista móvil, la barra de lanzamiento va fija justo encima de la navegación diaria (`fixed` anclada a `--daily-nav-height`, nunca `sticky` dentro del scroll: su offset sumaba el padding del contenedor y la dejaba en mitad de la lista). En Android vive en el flujo de la columna, fuera del scroll.
 - **Sin interruptor de sincronización**: Se elimina el switch `Sincronizar com o ERP da Empresa` de la pantalla de lanzamiento. Si la conexión con el ERP está configurada en los ajustes, todos los lanzamientos se envían automáticamente al ERP.
 - **Botón `Sincronizar com ERP` en histórico**: Se reubica en la cabecera de `MassasHistoryPage.tsx`, ya que consultar el espejo del día corresponde a la gestión del histórico.
 - **Callback**: El retorno de la operación aterriza en `/massas-history` (en lugar de volver a la pantalla de captura).

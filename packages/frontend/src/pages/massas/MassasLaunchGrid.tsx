@@ -130,21 +130,23 @@ export function MassasLaunchGrid({
           })}
         </div>
 
-        {/* Action Row: Barra de lançar fixa no mobile (sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] com sm:static) */}
+        {/* Barra de lanzamiento: fija justo encima de la navegación diaria en el teléfono y de vuelta
+            en el flujo desde sm. Era sticky dentro del scroll y quedaba 103px por encima de la
+            navegación, con productos en el hueco; la cuenta vive en index.css. */}
         {!readOnly && (
           <div
-            className="safe-bottom-bar sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 -mb-4 mt-6 border-t border-gray-200 bg-white/95 px-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:rounded-xl sm:border sm:shadow-sm"
+            className="fixed inset-x-0 bottom-[var(--daily-nav-height)] z-10 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur sm:static sm:mt-6 sm:rounded-xl sm:border sm:py-3 sm:shadow-sm"
             data-testid="massas-summary-bar"
             role="group"
             aria-label={t('massas.totalToLaunch', 'Total Geral a Lançar')}
           >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <dl className="flex items-center gap-6">
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {t('massas.totalBoxes', 'Total de Caixas')}
                   </dt>
-                  <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="massas-summary-boxes">
+                  <dd className="text-lg font-bold leading-6 tabular-nums text-gray-900" data-testid="massas-summary-boxes">
                     {totalLaunchBoxes} cx
                   </dd>
                 </div>
@@ -152,7 +154,7 @@ export function MassasLaunchGrid({
                   <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {t('massas.totalUnits', 'Total de Unidades')}
                   </dt>
-                  <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="massas-summary-units">
+                  <dd className="text-lg font-bold leading-6 tabular-nums text-gray-900" data-testid="massas-summary-units">
                     {totalLaunchUnits} un
                   </dd>
                 </div>
@@ -163,7 +165,7 @@ export function MassasLaunchGrid({
                 type="button"
                 onClick={onLaunch}
                 disabled={itemsToLaunch.length === 0 || submitting}
-                className="min-h-[48px] w-full bg-amber-600 px-6 font-semibold text-white hover:bg-amber-700 sm:w-auto"
+                className="min-h-[48px] w-full bg-amber-600 px-6 font-semibold text-white hover:bg-amber-700 max-sm:min-h-[48px] sm:w-auto"
                 data-testid="massas-launch"
               >
                 <Send className="h-4 w-4 mr-2" />

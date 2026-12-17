@@ -35,6 +35,21 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Correcciones web: barras de lanzamiento en el teléfono
+
+- La barra de Massas y la de Salida ya no quedan flotando en mitad de la lista en Safari iPhone:
+  eran `sticky` dentro del contenedor de scroll y su offset sumaba el padding de ese contenedor,
+  así que quedaban 103px por encima de la navegación diaria, con productos viéndose en el hueco.
+  Ahora son fijas justo encima de esa navegación, con una sola altura compartida
+  (`--daily-nav-height`), el área segura contada una vez, botón de 48px y sitio al final del
+  scroll para que el último producto no quede tapado, con y sin motivo de deshabilitado.
+- La barra de guardar de Relatórios y de su edición usa la misma ancla (antes dejaba 7px de hueco
+  y repetía el área segura), y el scroll deja de perder su padding desde 768px: en tablet, con la
+  navegación todavía visible, el final del contenido quedaba bajo ella. Escritorio sin cambios.
+- E2E nuevo que mide la geometría real tras scrollear en 390, 430, 640, 800 y 1440px, en portugués
+  y en español, en vez de asertar clases. Android no se tocó: sus barras viven en el flujo de la
+  columna, fuera del scroll, y no tienen el defecto.
+
 ### Diseño D4 web: i18n, iconografía y formularios
 
 - Español neutro con «tú» en toda la web (sin voseo ni usted mezclado) y sin restos en
