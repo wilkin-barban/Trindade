@@ -516,7 +516,13 @@ class ReportGeneratorViewModelTest {
         assertNull(api.createdBody)
 
         // Y la pantalla recibe la frase para su ventana, con las casillas marcadas por su lado.
-        assertEquals(com.trindade.app.R.string.report_temperatures_required, model.state.value.message?.resId)
+        assertTrue(
+            model.state.value.message?.resId in setOf(
+                com.trindade.app.R.string.report_temperatures_required_section_one,
+                com.trindade.app.R.string.report_temperatures_required_section_other,
+            ),
+        )
+        assertEquals(1, model.state.value.message?.args?.size)
         assertEquals(true, model.state.value.messageIsError)
         assertEquals(true, model.state.value.showValidation)
     }

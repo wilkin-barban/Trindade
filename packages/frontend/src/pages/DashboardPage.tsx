@@ -4,13 +4,13 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { isSalidaVisible } from '../lib/salida';
-import { shareOrCopy } from '../lib/whatsapp';
 import { activeScheduleLink } from '../lib/active-schedule-link';
 import { Card, CardContent } from '../components/ui/card';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { InlineMessage } from '../components/ui/inline-message';
 import { formatLocalizedDate } from '../lib/date';
+import { Boxes, Calculator, ClipboardList, PackageMinus, Share2, Truck, Wheat } from 'lucide-react';
 
 interface DashboardSummary {
   reportsToday: number;
@@ -59,7 +59,7 @@ function SummaryCard({ title, value, icon, to, testId, actions }: SummaryCardPro
           <p className="text-sm font-medium text-gray-500">{title}</p>
           <div className="mt-1">{value}</div>
         </div>
-        <span className="text-3xl" aria-hidden="true">{icon}</span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700" aria-hidden="true">{icon}</span>
       </div>
     </CardContent>
   );
@@ -110,25 +110,6 @@ export function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [shareNote, setShareNote] = useState('');
-
-  /**
-   * Sends the active schedule's own text: the batch date the summary carries is what the export takes,
-   * and the message it renders is the one that announces the day the card is showing.
-   */
-  async function handleShareActiveSchedule() {
-    const batchDate = summary?.activeScheduleBatchDate;
-    if (!batchDate) return;
-    setShareNote('');
-    try {
-      const data = await api.get<{ text: string }>(`/loading/export?date=${batchDate}`);
-      const outcome = await shareOrCopy(data.text);
-      if (outcome === 'copied') setShareNote(t('loading.shareCopied'));
-      else if (outcome === 'failed') setShareNote(t('loading.shareUnavailable'));
-    } catch {
-      setShareNote(t('loading.exportError'));
-    }
-  }
 
   // One decision, one place: which day the card opens and what it calls that door. The rule and the
   // reason it takes the batch date live in the pure module, with its own tests.
@@ -214,7 +195,7 @@ export function DashboardPage() {
               <span className="text-3xl font-bold text-blue-600">--</span>
             )
           }
-          icon="📋"
+          icon={<ClipboardList className="h-6 w-6" />}
           // La tarjeta abre la tarjeta de compartir del último reporte, que es lo que se hace con él; sin
           // reporte, la lista. El detalle completo sigue a un clic adentro de esa vista.
           to={summary?.latestReportId ? `/reports/${summary.latestReportId}?share=1` : '/reports'}
@@ -266,24 +247,10 @@ export function DashboardPage() {
                 >
                   {t(scheduleLink.labelKey)}
                 </Link>
-                <button
-                  type="button"
-                  onClick={handleShareActiveSchedule}
-                  disabled={!summary?.activeScheduleBatchDate}
-                  className="text-xs text-green-700 hover:underline disabled:text-gray-400 disabled:no-underline"
-                  data-testid="share-active-schedule"
-                >
-                  {t('dashboard.shareSchedule')}
-                </button>
               </div>
-              {shareNote && (
-                <div className="text-xs text-gray-500" data-testid="active-schedule-share-note">
-                  {shareNote}
-                </div>
-              )}
             </div>
           }
-          icon="🚛"
+          icon={<Truck className="h-6 w-6" />}
           actions={
             summary?.activeScheduleBatchDate ? (
               <>
@@ -333,7 +300,7 @@ export function DashboardPage() {
               </div>
             </div>
           }
-          icon="🍝"
+          icon={<Wheat className="h-6 w-6" />}
         />
         {/* La salida, para cualquier cuenta con sesión. Como la de masas, no es un enlace sino una superficie con
             dos puertas -- lanzar e histórico --, porque envolverla en un ancla y dejar la otra adentro deja el ancla
@@ -363,27 +330,21 @@ export function DashboardPage() {
                 </div>
               </div>
             }
-            icon={
-              <span
-                className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-100 text-xl"
-              >
-                📤
-              </span>
-            }
+            icon={<PackageMinus className="h-6 w-6 text-rose-700" />}
           />
         )}
         <SummaryCard
           title={t('dashboard.stock')}
           testId="dashboard-card-stock"
           value={<span className="text-sm text-gray-500">{t('dashboard.stockHint')}</span>}
-          icon="📦"
+          icon={<Boxes className="h-6 w-6" />}
           to="/stock-calculator"
         />
         <SummaryCard
           title={t('dashboard.assai')}
           testId="dashboard-card-assai"
           value={<span className="text-sm text-gray-500">{t('dashboard.assaiHint')}</span>}
-          icon="🧮"
+          icon={<Calculator className="h-6 w-6" />}
           to="/assai-calculator"
         />
         {/* La puerta de Compartir App: el trabajo de dejar la app en el teléfono del que entra, que en la web
@@ -393,7 +354,7 @@ export function DashboardPage() {
           title={t('dashboard.shareApp')}
           testId="dashboard-card-share-app"
           value={<span className="text-sm text-gray-500">{t('dashboard.shareAppHint')}</span>}
-          icon="📲"
+          icon={<Share2 className="h-6 w-6" />}
           to="/compartir"
         />
       </div>

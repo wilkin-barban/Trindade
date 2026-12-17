@@ -45,7 +45,7 @@ class SalidaReportLocalizationTest {
         )
         composeRule.setContent { TrindadeTheme { SalidaReportCard(day = day, error = null) } }
         composeRule.onNodeWithText("- AÇÚCAR DA EMPRESA").assertExists()
-        composeRule.onNodeWithText("👤 OPERADOR (solo ERP)").assertExists()
+        composeRule.onNodeWithText("OPERADOR (solo ERP)").assertExists()
     }
 
     @Test

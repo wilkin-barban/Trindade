@@ -394,7 +394,7 @@ class LoadingScreenTest {
         )
 
         composeRule.onNodeWithText("Motoristas do horário 04:00").assertIsDisplayed()
-        composeRule.onNodeWithText("1 selecionados").assertIsDisplayed()
+        composeRule.onNodeWithText("1 selecionado").assertIsDisplayed()
 
         composeRule.onNodeWithText("Aceitar").performClick()
         composeRule.onNodeWithText("Cancelar").performClick()
@@ -1161,7 +1161,7 @@ class LoadingScreenTest {
             }
         }
 
-        val openBtn = composeRule.onNodeWithText("+ Novo fletero").performScrollTo()
+        val openBtn = composeRule.onNodeWithText("+ Novo motorista terceirizado").performScrollTo()
         openBtn.assertIsDisplayed()
         openBtn.performClick()
 
@@ -1169,7 +1169,7 @@ class LoadingScreenTest {
         composeRule.onNodeWithText("Placa").performScrollTo().performTextInput("ABC-1234")
         composeRule.onNodeWithText(copy(R.string.drivers_phone)).performScrollTo().performTextInput("+55 (11) 98888-7777")
 
-        composeRule.onNodeWithText("Salvar fletero").performScrollTo().performClick()
+        composeRule.onNodeWithText("Salvar motorista terceirizado").performScrollTo().performClick()
         assertEquals(Triple("Novo Fletero", "ABC-1234", "+55 (11) 98888-7777"), quickAdded)
     }
 

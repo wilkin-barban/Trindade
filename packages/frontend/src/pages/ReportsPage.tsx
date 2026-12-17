@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, useCallback, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LucideImage, LucideTrash2, LucideUpload, RefreshCw } from 'lucide-react';
+import { LucideImage, LucideTrash2, LucideUpload, Moon, RefreshCw, Sunset } from 'lucide-react';
 import { api, ApiClientError } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -22,6 +22,7 @@ import { ReceiptsSection } from '../components/reports/ReceiptsSection';
 import { hasTemperatureTasks } from '../lib/report-sections';
 import { MassasReportSection } from '../components/reports/MassasReportSection';
 import { SalidaReportSection } from '../components/reports/SalidaReportSection';
+import { ReportProgress } from '../components/reports/ReportProgress';
 import { ERP_RECEIPT_CATEGORY_ID, usesErpReceipts } from '../lib/receipts';
 import { saoPauloToday } from '../lib/date';
 import { aeroEndpoint, aeroSettingsReady, loadAeroSettings } from '../lib/aero-integration';
@@ -522,7 +523,7 @@ export function ReportsPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-tarde"
                 />
-                <span className="text-sm text-gray-700">🌅 {t('reports.turnoTarde')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Sunset className="h-4 w-4 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -534,11 +535,19 @@ export function ReportsPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-noite"
                 />
-                <span className="text-sm text-gray-700">🌙 {t('reports.turnoNoite')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Moon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{t('reports.turnoNoite')}</span>
               </label>
             </div>
           </CardContent>
         </Card>
+
+        <ReportProgress
+          categories={categories}
+          form={form}
+          excludeRootIds={categories
+            .filter((cat) => cat.id === ERP_RECEIPT_CATEGORY_ID && usesErpReceipts(reportDate) && !categories.some((child) => child.parent_category_id === cat.id))
+            .map((cat) => cat.id)}
+        />
 
         {/* Dynamic category sections. A produção do dia entra logo abaixo de Temperaturas: é a última coisa
             que o operador lê antes de contar quanto saiu, e separá-las obrigava a subir e descer a página

@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.ui.displayMonth
+import com.trindade.app.ui.rememberAppLocale
 import com.trindade.app.ui.recentMonths
 import java.time.LocalDate
 
@@ -32,6 +33,7 @@ import java.time.LocalDate
 @Composable
 fun MonthPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val months = remember { recentMonths(LocalDate.now()) }
+    val appLocale = rememberAppLocale()
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -47,7 +49,7 @@ fun MonthPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                         onClick = { onPick(iso) },
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text(displayMonth(iso), style = MaterialTheme.typography.labelLarge)
+                        Text(displayMonth(iso, appLocale), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

@@ -358,8 +358,9 @@ export function AuditPage() {
                 </table>
               </div>
 
-              {/* Pagination */}
-              <div className="flex items-center justify-between pt-4 border-t mt-2">
+              {/* Pagination: con 0 registros el vacío ya lo dice; «Página 1 de 1 — 0» solo duplica. */}
+              {total > 0 && (
+              <div className="flex items-center justify-between pt-4 border-t mt-2" data-testid="audit-pagination">
                 <span className="text-xs text-gray-500">
                   {total} {total === 1 ? t('audit.pagination.record') : t('audit.pagination.records')} — {t('audit.pagination.pageOf', { page, totalPages })}
                 </span>
@@ -382,6 +383,7 @@ export function AuditPage() {
                   </Button>
                 </div>
               </div>
+              )}
             </>
           )}
         </CardContent>

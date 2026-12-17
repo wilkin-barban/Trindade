@@ -96,7 +96,8 @@ describe('StockHistoryPage', () => {
     fireEvent.click(older);
 
     await waitFor(() => expect(get).toHaveBeenCalledWith('/stock?date=2026-10-26'));
-    await waitFor(() => expect(older).toBeDisabled());
+    // D4: al abrirse, el día sale de la tira porque ya se lee en el campo.
+    await waitFor(() => expect(screen.queryByTestId('stock-history-day-2026-10-26')).toBeNull());
   });
 
   it('keeps the day panel when the counted days cannot be read', async () => {
@@ -132,7 +133,7 @@ describe('StockHistoryPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByTestId(`stock-history-day-${yesterday}`)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('stock-history-date')).toHaveValue(yesterday));
     // Today belongs to the count in progress: the archive stops at yesterday, like the massas history.
     expect(screen.queryByTestId(`stock-history-day-${today}`)).toBeNull();
   });

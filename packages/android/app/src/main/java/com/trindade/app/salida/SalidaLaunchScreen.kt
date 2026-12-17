@@ -117,7 +117,7 @@ internal fun SalidaLaunchBar(
         ) {
             Column {
                 Text(
-                    text = stringResource(R.string.salida_products_count, products),
+                    text = androidx.compose.ui.res.pluralStringResource(R.plurals.salida_products_count_plural, products, products),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (submitting && tripProgress != null && tripProgress.tripCount > 1) {

@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,19 @@ fun ActionResultDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(text = if (isSuccess) "✅" else "❌")
+                // D4: icono vectorial de la paleta, no emoji de plataforma.
+                Icon(
+                    painter = painterResource(
+                        if (isSuccess) R.drawable.ic_check_circle else R.drawable.ic_error_circle,
+                    ),
+                    contentDescription = null,
+                    tint = if (isSuccess) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.size(24.dp),
+                )
                 Text(
                     text = stringResource(
                         if (isSuccess) R.string.action_result_success else R.string.action_result_error,

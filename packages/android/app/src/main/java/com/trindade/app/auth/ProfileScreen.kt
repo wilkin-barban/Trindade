@@ -55,6 +55,7 @@ import com.trindade.app.update.DownloadState
 import java.io.File
 import com.trindade.app.BuildConfig
 import com.trindade.app.R
+import com.trindade.app.ui.components.PasswordField
 import com.trindade.app.ui.components.AdminDestructiveButton
 import com.trindade.app.ui.components.AdminPrimaryButton
 import com.trindade.app.ui.components.NavigationActionButton
@@ -125,7 +126,7 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = "⚠️", style = MaterialTheme.typography.titleMedium)
+                    Text(text = "⚠", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = stringResource(R.string.mandatory_update_banner),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -213,24 +214,17 @@ fun ProfileScreen(
                 }
 
                 ProfileSection(title = stringResource(R.string.profile_section_security)) {
-                    OutlinedTextField(
+                    PasswordField(
                         value = state.currentPassword,
                         onValueChange = onCurrentPasswordChange,
-                        label = { Text(stringResource(R.string.profile_current_password)) },
-                        singleLine = true,
+                        label = stringResource(R.string.profile_current_password),
                         enabled = !state.changing,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    PasswordField(
                         value = state.newPassword,
                         onValueChange = onNewPasswordChange,
-                        label = { Text(stringResource(R.string.profile_new_password)) },
-                        singleLine = true,
+                        label = stringResource(R.string.profile_new_password),
                         enabled = !state.changing,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         // The rule is stated here, where the operator is typing, instead of being discovered as
                         // a 400 after typing the password twice. The number comes from the view model's own
                         // constant, which is the same one its gate uses, so the sentence and the rule cannot
@@ -238,7 +232,6 @@ fun ProfileScreen(
                         supportingText = {
                             Text(stringResource(R.string.profile_password_rule, ProfileViewModel.MIN_PASSWORD_LENGTH))
                         },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                     AdminPrimaryButton(
                         onClick = onChangePassword,

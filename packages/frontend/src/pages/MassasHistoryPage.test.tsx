@@ -429,7 +429,7 @@ describe('MassasHistoryPage', () => {
     fireEvent.click(buttons[0]!);
 
     const confirm = await screen.findByTestId('massas-delete-confirm');
-    expect(within(confirm).getByText(/Excluir o lançamento de|¿Excluir el lanzamiento de/)).toBeTruthy();
+    expect(within(confirm).getByText(/Excluir o lançamento de|¿Eliminar el lanzamiento de/)).toBeTruthy();
     // El borrado no salió antes de confirmarlo, y no hay confirmación nativa.
     expect(del).not.toHaveBeenCalled();
     const confirmSpy = vi.spyOn(window, 'confirm');

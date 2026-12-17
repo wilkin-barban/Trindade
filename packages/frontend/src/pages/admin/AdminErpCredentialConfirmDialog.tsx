@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 
 /**
  * Confirmación propia para resetear o borrar la credencial ERP de un trabajador.
@@ -93,9 +94,8 @@ export function AdminErpCredentialConfirmDialog({
             <label className="block text-sm font-medium text-gray-700" htmlFor={passwordId}>
               {passwordLabel}
             </label>
-            <Input
+            <PasswordInput
               id={passwordId}
-              type="password"
               value={password}
               onChange={(event) => {
                 setPassword(event.target.value);

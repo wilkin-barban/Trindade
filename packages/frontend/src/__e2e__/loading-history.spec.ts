@@ -47,7 +47,12 @@ test.describe('Loading History — Filters and pagination', () => {
     await expect(page.locator('[data-testid="loading-history-month-filter"]')).toBeVisible();
     await expect(page.locator('[data-testid="loading-history-user-filter"]')).toBeVisible();
     await expect(page.locator('[data-testid="loading-history-apply-filters"]')).toBeVisible();
-    await expect(page.getByText(/Página/)).toBeVisible();
+    // D4: con 0 registros la paginación no se dibuja; con datos, sí.
+    if (await page.locator('[data-testid^="loading-history-card-"]').count() > 0) {
+      await expect(page.getByTestId('history-pagination')).toBeVisible();
+    } else {
+      await expect(page.getByTestId('history-pagination')).toHaveCount(0);
+    }
   });
 
   test('date filter can be submitted without crashing', async ({ page }) => {
@@ -78,7 +83,7 @@ test.describe('Loading History — Filters and pagination', () => {
 
   test('shows one batch card per loading date', async ({ page }) => {
     await expect(page.locator('[data-testid^="loading-history-card-"]').first()).toBeVisible({ timeout: 10000 }).catch(async () => {
-      await expect(page.getByText(/Página/)).toBeVisible();
+      await expect(page.getByTestId('history-pagination')).toHaveCount(0);
     });
   });
 

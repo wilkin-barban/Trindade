@@ -12,7 +12,7 @@ import { loginAsAeroOwner, saveAeroVault } from './aero-owner';
 test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 
 const MESSAGE =
-  'No se pudo alcanzar el ERP. Verificá que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
+  'No se pudo alcanzar el ERP. Verifica que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
 
 test('a bridge that cannot reach the plant explains itself instead of leaving the screen sending', async ({ page }) => {
   await loginAsAeroOwner(page);

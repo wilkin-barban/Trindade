@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminCategoryResponseCategory
 import com.trindade.app.ui.components.AdminChoiceChip
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -61,6 +63,7 @@ fun CategoriesScreen(
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var localDeleteTarget by remember { mutableStateOf<AdminCategoryResponseCategory?>(null) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
 
@@ -95,7 +98,11 @@ fun CategoriesScreen(
         }
 
 
-        state.categories.forEach { category ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleCategories = state.categories.filter { category ->
+            matchesSearchQuery(searchQuery, category.namePt, category.nameEs)
+        }
+        visibleCategories.forEach { category ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -111,7 +118,14 @@ fun CategoriesScreen(
                     Text(primaryName, style = MaterialTheme.typography.titleMedium)
                     if (category.namePt.isNotBlank() && category.nameEs.isNotBlank() && category.namePt != category.nameEs) {
                         val secondaryName = if (state.isSpanish) category.namePt else category.nameEs
-                        Text(secondaryName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val secondaryLabel = stringResource(
+                            if (state.isSpanish) R.string.admin_language_portuguese else R.string.admin_language_spanish,
+                        )
+                        Text(
+                            "$secondaryLabel: $secondaryName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     Text(categoryTypeLabel(category.categoryType))
                     Text(stringResource(R.string.admin_category_order, category.sortOrder))
@@ -162,6 +176,9 @@ fun CategoriesScreen(
 
         if (!state.loading && state.categories.isEmpty()) {
             Text(stringResource(R.string.admin_no_categories))
+        }
+        if (!state.loading && state.categories.isNotEmpty() && visibleCategories.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
         }
     }
 

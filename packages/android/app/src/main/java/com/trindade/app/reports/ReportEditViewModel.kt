@@ -349,7 +349,19 @@ class ReportEditViewModel @Inject constructor(
         if (!current.ready || current.readOnly || current.submitting || current.saved) return
         val report = current.report ?: return
         if (current.missingReadings.isNotEmpty()) {
-            _state.update { it.copy(validation = com.trindade.app.ui.UiText.of(R.string.report_temperatures_required)) }
+            val missingSections = missingTemperatureSections(current.categories, current.missingReadings)
+            _state.update {
+                it.copy(
+                    validation = com.trindade.app.ui.UiText.of(
+                        if (missingSections == 1) {
+                            R.string.report_temperatures_required_section_one
+                        } else {
+                            R.string.report_temperatures_required_section_other
+                        },
+                        missingSections,
+                    ),
+                )
+            }
             return
         }
 

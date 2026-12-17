@@ -60,7 +60,7 @@ class ReportSalidaBlockTest {
 
         composeRule.onNodeWithTag("report-salida-block").assertIsDisplayed()
         // La cuenta que resolvió el servidor, no el nombre que escribió la empresa: gustavo, no GUSTAVO H.
-        composeRule.onNodeWithText("👤 gustavo (só ERP)").assertIsDisplayed()
-        composeRule.onNodeWithText("👤 nicolas").assertIsDisplayed()
+        composeRule.onNodeWithText("gustavo (só ERP)").assertIsDisplayed()
+        composeRule.onNodeWithText("nicolas").assertIsDisplayed()
     }
 }

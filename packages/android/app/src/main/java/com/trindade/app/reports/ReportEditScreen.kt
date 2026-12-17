@@ -122,6 +122,8 @@ fun ReportEditScreen(
         // One form per root category, with its children filtered out of the same list the generator
         // serves them from: the endpoint sends one level, ordered `COALESCE(parent_category_id, id),
         // sort_order, id`, so a child belongs to the root whose id it names.
+        ReportProgressCard(categories = state.categories, form = form)
+
         state.categories.filter { it.parentCategoryId == null }.forEach { category ->
             CategoryForm(
                 category = category,

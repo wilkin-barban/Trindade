@@ -51,7 +51,7 @@ describe('HistoryDayPanel', () => {
     expect(screen.getAllByText('O dia')).toHaveLength(2);
   });
 
-  it('writes each day with its units and marks the open one', () => {
+  it('writes each other day with its units and does not repeat the open one', () => {
     renderPanel();
 
     const strip = screen.getByTestId('probe-history-days');
@@ -59,11 +59,8 @@ describe('HistoryDayPanel', () => {
     const older = screen.getByTestId('probe-history-day-2026-10-26');
     expect(older).toHaveTextContent('26/10 · 8');
     expect(older).not.toBeDisabled();
-    const open = screen.getByTestId('probe-history-day-2026-10-27');
-    expect(open).toHaveTextContent('27/10 · 70');
-    expect(open).toHaveAttribute('aria-pressed', 'true');
-    // A day already open is not a button with a result: pressing it would only rewrite the same URL.
-    expect(open).toBeDisabled();
+    // Fase D4: el día abierto ya se lee en el campo; el chip lo duplicaba deshabilitado.
+    expect(screen.queryByTestId('probe-history-day-2026-10-27')).not.toBeInTheDocument();
   });
 
   it('opens the day a chip names', () => {

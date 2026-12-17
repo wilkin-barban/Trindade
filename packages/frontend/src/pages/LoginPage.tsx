@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ApiClientError, consumePasswordChangedNotice, consumeSessionExpiredNotice } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { DeveloperCredit } from '../components/ui/DeveloperCredit';
 import { useSyncGuard } from '../lib/use-submission-guard';
@@ -126,9 +127,8 @@ export function LoginPage() {
                 >
                   {t('auth.password')}
                 </label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required

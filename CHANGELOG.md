@@ -35,6 +35,37 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Diseño D4 web: i18n, iconografía y formularios
+
+- Español neutro con «tú» en toda la web (sin voseo ni usted mezclado) y sin restos en
+  portugués dentro del español («Salida / Baja», «Calculadora de inventario», «Probar
+  conexión ERP») ni en inglés: el título de la pestaña y el `lang` del documento siguen
+  el idioma activo. Plurales correctos (1 registro, 1 caja, 1 asiento).
+- Emojis de interfaz reemplazados por iconos Lucide consistentes en Dashboard,
+  Relatórios y Compartilhar; el Dashboard ya no duplica «Enviar por WhatsApp» en la
+  tarjeta de cargamento. Los mensajes de WhatsApp conservan su formato.
+- Mostrar/ocultar contraseña en login, cambio de contraseña temporal, registro/reset
+  de operario, perfil y credenciales ERP, con un solo componente y objetivo de 44 px.
+- Paginación oculta con 0 registros, chip del día sin duplicar el filtro, búsqueda en
+  las listas de Admin, progreso por secciones en el informe, labels de WhatsApp
+  asociados y a 14 px, columna de cajas de Assaí nunca vacía y botones Adicionar/Resetar
+  de la calculadora de stock solo cuando aplican. Estoque sigue degradado y no operativo.
+
+### Diseño D4: consistencia Android (sobre D3, solo Android)
+
+- Idioma: turno y crédito del desarrollador traducidos, mes del histórico en el idioma de la
+  app, «fleteros»/«Check» fuera del portugués, claves de detalle de auditoría traducidas y
+  voseo fuera del español (tú neutro). Nombres de tareas Admin en el idioma de la app.
+- Plurales con `<plurals>` (1 registro, 1 seleccionado, 1 producto, 1 lectura, mercaderías)
+  y paginación/compartir ocultos sin datos; vacío único en Massas y Salida.
+- Iconografía sin emojis de UI en dashboard, diálogos, turno e histórico; un solo icono de
+  histórico, Saída y Estoque distintos en el drawer y drawer en la paleta cálida.
+- Mostrar/Ocultar contraseña en registro, cambio obligatorio y perfil, con el mismo
+  componente del login. Búsqueda sin acentos en las listas Admin.
+- Relatório con contador de secciones/tareas completadas, avance por sección, temperaturas
+  en °C y error que nombra cuántas secciones deben lecturas. Filtros de Salida con acento.
+- Estoque no operativo intacto; sin cambios web ni backend.
+
 ### Diseño D2: usabilidad diaria web y Android (sobre D1)
 
 - Piso táctil: 44 px en controles diarios web a 390 px (enlaces, filas checkbox/radio/switch,
