@@ -35,6 +35,21 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Correcciones web: acciones de las tarjetas Admin en el teléfono
+
+- Las tarjetas de Funcionários ya no dibujan Editar, Ativar/Desativar, «Redefinir credencial ERP»
+  y Excluir en una sola fila con las etiquetas pisándose. La fila era un `flex` sin `wrap`, cada
+  botón lleva `whitespace-nowrap` y el `overflow-wrap: anywhere` de la celda bajaba su min-content,
+  así que el flex podía encoger los botones por debajo de su texto (medido en 390px: 149px de texto
+  en una caja de 109px). Categorias, Tarefas, Motoristas y Veículos compartían exactamente esa
+  estructura, así que la corrección es del patrón completo: en el teléfono todas las acciones de
+  tarjeta Admin usan una rejilla de dos columnas con botones de 48px y texto entero, la credencial
+  ERP a todo el ancho y Excluir solo debajo, separado. Escritorio sin cambios.
+- E2E nuevo de geometría real (cajas de botón y de texto, sin solapes ni desplazamiento horizontal)
+  para todas esas tarjetas y Auditoria en 390/430px en portugués y en español, con activo/inactivo
+  y con ERP y sin él, más la tabla en 1440px. Android no se tocó: sus usuarios ya usan `FlowRow` y
+  el texto puede partirse.
+
 ### Correcciones web: barras de lanzamiento en el teléfono
 
 - La barra de Massas y la de Salida ya no quedan flotando en mitad de la lista en Safari iPhone:

@@ -94,6 +94,43 @@ main.app-scroll {
   .responsive-card-table td { border: 0 !important; padding: 0.375rem 0 !important; overflow-wrap: anywhere; }
   .responsive-card-table td:last-child { padding-top: 0.625rem !important; }
   .responsive-card-table td button, .responsive-card-table td a { min-height: 44px; }
+  /* Acciones de las tarjetas Admin en el teléfono. Funcionários lo mostró en el iPhone:
+     cuatro acciones en una fila con las etiquetas pisándose. La fila era un flex sin wrap,
+     Button lleva whitespace-nowrap y el overflow-wrap: anywhere de la celda baja el
+     min-content de los botones, así que el flex puede encogerlos por debajo de su texto y
+     las etiquetas se dibujan encima de las vecinas (medido en 390px: «Redefinir credencial
+     ERP» son 149px de texto en una caja de 109px, 20px fuera por cada lado; el documento no
+     desbordaba, porque las cajas cabían y las letras no). Categorias, Tarefas, Motoristas y
+     Veículos compartían exactamente esa estructura, así que la corrección es del patrón y no
+     de una pantalla: que una fila más corta quepa con la fuente de Chromium no garantiza que
+     quepa en Safari. Ahora todas usan una rejilla de dos columnas con texto que puede
+     partirse y botones de 48px; la acción larga de credencial ERP va entera a todo el ancho
+     y Excluir queda solo debajo, separado, porque es la acción que borra el registro. */
+  .responsive-card-table .admin-card-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .responsive-card-table .admin-card-actions button {
+    width: 100%;
+    height: auto;
+    min-height: 48px;
+    padding: 0.5rem 0.75rem;
+    white-space: normal;
+    overflow-wrap: normal;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .responsive-card-table .admin-card-actions > span {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    overflow-wrap: normal;
+  }
+  .responsive-card-table .admin-card-actions > :only-child,
+  .responsive-card-table .admin-card-action-wide,
+  .responsive-card-table .admin-card-action-destructive { grid-column: 1 / -1; }
+  .responsive-card-table .admin-card-action-destructive { margin-top: 0.5rem; }
 }
 
 /* Fase D3 (diseño): sistema visual único. Los tokens viven en tailwind.config.ts;
