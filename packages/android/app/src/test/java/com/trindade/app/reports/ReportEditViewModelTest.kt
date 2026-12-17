@@ -22,6 +22,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -256,7 +257,13 @@ class ReportEditViewModelTest {
         model.submit()
         assertNull(recording.updatedBody)
         assertEquals(false, model.state.value.submitting)
-        assertEquals(com.trindade.app.R.string.report_temperatures_required, model.state.value.validation?.resId)
+        assertTrue(
+            model.state.value.validation?.resId in setOf(
+                com.trindade.app.R.string.report_temperatures_required_section_one,
+                com.trindade.app.R.string.report_temperatures_required_section_other,
+            ),
+        )
+        assertEquals(1, model.state.value.validation?.args?.size)
 
         // Cerrar la ventana limpia la validación, que es lo que hace que se pueda volver a pedir.
         model.dismissMessage()

@@ -92,7 +92,7 @@ class DriversScreenTest {
         composeRule.onNodeWithText("Motorista 1").performScrollTo().assertIsDisplayed()
         // The fixture carries a plate and the card does not draw it: that field belongs to vehicles.
         composeRule.onNodeWithText("ABC1").assertDoesNotExist()
-        composeRule.onAllNodesWithText("Fletero").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Terceirizado").assertCountEquals(2)
         composeRule.onNodeWithText("Desativar").performScrollTo().performClick()
         composeRule.onNodeWithText("Confirmar").performClick()
         assertEquals(1, toggled)

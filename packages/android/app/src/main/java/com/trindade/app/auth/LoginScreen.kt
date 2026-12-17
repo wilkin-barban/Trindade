@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.ui.components.PasswordField
 
 /**
  * The login form, stateless.
@@ -166,31 +167,11 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(12.dp))
 
-            var passwordVisible by rememberSaveable { mutableStateOf(false) }
-
-            OutlinedTextField(
+            PasswordField(
                 value = state.password,
                 onValueChange = onPasswordChange,
-                label = { Text(stringResource(R.string.login_password)) },
-                singleLine = true,
+                label = stringResource(R.string.login_password),
                 enabled = !state.submitting,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    TextButton(
-                        onClick = { passwordVisible = !passwordVisible },
-                        enabled = !state.submitting,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (passwordVisible) R.string.login_password_hide else R.string.login_password_show
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
             )
 
             // Failures remain split by origin. Only the server's exact known credential refusal is

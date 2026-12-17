@@ -93,13 +93,11 @@ private fun salidaSummaryLabels(): SalidaSummaryLabels = SalidaSummaryLabels(
  * que se puede probar sin levantar el ViewModel, y es justo la regla que se quiere fijar.
  */
 /**
- * El día sin movimientos, completo: la frase, la puerta al lanzamiento si es hoy y el bloque de WhatsApp.
- *
- * La web monta las dos cosas -- el estado vacío y `SalidaWhatsAppShare` deshabilitado -- porque un bloque que
- * desaparece deja al operario sin saber si el día no tuvo salidas o si la pantalla no cargó. Sin movimientos no
- * hay texto que mandar, así que la prévia lleva la frase del día vacío y el botón queda apagado; la acción de
- * lanzar, cuando el día es hoy, es la que sigue viva. Se prueba junto y sin ViewModel: es una composición, no un
- * estado.
+ * El día sin movimientos (D4): un solo estado vacío con su acción, sin bloque de
+ * compartir. Antes se montaba también el WhatsApp con la previa vacía y el envío
+ * apagado; sin movimientos no hay texto que mandar y el bloque solo era ruido.
+ * Los parámetros de compartir se conservan en la firma para no tocar al llamador,
+ * pero ya no se dibuja nada con ellos.
  */
 @Composable
 internal fun SalidaHistoryEmptyDay(
@@ -111,21 +109,9 @@ internal fun SalidaHistoryEmptyDay(
     walletLink: String?,
     onOpenWhatsApp: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Las fotos del movimiento vacío no existen; el parámetro deja la firma igual a la del día con datos. */
     photos: List<String> = emptyList(),
 ) {
-    Column(modifier = modifier) {
-        SalidaHistoryEmpty(isToday = isToday, onLaunch = onLaunch)
-        Spacer(Modifier.height(12.dp))
-        SalidaWhatsAppShare(
-            text = shareText,
-            photos = photos,
-            phone = phone,
-            onPhoneChange = onPhoneChange,
-            walletLink = walletLink,
-            onOpenWhatsApp = onOpenWhatsApp,
-        )
-    }
+    SalidaHistoryEmpty(isToday = isToday, onLaunch = onLaunch, modifier = modifier)
 }
 
 @Composable
@@ -188,6 +174,18 @@ internal fun SalidaHistoryEmpty(
             }
         }
     }
+}
+
+/**
+ * La etiqueta de un bloque para el filtro (D4): "Matéria-Prima", no la clave cruda
+ * `materia-prima` en minúscula y sin acento que el filtro mostraba.
+ */
+@Composable
+private fun salidaBlockLabel(block: String): String = when (block) {
+    SalidaCatalog.BLOCK_EMBALAGENS -> stringResource(R.string.salida_block_embalagens)
+    SalidaCatalog.BLOCK_BOBINAS -> stringResource(R.string.salida_block_bobinas)
+    SalidaCatalog.BLOCK_MATERIA_PRIMA -> stringResource(R.string.salida_block_materia_prima)
+    else -> block.replaceFirstChar { it.uppercase() }
 }
 
 private const val SALIDA_MAX_PHOTOS = 3
@@ -346,9 +344,8 @@ fun SalidaHistoryScreen(
             }
         } else {
 
-        // El día vacío se dibuja como en la web: su estado -- con la puerta al lanzamiento si es hoy -- y,
-        // debajo, el bloque de compartir con la prévia vacía y el envío deshabilitado. Ocultarlo dejaba al
-        // operario sin saber si el día no tenía nada o si la pantalla no había cargado.
+        // El día vacío es un solo estado vacío con su puerta al lanzamiento si es hoy (D4):
+        // sin bloque de compartir, porque sin movimientos no hay texto que mandar.
         if (!hasShareableData) {
             item {
             SalidaHistoryEmptyDay(
@@ -375,14 +372,14 @@ fun SalidaHistoryScreen(
                 FilterChip(
                     selected = block == null,
                     onClick = { block = null },
-                    label = { Text("Todos") },
+                    label = { Text(stringResource(R.string.massas_filter_all)) },
                     modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("salida-history-block-all"),
                 )
                 blocks.forEach { candidate ->
                     FilterChip(
                         selected = block == candidate,
                         onClick = { block = if (block == candidate) null else candidate },
-                        label = { Text(candidate) },
+                        label = { Text(salidaBlockLabel(candidate)) },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 44.dp)
                             .testTag("salida-history-block-$candidate"),

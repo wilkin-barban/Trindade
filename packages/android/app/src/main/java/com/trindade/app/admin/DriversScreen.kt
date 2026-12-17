@@ -31,6 +31,8 @@ import com.trindade.app.R
 import com.trindade.app.contract.models.AdminDriverResponseDriver
 import com.trindade.app.ui.BrazilianPhoneVisualTransformation
 import com.trindade.app.ui.components.AdminChoiceChip
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminPrimaryButton
@@ -58,6 +60,7 @@ fun DriversScreen(
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var wasSaving by remember { mutableStateOf(false) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
     androidx.compose.runtime.LaunchedEffect(state.saving) {
@@ -106,7 +109,11 @@ fun DriversScreen(
             Text(stringResource(R.string.drivers_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        state.drivers.forEach { driver ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleDrivers = state.drivers.filter { driver ->
+            matchesSearchQuery(searchQuery, driver.name, driver.phone)
+        }
+        visibleDrivers.forEach { driver ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -153,6 +160,9 @@ fun DriversScreen(
             }
         }
         if (!state.loading && state.drivers.isEmpty()) Text(stringResource(R.string.admin_no_drivers))
+        if (!state.loading && state.drivers.isNotEmpty() && visibleDrivers.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
+        }
     }
 
     if (canCreate && (showForm || state.editingId != null)) {

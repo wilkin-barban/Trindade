@@ -519,14 +519,23 @@ fun MassasLaunchScreen(
         if (origin == MassasOrigin.HISTORY) {
         // Un día pasado es el registro de lo que la planta hizo: debajo del encabezado y sus fechas queda
         // únicamente el mensaje que se comparte. Sin producción, sin filas, sin filtros, sin importar y sin
-        // sincronizar; el día vacío deja la prévia vacía y el envío deshabilitado.
+        // sincronizar. D4: el día vacío es un solo estado vacío, sin bloque de compartir apagado.
         if (!massasHistoryShowsDayBody(origin, state.isReadOnly)) {
-            MassasWhatsAppShare(
-                shareText = viewModel.getShareText(),
-                phone = state.phone,
-                onPhoneChange = viewModel::onPhoneChange,
-                whatsappLink = viewModel.getWhatsAppLink(),
-            )
+            val pastShareText = viewModel.getShareText()
+            if (pastShareText.isBlank()) {
+                Text(
+                    text = stringResource(R.string.massas_empty_day),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                MassasWhatsAppShare(
+                    shareText = pastShareText,
+                    phone = state.phone,
+                    onPhoneChange = viewModel::onPhoneChange,
+                    whatsappLink = viewModel.getWhatsAppLink(),
+                )
+            }
             return@Column
         }
         // O filtro por trabalhador fica na seção do dia, acima da produção: governa as duas listas e,
@@ -559,7 +568,7 @@ fun MassasLaunchScreen(
                         MassasFilterChip(
                             selected = selectedKey == op.key,
                             onClick = { viewModel.selectOperatorKey(op.key) },
-                            label = "👤 ${op.name}",
+                            label = op.name,
                         )
                     }
                 }
@@ -640,8 +649,11 @@ fun MassasLaunchScreen(
             }
         }
 
-        // PASO 5: Resumo Coletivo do Dia (segue o filtro de trabalhador e destaca os totais)
-        Card(
+        // PASO 5: Resumo Coletivo do Dia (segue o filtro de trabalhador e destaca os totais).
+        // D4: con el día vacío no se dibuja -- la tabla ya dice el único vacío y esta tarjeta
+        // repetía "ningún lanzamiento" debajo. Con filas y un filtro sin resultado sí se
+        // dibuja, porque ahí el vacío es del filtro, no del día.
+        if (rows.isNotEmpty()) Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -748,7 +760,7 @@ fun MassasLaunchScreen(
 
                                 if (workerNames.isNotEmpty()) {
                                     Text(
-                                        text = "👤 ${workerNames.joinToString(", ")}",
+                                        text = workerNames.joinToString(", "),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -762,8 +774,10 @@ fun MassasLaunchScreen(
 
         // PASO 6: Compartilhar no WhatsApp. La pieza vive en `MassasWhatsAppShare` y solo el histórico la
         // monta: el lanzamiento se queda con la grilla, la confirmación y la barra sticky.
-        MassasWhatsAppShare(
-            shareText = viewModel.getShareText(),
+        // D4: sin lanzamientos no hay texto que mandar y el bloque no se dibuja.
+        val dayShareText = viewModel.getShareText()
+        if (dayShareText.isNotBlank()) MassasWhatsAppShare(
+            shareText = dayShareText,
             phone = state.phone,
             onPhoneChange = viewModel::onPhoneChange,
             whatsappLink = viewModel.getWhatsAppLink(),
@@ -955,7 +969,7 @@ fun MassasLaunchScreen(
             onDismissRequest = { viewModel.dismissConfirmLaunch() },
             title = {
                 Text(
-                    text = "🍝 ${stringResource(R.string.massas_confirm_title)}",
+                    text = stringResource(R.string.massas_confirm_title),
                     fontWeight = FontWeight.Bold,
                 )
             },
@@ -982,7 +996,7 @@ fun MassasLaunchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "📦 ${item.productName ?: stringResource(R.string.massas_product_fallback, item.productCode)}",
+                                    text = item.productName ?: stringResource(R.string.massas_product_fallback, item.productCode),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                     modifier = Modifier.weight(1f),
                                 )

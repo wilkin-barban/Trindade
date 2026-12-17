@@ -172,7 +172,8 @@ class TasksScreenTest {
 
         composeRule.onNodeWithText("Temperatura").performClick()
         composeRule.onAllNodesWithText("Temperatura")[1].performClick()
-        composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        // D4: el buscador Admin es el tercer campo de texto, detras del dialogo.
+        composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(3)
         composeRule.onNodeWithText("2").performClick()
         composeRule.onNodeWithText("3").performClick()
 

@@ -506,10 +506,19 @@ class ReportGeneratorViewModel @Inject constructor(
             // La razón por la que no se guarda se dice en la ventana que esta pantalla ya usa para responder,
             // y las casillas que faltan quedan marcadas: una frase suelta dentro de una lista de treinta
             // casillas se pierde entre los controles, que es justo lo que el operario está mirando.
+            // D4: el error nombra cuantas secciones deben lecturas, no solo que faltan.
+            val missingSections = missingTemperatureSections(current.formCategories, current.missingReadings)
             _state.update {
                 it.copy(
                     showValidation = true,
-                    message = UiText.of(R.string.report_temperatures_required),
+                    message = UiText.of(
+                        if (missingSections == 1) {
+                            R.string.report_temperatures_required_section_one
+                        } else {
+                            R.string.report_temperatures_required_section_other
+                        },
+                        missingSections,
+                    ),
                     messageIsError = true,
                 )
             }

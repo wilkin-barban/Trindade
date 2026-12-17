@@ -161,8 +161,8 @@ class AuditScreenTest {
         render(state(logs = listOf(entry), total = 1))
 
         // Initial collapsed state shows summary, does not show hidden field, shows expand button
-        composeRule.onNodeWithText("Detalhes: field_a: value_one, field_b: value_two").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("extra: hidden_field", substring = true).assertCountEquals(0)
+        composeRule.onNodeWithText("Detalhes: Field a: value_one, Field b: value_two").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Extra: hidden_field", substring = true).assertCountEquals(0)
         val expandBtn = composeRule.onNodeWithText("Ver detalhes").performScrollTo()
         expandBtn.assertIsDisplayed()
         expandBtn.assertHeightIsAtLeast(48.dp)
@@ -173,14 +173,14 @@ class AuditScreenTest {
 
         // Full details should now be visible including hidden field
         composeRule.onNodeWithText("Ocultar detalhes").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("field_a: value_one\nfield_b: value_two\nextra: hidden_field").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Field a: value_one\nField b: value_two\nExtra: hidden_field").assertCountEquals(1)
 
         // Collapse
         composeRule.onNodeWithText("Ocultar detalhes").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Ver detalhes").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("extra: hidden_field", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Extra: hidden_field", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -189,7 +189,7 @@ class AuditScreenTest {
         val entry = logEntry(id = 2, details = simpleDetails)
         render(state(logs = listOf(entry), total = 1))
 
-        composeRule.onNodeWithText("Detalhes: status: completed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Detalhes: Estado: completed").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("Ver detalhes").assertCountEquals(0)
     }
 
@@ -339,7 +339,7 @@ class AuditScreenTest {
         composeRule.onNodeWithText("Carlos Operador").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Atualização").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tarefa #15").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Detalhes: status: completed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Detalhes: Estado: completed").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -423,15 +423,15 @@ class AuditScreenTest {
         var prevClicks = 0
         var nextClicks = 0
 
-        // Single page (page 1 of 1): both disabled
+        // Single page (page 1 of 1): D4 hides the paging buttons, only the count stays.
         render(
             state(page = 1, totalPages = 1, total = 5),
             onPreviousPage = { prevClicks++ },
             onNextPage = { nextClicks++ },
         )
-        composeRule.onNodeWithText("Anterior").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithText("Próximo").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithText("5 registros — Página 1 de 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Anterior").assertDoesNotExist()
+        composeRule.onNodeWithText("Próximo").assertDoesNotExist()
+        composeRule.onNodeWithText("5 registros — Página 1 de 1").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -520,7 +520,7 @@ class AuditScreenTest {
         render(state(logs = listOf(entryJson, entryLong), total = 2))
 
         // First log should show 2 key-value pairs without JSON syntax braces
-        composeRule.onNodeWithText("Detalhes: field_a: value_one, field_b: value_two").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Detalhes: Field a: value_one, Field b: value_two").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText(jsonDetails).assertCountEquals(0)
 
         // Second log should be truncated with ellipsis

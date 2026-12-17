@@ -42,6 +42,7 @@ import com.trindade.app.ui.components.HistoryRecordCard
 import com.trindade.app.ui.components.MonthPickerDialog
 import com.trindade.app.ui.displayDate
 import com.trindade.app.ui.displayMonth
+import com.trindade.app.ui.rememberAppLocale
 import com.trindade.app.ui.notesPreview
 import com.trindade.app.ui.resolve
 import com.trindade.app.ui.saoPauloLocalDate
@@ -80,6 +81,7 @@ fun ReportsHistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val appLocale = rememberAppLocale()
     var pickingMonth by remember { mutableStateOf(false) }
 
     /**
@@ -114,7 +116,7 @@ fun ReportsHistoryScreen(
                 // because `2026-09` is the wire's spelling and not a label.
                 subtitle = when {
                     state.date != null -> stringResource(R.string.history_filtered, displayDate(state.date))
-                    state.month != null -> stringResource(R.string.history_filtered, displayMonth(state.month))
+                    state.month != null -> stringResource(R.string.history_filtered, displayMonth(state.month, appLocale))
                     else -> stringResource(R.string.history_all_reports)
                 },
                 onBack = onBack,
@@ -130,7 +132,7 @@ fun ReportsHistoryScreen(
                 dayLabel = state.date?.let { displayDate(it) } ?: stringResource(R.string.history_filter_day),
                 daySelected = state.date != null,
                 onPickDay = { openDayPicker(context, state.date, onDateSelected) },
-                monthLabel = state.month?.let { displayMonth(it) } ?: stringResource(R.string.history_filter_month),
+                monthLabel = state.month?.let { displayMonth(it, appLocale) } ?: stringResource(R.string.history_filter_month),
                 monthSelected = state.month != null,
                 onPickMonth = { pickingMonth = true },
                 // Offered only when there is a filter to clear: a control that does nothing when tapped

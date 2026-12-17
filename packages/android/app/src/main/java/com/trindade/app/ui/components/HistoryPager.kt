@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
@@ -21,6 +22,10 @@ import com.trindade.app.R
  * empty history, and "Página 1 de 0" is a sentence about arithmetic rather than about the records. The two
  * buttons are disabled while a page is in flight, so a second tap cannot ask for a page relative to an answer
  * that has not arrived.
+ *
+ * D4: sin registros no se dibuja nada -- "Página 1 de 1 (0 registros)" con Anterior/Próxima
+ * apagados era ruido bajo el estado vacío -- y con una sola página quedan solo el conteo,
+ * con su plural ("1 registro", no "1 registros").
  */
 @Composable
 fun HistoryPager(
@@ -34,16 +39,23 @@ fun HistoryPager(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (total <= 0) return
     FlowRow(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Text(
-            text = stringResource(R.string.history_pagination, page, maxOf(1, totalPages), total),
+            text = pluralStringResource(
+                R.plurals.history_pagination_records,
+                total,
+                page,
+                maxOf(1, totalPages),
+                total,
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        FlowRow(
+        if (totalPages > 1) FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

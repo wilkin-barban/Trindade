@@ -365,8 +365,8 @@ class DashboardScreenTest {
         val expectedCards = listOf(
             copy(R.string.dashboard_reports_today),
             copy(R.string.dashboard_active_schedule),
-            "🍝 " + copy(R.string.massas_title),
-            "📤 " + copy(R.string.nav_salida),
+            copy(R.string.massas_title),
+            copy(R.string.nav_salida),
             copy(R.string.nav_stock_counter),
             copy(R.string.nav_assai),
             copy(R.string.nav_share),
