@@ -1,7 +1,8 @@
-# New photo token entropy
+# Entropía de los tokens de foto nuevos
 
-New photos use 16 cryptographically random bytes, encoded as 32 hexadecimal characters.
-Existing tokens and photos are not rewritten or revoked by this change.
-These remain opaque bearer identifiers, not signed or expiring links: signature,
-24-hour link lifetime and the file-retention bound still require separate work.
-URLs, metadata, ownership checks and the five-photo limit are unchanged.
+Las fotos nuevas usan 16 bytes aleatorios criptográficos, codificados como 32 caracteres hexadecimales.
+Los tokens y las fotos existentes no se reescriben ni se revocan con este cambio.
+Siguen siendo credenciales opacas de portador, no enlaces firmados: la vida de
+24 horas del enlace público y el límite de retención del archivo están en
+[`reports.public-token-ttl.md`](reports.public-token-ttl.md).
+Las URL, los metadatos, las comprobaciones de autoría y el límite de cinco fotos no cambian.

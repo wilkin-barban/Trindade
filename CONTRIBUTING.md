@@ -59,11 +59,12 @@ OpenAPI y Playwright E2E. Es la compuerta que corre GitHub Actions.
 ```bash
 # Backend
 npm run test --workspace=packages/backend
-npm run typecheck --workspace=packages/backend
 
 # Frontend
 npm run test --workspace=packages/frontend
-npm run typecheck --workspace=packages/frontend
+
+# Tipos (el script vive en la raíz y cubre backend y frontend)
+npm run typecheck
 
 # E2E web
 npm run test:e2e --workspace=packages/frontend

@@ -1,8 +1,8 @@
-# Browser origin policy
+# Política de origen del navegador
 
-CORS permits only `https://trindademassas.com.br`, regardless of `NODE_ENV`.
-Other browser origins (including localhost and `null`) receive no CORS permission.
-Native requests without `Origin` remain compatible; authentication is still required.
-CORS is not a network firewall or authorization check: a denied origin may still
-reach a route. HTTPS, reverse-proxy isolation and internal backend networking must
-be enforced separately at deployment; this local change does not verify them.
+CORS permite solo `https://trindademassas.com.br`, sin importar `NODE_ENV`.
+Los demás orígenes de navegador (incluidos localhost y `null`) no reciben permiso CORS.
+Las peticiones nativas sin `Origin` siguen siendo compatibles; la autenticación se exige igual.
+CORS no es un cortafuegos de red ni una comprobación de autorización: un origen denegado puede
+seguir alcanzando una ruta. HTTPS, el aislamiento del proxy inverso y la red interna del backend
+deben imponerse por separado en el despliegue; este cambio local no los verifica.

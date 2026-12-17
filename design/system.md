@@ -1,4 +1,4 @@
-# Design system — Trindade
+# Sistema de diseño — Trindade
 
 Tokens extraídos del tema Compose de la app Android. Fuente única: `packages/android/app/src/main/java/com/trindade/app/ui/theme/Theme.kt`, con los literales de color en `packages/android/app/src/main/res/values/colors.xml`. La tipografía y las elevaciones son la base Material 3 (no hay `Type.kt` propio). Nada de lo que sigue fue inventado: cada valor existe en la fuente citada.
 

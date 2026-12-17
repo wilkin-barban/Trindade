@@ -527,7 +527,7 @@ El certificado y el puerto 443 no los sirve el contenedor `web` de este reposito
 - `TRUSTED_PROXY_CIDRS` (el compose declara `127.0.0.1/8,::1/128,172.19.0.0/16`): quién puede declarar la IP del
   cliente con `X-Forwarded-For`. El valor por defecto del código es solo loopback; el rango del bridge vive en
   `docker-compose.yml` porque Docker lo asigna al crear la red (`docker network inspect trindade_default`). Si esa
-  red cambia, actualizá la variable: un peer fuera de la lista conserva su propia dirección aunque mande el
+  red cambia, actualiza la variable: un peer fuera de la lista conserva su propia dirección aunque mande el
   encabezado. `true`, `*` y `/0` se rechazan siempre.
 
 Para TLS con Nginx del host, usar `docker/nginx-standalone-host.conf.example` en dos pasos: primero HTTP para el
