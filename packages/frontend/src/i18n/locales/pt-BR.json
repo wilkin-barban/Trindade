@@ -2,7 +2,8 @@
   "app": {
     "name": "Trindade Massas",
     "tagline": "Plataforma Operacional",
-    "header": "Operações Trindade"
+    "header": "Operações Trindade",
+    "documentTitle": "Trindade Massas — Operações"
   },
   "auth": {
     "passwordTooShort": "Use pelo menos 15 caracteres visíveis: letras, números ou símbolos contam um por um.",
@@ -42,10 +43,10 @@
     "assaiHint": "Calcular pedido de compra",
     "createSchedule": "Criar horário de carregamento",
     "deferredNotice": "Novos módulos estarão disponíveis em versões futuras.",
-    "higieneCount": "Hig. & Org. -> {{done}} Tarefas",
-    "loadingError": "Erro ao carregar dashboard",
+    "higieneCount": "Hig. e Org. · {{done}} tarefas",
+    "loadingError": "Erro ao carregar o painel",
     "overview": "Visão Geral",
-    "recepcionCount": "Recepção -> {{done}} Mercadorias",
+    "recepcionCount": "Recepção · {{done}} mercadorias",
     "reportsToday": "Relatórios Hoje",
     "reportsTotal": "Relatórios Totais",
     "schedulesTomorrow": "Carregamentos Amanhã",
@@ -54,11 +55,11 @@
     "massasLaunch": "Lançamento de Massas",
     "massasLaunchHint": "Registrar produção de massas",
     "massasHistory": "Ver Histórico",
-    "stock": "Calculador de Estoque",
+    "stock": "Calculadora de estoque",
     "stockHint": "Contar caixas do dia",
     "stockHistory": "Histórico de Contagem",
     "stockHistoryHint": "Ver os dias contados",
-    "title": "Dashboard",
+    "title": "Painel",
     "viewSchedule": "Ver horário de carregamento",
     "summaryTitle": "Resumo",
     "higieneLabel": "Hig. & Org.",
@@ -78,7 +79,7 @@
     "administration": "Administração",
     "assai": "Calculadora de Assaí",
     "audit": "Auditoria",
-    "dashboard": "Dashboard",
+    "dashboard": "Painel",
     "loadingHistory": "Histórico de Carregamento",
     "loadingSchedule": "Horário de Carregamento",
     "massasLaunch": "Lançamento de Massas",
@@ -90,7 +91,7 @@
     "salida": "Saída / Baixa",
     "salidaHistory": "Histórico de Saídas",
     "share": "Compartilhar",
-    "stock": "Calculador de Estoque",
+    "stock": "Calculadora de estoque",
     "stockHistory": "Histórico de Contagem",
     "estoque": "Estoque",
     "histories": "Históricos",
@@ -121,7 +122,10 @@
     "understand": "Entendido",
     "error": "Ocorreu um erro inesperado.",
     "actionDone": "Ação concluída",
-    "actionFailed": "Não foi possível concluir a ação."
+    "actionFailed": "Não foi possível concluir a ação.",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "developedBy": "Desenvolvido por {{name}}"
   },
   "reports": {
     "newReport": "Novo Relatório",
@@ -227,7 +231,12 @@
     "photoNumber": "Foto {{count}}",
     "actionSaveFailedReport": "Não foi possível salvar o relatório",
     "actionReportSaved": "Relatório salvo",
-    "shareUncertain": "O lançamento pode ter sido enviado. Verifique no WhatsApp antes de compartilhar de novo."
+    "shareUncertain": "O lançamento pode ter sido enviado. Verifique no WhatsApp antes de compartilhar de novo.",
+    "progressTitle": "Progresso do relatório",
+    "progressSections": "{{done}} de {{total}} seções completas",
+    "progressComplete": "Completa",
+    "progressPending": "Pendente",
+    "progressTasks": "{{done}}/{{total}} itens"
   },
   "loading": {
     "vehiclesError": "Não foi possível carregar os veículos.",
@@ -285,7 +294,6 @@
     "pickerTabCasa": "Motoristas da casa",
     "pickerPlate": "Chapa",
     "pickerPlateFor": "Chapa de {{name}}",
-    "pickerSelected": "{{count}} selecionados",
     "pickerPlateMissing": "Escolha a chapa de {{names}} para continuar.",
     "pickerAccept": "Aceitar",
     "pickerRetry": "Tentar de novo",
@@ -299,7 +307,13 @@
     "pickerAllPlatesTaken": "Todas as chapas já estão em uso neste dia.",
     "pickerBusy": "{{name}} já está nas {{time}}.",
     "pickerPlateRepeated": "A chapa {{plate}} já está escolhida nesta leva.",
-    "pickerDayReadFailed": "Não foi possível ler o dia. Tente de novo antes de adicionar."
+    "pickerDayReadFailed": "Não foi possível ler o dia. Tente de novo antes de adicionar.",
+    "pickerSelected_one": "{{count}} selecionado",
+    "pickerSelected_other": "{{count}} selecionados",
+    "sendToFleteros": "Enviar aos fleteros",
+    "fleteroCount_one": "{{count}} fletero",
+    "fleteroCount_other": "{{count}} fleteros",
+    "sendToFleteroHint": "Cada link abre o WhatsApp com o horário do dia."
   },
   "admin": {
     "title": "Administração",
@@ -347,7 +361,7 @@
     "add": "Adicionar",
     "form": {
       "namePtBr": "Nome (pt-BR)",
-      "nameEs": "Nombre (ES)",
+      "nameEs": "Nome (ES)",
       "order": "Ordem",
       "categoryId": "Categoria",
       "type": "Tipo",
@@ -361,12 +375,12 @@
       "temperatureReadings": "Leituras de temperatura"
     },
     "taskTypes": {
-      "check": "Check",
+      "check": "Verificação",
       "list": "Lista",
       "temperature": "Temperatura",
       "quantity": "Quantidade",
-      "check_assai": "Check Assaí",
-      "check_normal": "Check Normal"
+      "check_assai": "Verificação Assaí",
+      "check_normal": "Verificação normal"
     },
     "driverTypes": {
       "casa": "Próprio (Casa)",
@@ -379,7 +393,7 @@
       "group": "Grupo",
       "id": "ID",
       "name": "Nome",
-      "nameEs": "Nombre (ES)",
+      "nameEs": "Nome (ES)",
       "namePtBr": "Nome (pt-BR)",
       "order": "Ordem",
       "phone": "Telefone",
@@ -470,7 +484,11 @@
     "integration": {
       "title": "Integração ERP / Aero32",
       "subtitle": "Configuração da empresa, suas credenciais e o processo do telefone."
-    }
+    },
+    "searchLabel": "Buscar nesta lista",
+    "searchPlaceholder": "Buscar por nome, placa, usuário…",
+    "searchNoResults": "Nenhum resultado para “{{query}}” nesta lista. Limpe a busca para ver tudo.",
+    "searchClear": "Limpar busca"
   },
   "audit": {
     "title": "Auditoria",
@@ -554,10 +572,11 @@
     "reactivateLoading": "Reativar carregamento de {{date}}",
     "reactivateReport": "Reativar relatório de {{date}}",
     "legacy": "Legado sem criador",
-    "pagination": "Página {{page}} de {{totalPages}} — {{total}} registros",
     "previousPage": "Anterior",
     "nextPage": "Próxima",
-    "clearFilters": "Limpar filtros"
+    "clearFilters": "Limpar filtros",
+    "pagination_one": "Página {{page}} de {{totalPages}} — {{count}} registro",
+    "pagination_other": "Página {{page}} de {{totalPages}} — {{count}} registros"
   },
   "setup": {
     "title": "Configuração inicial",
@@ -598,7 +617,6 @@
   "assai": {
     "blocked": "Corrija as quantidades para poder enviar.",
     "boxes": "Caixas",
-    "boxesWord": "caixas",
     "clearWeekday": "Limpar dia",
     "driver": "Motorista",
     "errorUnits": "Quantidade incorreta de unidades",
@@ -618,7 +636,9 @@
     "weekdayLabel": "Dia da semana (opcional)",
     "weekdaySaturday": "Sábado",
     "weekdayThursday": "Quinta-feira",
-    "weekdayTuesday": "Terça-feira"
+    "weekdayTuesday": "Terça-feira",
+    "boxesWord_one": "caixa",
+    "boxesWord_other": "caixas"
   },
   "massas": {
     "title": "Lançamento de Massas",
@@ -776,7 +796,6 @@
       "importing": "Importando…",
       "imported": "Lançamento importado para Trindade.",
       "importError": "Não foi possível importar o lançamento.",
-      "skipped": "{{count}} lançamento(s) ilegível(is) ignorado(s).",
       "readOnly": "O espelho é somente leitura: importar cria um lançamento novo em Trindade.",
       "syncOkTitle": "Massas Sincronizadas",
       "syncErrorTitle": "Falha ao Sincronizar",
@@ -800,13 +819,17 @@
       "invalidMovements": "Movimentações inválidas.",
       "mirrorMissing": "A tabela espelho do ERP não existe: rode as migrações.",
       "verifyReconciled": "Conciliado no ERP: {{product}} · {{units}} un · {{operator}} · {{date}} · lançamento ERP #{{entLan}}.",
-      "verifyPending": "Ainda sem lançamento coincidente no ERP: {{product}} · {{units}} un · {{operator}} · {{date}}. A leitura trouxe {{count}} linha(s) de massa do dia.",
       "verifyDiscarded": "Foram descartados {{skipped}} lançamento(s) ilegível(is) e {{otherDay}} de outro dia nesta leitura.",
-      "storeFailedDetail": "A leitura do ERP chegou com {{count}} lançamento(s), mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir.",
       "readFailedDetail": "Não foi possível ler as massas do ERP para {{date}}.",
       "importedDetail": "Importado para a Trindade: lançamento ERP #{{entLan}} · {{product}} · {{boxes}} caixa(s) · {{operator}} · {{date}}.",
       "importErrorDetail": "Não foi possível importar o lançamento ERP #{{entLan}} · {{product}} · {{boxes}} caixa(s) · {{operator}} · {{date}}: {{detail}}",
-      "verifyReconciledNoSeat": "Conciliado no ERP: {{product}} · {{units}} un · {{operator}} · {{date}}. Há mais de um lançamento coincidente, então não foi possível identificar um único número."
+      "verifyReconciledNoSeat": "Conciliado no ERP: {{product}} · {{units}} un · {{operator}} · {{date}}. Há mais de um lançamento coincidente, então não foi possível identificar um único número.",
+      "skipped_one": "{{count}} lançamento ilegível ignorado.",
+      "skipped_other": "{{count}} lançamentos ilegíveis ignorados.",
+      "verifyPending_one": "Ainda sem lançamento coincidente no ERP: {{product}} · {{units}} un · {{operator}} · {{date}}. A leitura trouxe {{count}} linha de massa do dia.",
+      "verifyPending_other": "Ainda sem lançamento coincidente no ERP: {{product}} · {{units}} un · {{operator}} · {{date}}. A leitura trouxe {{count}} linhas de massa do dia.",
+      "storeFailedDetail_one": "A leitura do ERP chegou com {{count}} lançamento, mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir.",
+      "storeFailedDetail_other": "A leitura do ERP chegou com {{count}} lançamentos, mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir."
     },
     "unified": {
       "notOwner": "Somente quem lançou esta produção ou um administrador pode enviá-la ao ERP.",
@@ -832,11 +855,12 @@
       "operatorCreatedDetail": "Operário cadastrado: {{name}} (usuário {{username}}), a partir do lançamento ERP #{{entLan}}.",
       "operatorCreateErrorDetail": "Não foi possível cadastrar {{name}} (usuário {{username}}): {{detail}}",
       "operatorCreatedTemporaryDetail": "Operário cadastrado: {{name}} (usuário {{username}}), a partir do lançamento ERP #{{entLan}}.\nSenha temporária: {{temporaryPassword}}\nAnote ou envie agora: ela só é mostrada desta vez e o operário deverá trocá-la ao entrar.",
-      "operatorAlreadyExistsReset": "Este nome de usuário já está em uso. Restabeleça a senha temporária em Admin › Operários ou em Compartilhar › Selecionar Existente."
+      "operatorAlreadyExistsReset": "Este nome de usuário já está em uso. Restabeleça a senha temporária em Admin › Operários ou em Compartilhar › Selecionar Existente.",
+      "verify": "Verificar no ERP"
     },
     "syncHeader": {
       "action": "Sincronizar com ERP",
-      "lastSync": "Último sync"
+      "lastSync": "Última sincronização"
     },
     "error": {
       "historyFrozen": "O histórico de massas é somente leitura: dias passados não podem ser alterados.",
@@ -876,7 +900,10 @@
     "shareCancelledDetail": "Compartilhamento cancelado: o resumo das massas de {{date}} não foi enviado nem copiado.",
     "launchSuccessDetail": "Registrado na Trindade: {{products}} · {{date}}. O envio ao ERP começa agora; aguarde o veredito da ponte.",
     "launchSavedErpPendingDetail": "Registrado na Trindade, ainda não enviado ao ERP: {{products}} · {{date}}. {{detail}}",
-    "launchErrorDetail": "Não foi possível registrar na Trindade: {{products}} · {{date}}. {{detail}}"
+    "launchErrorDetail": "Não foi possível registrar na Trindade: {{products}} · {{date}}. {{detail}}",
+    "phoneHint": "Ex.: (11) 98765-4321 · O código +55 é adicionado automaticamente.",
+    "submitting": "Lançando…",
+    "dayClosed": "Histórico somente leitura: este dia não aceita novos lançamentos."
   },
   "moduleHelp": {
     "dashboard": {
@@ -929,7 +956,7 @@
       ]
     },
     "stock": {
-      "title": "Calculador de Estoque",
+      "title": "Calculadora de estoque",
       "subtitle": "Contagem física do galpão",
       "description": "Consulte o estoque diário de massas e salgados. Apenas administradores podem registrar contagens e atualizar o fechamento oficial.",
       "sections": [
@@ -959,7 +986,7 @@
       ]
     },
     "assai": {
-      "title": "Calculadora Assaí",
+      "title": "Calculadora do Assaí",
       "subtitle": "Conversão de pedidos em caixas fechadas",
       "description": "Facilita a conversão das unidades pedidas pelo Assaí Atacadista na quantidade exata de caixas para separação e despacho.",
       "sections": [
@@ -1158,7 +1185,6 @@
     "noPhotos": "Sem fotos",
     "launchShort": "Lançar",
     "erpSync": "Sincronizar com ERP",
-    "erpSyncSuccess": "Lançamentos do dia lidos do ERP: {{count}} (entradas e saídas).",
     "erpSyncLockUnavailable": "Este navegador não permite sincronizar com segurança entre abas. Atualize o navegador e tente novamente.",
     "erpSyncSaveFailed": "Não foi possível salvar a resposta do ERP. Sincronize novamente para consultar os dados atualizados.",
     "erpSyncRequested": "Lendo as saídas do ERP…",
@@ -1179,7 +1205,6 @@
     "verifyPartial": "Parcial no ERP: {{matched}} já tem lançamento coincidente; falta {{missing}} · {{operator}} · {{date}}.",
     "verifyUnavailableDetail": "Não foi possível verificar esta saída no ERP: {{products}} · {{operator}} · {{date}}. {{detail}}",
     "erpSyncDiscarded": "Foram descartados {{skipped}} lançamento(s) ilegível(is) e {{otherDay}} de outro dia nesta leitura.",
-    "erpSyncSaveFailedDetail": "A leitura do ERP chegou com {{count}} lançamento(s), mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir.",
     "erpReadFailedDetail": "Não foi possível ler os lançamentos do ERP para {{date}}.",
     "erpRecordFailed": "O ERP respondeu, mas a Trindade não conseguiu guardar esse resultado para {{products}} · {{operator}} · {{date}}. Verifique no ERP antes de reenviar para não duplicar.",
     "erpAutoReadReconciled": "O ERP aceitou a saída e a leitura automática já encontrou o lançamento: {{products}} · {{operator}} · {{date}} · lançamento(s) ERP {{entLans}}.",
@@ -1187,9 +1212,8 @@
     "erpAutoReadNotFound": "O ERP aceitou a saída, mas a leitura automática ainda não encontrou um lançamento coincidente para {{products}} · {{operator}} · {{date}}. Use Verificar no ERP antes de reenviar.",
     "erpAutoReadFailed": "O ERP aceitou a saída, mas a leitura automática de confirmação falhou para {{products}} · {{operator}} · {{date}}: {{detail}} Use Verificar no ERP antes de reenviar.",
     "erpAutoReadMissing": "O ERP aceitou a saída, mas esta viagem não trouxe a leitura automática de confirmação (ponte antiga ou leitura omitida). Use Verificar no ERP para {{products}} · {{operator}} · {{date}}.",
-    "erpTripRemaining": "Esta viagem foi aceita pelo ERP. Ainda faltam {{products}} produto(s) em {{trips}} viagem(ns) desta saída; continue o reenvio.",
+    "erpTripRemaining": "Este viagem foi aceito pelo ERP. Ainda faltam produtos por confirmar nesta saída ({{products}} em {{trips}} viagens); continue o reenvio.",
     "tripProgress": "Viagem {{current}} de {{total}} · {{confirmed}} de {{products}} produtos confirmados · faltam {{remaining}}",
-    "tripProgressDone": "{{total}} viagem(ns) · {{products}} produtos confirmados",
     "tripUncertain": "A última viagem não voltou: não se sabe se o ERP a recebeu. Verifique no ERP antes de reenviar, para não duplicar a saída.",
     "tripVerifyFirst": "Verificar antes de reenviar",
     "tripContinue": "Continuar o envio",
@@ -1209,7 +1233,13 @@
     "verifiedAbsentBody": "A verificação completa não encontrou esta saída. Você já pode enviar este mesmo movimento.",
     "sendErp": "Enviar ao ERP",
     "verifyIncomplete": "A leitura do ERP ficou incompleta ({{skipped}} lançamento(s) ilegível(is)) e não prova que {{products}} não entrou. Verifique de novo antes de enviar.",
-    "verifyIncompleteNoCount": "A leitura do ERP ficou incompleta e não prova que {{products}} não entrou. Verifique de novo antes de enviar."
+    "verifyIncompleteNoCount": "A leitura do ERP ficou incompleta e não prova que {{products}} não entrou. Verifique de novo antes de enviar.",
+    "erpSyncSaveFailedDetail_one": "A leitura do ERP chegou com {{count}} lançamento, mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir.",
+    "erpSyncSaveFailedDetail_other": "A leitura do ERP chegou com {{count}} lançamentos, mas a Trindade não conseguiu guardá-la. Sincronize de novo antes de concluir.",
+    "erpSyncSuccess_one": "Lançamentos do dia lidos do ERP: {{count}} (entradas e saídas).",
+    "erpSyncSuccess_other": "Lançamentos do dia lidos do ERP: {{count}} (entradas e saídas).",
+    "tripProgressDone_one": "{{count}} viagem · {{products}} produtos confirmados",
+    "tripProgressDone_other": "{{count}} viagens · {{products}} produtos confirmados"
   },
   "stock": {
     "add": "Adicionar",
@@ -1218,7 +1248,6 @@
     "backToCounter": "Voltar ao contador",
     "boxes": "Caixas",
     "boxesShort": "cx",
-    "boxesWord": "caixas",
     "category": "Categoria",
     "close": "Fechar",
     "code": "Código",
@@ -1255,15 +1284,18 @@
     "shareWhatsappShort": "WhatsApp",
     "subtitle": "Conte as caixas: o sistema acumula e calcula as unidades.",
     "terceirizados": "Terceirizados",
-    "title": "Calculador de Estoque",
+    "title": "Calculadora de estoque",
     "total": "Total do dia",
     "unavailable": "Este navegador não consegue abrir nem copiar.",
     "units": "Unidades",
     "unitsPerBoxHeader": "Un/Cx",
     "unitsShort": "un",
-    "unitsWord": "unidades",
     "historyShort": "Histórico",
-    "counterShort": "Contador"
+    "counterShort": "Contador",
+    "boxesWord_one": "caixa",
+    "boxesWord_other": "caixas",
+    "unitsWord_one": "unidade",
+    "unitsWord_other": "unidades"
   },
   "admin.workers": {
     "userAlreadyExists": "Este nome de usuário já está em uso."
@@ -1288,7 +1320,7 @@
     "openTextChat": "Abrir Chat no WhatsApp",
     "apkPreparedTitle": "APK preparado",
     "apkPreparedVersion": "Versão",
-    "apkPreparedBuild": "Build",
+    "apkPreparedBuild": "Compilação",
     "apkPreparedSize": "Tamanho",
     "apkPreparedChecksum": "SHA-256",
     "apkPreparedDesc": "O arquivo já está no link de download: os telefones passam a ver esta versão ao abrir o aplicativo. Nada precisa ser enviado à mão.",
@@ -1305,7 +1337,6 @@
     "apkPrepareNetworkError": "Servidor inalcançável. Verifique sua conexão e tente novamente; nada foi alterado.",
     "apkPrepareFailed": "Não foi possível preparar o APK.",
     "previewTitle": "Pré-visualização do WhatsApp",
-    "chars": "caracteres",
     "sendWhatsApp": "Abrir Chat no WhatsApp",
     "enterPhoneToSend": "Informe o celular para enviar",
     "qrCodeTitle": "Escanear Código QR",
@@ -1357,7 +1388,9 @@
     "resettingPassword": "Restabelecendo senha…",
     "passwordResetSuccess": "Senha temporária gerada. Envie-a agora: ela só aparece desta vez.",
     "resetRequiredBeforeSend": "Restabeleça a senha temporária antes de compartilhar o acesso.",
-    "qrDownloadOnly": "Aponte a câmera para acessar o link de download ou o aplicativo web. O QR nunca leva credenciais."
+    "qrDownloadOnly": "Aponte a câmera para acessar o link de download ou o aplicativo web. O QR nunca leva credenciais.",
+    "chars_one": "caractere",
+    "chars_other": "caracteres"
   },
   "aeroDevice": {
     "title": "Conexão com o Aero32 ERP indisponível no {{os}}",
@@ -1394,10 +1427,11 @@
     "suggestionNotice": "Esta é apenas uma recomendação de conferência. Nenhuma alteração foi enviada ao ERP.",
     "erpSyncUnavailable": "A integração com o ERP Aero32 não está configurada no cofre.",
     "erpCheckError": "Não foi possível sincronizar com o ERP.",
-    "erpSyncSuccess": "Sincronização com o ERP concluída com sucesso ({{count}} movimentos lidos).",
     "erpSyncSaveFailed": "Não foi possível salvar o espelho de movimentos do ERP.",
     "loadError": "Não foi possível carregar os dados de estoque do dia.",
-    "nonOperationalNotice": "Este módulo ainda não está operacional: está em investigação e os dados mostrados não devem ser usados para decidir o estoque."
+    "nonOperationalNotice": "Este módulo ainda não está operacional: está em investigação e os dados mostrados não devem ser usados para decidir o estoque.",
+    "erpSyncSuccess_one": "Sincronização com o ERP concluída com sucesso ({{count}} movimento lido).",
+    "erpSyncSuccess_other": "Sincronização com o ERP concluída com sucesso ({{count}} movimentos lidos)."
   },
   "aeroFeedback": {
     "missingUrl": "Falta a URL do WebService do ERP. Abra Admin → Integração e salve o endereço da planta.",

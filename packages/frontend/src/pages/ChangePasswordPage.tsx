@@ -6,6 +6,7 @@ import { api, ApiClientError, markPasswordChangedNotice } from '../api/client';
 import { passwordIssue, passwordIssueKey } from '../lib/password-policy';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { DeveloperCredit } from '../components/ui/DeveloperCredit';
@@ -125,9 +126,8 @@ export function ChangePasswordPage() {
                 <label htmlFor="current-password" className="block text-sm font-medium text-gray-700">
                   {t('auth.temporaryPassword')}
                 </label>
-                <Input
+                <PasswordInput
                   id="current-password"
-                  type="password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   required
@@ -140,9 +140,8 @@ export function ChangePasswordPage() {
                 <label htmlFor="new-password" className="block text-sm font-medium text-gray-700">
                   {t('auth.newPassword')}
                 </label>
-                <Input
+                <PasswordInput
                   id="new-password"
-                  type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
@@ -155,9 +154,8 @@ export function ChangePasswordPage() {
                 <label htmlFor="confirm-password" className="block text-sm font-medium text-gray-700">
                   {t('auth.confirmNewPassword')}
                 </label>
-                <Input
+                <PasswordInput
                   id="confirm-password"
-                  type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required

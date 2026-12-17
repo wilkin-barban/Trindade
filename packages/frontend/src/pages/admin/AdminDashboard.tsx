@@ -6,6 +6,7 @@ import { MessageDialog } from '../../components/ui/message-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import { Dialog } from '../../components/ui/dialog';
 import { LoadingSpinner } from '../../components/ui/loading-spinner';
 import { passwordIssue, passwordIssueKey } from '../../lib/password-policy';
@@ -22,6 +23,7 @@ import {
   type AeroSettings,
 } from '../../lib/aero-integration';
 import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
+import { AlertTriangle, Search, X } from 'lucide-react';
 
 /**
  * The hint under a new-password field.
@@ -37,8 +39,9 @@ function PasswordHint({ password }: { password: string }) {
   const issue = passwordIssue(password);
   if (!issue) return null;
   return (
-    <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded p-2 mt-1">
-      ⚠️ {t(passwordIssueKey(issue))}
+    <p className="flex items-start gap-1.5 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mt-1">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{t(passwordIssueKey(issue))}</span>
     </p>
   );
 }
@@ -327,6 +330,9 @@ export function AdminDashboard() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [timeSlots, setTimeSlots] = useState<string[]>([]);
   const [workers, setWorkers] = useState<User[]>([]);
+  // Búsqueda de las listas de Admin (D4): filtra en el cliente lo ya cargado,
+  // sin acentos y sin pedir nada nuevo al servidor.
+  const [adminSearch, setAdminSearch] = useState('');
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -1044,6 +1050,21 @@ export function AdminDashboard() {
     }
   }
 
+  const searchNeedle = adminSearch.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const matchesSearch = (...values: (string | number | null | undefined)[]) =>
+    searchNeedle === '' ||
+    values.some((value) =>
+      String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(searchNeedle),
+    );
+  const visibleCategories = categories.filter((cat) => matchesSearch(cat.name_pt, cat.name_es, cat.id));
+  const visibleTasks = tasks.filter((task) => matchesSearch(task.name_pt, task.name_es, task.category_name, task.id));
+  const visibleDrivers = drivers.filter((d) => matchesSearch(d.name, d.phone, d.license_plate, d.id));
+  const visibleVehicles = vehicles.filter((v) => matchesSearch(v.description, v.license_plate, v.id));
+  const visibleTimeSlots = timeSlots.filter((slot) => matchesSearch(slot));
+  const visibleWorkers = workers.filter((w) => matchesSearch(w.display_name, w.username, w.role_name, w.id));
+  const searchEmptyText = (emptyKey: string) =>
+    searchNeedle === '' ? t(emptyKey) : t('admin.searchNoResults', { query: adminSearch.trim() });
+
   // ---- Render ----
 
   if (loading) {
@@ -1071,6 +1092,7 @@ export function AdminDashboard() {
                 window.history.replaceState({}, '', window.location.pathname);
               }
               handleCancel();
+              setAdminSearch('');
             }}
             data-testid={`admin-tab-${tab.key}`}
             className={`min-h-[44px] px-3 py-1.5 text-sm rounded-md transition-colors shrink-0 ${
@@ -1098,7 +1120,36 @@ export function AdminDashboard() {
       {/* Add button: only the tabs that have something to create. Integração ERP is configuration, and the
           button there promised a form that does not exist. It always opens the dialog: cancelar vive adentro. */}
       {!['profile', 'integration'].includes(activeTab) && (
-      <div className="flex justify-end mb-3">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 flex-1 sm:max-w-sm">
+          <label htmlFor="admin-list-search" className="mb-1 block text-sm font-medium text-gray-700">
+            {t('admin.searchLabel')}
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
+            <Input
+              id="admin-list-search"
+              type="search"
+              value={adminSearch}
+              onChange={(event) => setAdminSearch(event.target.value)}
+              placeholder={t('admin.searchPlaceholder')}
+              className="min-h-[44px] pl-9 pr-11"
+              data-testid="admin-list-search"
+            />
+            {adminSearch !== '' && (
+              <button
+                type="button"
+                onClick={() => setAdminSearch('')}
+                aria-label={t('admin.searchClear')}
+                title={t('admin.searchClear')}
+                data-testid="admin-list-search-clear"
+                className="absolute right-0 top-0 inline-flex h-full min-h-[44px] w-11 items-center justify-center rounded-r-lg text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
         <Button
           size="sm"
           onClick={() => {
@@ -1439,11 +1490,11 @@ export function AdminDashboard() {
           </div>
           <div className="space-y-1">
             <label className="block text-xs font-medium text-gray-600">{t('auth.currentPassword')}</label>
-            <Input type="password" value={profileCurrentPassword} onChange={(e) => setProfileCurrentPassword(e.target.value)} />
+            <PasswordInput value={profileCurrentPassword} onChange={(e) => setProfileCurrentPassword(e.target.value)} />
           </div>
           <div className="space-y-1">
             <label className="block text-xs font-medium text-gray-600">{t('auth.newPassword')}</label>
-            <Input type="password" value={profileNewPassword} onChange={(e) => setProfileNewPassword(e.target.value)} />
+            <PasswordInput value={profileNewPassword} onChange={(e) => setProfileNewPassword(e.target.value)} />
             <PasswordHint password={profileNewPassword} />
           </div>
           <Button type="submit" size="sm" disabled={formLoading}>{formLoading ? t('admin.saving') : t('ui.save')}</Button>
@@ -1484,7 +1535,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {categories.map((cat) => (
+                  {visibleCategories.map((cat) => (
                     <tr key={cat.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{cat.name_pt}</td>
                       <td className="py-2 pr-2">{cat.name_es}</td>
@@ -1528,8 +1579,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {categories.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.categories')}</td></tr>
+                  {visibleCategories.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.categories')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1553,7 +1604,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {tasks.map((task) => {
+                  {visibleTasks.map((task) => {
                     const taskName = isSpanish && task.name_es ? task.name_es : task.name_pt;
                     const cat = categories.find((c) => c.id === task.category_id);
                     const categoryName = cat
@@ -1613,8 +1664,8 @@ export function AdminDashboard() {
                       </tr>
                     );
                   })}
-                  {tasks.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.tasks')}</td></tr>
+                  {visibleTasks.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.tasks')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1636,7 +1687,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {drivers.map((d) => (
+                  {visibleDrivers.map((d) => (
                     <tr key={d.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{d.id}</td>
                       <td className="py-2 pr-2">{d.name}</td>
@@ -1677,8 +1728,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {drivers.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.drivers')}</td></tr>
+                  {visibleDrivers.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.drivers')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1699,7 +1750,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {vehicles.map((v) => (
+                  {visibleVehicles.map((v) => (
                     <tr key={v.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{v.id}</td>
                       <td className="py-2 pr-2">{v.description}</td>
@@ -1734,8 +1785,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {vehicles.length === 0 && (
-                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{t('admin.empty.vehicles')}</td></tr>
+                  {visibleVehicles.length === 0 && (
+                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.vehicles')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1745,11 +1796,11 @@ export function AdminDashboard() {
           {/* Time Slots */}
           {activeTab === 'timeSlots' && (
             <div>
-              {timeSlots.length === 0 ? (
-                <p className="text-center text-gray-400 py-4">{t('admin.empty.timeSlots')}</p>
+              {visibleTimeSlots.length === 0 ? (
+                <p className="text-center text-gray-400 py-4">{searchEmptyText('admin.empty.timeSlots')}</p>
               ) : (
                 <ul className="space-y-1">
-                  {timeSlots.map((slot) => (
+                  {visibleTimeSlots.map((slot) => (
                     <li key={slot} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded">
                       <span className="text-sm font-mono">{slot}</span>
                       <Button
@@ -1780,7 +1831,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {workers.map((w) => (
+                  {visibleWorkers.map((w) => (
                     <tr key={w.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{w.username}</td>
                       <td className="py-2 pr-2">{w.display_name}</td>
@@ -1854,8 +1905,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {workers.length === 0 && (
-                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{t('admin.workers.empty')}</td></tr>
+                  {visibleWorkers.length === 0 && (
+                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{searchEmptyText('admin.workers.empty')}</td></tr>
                   )}
                 </tbody>
               </table>

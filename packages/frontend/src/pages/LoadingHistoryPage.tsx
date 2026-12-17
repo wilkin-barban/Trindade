@@ -228,9 +228,12 @@ export function LoadingHistoryPage() {
           })}
         </div>
       )}
-      <div className="flex items-center justify-between mt-4 text-sm text-gray-500">
-        <span>{t('history.pagination', { page: pagination.page, totalPages: Math.max(1, pagination.totalPages), total: pagination.total })}</span>
+      {pagination.total > 0 && (
+      <div className="flex items-center justify-between mt-4 text-sm text-gray-500" data-testid="history-pagination">
+        <span>{t('history.pagination', { page: pagination.page, totalPages: Math.max(1, pagination.totalPages), count: pagination.total })}</span>
         <div className="flex gap-2"><Button variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => fetchItems(pagination.page - 1)}>{t('history.previousPage')}</Button><Button variant="outline" size="sm" disabled={pagination.page >= pagination.totalPages} onClick={() => fetchItems(pagination.page + 1)}>{t('history.nextPage')}</Button></div>
+      </div>
+      )}
       <ConfirmDialog
         open={pendingDelete !== null}
         title={pendingDelete ? t('history.deleteLoading', { date: formatDate(pendingDelete.batch_date) }) : ''}
@@ -238,7 +241,6 @@ export function LoadingHistoryPage() {
         onConfirm={() => { const target = pendingDelete; setPendingDelete(null); if (target) void deleteBatch(target.batch_date); }}
         panelTestId="confirm-delete-loading-batch"
       />
-      </div>
     </div>
   );
 }

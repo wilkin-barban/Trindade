@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw } from 'lucide-react';
+import { Package, RefreshCw, User, Wheat } from 'lucide-react';
 import { api } from '../../api/client';
 import { repairErpText } from '../../lib/aero-text';
 import { Button } from '../ui/button';
@@ -100,7 +100,7 @@ export function MassasReportSection({ date, hideRefresh = false, refetchKey }: M
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-base font-semibold text-gray-800">
-            <span aria-hidden="true">🍝</span>
+            <Wheat className="h-5 w-5 text-amber-700" aria-hidden="true" />
             <span>{t('reports.massasTitle', 'Massas do dia')}</span>
           </h3>
           {day && day.totalUnits > 0 && (
@@ -152,7 +152,7 @@ export function MassasReportSection({ date, hideRefresh = false, refetchKey }: M
             <li key={operator.name} className="rounded-md border border-gray-200 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-gray-800">
-                  <span aria-hidden="true">👤</span>
+                  <User className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
                   <span className="truncate">{repairErpText(operator.name)}</span>
                   {operator.erpOnly && (
                     <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
@@ -184,7 +184,7 @@ export function MassasReportSection({ date, hideRefresh = false, refetchKey }: M
             {activeProducts.map((product) => (
               <li key={product.code} className="flex justify-between gap-2 text-sm text-gray-700">
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <span aria-hidden="true">📦</span>
+                  <Package className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
                   <span className="truncate">{repairErpText(product.name)}</span>
                 </span>
                 <span className="shrink-0 font-medium">{product.totalUnits} un</span>

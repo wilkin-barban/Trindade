@@ -55,24 +55,36 @@ export function DriverForm({ onSaved, onCancel }: DriverFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3" data-testid="driver-form">
-      <Input
+      <div className="space-y-1">
+        <label htmlFor="driver-form-name" className="block text-sm font-medium text-gray-700">
+          {t('loading.driverName')}
+        </label>
+        <Input
+        id="driver-form-name"
         type="text"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder={t('loading.driverName')}
+        placeholder="Pedro"
         required
         autoFocus
         disabled={saving}
         data-testid="driver-form-name"
-      />
-      <Input
-        type="tel"
-        value={phone}
-        onChange={(e) => setPhone(filterPhoneInput(e.target.value))}
-        placeholder={t('loading.phone')}
-        disabled={saving}
-        data-testid="driver-form-phone"
-      />
+        />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor="driver-form-phone" className="block text-sm font-medium text-gray-700">
+          {t('loading.phone')}
+        </label>
+        <Input
+          id="driver-form-phone"
+          type="tel"
+          value={phone}
+          onChange={(e) => setPhone(filterPhoneInput(e.target.value))}
+          placeholder="(11) 98765-4321"
+          disabled={saving}
+          data-testid="driver-form-phone"
+        />
+      </div>
       {error && (
         <p className="text-sm text-red-600" role="alert" data-testid="driver-form-error">
           {error}

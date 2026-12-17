@@ -360,7 +360,7 @@ describe('the summary an operator forwards', () => {
   const text = salidaSummaryText(movement());
 
   it('names the day with module emoji, the operator alone with emoji, blocks with emojis, and products without codes or total', () => {
-    assert.match(text, /🚛 \*Salida \/ Baixa — 13\/11\/2026\*/);
+    assert.match(text, /🚛 \*Saída \/ Baixa — 13\/11\/2026\*/);
     assert.match(text, /👤 WILKIN:/);
     assert.match(text, /📦 Embalagens/);
     assert.match(text, /🌾 Matéria-Prima/);

@@ -32,7 +32,7 @@ describe('the notices the page asks for exist where it looks for them', () => {
     assert.ok(asked.length > 0);
     for (const dictionary of [locale('es'), locale('pt-BR')]) {
       for (const key of new Set(asked)) {
-        assert.equal(typeof dictionary[key], 'string', `missing share.${key} in the dictionary`);
+        assert.ok(typeof dictionary[key] === 'string' || typeof dictionary[`${key}_one`] === 'string', `missing share.${key} in the dictionary`);
       }
     }
   });

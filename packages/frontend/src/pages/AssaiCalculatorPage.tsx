@@ -157,7 +157,7 @@ export function AssaiCalculatorPage() {
                   className="text-right text-sm font-semibold tabular-nums text-gray-900 pr-3"
                   data-testid={`assai-boxes-${line.product}`}
                 >
-                  {line.filled && line.exact ? line.boxes : ''}
+                  {line.filled && line.exact ? line.boxes : <span className="font-normal text-gray-400" aria-hidden="true">—</span>}
                 </div>
               </li>
             ))}
@@ -166,7 +166,7 @@ export function AssaiCalculatorPage() {
           <div className="flex items-center justify-between pt-3 border-t mt-2">
             <span className="text-sm text-gray-500">{t('assai.totalLabel')}</span>
             <span className="text-lg font-semibold text-green-700" data-testid="assai-total">
-              {totalBoxes} {t('assai.boxesWord')}
+              {totalBoxes} {t('assai.boxesWord', { count: totalBoxes })}
             </span>
           </div>
         </CardContent>
@@ -217,13 +217,14 @@ export function AssaiCalculatorPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-600">{t('assai.freeNumber')}</label>
+            <label htmlFor="assai-free-number" className="block text-sm font-medium text-gray-700">{t('assai.freeNumber')}</label>
             <Input
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={freeNumber}
               onChange={(e) => setFreeNumber(formatPhoneMask(e.target.value))}
+              id="assai-free-number"
               placeholder="(11) 9XXXX-XXXX"
               data-testid="assai-free-number"
             />

@@ -33,6 +33,7 @@ import {
 import { activeWorkerCandidates } from '../lib/share-credentials';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
 import { useIdempotencyIntent, useSyncGuard } from '../lib/use-submission-guard';
 
 interface UserOptionItem {
@@ -797,9 +798,8 @@ export function ShareAppPage() {
                           <label htmlFor={quickPasswordInputId} className="text-xs font-medium text-gray-600 block mb-1">
                             {t('share.password', 'Senha Temporária')}
                           </label>
-                          <Input
+                          <PasswordInput
                             id={quickPasswordInputId}
-                            type="text"
                             readOnly
                             value={validTemporary?.password ?? ''}
                             placeholder={t('share.temporaryPending', 'Será gerada pelo servidor ao cadastrar')}
@@ -894,9 +894,8 @@ export function ShareAppPage() {
                     <label htmlFor={passwordInputId} className="text-xs font-medium text-gray-600 block mb-1">
                       {t('share.password', 'Senha Temporária')}
                     </label>
-                    <Input
+                    <PasswordInput
                       id={passwordInputId}
-                      type="text"
                       readOnly
                       value={validTemporary?.password ?? ''}
                       placeholder={t('share.temporaryPendingReset', 'Será gerada pelo servidor ao restabelecer')}
@@ -950,7 +949,7 @@ export function ShareAppPage() {
                 {t('share.previewTitle', 'Pré-visualização do WhatsApp')}
               </span>
               <span className="text-xs text-gray-400 font-mono">
-                {message.length} {t('share.chars', 'caracteres')}
+                {message.length} {t('share.chars', { count: message.length })}
               </span>
             </div>
 

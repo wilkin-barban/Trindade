@@ -44,7 +44,7 @@ export function SalidaWhatsAppShare({
           {/* Phone input and actions */}
           <div className="space-y-4">
             <div>
-              <label htmlFor="salida-whatsapp-phone" className="mb-1 block text-xs font-semibold uppercase text-gray-600">
+              <label htmlFor="salida-whatsapp-phone" className="mb-1 block text-sm font-medium text-gray-700">
                 {t('salida.phoneLabel')}
               </label>
               <Input

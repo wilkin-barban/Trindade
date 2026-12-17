@@ -187,7 +187,7 @@ describe('DriverPickerDialog', () => {
 
     props.rerender({ fleetSize: 4, picked: new Map([[4, null]]) });
     expect(screen.getByTestId('driver-select-no-plates-free')).toHaveTextContent(
-      'Todas las chapas ya están en uso en este día'
+      'Todas las placas ya están en uso en este día'
     );
     expect(screen.queryByTestId('driver-select-no-vehicles')).toBeNull();
   });

@@ -815,7 +815,7 @@ export function salidaPhotoRejection(
 export function salidaSummaryText(
   movement: Pick<SalidaMovement, 'movement_date' | 'username' | 'display_name' | 'items'>,
   labels: Record<SalidaBlock, string> = SALIDA_BLOCK_LABELS_PT,
-  title = 'Salida / Baixa',
+  title = 'Saída / Baixa',
 ): string {
   const lines: string[] = [];
   lines.push(`🚛 *${title} — ${formatDateLabel(movement.movement_date)}*`);

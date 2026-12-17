@@ -35,6 +35,23 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Unreleased]
 
+### Diseño D4 web: i18n, iconografía y formularios
+
+- Español neutro con «tú» en toda la web (sin voseo ni usted mezclado) y sin restos en
+  portugués dentro del español («Salida / Baja», «Calculadora de inventario», «Probar
+  conexión ERP») ni en inglés: el título de la pestaña y el `lang` del documento siguen
+  el idioma activo. Plurales correctos (1 registro, 1 caja, 1 asiento).
+- Emojis de interfaz reemplazados por iconos Lucide consistentes en Dashboard,
+  Relatórios y Compartilhar; el Dashboard ya no duplica «Enviar por WhatsApp» en la
+  tarjeta de cargamento. Los mensajes de WhatsApp conservan su formato.
+- Mostrar/ocultar contraseña en login, cambio de contraseña temporal, registro/reset
+  de operario, perfil y credenciales ERP, con un solo componente y objetivo de 44 px.
+- Paginación oculta con 0 registros, chip del día sin duplicar el filtro, búsqueda en
+  las listas de Admin, progreso por secciones en el informe, labels de WhatsApp
+  asociados y a 14 px, columna de cajas de Assaí nunca vacía y botones Adicionar/Resetar
+  de la calculadora de stock solo cuando aplican. Estoque sigue degradado y no operativo.
+
+
 ### Diseño D2: usabilidad diaria web y Android (sobre D1)
 
 - Piso táctil: 44 px en controles diarios web a 390 px (enlaces, filas checkbox/radio/switch,

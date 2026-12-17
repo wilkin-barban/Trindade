@@ -192,13 +192,14 @@ export function StockHistoryPage() {
       <Card>
         <CardContent className="p-3 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-gray-600">{t('stock.freeNumber')}</label>
+            <label htmlFor="stock-history-number" className="block text-sm font-medium text-gray-700">{t('stock.freeNumber')}</label>
             <Input
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={freeNumber}
               onChange={(e) => setFreeNumber(formatPhoneMask(e.target.value))}
+              id="stock-history-number"
               placeholder="(11) 9XXXX-XXXX"
               data-testid="stock-history-number"
             />

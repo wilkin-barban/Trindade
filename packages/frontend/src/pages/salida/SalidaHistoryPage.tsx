@@ -1351,7 +1351,7 @@ export function SalidaHistoryPage() {
 
   const shareMovement = async (movement: SalidaMovement) => {
     setNotice(null);
-    const text = salidaSummaryText(movement, labels);
+    const text = salidaSummaryText(movement, labels, t('salida.title'));
     // Las fotos del movimiento viajan con el mensaje. Si alguna no llega, no se manda el mensaje incompleto.
     const read = await salidaPhotoFiles(movement.photos);
     reportShareOutcome(

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LucideArrowLeft, LucideSend, LucidePencil, LucideImage, LucideFileDown } from 'lucide-react';
+import { CheckSquare, FileText, LucideArrowLeft, LucideSend, LucidePencil, LucideImage, LucideFileDown, Moon, Square, Sunset, Thermometer } from 'lucide-react';
 import { api, apiUrl } from '../api/client';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -357,7 +357,7 @@ export function ReportViewPage() {
         {t('reports.reportDetail')}
       </h2>
       <p className="text-sm text-gray-500 mb-6">
-        {formatDate(report.report_date, i18n.language)} — {report.turno === 'tarde' ? <>🌅 {t('reports.turnoTarde')}</> : <>🌙 {t('reports.turnoNoite')}</>}
+        {formatDate(report.report_date, i18n.language)} — {report.turno === 'tarde' ? <span className="inline-flex items-center gap-1.5 align-middle"><Sunset className="h-4 w-4 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span> : <span className="inline-flex items-center gap-1.5 align-middle"><Moon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{t('reports.turnoNoite')}</span>}
       </p>
 
       {/* Items by category */}
@@ -388,7 +388,7 @@ export function ReportViewPage() {
                           item.checked ? 'text-green-600' : 'text-gray-300'
                         }`}
                       >
-                        {item.checked ? '✅' : '⬜'}
+                        {item.checked ? <CheckSquare className="h-5 w-5" aria-hidden="true" /> : <Square className="h-5 w-5" aria-hidden="true" />}
                       </span>
                       <span
                         className={
@@ -427,7 +427,7 @@ export function ReportViewPage() {
         <Card className="mb-4">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold text-gray-700">
-              🌡️ {t('reports.temperaturesSection')}
+              <span className="inline-flex items-center gap-1.5"><Thermometer className="h-4 w-4" aria-hidden="true" />{t('reports.temperaturesSection')}</span>
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -461,7 +461,7 @@ export function ReportViewPage() {
         <Card className="mb-4">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold text-gray-700">
-              📝 {t('reports.notesLabel')}
+              <span className="inline-flex items-center gap-1.5"><FileText className="h-4 w-4" aria-hidden="true" />{t('reports.notesLabel')}</span>
             </CardTitle>
           </CardHeader>
           <CardContent>

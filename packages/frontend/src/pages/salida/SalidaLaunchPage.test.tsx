@@ -284,7 +284,7 @@ describe('SalidaLaunchPage', () => {
     await renderReady();
     const historyBtn = screen.getByTestId('salida-nav-history');
     expect(historyBtn).toBeInTheDocument();
-    expect(historyBtn.textContent).toMatch(/Histórico de Saídas|Histórico de Salidas/);
+    expect(historyBtn.textContent).toMatch(/Histórico de Saídas|Historial de salidas/);
     expect(historyBtn.className).toContain('min-h-[44px]');
   });
 

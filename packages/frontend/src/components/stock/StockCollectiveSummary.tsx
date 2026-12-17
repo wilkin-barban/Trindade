@@ -113,7 +113,7 @@ export function StockCollectiveSummary({
           <div className="flex items-center justify-between pt-2 border-t" data-testid={`${testIdPrefix}-total`}>
             <span className="text-sm text-gray-500">{t('stock.total')}</span>
             <span className="text-lg font-semibold text-green-700">
-              {totalBoxes} {t('stock.boxesWord')} · {totalUnits} {t('stock.unitsWord')}
+              {totalBoxes} {t('stock.boxesWord', { count: totalBoxes })} · {totalUnits} {t('stock.unitsWord', { count: totalUnits })}
             </span>
           </div>
         )}

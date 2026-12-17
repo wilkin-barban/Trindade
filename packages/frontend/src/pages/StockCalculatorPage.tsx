@@ -331,6 +331,8 @@ export function StockCalculatorPage() {
                           {t('stock.invalidBoxesInline')}
                         </span>
                       )}
+                      {(boxes(product.code)).trim() !== '' && (
+
                       <Button
                         onClick={() => sendEntry(product)}
                         disabled={!canEdit || busy || stockAddDisabled(boxes(product.code))}
@@ -339,6 +341,9 @@ export function StockCalculatorPage() {
                       >
                         {t('stock.add')}
                       </Button>
+                      )}
+                      {product.boxes > 0 && (
+
                       <Button
                         variant="outline"
                         onClick={() => resetProduct(product)}
@@ -348,6 +353,7 @@ export function StockCalculatorPage() {
                       >
                         {t('stock.reset')}
                       </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -405,6 +411,8 @@ export function StockCalculatorPage() {
                                 {t('stock.invalidBoxesInline')}
                               </span>
                             )}
+                            {(boxes(product.code)).trim() !== '' && (
+
                             <Button
                               onClick={() => sendEntry(product)}
                               disabled={!canEdit || busy || stockAddDisabled(boxes(product.code))}
@@ -412,6 +420,9 @@ export function StockCalculatorPage() {
                             >
                               {t('stock.add')}
                             </Button>
+                            )}
+                            {product.boxes > 0 && (
+
                             <Button
                               variant="outline"
                               onClick={() => resetProduct(product)}
@@ -420,6 +431,7 @@ export function StockCalculatorPage() {
                             >
                               {t('stock.reset')}
                             </Button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -433,7 +445,7 @@ export function StockCalculatorPage() {
           <div className="flex items-center justify-between pt-2 border-t">
             <span className="text-sm text-gray-500">{t('stock.total')}</span>
             <span className="text-lg font-semibold text-green-700" data-testid="stock-total">
-              {day?.totalBoxes ?? 0} {t('stock.boxesWord')} · {day?.totalUnits ?? 0} {t('stock.unitsWord')}
+              {day?.totalBoxes ?? 0} {t('stock.boxesWord', { count: day?.totalBoxes ?? 0 })} · {day?.totalUnits ?? 0} {t('stock.unitsWord', { count: day?.totalUnits ?? 0 })}
             </span>
           </div>
         </CardContent>
@@ -444,13 +456,14 @@ export function StockCalculatorPage() {
       <Card>
         <CardContent className="p-3 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-gray-600">{t('stock.freeNumber')}</label>
+            <label htmlFor="stock-free-number" className="block text-sm font-medium text-gray-700">{t('stock.freeNumber')}</label>
             <Input
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={freeNumber}
               onChange={(e) => setFreeNumber(formatPhoneMask(e.target.value))}
+              id="stock-free-number"
               placeholder="(11) 9XXXX-XXXX"
               data-testid="stock-free-number"
             />

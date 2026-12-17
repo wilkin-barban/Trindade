@@ -387,7 +387,7 @@ describe('SalidaHistoryPage', () => {
 
     expect(screen.getByTestId('salida-badge-1').textContent).toBe('Conciliado');
     expect(screen.getByTestId('salida-entlan-1').textContent).toContain('4242');
-    expect(screen.getByTestId('salida-badge-2').textContent).toBe('Pendente');
+    expect(screen.getByTestId('salida-badge-2').textContent).toBe('Pendiente');
   });
 
   it('hides the code and the per-item block, and keeps the code in the accessible name', async () => {
@@ -1385,7 +1385,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
 
     // La confirmación nombra el movimiento; el borrado no salió antes de confirmarlo.
     const confirm = await screen.findByTestId('salida-delete-confirm');
-    expect(within(confirm).getByText('Excluir salida del 13/11/2026')).toBeTruthy();
+    expect(within(confirm).getByText('Eliminar salida del 13/11/2026')).toBeTruthy();
     expect(del).not.toHaveBeenCalled();
 
     del.mockResolvedValue({ success: true });
@@ -1407,7 +1407,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
 
     const result = await screen.findByTestId('salida-delete-result');
-    expect(within(result).getByText(/No se pudo excluir BOBINA ROLO/i)).toBeTruthy();
+    expect(within(result).getByText(/No se pudo eliminar BOBINA ROLO/i)).toBeTruthy();
   });
 
   /**

@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, Plug, RefreshCw, ShieldCheck } from 'lucide-rea
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import {
   AERO_SCRIPTABLE_CODE_PATH,
   aeroBridgeCallbackFor,
@@ -620,7 +621,7 @@ export function AeroIntegrationPanel({
         )}
 
         <div className="space-y-1.5">
-          <label htmlFor="aero-ws-url" className="block text-xs font-semibold text-gray-600">
+          <label htmlFor="aero-ws-url" className="block text-sm font-semibold text-gray-700">
             {t('massas.aero.urlLabel')}
           </label>
           <Input
@@ -650,7 +651,7 @@ export function AeroIntegrationPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <label htmlFor="aero-ws-user" className="block text-xs font-semibold text-gray-600">
+            <label htmlFor="aero-ws-user" className="block text-sm font-semibold text-gray-700">
               {t('massas.aero.userLabel')}
             </label>
             <Input
@@ -668,12 +669,11 @@ export function AeroIntegrationPanel({
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="aero-ws-pass" className="block text-xs font-semibold text-gray-600">
+            <label htmlFor="aero-ws-pass" className="block text-sm font-semibold text-gray-700">
               {t('massas.aero.passwordLabel')}
             </label>
-            <Input
+            <PasswordInput
               id="aero-ws-pass"
-              type="password"
               // The browser must not offer a stored password here: this input is a new secret or nothing.
               autoComplete="new-password"
               placeholder={hasPassword ? t('massas.aero.passwordKeepPlaceholder') : ''}
@@ -697,12 +697,11 @@ export function AeroIntegrationPanel({
 
         {canEditCredentials ? (
           <div className="space-y-1.5">
-            <label htmlFor="aero-current-password" className="block text-xs font-semibold text-gray-600">
+            <label htmlFor="aero-current-password" className="block text-sm font-semibold text-gray-700">
               {t('massas.aero.currentPasswordLabel')}
             </label>
-            <Input
+            <PasswordInput
               id="aero-current-password"
-              type="password"
               autoComplete="current-password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}

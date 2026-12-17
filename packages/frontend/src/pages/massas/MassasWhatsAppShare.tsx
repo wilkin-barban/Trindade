@@ -35,7 +35,7 @@ export function MassasWhatsAppShare({
           {/* Phone input and actions */}
           <div className="space-y-4">
             <div>
-              <label htmlFor="massa-whatsapp-phone" className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+              <label htmlFor="massa-whatsapp-phone" className="block text-sm font-medium text-gray-700 mb-1">
                 {t('massas.phoneLabel')}
               </label>
               <Input
@@ -49,7 +49,7 @@ export function MassasWhatsAppShare({
                 className="font-medium text-base"
               />
               <span className="text-xs text-gray-500 mt-1 block">
-                Ex: (11) 98765-4321 · O código +55 será adicionado automaticamente.
+                {t('massas.phoneHint')}
               </span>
             </div>
 

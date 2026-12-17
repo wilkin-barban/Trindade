@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import {
   deleteAdminAeroVaultSettings,
   fetchAdminAeroVaultSettings,
@@ -199,7 +200,7 @@ export function AdminWorkerErpCredentialSection({
       </div>
       <p className="text-xs leading-relaxed text-gray-600">{t('admin.workers.erpCredential.hint')}</p>
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700" htmlFor={`admin-erp-username-${userId}`}>
+        <label className="block text-sm font-medium text-gray-700" htmlFor={`admin-erp-username-${userId}`}>
           {t('admin.workers.erpCredential.username')}
         </label>
         <Input
@@ -211,12 +212,11 @@ export function AdminWorkerErpCredentialSection({
         />
       </div>
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700" htmlFor={`admin-erp-password-${userId}`}>
+        <label className="block text-sm font-medium text-gray-700" htmlFor={`admin-erp-password-${userId}`}>
           {t('admin.workers.erpCredential.password')}
         </label>
-        <Input
+        <PasswordInput
           id={`admin-erp-password-${userId}`}
-          type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="new-password"
@@ -225,12 +225,11 @@ export function AdminWorkerErpCredentialSection({
         />
       </div>
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700" htmlFor={`admin-erp-current-${userId}`}>
+        <label className="block text-sm font-medium text-gray-700" htmlFor={`admin-erp-current-${userId}`}>
           {t('admin.workers.erpCredential.currentPassword')}
         </label>
-        <Input
+        <PasswordInput
           id={`admin-erp-current-${userId}`}
-          type="password"
           value={currentPassword}
           onChange={(event) => setCurrentPassword(event.target.value)}
           autoComplete="current-password"

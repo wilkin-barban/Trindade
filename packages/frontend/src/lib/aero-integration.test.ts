@@ -1221,7 +1221,7 @@ describe('aero-integration: resolveAeroCallback', () => {
 
 describe('aero-integration: bridge error callbacks', () => {
   const erpMessage =
-    'No se pudo alcanzar el ERP. Verificá que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
+    'No se pudo alcanzar el ERP. Verifica que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
 
   it('reads the network error the script appends over a callback that still carries an action', () => {
     // El script cuelga `aero_error` de un callback que ya trae `aero_action` y `aero_data=` vacío: sin esta
