@@ -84,7 +84,7 @@ Directorios de apoyo:
 | `/api/massas-launch/history` | `GET` | Historial de masas |
 | `/api/massas-launch/:id` | `PUT`, `DELETE` | Edición y borrado sujetos a autoría y fecha |
 | `/api/salida` | `GET`, `POST` | Movimientos del día y lanzamiento de una baja |
-| `/api/salida/catalog` | `GET` | Catálogo fijo de 21 productos |
+| `/api/salida/catalog` | `GET` | Catálogo fijo de 19 productos |
 | `/api/salida/history` | `GET` | Días con movimientos y sus totales |
 | `/api/salida/:id/photos`, `/api/salida/photos/:photoId` | `GET`, `POST`, `DELETE` | Fotos opcionales del movimiento (máximo 3) y su lectura autenticada |
 | `/api/salida/photos/public/:token` | `GET` | Foto por token, sin sesión; el token es la credencial |
@@ -117,7 +117,7 @@ Rutas principales de la SPA:
 | `/massas-launch` | Lanzamiento de masas |
 | `/massas-history` | Historial de masas |
 | `/reports` | Generador de reportes |
-| `/reports/history` | Historial de reportes |
+| `/loading/reports-history` | Historial de reportes (`/reports/history` redirige aquí) |
 | `/reports/:id` | Detalle de reporte |
 | `/reports/:id/edit` | Edición de reporte |
 | `/loading` | Cronograma de carga |
@@ -128,7 +128,11 @@ Rutas principales de la SPA:
 | `/assai-calculator` | Calculadora de Assaí |
 | `/compartir` | Compartir app |
 | `/admin` | Panel de administración |
-| `/admin/audit` | Auditoría |
+| `/admin/audit` | Auditoría (solo Administrador) |
+| `/salida` | Lanzamiento de Salida / Baja |
+| `/salida-history` | Historial de salidas |
+| `/estoque` | Estoque, **no operativo**: sin terminar, degradado y solo Administrador |
+| `/change-password` | Cambio obligatorio de contraseña temporal |
 
 La SPA comparte reglas de negocio puras con Android cuando la regla es aritmética o de formato; las reglas
 que dependen de datos se resuelven siempre en el backend.
@@ -158,7 +162,8 @@ El cliente release solo permite tráfico HTTP hacia la IP del WebService de la f
 
 ## 6. Modelo de datos
 
-SQLite con `PRAGMA user_version`. La revisión vigente es la **14** y el esquema tiene **23 tablas**.
+SQLite con `PRAGMA user_version`. La revisión vigente la fija `SCHEMA_VERSION` en
+`packages/backend/src/db/schema-version.ts` (**23** en `main` al escribir esto) y el esquema tiene **29 tablas**.
 
 | Dominio | Tablas |
 | --- | --- |
@@ -166,9 +171,10 @@ SQLite con `PRAGMA user_version`. La revisión vigente es la **14** y el esquema
 | Reportes | `report_categories`, `report_tasks`, `report_templates`, `reports`, `report_items`, `report_temperatures`, `report_photos` |
 | Carga | `drivers`, `vehicles`, `loading_schedules` |
 | Stock | `stock_counts` |
-| Masas | `massa_launches` |
-| Salida / Baixa | `salida_movements`, `salida_movement_items`, `salida_photos` |
-| Integración | `aero_movements`, `aero_integration_settings`, `aero_bridge_tickets` |
+| Masas | `massa_launches`, `massa_launch_dispatches` |
+| Salida / Baixa | `salida_movements`, `salida_movement_items`, `salida_photos`, `salida_movement_dispatches` |
+| Integración | `aero_movements`, `aero_movement_snapshots`, `aero_movement_read_attempts`, `aero_integration_settings`, `aero_bridge_tickets`, `aero_dispatch_units` |
+| Idempotencia | `idempotency_keys` |
 | Auditoría y ajustes | `audit_logs`, `settings` |
 
 Revisiones:
@@ -189,6 +195,15 @@ Revisiones:
 | 12 | `report_photos.mime_type` admite `image/heic` e `image/heif` reconstruyendo la tabla sin pérdida de filas |
 | 13 | Columnas aditivas `erp_status`, `erp_message` y `erp_sent_at` en `salida_movements` |
 | 14 | Columnas aditivas `result` y `result_at` en `aero_bridge_tickets` para almacenar la respuesta del puente ERP en el servidor |
+| 15 | Confirmación manual de tablet en el servidor (retirada en la 18) |
+| 16 | `massa_launch_dispatches`: reclamo del despacho de un lanzamiento |
+| 17 | `salida_movement_dispatches`: reclamo del reenvío de una baja |
+| 18 | Retira la confirmación manual de tablet que la planta rechazó |
+| 19 | `users.must_change_password` y eliminación de la cuenta de invitado pública |
+| 20 | Procedencia del espejo ERP (`aero_movement_snapshots`, `aero_movement_read_attempts`) e identificadores de intento |
+| 21 | `idempotency_keys` para las creaciones críticas |
+| 22 | Informe activo único por día y turno y validación de la forma real del esquema |
+| 23 | `aero_dispatch_units`: estado durable anti-duplicado de cada despacho al ERP |
 
 El servidor no migra al arrancar. La migración es un paso explícito del operador, solo por `db:migrate`; el
 procedimiento está en [despliegue.md](despliegue.md). `aero_integration_settings` guarda una fila por operador con la
@@ -243,17 +258,19 @@ sequenceDiagram
 3. Un reset conserva el registro histórico del producto.
 4. El historial muestra solo los productos contados y su resumen colectivo.
 
-### 7.6 Salida / Baixa (beta privada)
+### 7.6 Salida / Baixa
 
 1. El operario abre `/salida`; el catálogo llega de `GET /api/salida/catalog` y el día es siempre el de São Paulo.
 2. Activa uno o más bloques, carga enteros en unidades y puede adjuntar hasta tres fotos.
 3. `POST /api/salida` persiste el movimiento en Trindade **antes** de cualquier intento contra el ERP.
 4. Las fotos se suben después; el fallo de una foto no invalida el movimiento.
-5. El puente recibe un ticket `saida` con uno a ocho payloads `PED_*`; con más de ocho productos el frontend
-   trocea en grupos de ocho y deja el resto en el outbox hasta que el operario lo reenvía.
-6. `/salida-history` es solo lectura: `Conferir no ERP` lee `/movimentoitem` con `ENTSAI: 'S'`, guarda el snapshot
-   en `aero_movements` y el backend reconcilia por fecha, código, cantidad y operador.
-7. Todo el módulo, y la acción `saida` del puente, responden `403` a cualquier cuenta que no sea `wilkin`.
+5. El servidor construye y valida los payloads desde las filas locales. Un movimiento de más de ocho productos
+   viaja en viajes de hasta ocho bajo un solo reclamo renovable, sin reenviar lo ya confirmado.
+6. Verificar una salida lee solo el lado `S` del ERP, guarda el espejo con su procedencia y el backend concilia
+   por fecha, código, cantidad y operador. Solo tras una ausencia probada se ofrece enviar; un viaje incierto
+   queda bloqueado hasta una lectura posterior completa.
+7. El módulo es de cualquier cuenta autenticada, con las reglas de autoría y bloqueo del servidor; la beta de una
+   sola cuenta fue una decisión de entrega ya superada.
 
 ### 7.5 Cofre del ERP y ticket de un solo uso
 

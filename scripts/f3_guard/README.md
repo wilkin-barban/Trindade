@@ -1,38 +1,38 @@
-# F3 guard: compose a hermetic supervisor
+# Guarda F3: componer un supervisor hermético
 
-This package provides a modular, callable supervision runtime. It is **not an
-operational emulator launcher or a CLI-connected guard**. Hermetic operation
-comes from the injected test dependencies, not from safe-by-default runtime
-settings. Read the integration fixtures before composing a run.
+Este paquete ofrece un runtime de supervisión modular y llamable. **No es un
+lanzador operativo de emulador ni una guarda conectada a la CLI**. La operación hermética
+viene de las dependencias de prueba inyectadas, no de ajustes de runtime seguros por defecto.
+Lee los fixtures de integración antes de componer una corrida.
 
-## Quick path
+## Camino rápido
 
-From the repository root, the hermetic test entry points are:
+Desde la raíz del repositorio, los puntos de entrada de prueba hermética son:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest scripts.f3_guard.tests.test_runtime
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s scripts/f3_guard/tests -p 'test_*.py'
 ```
 
-W2 observed 7 focused / 539 regression tests passing. These are historical W2
-results, **not tests rerun for W3 documentation**. Start with
-[test_runtime.py](tests/test_runtime.py) for the composition recipe and its
-boundary traps; no live-host example is provided here.
+W2 observó 7 pruebas focalizadas y 539 de regresión en verde. Son resultados históricos de W2,
+**no pruebas vueltas a correr para la documentación de W3**. Empieza por
+[test_runtime.py](tests/test_runtime.py) para la receta de composición y sus
+trampas de frontera; aquí no se ofrece ningún ejemplo contra un host real.
 
-The existing [CLI](cli.py) supports only offline checking/version (plus help):
+La [CLI](cli.py) existente solo admite comprobación sin red y versión (más la ayuda):
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m scripts.f3_guard.cli --check-offline
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m scripts.f3_guard.cli --version
 ```
 
-The offline check prints contract constants. It does not invoke `run_guard`,
-launch an emulator, contact ADB, or validate a real supervision run. See
-[test_cli.py](tests/test_cli.py). No runtime flags or new entry contract exist.
+La comprobación sin red imprime constantes del contrato. No invoca `run_guard`,
+no lanza un emulador, no contacta ADB ni valida una corrida real de supervisión. Ver
+[test_cli.py](tests/test_cli.py). No existen banderas de runtime ni un contrato de entrada nuevo.
 
-## Callable API
+## API llamable
 
-[Runtime source](runtime.py) exports this signature (declaration, not a recipe):
+El [código del runtime](runtime.py) exporta esta firma (declaración, no una receta):
 
 ```python
 run_guard(
@@ -49,98 +49,98 @@ run_guard(
 ) -> LifecycleState
 ```
 
-`DEFAULT_GRACE_SEC` is 20.0 seconds in [sigterm.py](sigterm.py).
-The caller supplies the engine, target, controller and mutable sink; there is
-no runtime factory or implicit launcher. Use the engine's target/controller
-objects for coherent termination claims; the claim tracker checks identity.
+`DEFAULT_GRACE_SEC` es 20.0 segundos en [sigterm.py](sigterm.py).
+Quien llama aporta el motor, el objetivo, el controlador y el sumidero mutable; no hay
+fábrica de runtime ni lanzador implícito. Usa los objetos objetivo y controlador del motor
+para reclamos de terminación coherentes; el rastreador de reclamos comprueba la identidad.
 
-| Input | Meaning |
+| Entrada | Significado |
 |-------|---------|
-| `pacing_interval` | Scheduler grid spacing; `None` uses the engine's `_poll_interval` (fallback 0.5). |
-| `termination_poll_interval` | Runner fallback termination polling cadence, not grid pacing. |
-| `grace_seconds` | Runner fallback termination grace; does not reconfigure the engine. |
-| `cleanup_probe` | Optional runner-finally cleanup hook; separate from engine probe teardown. |
-| `sleeper` | Scheduler sleep callable; `None` selects real `time.sleep`. |
+| `pacing_interval` | Espaciado de la rejilla del planificador; `None` usa el `_poll_interval` del motor (respaldo 0.5). |
+| `termination_poll_interval` | Cadencia de sondeo de la terminación de respaldo del runner, no el ritmo de la rejilla. |
+| `grace_seconds` | Gracia de la terminación de respaldo del runner; no reconfigura el motor. |
+| `cleanup_probe` | Gancho opcional de limpieza en el finally del runner; separado del desmontaje de sondas del motor. |
+| `sleeper` | Función de espera del planificador; `None` elige el `time.sleep` real. |
 
-The [scheduler](scheduler.py) receives the exact engine `_clock` object. A
-missing/unusable clock raises `ValueError`, with no real-clock fallback in
-`run_guard`. A conflicting clock or non-finite/non-positive grid interval
-raises `ValueError`; a non-callable sleeper raises `TypeError`. Construction
-failures occur before the guarded runner and do not populate the sink.
+El [planificador](scheduler.py) recibe el objeto `_clock` exacto del motor. Un
+reloj ausente o inutilizable levanta `ValueError`, sin respaldo de reloj real en
+`run_guard`. Un reloj en conflicto o un intervalo de rejilla no finito o no positivo
+levanta `ValueError`; un sleeper no llamable levanta `TypeError`. Los fallos de construcción
+ocurren antes del runner protegido y no rellenan el sumidero.
 
-Engine termination uses the engine's own `grace_sec` and `poll_interval`.
-Changing runtime pacing or fallback polling does not change those settings.
+La terminación del motor usa su propio `grace_sec` y su `poll_interval`.
+Cambiar el ritmo del runtime o el sondeo de respaldo no cambia esos ajustes.
 
-## Return, diagnostics and exceptions
+## Retorno, diagnósticos y excepciones
 
-The [guarded runner](runner.py) ignores the body return and returns the final
-`state_sink["state"]` as a `LifecycleState` (fallback `ERROR`). It writes
-`primary_state`, `termination_state`, `state`, and `termination_detail`.
-Cleanup failures can make `state` ERROR while the termination state remains
-STOPPED. The sink is an in-memory diagnostic dictionary, not a serialized log
-or an exit-code mapping; callers own its lifecycle.
+El [runner protegido](runner.py) ignora el retorno del cuerpo y devuelve el
+`state_sink["state"]` final como `LifecycleState` (respaldo `ERROR`). Escribe
+`primary_state`, `termination_state`, `state` y `termination_detail`.
+Los fallos de limpieza pueden dejar `state` en ERROR mientras el estado de terminación sigue
+STOPPED. El sumidero es un diccionario de diagnóstico en memoria, no un registro serializado
+ni una correspondencia de códigos de salida; su ciclo de vida es de quien llama.
 
-A caught body exception is retained as `body_exception` with `stop_reason`.
-Ordinary exceptions become ERROR rather than being re-raised by the runner.
-Body `KeyboardInterrupt`/`SystemExit` are re-raised by identity after cleanup,
-ahead of cleanup interrupts; absent a body interrupt, a cleanup interrupt
-can propagate. Probe/controller failure diagnostics and secondary causes
-remain in the sink. See [test_runner.py](tests/test_runner.py) for precedence.
+Una excepción del cuerpo capturada se conserva como `body_exception` con `stop_reason`.
+Las excepciones ordinarias se convierten en ERROR en vez de volver a levantarse desde el runner.
+`KeyboardInterrupt` y `SystemExit` del cuerpo se vuelven a levantar por identidad tras la limpieza,
+por delante de las interrupciones de limpieza; sin interrupción del cuerpo, una de limpieza
+puede propagarse. Los diagnósticos de fallo de sonda y controlador y las causas secundarias
+quedan en el sumidero. Ver [test_runner.py](tests/test_runner.py) para la precedencia.
 
-## Composition, custody and cleanup
+## Composición, custodia y limpieza
 
-1. Caller composes [SupervisorEngine](engine.py) and its probe dependencies.
-2. `run_guard` constructs the shared-clock scheduler and passes `scheduler.run`
-   to the guarded runner with the same engine and sink.
-3. During engine termination, [EngineTerminationHelper](engine_termination.py)
-   records an attempt, tears down probes, invokes `safe_sigterm`, cleans the
-   controller's binding, and seals the outcome.
-4. Runner finally executes its optional probe hook, then claims the engine
-   attempt. A completed, error-free STOPPED outcome is reused; NOT_ATTEMPTED
-   permits fallback `safe_sigterm`; invalid/failed claims yield ERROR.
-5. Runner finally also invokes controller binding cleanup.
+1. Quien llama compone [SupervisorEngine](engine.py) y sus dependencias de sonda.
+2. `run_guard` construye el planificador de reloj compartido y pasa `scheduler.run`
+   al runner protegido con el mismo motor y sumidero.
+3. Durante la terminación del motor, [EngineTerminationHelper](engine_termination.py)
+   registra un intento, desmonta las sondas, invoca `safe_sigterm`, limpia la
+   vinculación del controlador y sella el resultado.
+4. El finally del runner ejecuta su gancho de sonda opcional y después reclama el intento del motor.
+   Un resultado STOPPED completo y sin errores se reutiliza; NOT_ATTEMPTED
+   permite el `safe_sigterm` de respaldo; los reclamos inválidos o fallidos dan ERROR.
+5. El finally del runner también invoca la limpieza de la vinculación del controlador.
 
-Thus engine and runner can each call `cleanup_bound_pidfd()`; two calls are
-not two closes. [PidfdBindingHelper](pidfd_binding.py) clears binding before
-closing an unconsumed fd and makes repeated cleanup idempotent. Helper tests
-[test_pidfd_binding.py](tests/test_pidfd_binding.py) use a mocked close;
-W2's mocked controller proves calls, not real resource release.
+Así, el motor y el runner pueden llamar cada uno a `cleanup_bound_pidfd()`; dos llamadas
+no son dos cierres. [PidfdBindingHelper](pidfd_binding.py) limpia la vinculación antes de
+cerrar un fd no consumido y hace idempotente la limpieza repetida. Las pruebas del ayudante
+[test_pidfd_binding.py](tests/test_pidfd_binding.py) usan un cierre simulado;
+el controlador simulado de W2 prueba las llamadas, no la liberación real de recursos.
 
-The [launcher](launcher.py) is separate from `run_guard`. Its
-[pipeline](launcher_pipeline.py) exposes custody; [transfer](launcher_transfer.py)
-can bind an anchored pidfd to the controller and clear pending fd custody
-while retaining the child handle. Parent assembly owns pending child/fd
-cleanup and single-use lifecycle. W2 hands the successful identity and same
-controller to the engine; retry preserves custody without a second spawn.
-This is not an API for adopting an arbitrary already-running process.
+El [lanzador](launcher.py) está separado de `run_guard`. Su
+[pipeline](launcher_pipeline.py) expone la custodia; [transfer](launcher_transfer.py)
+puede vincular un pidfd anclado al controlador y limpiar la custodia pendiente del fd
+conservando el manejador del hijo. El ensamblado padre es dueño de la limpieza pendiente de hijo y fd
+y del ciclo de vida de un solo uso. W2 entrega la identidad exitosa y el mismo
+controlador al motor; el reintento conserva la custodia sin un segundo spawn.
+Esto no es una API para adoptar un proceso arbitrario que ya esté corriendo.
 
-## Hermetic fixtures versus actual defaults
+## Fixtures herméticos frente a valores por defecto reales
 
-[W1/W2 fixtures](tests/test_runtime.py) use `FakeClock`, an injected mocked
-controller, fake adapter transport/handles, and a sleeper advancing fake time.
-Engine/runner `safe_sigterm` boundaries are mocked as applicable; W2 traps
-forbidden calls and asserts their counters remain zero.
+Los [fixtures W1/W2](tests/test_runtime.py) usan `FakeClock`, un controlador simulado inyectado,
+transporte y manejadores de adaptador falsos y un sleeper que avanza el tiempo falso.
+Las fronteras `safe_sigterm` del motor y el runner se simulan según corresponda; W2 atrapa las
+llamadas prohibidas y afirma que sus contadores quedan en cero.
 
-Actual defaults are different: the engine selects `SystemClock` when no clock
-is supplied; scheduler sleep is real; [AdbProbeAdapter](adb_adapter.py) defaults
-to `SubprocessProbeHandle`; `ProcessController` operations touch procfs,
-pidfds, signals and reaping. The launcher defaults to a real controller, but
-has no implicit emulator spawner. Runtime does not enforce fake dependencies
-or require real dependencies to be opt-in. Do not treat this API as a sandbox.
+Los valores por defecto reales son otros: el motor elige `SystemClock` cuando no se aporta reloj;
+la espera del planificador es real; [AdbProbeAdapter](adb_adapter.py) usa por defecto
+`SubprocessProbeHandle`; las operaciones de `ProcessController` tocan procfs,
+pidfds, señales y reaping. El lanzador usa por defecto un controlador real, pero
+no tiene spawner de emulador implícito. El runtime no impone dependencias falsas
+ni exige que las reales sean optativas. No trates esta API como una caja de arena.
 
-## Evidence and remaining work
+## Evidencia y trabajo restante
 
-W1 exercises a real engine/scheduler/runner TTL halt with fake dependencies.
-W2 adds real launcher/admission/pipeline/transfer composition with a prebuilt
-child supplied by a **fake spawn helper**, not native adoption or actual spawn.
-Its TTL STOPPED path does not establish all health/readiness failure paths.
-Neither unit validates real pidfd/waitpid, ADB, kernel behavior or an emulator.
+W1 ejercita una parada por TTL real de motor, planificador y runner con dependencias falsas.
+W2 añade composición real de lanzador, admisión, pipeline y transferencia con un hijo preconstruido
+aportado por un **ayudante de spawn falso**, no adopción nativa ni spawn real.
+Su camino TTL STOPPED no establece todos los caminos de fallo de salud y preparación.
+Ninguna unidad valida pidfd/waitpid real, ADB, comportamiento del kernel ni un emulador.
 
-[Active ledger](../../odd/tasks/guard-probe-eval.md) records W1 closure and W2
-local commit `18e572bce0b4abd3d265052b1193b3d06b5e1277` (270 ALL), including
-functional evidence and procedural deviations. Functional passing checks are
-not a global verification PASS; the older quarantine remains unresolved.
-W3 documentation is recorded in local commit `e5a2346`; this is not a global
-runtime approval. The guard remains incomplete; U (device/UX evidence) and C
-(consolidation/blockers)
-remain pending in [main consolidation](../../odd/tasks/main-consolidation.md).
+El [registro activo](../../odd/tasks/guard-probe-eval.md) recoge el cierre de W1 y el
+commit local de W2 `18e572bce0b4abd3d265052b1193b3d06b5e1277` (270 ALL), incluida la
+evidencia funcional y las desviaciones de procedimiento. Las comprobaciones funcionales en verde
+no son un PASS de verificación global; la cuarentena anterior sigue sin resolverse.
+La documentación de W3 quedó en el commit local `e5a2346`; esto no es una aprobación global del
+runtime. La guarda sigue incompleta; U (evidencia de dispositivo y UX) y C
+(consolidación y bloqueos)
+siguen pendientes en [la consolidación principal](../../odd/tasks/main-consolidation.md).

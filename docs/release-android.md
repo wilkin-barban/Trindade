@@ -85,6 +85,10 @@ Los dos números se calculan una sola vez en `build.gradle.kts` y alimentan tant
 
 ## 3. Releases y builds
 
+En **este** repositorio (`wilkin-barban/Trindade`) la release más antigua es `v0.7.4`. Las filas y notas de
+`v0.7.0` a `v0.7.3` de esta sección son el rastro histórico del repositorio anterior: esos tags y assets no existen
+aquí y un lector no los encontrará en las releases actuales. No se creó ninguna release para rellenarlos.
+
 | Versión | Build | Estado | Nota |
 | --- | --- | --- | --- |
 | 0.5.0 | 501 | Publicada | Primera release con calculadoras |
@@ -430,7 +434,7 @@ Además de las releases con tag semántico, cada corrida de `android-release.yml
 ```
 trindade.apk          el binario firmado que se puede servir
 trindade.apk.sha256   su hash
-build.json            {"version":"v0.8.13","buildNumber":8022,"sha256":"…","size":11908166}
+build.json            {"version":"<versión pública>","buildNumber":<interno>,"sha256":"…","size":<bytes>}
 ```
 
 Ese es el único release que lee `POST /api/app/prepare-apk`. El `buildNumber` y el `versionName` los toma **del APK**
@@ -453,27 +457,23 @@ con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` po
 
 ### Estado del canal interno
 
-La instancia de producción sirve **`versionName 0.8.14`, build interno 8029**: 11.957.202 bytes, sha256
-`244082da313463d02ecf06f7109feb122ad3a893eb477dc7a059789c5760f1b1`, firmado con el mismo certificado del proyecto
-(`EE:0E:40:4B…`, el que fija el workflow). Reemplaza al build 8028 bajo la misma versión pública: un teléfono con 8028
-lo detecta por la comparación de `buildNumber`, no por la versión ni por el tamaño. El binario viaja empaquetado en la
-imagen (`packages/backend/apk/trindade-0.8.14.apk` con su `.sha256`), así que gana por número sobre el preparado
-anterior. No se creó ni se movió ningún tag ni release.
-
-Los tres assets del tag `internal` se reemplazaron con `--clobber` para que la release describa el mismo binario que
-producción sirve: `build.json` anuncia `v0.8.14` / 8028 y el `trindade.apk` descargado de la release tiene el mismo
-sha256. Con eso, **Preparar APK** sigue rechazando por `APK_RELEASE_NOT_NEWER` (8028 no es mayor que 8028), que es lo
-correcto: no hay nada que preparar hasta que exista un build 8029 o superior.
+Esta guía no fija qué compilación sirve producción hoy, porque ese dato caduca en cada publicación del canal.
+La fuente de verdad es siempre el sistema: `GET /api/app/latest-release` anuncia lo que el backend sirve y el
+`build.json` del tag `internal` anuncia lo que el canal ofrece (versión pública, número interno, SHA-256 y
+tamaño). Si los dos números coinciden, **Preparar APK** rechaza por `APK_RELEASE_NOT_NEWER`, que es lo correcto:
+no hay nada que preparar hasta que exista una compilación mayor. El código de compilación es interno y no se
+publica como valor en las notas de release; el rastro de hashes vive en
+[release-android-historial.md](release-android-historial.md).
 
 ### Dos artefactos distintos con la misma versión pública
 
 - **Canal interno** (`GET /api/app/download-apk`, release `internal`): es lo que los teléfonos instalan y actualizan, y
-  lo que el repositorio guarda en `packages/backend/apk/trindade-<versión>.apk`. Hoy: **8029**.
-- **Tag público** (`v0.8.14` y su asset): la foto del día en que se publicó, con su propio pin
-  `packages/backend/apk/trindade-<versión>.build`. Hoy: **8025**.
-- El pin pertenece al artefacto del tag, **no** al del canal, y por eso no coinciden. El workflow exige que el pin sea
+  puede ser una compilación posterior al tag bajo la misma versión pública.
+- **Tag público** (por ejemplo `v0.8.14` y su asset): la foto del día en que se publicó, con su propio pin
+  `packages/backend/apk/trindade-<versión>.build`.
+- El pin pertenece al artefacto del tag, **no** al del canal, y por eso pueden no coincidir. El workflow exige que el pin sea
   igual o mayor que el piso del tag y después comprueba que el binario commiteado lleve ese `versionCode`: si el pin
-  describe un build anterior al que el canal sirve, la publicación de ese tag **falla cerrada** en vez de publicar un
+  describe una compilación anterior a la que el canal sirve, la publicación de ese tag **falla cerrada** en vez de publicar un
   binario que no es el que los teléfonos tienen.
 - Regla al publicar: actualizar el pin y el APK commiteado al mismo build, o no publicar. Para operadores nuevos, el
   **camino recomendado es el canal** (`/api/app/download-apk`), que siempre sirve el build más alto y es el que el
@@ -587,7 +587,7 @@ tag público cuyo número quede por debajo de lo que producción ya sirve.
 que decir el mismo `versionCode`.
 
 **Cómo volver atrás sin pedir un downgrade.** Android no instala un `versionCode` menor: revertir es publicar un build
-con número **mayor** que restaure el comportamiento anterior (`8029 → 8030 → 8031`), nunca reinstalar un APK viejo.
+con número **mayor** que restaure el comportamiento anterior (número mayor que el instalado), nunca reinstalar un APK viejo.
 
 ## Firma protegida por entorno: migración, verificación y rollback
 

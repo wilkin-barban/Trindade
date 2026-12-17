@@ -3,8 +3,8 @@
 **Versión:** 3.1
 **Estado:** vigente
 **Reemplaza a:** PRD v3.0
-**Última actualización:** 2026-11-07
-**Implementación de referencia:** 0.7.5, build interno 7019 (Android), publicada el 2026-11-07
+**Última actualización:** 2026-12-17 (estado y esquema; las reglas de cada módulo mandan en el código)
+**Implementación de referencia:** `main` en producción, versión pública `v0.8.14`; el backend puede servir una compilación interna posterior con la misma versión pública
 
 Esta especificación describe el producto que existe hoy: web responsive, aplicación Android nativa, integración con el ERP Aero32 y administración centralizada. Las decisiones técnicas de implementación están en [docs/arquitectura.md](arquitectura.md); los procedimientos operativos, en [docs/despliegue.md](despliegue.md) y [docs/release-android.md](release-android.md).
 
@@ -69,6 +69,8 @@ Reglas transversales:
 - Compartir app.
 - Administración: usuarios, categorías, tareas, conductores, vehículos, horarios y auditoría.
 - Perfil y seguridad de la cuenta.
+- Salida / Baja e historial de salidas.
+- Estoque **no está operativo**: sin terminar, solo Administrador y degradado con aviso; no es el conteo diario de cajas.
 
 ---
 
@@ -167,7 +169,7 @@ Muestra los indicadores del día, el cronograma activo, el acceso al lanzamiento
 
 ## 7. Modelo de datos
 
-Base SQLite con versionado atómico por `PRAGMA user_version`. La revisión vigente es la **9**, con 18 tablas agrupadas así:
+Base SQLite con versionado atómico por `PRAGMA user_version`. La revisión vigente la fija `SCHEMA_VERSION` en el código (**23** en `main` al escribir esto), con 29 tablas agrupadas así:
 
 | Dominio | Tablas |
 | --- | --- |
@@ -175,8 +177,8 @@ Base SQLite con versionado atómico por `PRAGMA user_version`. La revisión vige
 | Reportes | `report_categories`, `report_tasks`, `report_templates`, `reports`, `report_items`, `report_temperatures`, `report_photos` |
 | Carga | `drivers`, `vehicles`, `loading_schedules` |
 | Stock | `stock_counts` |
-| Masas | `massa_launches` |
-| Integración ERP | `aero_movements` |
+| Masas y Salida | `massa_launches`, `massa_launch_dispatches`, `salida_movements`, `salida_movement_items`, `salida_photos`, `salida_movement_dispatches` |
+| Integración ERP | `aero_movements`, `aero_movement_snapshots`, `aero_movement_read_attempts`, `aero_integration_settings`, `aero_bridge_tickets`, `aero_dispatch_units`, `idempotency_keys` |
 | Auditoría y configuración | `audit_logs`, `settings` |
 
 `aero_movements` conserva el snapshot crudo del ERP: fecha, asiento, producto, cantidad, operario, tipo de movimiento y hora de sincronización. No tiene una columna de conciliación; esa relación se deriva al leer.

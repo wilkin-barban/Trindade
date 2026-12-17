@@ -353,7 +353,7 @@ de lanzamiento; el pasado se consulta en el histórico. En Android, lo mismo: si
 ### Bloque de Salidas dentro del reporte
 
 - **Datos**: `GET /api/reports/day/salidas?date=YYYY-MM-DD`, con sesión y **cualquier rol** (el reporte lo lee todo el
-  mundo; `/api/salida` sigue siendo la beta privada de un usuario). Devuelve `{ date, operators[], totalUnits,
+  mundo; `/api/salida` también es de cualquier cuenta autenticada desde el 2026-11-18). Devuelve `{ date, operators[], totalUnits,
   movementCount }`, cada operario con `{ name, username, units, products[{ code, name, block, units }], erpOnly }`.
 - **Salida abierta (2026-11-18)**: la web admite a cualquier cuenta autenticada en Salida / Baixa y su histórico; la
   beta de `wilkin` terminó y el servidor ya no filtra por nombre. Android sigue la misma regla: el módulo nació sin

@@ -338,7 +338,7 @@ En la web:
 - El botón de prueba de conexión vuelve a quedar habilitado: el error de red no se trata como credencial inválida.
 - **Watchdog.** Antes de abrir Scriptable se guarda una marca local `{ action, date, at }`. Se limpia al recibir
   cualquier callback. Al volver a la pantalla, si la marca supera unos **150 s**, se muestra «Scriptable no volvió;
-  revisá la Wi-Fi de la empresa y reintentá», se resetea el estado de envío y la marca se borra. Una vuelta rápida no
+  revisa la Wi-Fi de la empresa y reintenta», se resetea el estado de envío y la marca se borra. Una vuelta rápida no
   dispara el aviso.
 - **Sin internet en el navegador.** Si `navigator.onLine === false`, la app muestra «Sin conexión a internet» y **no
   abre** Scriptable: sin red el canje del ticket no puede funcionar.

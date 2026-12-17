@@ -2,7 +2,7 @@
 
 ## Versiones soportadas
 
-La rama `main` y la última release `0.7.x` reciben correcciones de seguridad. Las versiones anteriores pueden
+La rama `main`, la última release publicada y la compilación interna que sirve el backend reciben correcciones de seguridad. Las versiones anteriores pueden
 quedar sin soporte cuando la versión publicada avanza.
 
 ## Reporte privado

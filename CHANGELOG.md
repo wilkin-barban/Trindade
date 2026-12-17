@@ -5,7 +5,9 @@ Todos los cambios relevantes del proyecto se documentan en este archivo. El form
 [SemVer](https://semver.org/lang/es/).
 
 Las versiones **0.6.x** se distribuyeron por `GET /api/app/download-apk` y no tienen tag propio en GitHub.
-Las releases **v0.7.0**, **v0.7.1** y **v0.7.2** se publicaron en GitHub Releases. El detalle de builds, hashes y
+Las entradas **v0.7.0** a **v0.7.3** son del repositorio anterior: en este repositorio
+(`wilkin-barban/Trindade`) no existen esos tags ni releases, y la más antigua es `v0.7.4`. Se conservan como
+historia del producto, no como descargas disponibles aquí. El detalle de builds, hashes y
 verificaciones está en [docs/release-android-historial.md](docs/release-android-historial.md).
 
 ---
@@ -34,6 +36,16 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 - Se actualizaron DOMPurify, i18next y React Router para resolver los avisos de la auditoría de dependencias.
 
 ## [Unreleased]
+
+### Documentación en español
+
+- README completo en español neutro, con capturas y videos de demostración con datos ficticios (web en PC, web en
+  iPhone y Android en emulador, sin flujos de lanzamiento ni ERP), flujo de trabajo y arquitectura en Mermaid,
+  roles y dispositivos reales de planta y límites honestos: el módulo Estoque no está operativo.
+- Documentación vigente revisada contra `main`: notas técnicas de paquetes y de la guarda F3 traducidas, esquema
+  y estado actualizados en arquitectura, PRD y calculadoras, índice de `docs/` completado y discrepancias de
+  releases corregidas (hash real de 0.8.6, repositorio anterior para v0.7.0–v0.7.3, encabezados 0.8.6–0.8.9 y
+  estado del canal interno sin datos que caduquen). Sin cambios de código de producto.
 
 ### Correcciones web: acciones de las tarjetas Admin en el teléfono
 
@@ -1078,6 +1090,39 @@ un solo uso que el script de Scriptable canjea por el sobre del pedido.
 - El rollback de una base en revisión 10 es restaurar el backup aprobado previo al cutover: la imagen anterior la
   clasifica como `newer` y se niega a abrirla.
 - `v0.7.5` no se mueve.
+
+## [0.8.9] — 2026-11-25
+
+Resumen de la release publicada, reconstruido el 2026-12-17 desde el historial de builds y los assets reales de
+GitHub; el detalle fechado de esos días quedó bajo la entrada 0.8.10 y no se movió sin prueba de a qué compilación
+pertenece cada punto.
+
+- En el Histórico de Masas (Android y web) solo el operario que lanzó la fila o un Administrador puede enviarla al
+  ERP o marcarla «Na tablet»; el Histórico de Salidas web aplica la misma regla al reenvío de bajas.
+
+## [0.8.8] — 2026-11-25
+
+- El instalador abre el Package Installer del sistema en primer plano desde el toque en «Atualizar Agora», sin la
+  sesión de `PackageInstaller` que desde Android 12 chocaba con el bloqueo de `startActivity` en segundo plano.
+- El reenvío de bajas al ERP queda reservado al dueño del movimiento o a un Administrador, con 403
+  `SALIDA_NOT_OWNER` en el backend.
+
+## [0.8.7] — 2026-11-25
+
+- Corrección de serialización de `SaidaItemPayload` (`@Serializable`), que hacía fallar el envío a
+  `POST /saidasitem` sin que el ERP viera la petición; el reenvío registra el veredicto en Trindade y puede
+  rearmarse desde los ítems del movimiento cuando la cola local está vacía y el documento quedó en `failed`.
+- Nota actual: el trabajo de stock de esa versión no convierte a Estoque en un módulo operativo en planta.
+
+## [0.8.6] — 2026-11-21
+
+- Primera entrega de 0.8.6: remediación de paridad web/Android, modales en lugar de texto inline, cuota de tres
+  fotos y formato DD/MM/YYYY.
+- Los dos assets de la release son la revisión posterior del 2026-11-23, con el mismo APK bajo dos nombres:
+  conciliación de operario normalizada, bloqueo de doble envío en masa, consulta de entradas y salidas en dos
+  peticiones sin HTTP 500, aviso de instalación de Play Protect e instalación desatendida en Android 12+. El tag
+  apunta a la publicación original, así que no se enlaza un compare que describiría el código del tag y no el APK
+  descargado. Hash verificado en [docs/release-android-historial.md](docs/release-android-historial.md).
 
 ---
 
