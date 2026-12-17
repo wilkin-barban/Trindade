@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -60,6 +59,7 @@ import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.SectionCard
 import com.trindade.app.ui.filterPhoneDigits
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.components.AppAlertDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -458,7 +458,7 @@ fun ShareAppScreen(
                     Box(
                         modifier = Modifier
                             .size(SHARE_QR_SIZE)
-                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)),
+                            .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.medium),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -505,7 +505,7 @@ fun ShareAppScreen(
         }
 
         if (showResetConfirm) {
-            androidx.compose.material3.AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showResetConfirm = false },
                 title = { Text(stringResource(R.string.share_reset_confirm_title)) },
                 text = { Text(stringResource(R.string.share_reset_confirm_body)) },

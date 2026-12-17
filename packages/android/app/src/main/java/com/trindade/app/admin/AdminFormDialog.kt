@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.ui.components.AdminPrimaryButton
 import com.trindade.app.ui.components.AdminSecondaryButton
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /** The tag a test finds the modal by, so "is the form inside a dialog" is an assertion and not a guess. */
 const val ADMIN_FORM_DIALOG_TAG: String = "admin-form-dialog"
@@ -67,7 +68,9 @@ fun AdminFormDialog(
                 .widthIn(max = 560.dp)
                 .padding(16.dp)
                 .testTag(ADMIN_FORM_DIALOG_TAG),
+            shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.dialog),
         ) {
             Column(
                 modifier = Modifier

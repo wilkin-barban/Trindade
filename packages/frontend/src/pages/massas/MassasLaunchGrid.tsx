@@ -89,7 +89,7 @@ export function MassasLaunchGrid({
                   >
                     {product.name}
                   </span>
-                  <span className="mt-0.5 block text-[10px] font-medium text-gray-500">
+                  <span className="mt-0.5 block text-xs font-medium text-gray-500">
                     {product.unitsPerBox} un/cx
                   </span>
                 </div>
@@ -141,7 +141,7 @@ export function MassasLaunchGrid({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <dl className="flex items-center gap-6">
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {t('massas.totalBoxes', 'Total de Caixas')}
                   </dt>
                   <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="massas-summary-boxes">
@@ -149,7 +149,7 @@ export function MassasLaunchGrid({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {t('massas.totalUnits', 'Total de Unidades')}
                   </dt>
                   <dd className="text-lg font-bold tabular-nums text-gray-900" data-testid="massas-summary-units">

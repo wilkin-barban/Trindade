@@ -41,6 +41,8 @@ import com.trindade.app.loading.saoPauloToday
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
+import com.trindade.app.ui.displayDate
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /**
  * The dashboard: the five cards the web's own dashboard draws, in the web's order and with the web's
@@ -229,7 +231,7 @@ fun DashboardScreen(
                     // The day the count belongs to, under it: a number of carregamentos without its day is
                     // one the operator cannot act on, which is what this card stops being once it is here.
                     Text(
-                        text = summary.activeScheduleDate,
+                        text = displayDate(summary.activeScheduleDate),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -335,10 +337,18 @@ fun DashboardScreen(
                         label = stringResource(R.string.nav_stock_counter),
                         onClick = onOpenStock,
                     ) {
+                        // D3: degradada, no una puerta operativa más: insignia visible y texto
+                        // atenuado, como la insignia del cajón y el banner de la pantalla.
+                        Text(
+                            text = stringResource(R.string.stock_not_operational_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                         Text(
                             text = stringResource(R.string.dashboard_stock_counter),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -420,7 +430,7 @@ fun DashboardScreen(
                         sections = listOf(
                             HelpSection(
                                 title = "Módulos Operacionais",
-                                description = "Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas, Estoque e Calculadoras.",
+                                description = "Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas e Calculadoras.",
                             ),
                             HelpSection(
                                 title = "Lançamento de Massas",
@@ -546,6 +556,7 @@ private fun DashboardCard(
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
         ) {
             content()
         }
@@ -558,6 +569,7 @@ private fun DashboardCard(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
+            elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
         ) {
             content()
         }

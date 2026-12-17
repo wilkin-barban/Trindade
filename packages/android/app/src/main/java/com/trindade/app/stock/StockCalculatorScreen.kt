@@ -207,7 +207,7 @@ fun StockCalculatorScreen(
                                         if (focus.isFocused) viewModel.onFocus(product.code) else viewModel.onBlur(product.code)
                                     },
                             )
-                            Button(
+                            OutlinedButton(
                                 onClick = { viewModel.addEntry(product) },
                                 enabled = canEdit && !addDisabled(state.quantities[product.code] ?: ""),
                                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -215,7 +215,7 @@ fun StockCalculatorScreen(
                             ) {
                                 Text(stringResource(R.string.stock_add_button), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
-                            Button(
+                            OutlinedButton(
                                 onClick = { viewModel.resetProduct(product) },
                                 enabled = canEdit,
                                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -266,7 +266,7 @@ fun StockCalculatorScreen(
             }
         }
 
-        Button(
+        OutlinedButton(
             onClick = {
                 val target = viewModel.whatsappLink()
                 if (target == null) {
@@ -281,7 +281,7 @@ fun StockCalculatorScreen(
             Text(stringResource(R.string.whatsapp_send_button), style = MaterialTheme.typography.labelLarge)
         }
 
-        Button(
+        OutlinedButton(
             onClick = {
                 // El destino es el buzon de la planta; el correo del autor no se usa aca.
                 if (!openExternalUri(context, viewModel.mailtoLink(), Intent.ACTION_SENDTO)) {

@@ -116,7 +116,7 @@ describe('MassasLaunchGrid — one row per product', () => {
     const name = within(row).getByText('MASSA CASEIRA');
     // The units per box are a 10px subline of the name, not a second column competing with the field.
     const perBox = within(row).getByText('10 un/cx');
-    expect(perBox.className).toContain('text-[10px]');
+    expect(perBox.className).toContain('text-xs');
     expect(name.parentElement).toBe(perBox.parentElement);
 
     const field = within(row).getByRole('spinbutton');
@@ -141,7 +141,7 @@ describe('MassasLaunchGrid — one row per product', () => {
     expect(within(row).getByTestId('massas-closed-1045').textContent).toBe('0 cx');
     expect(within(row).queryByRole('spinbutton')).toBeNull();
     // Still one row, still the subline under the name.
-    expect(within(row).getByText('10 un/cx').className).toContain('text-[10px]');
+    expect(within(row).getByText('10 un/cx').className).toContain('text-xs');
   });
 });
 

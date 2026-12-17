@@ -718,6 +718,7 @@
       "saved": "Configuración guardada en el servidor",
       "invalid": "Revisá la URL (http:// o https://) y el usuario",
       "clear": "Borrar",
+      "clearTitle": "Borrar credencial ERP",
       "clearConfirm": "¿Borrar el cofre del ERP del servidor? La contraseña guardada se elimina.",
       "cleared": "Cofre del ERP eliminado del servidor",
       "test": "Testar conexão ERP",

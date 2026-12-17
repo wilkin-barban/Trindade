@@ -47,6 +47,7 @@ import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.components.NavigationActionButton
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /**
  * The report generator, stateless.
@@ -80,7 +81,7 @@ internal fun ReportSaveBar(
             .fillMaxWidth()
             .testTag(REPORT_SAVE_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
         AdminPrimaryButton(
             onClick = onSubmit,

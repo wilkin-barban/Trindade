@@ -284,7 +284,7 @@ export function MassasCollectiveTable({
                           <td className="py-2.5 px-4 text-gray-900">
                             <div className="font-bold">{p.name}</div>
                             {workers.length > 0 && (
-                              <div className="text-[11px] font-normal text-amber-800 mt-0.5">
+                              <div className="text-xs font-normal text-amber-800 mt-0.5">
                                 👤 {workers.join(', ')}
                               </div>
                             )}
@@ -295,7 +295,7 @@ export function MassasCollectiveTable({
                               {p.totalBoxes} cx
                             </span>
                             {(p.openBoxUnits ?? 0) > 0 && (
-                              <div className="text-[11px] text-amber-700 mt-0.5">
+                              <div className="text-xs text-amber-700 mt-0.5">
                                 {t('massas.unified.openBox')}
                               </div>
                             )}
@@ -336,10 +336,10 @@ export function MassasCollectiveTable({
                         </div>
                       </div>
                       {(p.openBoxUnits ?? 0) > 0 && (
-                        <p className="text-[11px] text-amber-700 mt-1">{t('massas.unified.openBox')}</p>
+                        <p className="text-xs text-amber-700 mt-1">{t('massas.unified.openBox')}</p>
                       )}
                       {workers.length > 0 && (
-                        <p className="text-[11px] text-amber-800 mt-1.5">👤 {workers.join(', ')}</p>
+                        <p className="text-xs text-amber-800 mt-1.5">👤 {workers.join(', ')}</p>
                       )}
                     </div>
                   );

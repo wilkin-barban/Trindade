@@ -30,7 +30,7 @@ export function MassasBalanceBar({
       data-testid={testId}
     >
       <div>
-        <p className="text-[11px] uppercase tracking-wide text-gray-500">
+        <p className="text-xs uppercase tracking-wide text-gray-500">
           {t('massas.balance.produced', 'Produzido')}
         </p>
         <p
@@ -41,7 +41,7 @@ export function MassasBalanceBar({
         </p>
       </div>
       <div>
-        <p className="text-[11px] uppercase tracking-wide text-gray-500">
+        <p className="text-xs uppercase tracking-wide text-gray-500">
           {t('massas.balance.registered', 'No ERP')}
         </p>
         <p
@@ -52,7 +52,7 @@ export function MassasBalanceBar({
         </p>
       </div>
       <div>
-        <p className="text-[11px] uppercase tracking-wide text-gray-500">
+        <p className="text-xs uppercase tracking-wide text-gray-500">
           {t('massas.balance.difference', 'Diferença')}
         </p>
         <p

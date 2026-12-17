@@ -1,6 +1,5 @@
 package com.trindade.app.ui.components
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -38,7 +37,7 @@ fun AdminConfirmDialog(
 ) {
     if (confirmation == null) return
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text(confirmation.title) },
@@ -81,7 +80,7 @@ fun AdminResultDialog(
         stringResource(R.string.admin_dialog_failed, outcome.message.resolve())
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onClose,
         modifier = modifier,
         title = { Text("$symbol ${stringResource(titleRes)}") },

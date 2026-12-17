@@ -166,7 +166,7 @@ export function MassasUnifiedTable({
                   <div className="min-w-0 w-full sm:w-auto sm:flex-1">
                     <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900">
                       <span className="truncate">{row.operatorName}</span>
-                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATE_CLASS[row.state]}`}>
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${STATE_CLASS[row.state]}`}>
                         {t(row.erpDispatchState === 'uncertain' ? 'massas.unified.stateUncertain' : STATE_LABEL[row.state])}
                       </span>
                     </p>
@@ -177,17 +177,17 @@ export function MassasUnifiedTable({
                     {/* The number alone could read as closed boxes; the note says the last one is open, and
                         only when there is a remainder to explain. */}
                     {row.erpDispatchState === 'uncertain' && (
-                      <p className="mt-0.5 text-[11px] font-medium text-amber-700" data-testid={`massas-uncertain-${row.key}`}>
+                      <p className="mt-0.5 text-xs font-medium text-amber-700" data-testid={`massas-uncertain-${row.key}`}>
                         {t('massas.unified.uncertain')}
                       </p>
                     )}
                     {row.erpDispatchState === 'confirmed' && (
-                      <p className="mt-0.5 text-[11px] font-medium text-amber-700" data-testid={`massas-confirmed-${row.key}`}>
+                      <p className="mt-0.5 text-xs font-medium text-amber-700" data-testid={`massas-confirmed-${row.key}`}>
                         {t('massas.unified.confirmed')}
                       </p>
                     )}
                     {row.openBoxUnits > 0 && (
-                      <p className="mt-0.5 text-[11px] text-amber-700" data-testid={`massas-open-box-${row.key}`}>
+                      <p className="mt-0.5 text-xs text-amber-700" data-testid={`massas-open-box-${row.key}`}>
                         {t('massas.unified.openBox')}
                       </p>
                     )}
@@ -241,7 +241,7 @@ export function MassasUnifiedTable({
                         exists, so the fix is reactivating the account, not creating it again. */}
                     {row.state === 'erpOnly' && seatNeedsReactivation(row) && (
                       <span
-                        className="w-full text-left text-[11px] text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right"
+                        className="w-full text-left text-xs text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right"
                         data-testid={`massas-reactivate-${row.entLans[0]}`}
                       >
                         {t('massas.unified.operatorInactive', 'Operador inativo: reative em Admin › Operários')}
@@ -251,14 +251,14 @@ export function MassasUnifiedTable({
                       !isAdmin &&
                       row.importable &&
                       seatOwnerStatus(row) === 'missing' && (
-                        <span className="w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
+                        <span className="w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
                           {t('massas.unified.operatorNotLinked', 'Operador não vinculado')}
                         </span>
                       )}
                     {/* The seat itself says why it cannot come in, whoever is reading: the reason is the
                         ERP's boxes, not the viewer's role. */}
                     {row.state === 'erpOnly' && !row.importable && (
-                      <span className="w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
+                      <span className="w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
                         {t('massas.unified.notWholeBoxes', 'Não fecha caixas inteiras')}
                       </span>
                     )}
@@ -322,7 +322,7 @@ export function MassasUnifiedTable({
                                 ) : (
                                   <>
                                     {children.length > 1 && <div className="text-sm font-bold">{launch.boxes} cx · {launch.units} un
-                                      {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-[11px] text-amber-700">{t('massas.unified.openBox')}</p>}
+                                      {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-xs text-amber-700">{t('massas.unified.openBox')}</p>}
                                     </div>}
                                     {!readOnly && (canManage ? (
                                       <div className="flex flex-wrap items-center justify-end gap-1">

@@ -57,7 +57,7 @@ export function SalidaWhatsAppShare({
                 className="text-base font-medium"
                 data-testid="salida-phone-input"
               />
-              <span className="mt-1 block text-[11px] text-gray-500">
+              <span className="mt-1 block text-xs text-gray-500">
                 {t('salida.phoneHint')}
               </span>
             </div>

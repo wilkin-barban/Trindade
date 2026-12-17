@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -156,7 +155,7 @@ private fun BalanceBar(balance: MassasBalance, modifier: Modifier = Modifier) {
         else -> stringResource(R.string.massas_balance_extra, difference)
     }
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = MaterialTheme.shapes.extraSmall,
         color = color,
         modifier = modifier,
     ) {
@@ -360,7 +359,7 @@ private fun StateBadge(state: MassasRowState) {
             stringResource(R.string.massas_state_erp_only) to MaterialTheme.colorScheme.tertiaryContainer
     }
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = MaterialTheme.shapes.extraSmall,
         color = container,
         border = BorderStroke(1.dp, Color.Transparent),
     ) {

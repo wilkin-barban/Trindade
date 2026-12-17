@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import java.time.LocalDate
 import java.util.Locale
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpDialog
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * The report history: one page of reports, filtered by a day or a month.
@@ -280,7 +280,7 @@ fun ReportsHistoryScreen(
     }
 
     confirmingActivate?.let { reportId ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingActivate = null },
             title = { Text(stringResource(R.string.history_activate_confirm_title)) },
             text = { Text(stringResource(R.string.history_activate_confirm_body)) },
@@ -312,7 +312,7 @@ fun ReportsHistoryScreen(
     }
 
     confirmingDelete?.let { reportId ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingDelete = null },
             title = { Text(stringResource(R.string.history_delete_confirm_title)) },
             text = { Text(stringResource(R.string.history_delete_confirm_body)) },

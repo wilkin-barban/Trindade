@@ -78,8 +78,8 @@ describe('operator creation from ERP seat (S16-S19)', () => {
   });
 
   it('lets the explanatory notes read fluidly on mobile and keeps the narrow column on desktop', () => {
-    assert.ok(table.includes("className=\"w-full text-left text-[11px] text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right\""));
-    const fluidNotes = table.split('w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right').length - 1;
+    assert.ok(table.includes("className=\"w-full text-left text-xs text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right\""));
+    const fluidNotes = table.split('w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right').length - 1;
     assert.equal(fluidNotes, 2, 'both gray notes drop the fixed width on mobile');
   });
 });

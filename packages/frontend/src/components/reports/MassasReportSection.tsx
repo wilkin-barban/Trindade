@@ -155,7 +155,7 @@ export function MassasReportSection({ date, hideRefresh = false, refetchKey }: M
                   <span aria-hidden="true">👤</span>
                   <span className="truncate">{repairErpText(operator.name)}</span>
                   {operator.erpOnly && (
-                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
                       {t('reports.massasErpOnly', 'só ERP')}
                     </span>
                   )}

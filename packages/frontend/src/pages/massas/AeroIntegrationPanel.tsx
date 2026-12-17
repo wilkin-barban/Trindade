@@ -45,6 +45,8 @@ import { clearAeroBridgePending, markAeroBridgePending } from '../../lib/aero-wa
 import { saoPauloToday } from '../../lib/date';
 import { AeroScriptableDialog } from './AeroScriptableDialog';
 import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
+import { ConfirmDialog } from '../../components/ui/confirm-dialog';
+import { InlineMessage } from '../../components/ui/inline-message';
 import { useDevice } from '../../contexts/DeviceContext';
 import { canControlAero } from '../../lib/device-detection';
 import { ApiClientError } from '../../api/client';
@@ -139,10 +141,12 @@ export function AeroIntegrationPanel({
     null,
   );
   const [notice, setNotice] = useState<Notice | null>(null);
-  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
   /** Un veredicto que llegó del teléfono pide scroll: el aviso nace fuera de la pantalla. */
   const scrollToNotice = useRef(false);
   const [scriptableOpen, setScriptableOpen] = useState(false);
+  // Fase D3: limpiar la credencial propia confirma en diálogo de producto, no window.confirm.
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   /**
    * The integration as the server sees it, merged over what this phone remembers locally.
@@ -492,7 +496,7 @@ export function AeroIntegrationPanel({
    * A local clear that ran ahead of the server would leave the phone saying «sin configurar» while the API
    * still holds the encrypted password, which is the worst of both states.
    */
-  const handleClear = async () => {
+  const handleClear = () => {
     if (!canEditCredentials) {
       setNotice({ tone: 'error', text: t('massas.aero.adminOnlyCredentials') });
       return;
@@ -503,9 +507,15 @@ export function AeroIntegrationPanel({
       setNotice({ tone: 'error', text: t('massas.aero.currentPasswordRequired') });
       return;
     }
+    // Fase D3: la confirmación es el diálogo de producto (foco, Escape, textos
+    // localizados), el mismo sistema que el resto de borrados; nada de window.confirm.
+    setClearConfirmOpen(true);
+  };
+
+  const confirmClear = async () => {
+    setClearConfirmOpen(false);
     if (!actionGuard.tryAcquire()) return;
     try {
-    if (!window.confirm(t('massas.aero.clearConfirm'))) return;
     setBusy('clear');
     setNotice(null);
     try {
@@ -562,7 +572,7 @@ export function AeroIntegrationPanel({
         </span>
         <span className="order-last flex w-full shrink-0 items-center gap-2 pl-6 sm:order-none sm:w-auto sm:pl-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.tone}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.tone}`}
             data-testid="aero-state"
             data-vault-status={vault.status}
           >
@@ -629,7 +639,7 @@ export function AeroIntegrationPanel({
             className="h-11 text-base read-only:bg-gray-50 read-only:text-gray-600"
             data-testid="aero-ws-url"
           />
-          <p id="aero-ws-url-note" className="text-[11px] text-gray-500 leading-relaxed">
+          <p id="aero-ws-url-note" className="text-xs text-gray-500 leading-relaxed">
             {deviceLimited
               ? t('massas.aero.deviceLocked')
               : canEditUrl
@@ -681,7 +691,7 @@ export function AeroIntegrationPanel({
 
         {/* El campo nace vacío siempre: la contraseña guardada vive cifrada en el servidor y no vuelve.
             Decirlo acá evita que un campo vacío se lea como «la app la perdió». */}
-        <p className="text-[11px] text-gray-500 leading-relaxed" data-testid="aero-pass-notice">
+        <p className="text-xs text-gray-500 leading-relaxed" data-testid="aero-pass-notice">
           {hasPassword ? t('massas.aero.passwordStored') : t('massas.aero.passwordNotStored')}
         </p>
 
@@ -700,13 +710,13 @@ export function AeroIntegrationPanel({
               className="h-11 text-base"
               data-testid="aero-current-password"
             />
-            <p className="text-[11px] text-gray-500 leading-relaxed">
+            <p className="text-xs text-gray-500 leading-relaxed">
               {t('massas.aero.currentPasswordHint')}
             </p>
           </div>
         ) : (
           <p
-            className="text-[11px] text-gray-500 leading-relaxed"
+            className="text-xs text-gray-500 leading-relaxed"
             data-testid="aero-own-credentials"
           >
             {t('massas.aero.adminOnlyCredentials')}
@@ -714,20 +724,13 @@ export function AeroIntegrationPanel({
         )}
 
         {notice && (
-          <p
+          <InlineMessage
             ref={noticeRef}
-            data-testid="aero-notice"
-            role="status"
-            className={`text-xs sm:text-sm rounded-lg border px-3 py-2 ${
-              notice.tone === 'ok'
-                ? 'bg-green-50 border-green-200 text-green-800'
-                : notice.tone === 'warn'
-                  ? 'bg-amber-50 border-amber-200 text-amber-800'
-                  : 'bg-red-50 border-red-200 text-red-800'
-            }`}
+            testId="aero-notice"
+            tone={notice.tone === 'ok' ? 'success' : notice.tone}
           >
             {notice.text}
-          </p>
+          </InlineMessage>
         )}
 
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
@@ -763,7 +766,7 @@ export function AeroIntegrationPanel({
           </Button>
           <Button
             type="button"
-            onClick={() => void handleClear()}
+            onClick={handleClear}
             disabled={busy !== null || deviceLimited || !canEditCredentials}
             variant="ghost"
             className="min-h-[44px] w-full sm:w-auto sm:ml-auto text-red-600 hover:bg-red-50 font-semibold"
@@ -782,6 +785,16 @@ export function AeroIntegrationPanel({
           <p className="text-xs leading-relaxed text-gray-600">{t('massas.aero.scriptablePanelHint')}</p>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        onConfirm={() => void confirmClear()}
+        title={t('massas.aero.clearTitle')}
+        description={t('massas.aero.clearConfirm')}
+        confirmLabel={t('massas.aero.clear')}
+        panelTestId="aero-clear-confirm-dialog"
+      />
 
       <AeroResultDialog
         open={testResult !== null}

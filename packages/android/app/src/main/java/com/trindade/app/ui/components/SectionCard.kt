@@ -1,4 +1,5 @@
 package com.trindade.app.ui.components
+import com.trindade.app.ui.theme.TrindadeElevation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),

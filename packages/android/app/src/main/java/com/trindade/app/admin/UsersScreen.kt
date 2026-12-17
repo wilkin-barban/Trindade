@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +42,7 @@ import com.trindade.app.ui.components.AdminResultDialog
 import com.trindade.app.ui.components.AdminSecondaryButton
 import com.trindade.app.ui.components.NavigationActionButton
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * Renders the user management administration UI driven strictly by [UsersViewModel.UiState].
@@ -376,7 +376,7 @@ fun UsersScreen(
     state.temporaryPassword?.let { notice ->
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         var copied by remember(notice) { mutableStateOf(false) }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = onDismissTemporaryPassword,
             title = { Text(stringResource(R.string.temporary_password_title)) },
             text = {

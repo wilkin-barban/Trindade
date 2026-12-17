@@ -144,7 +144,8 @@ class DashboardScreenTest {
 
         // The day the count belongs to is drawn beside it: a number of carregamentos without its day is
         // one the operator cannot act on, which is what the card stops being once the day is on it.
-        displayed(FakeSystemApi.ACTIVE_SCHEDULE_DATE)
+        // D3: localized as the plant writes dates, never the raw ISO the summary carries.
+        displayed("25/08/2026")
     }
 
     /**

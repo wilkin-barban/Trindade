@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -74,6 +72,8 @@ import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.resolve
 import com.trindade.app.ui.filterPhoneDigits
+import com.trindade.app.ui.components.AppAlertDialog
+import com.trindade.app.ui.theme.TrindadeElevation
 import androidx.compose.ui.platform.testTag
 
 /**
@@ -100,7 +100,7 @@ internal fun MassasLaunchBar(
             .navigationBarsPadding()
             .testTag(MASSAS_LAUNCH_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
       Column {
         Row(
@@ -355,7 +355,7 @@ fun MassasLaunchScreen(
         val operatorTemporary = state.operatorTemporaryPassword
         if (operatorTemporary != null) {
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { viewModel.dismissOperatorTemporaryPassword() },
                 title = { Text(stringResource(R.string.temporary_password_title)) },
                 text = {
@@ -465,7 +465,7 @@ fun MassasLaunchScreen(
                                 .fillMaxWidth()
                                 .background(
                                     color = if (boxes > 0) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = MaterialTheme.shapes.extraSmall,
                                 )
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -505,7 +505,7 @@ fun MassasLaunchScreen(
                                 modifier = Modifier
                                     .width(90.dp)
                                     .height(52.dp),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = MaterialTheme.shapes.extraSmall,
                             )
                         }
                     }
@@ -797,7 +797,7 @@ fun MassasLaunchScreen(
 
     // Diálogo de Confirmación de Borrado
     if (state.deleteConfirmLaunchId != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissDelete() },
             title = { Text(stringResource(R.string.massas_delete_confirm_title)) },
             text = { Text(stringResource(R.string.massas_delete_confirm_message)) },
@@ -822,7 +822,7 @@ fun MassasLaunchScreen(
         var overrideBoxes by remember(state.lockedOverrideLaunchId) {
             mutableStateOf(state.lockedOverrideBoxes?.toString() ?: "")
         }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissLockedOverride() },
             title = { Text(stringResource(R.string.erp_locked_override_title)) },
             text = {
@@ -890,7 +890,7 @@ fun MassasLaunchScreen(
         val editedBoxes = state.editingBoxes.toIntOrNull() ?: 0
         val calculatedUnits = editedBoxes * unitsPerBox
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.cancelEdit() },
             title = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -951,7 +951,7 @@ fun MassasLaunchScreen(
         val totalBoxes = state.confirmItems.sumOf { it.boxes }
         val totalUnits = state.confirmItems.sumOf { it.units }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissConfirmLaunch() },
             title = {
                 Text(

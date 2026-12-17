@@ -65,3 +65,22 @@ export function formatMonthLabel(iso: string): string {
   const [, year, month] = match;
   return `${month}/${year}`;
 }
+
+/**
+ * Fase D3: el día como lo lee una persona, en su idioma — nunca ISO cruda.
+ *
+ * `formatDateLabel` (DD/MM/YYYY) sigue siendo el formato corto de campos y
+ * títulos de diálogo; esta variante agrega el día de semana localizado
+ * («qui., 17/12/2026» / «jue, 17/12/2026») para tarjetas y subtítulos donde el
+ * día de semana es la información que se busca. La fecha se construye en UTC
+ * desde el ISO de planta: no hay reloj ni zona que la corra de día. Un valor
+ * que no es ISO se devuelve intacto, como en `formatDateLabel`.
+ */
+export function formatLocalizedDate(iso: string, locale: string = 'pt-BR'): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const [, year, month, day] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(date);
+  return `${weekday} ${day}/${month}/${year}`;
+}
