@@ -420,7 +420,7 @@ export function SalidaLaunchPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 pb-32 sm:pb-4 sm:space-y-6">
+    <div className="mx-auto max-w-5xl space-y-4 pb-[var(--launch-bar-clearance)] sm:pb-4 sm:space-y-6">
       <DaySessionHeader
         date={date}
         historyHref="/salida-history"

@@ -11,7 +11,12 @@ describe('SalidaSummaryBar (D2)', () => {
     render(<SalidaSummaryBar productCount={0} totalUnits={0} submitting={false} disabled onLaunch={() => {}} />);
     expect(screen.getByTestId('salida-launch')).toHaveProperty('disabled', true);
     expect(screen.getByTestId('salida-launch-disabled-reason').textContent).toContain('ui.launchDisabledReason');
-    expect(screen.getByTestId('salida-summary-bar').className).toContain('safe-bottom-bar');
+    const bar = screen.getByTestId('salida-summary-bar');
+    expect(bar.className).toContain('fixed');
+    expect(bar.className).not.toContain('sticky');
+    expect(bar.className).toContain('bottom-[var(--daily-nav-height)]');
+    expect(bar.className).not.toContain('safe-bottom-bar');
+    expect(bar.className).toContain('sm:static');
   });
   it('hides the reason once there is something to launch', () => {
     render(<SalidaSummaryBar productCount={2} totalUnits={10} submitting={false} disabled={false} onLaunch={() => {}} />);

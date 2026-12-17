@@ -111,7 +111,7 @@ describe('MassasLaunchPage — requirements 1, 3, 4, 5', () => {
     expect(screen.queryByTestId('massas-whatsapp-preview')).not.toBeInTheDocument();
   });
 
-  it('renders sticky launch bar with responsive classes and totals (Item 3)', async () => {
+  it('renders the launch bar fixed above the daily navigation, with totals (Item 3)', async () => {
     render(
       <MemoryRouter initialEntries={['/massas-launch']}>
         <MassasLaunchPage />
@@ -122,9 +122,13 @@ describe('MassasLaunchPage — requirements 1, 3, 4, 5', () => {
     fireEvent.change(input, { target: { value: '3' } });
 
     const bar = await screen.findByTestId('massas-summary-bar');
-    expect(bar.className).toContain('sticky');
-    expect(bar.className).toContain('bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]');
-    expect(bar.className).toContain('safe-bottom-bar');
+    // Fija, no sticky: dentro del scroll el offset sumaba el padding de main y la barra quedaba
+    // 103px por encima de la navegación. El ancla es la altura compartida de esa navegación, y
+    // el área segura no se repite en el padding de la barra. La geometría la mide el e2e.
+    expect(bar.className).toContain('fixed');
+    expect(bar.className).not.toContain('sticky');
+    expect(bar.className).toContain('bottom-[var(--daily-nav-height)]');
+    expect(bar.className).not.toContain('safe-bottom-bar');
     expect(bar.className).toContain('sm:static');
 
     const launchButton = screen.getByTestId('massas-launch');

@@ -208,10 +208,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-auto p-4 pb-24 md:p-6 lg:pb-6">{children}</main>
+        <main className="app-scroll flex-1 overflow-auto p-4 md:p-6">{children}</main>
       </div>
         {/* Navegación diaria directa en el teléfono (D2): los cuatro módulos de planta sin abrir el menú.
-            El resto vive agrupado en el menú lateral; rutas y roles no cambian. */}
+            El resto vive agrupado en el menú lateral; rutas y roles no cambian. Su alto es
+            --daily-nav-height (index.css): las barras de acción se anclan a esa variable, así que
+            tocar el padding o el alto de los ítems obliga a tocarla a ella. */}
         <nav
           aria-label={t('nav.dailyNav')}
           data-testid="daily-bottom-nav"

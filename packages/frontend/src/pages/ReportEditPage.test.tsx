@@ -275,18 +275,20 @@ describe('ReportEditPage — the phone, 390 px', () => {
     expect(classes).toContain('sm:group-hover:opacity-100');
   });
 
-  it('adds bottom padding on mobile to clear the fixed save bar and includes safe area spacing', async () => {
+  it('adds bottom padding on mobile to clear the fixed save bar anchored to the daily navigation', async () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByTestId('report-edit-form')).toBeInTheDocument());
     const form = screen.getByTestId('report-edit-form');
-    expect(form.className).toContain('pb-28');
+    expect(form.className).toContain('pb-[var(--save-bar-clearance)]');
     expect(form.className).toContain('sm:pb-0');
 
     const saveBar = screen.getByTestId('report-save-bar');
     expect(saveBar.className).toContain('fixed');
-    expect(saveBar.className).toContain('bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]');
-    expect(saveBar.className).toContain('pt-3');
-    expect(saveBar.className).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]');
+    // La misma altura compartida que las barras de lanzamiento: antes 4.75rem dejaba 7px de
+    // hueco sobre la navegación y el área segura se contaba otra vez en el padding.
+    expect(saveBar.className).toContain('bottom-[var(--daily-nav-height)]');
+    expect(saveBar.className).toContain('py-3');
+    expect(saveBar.className).not.toContain('safe-area-inset-bottom');
   });
 });

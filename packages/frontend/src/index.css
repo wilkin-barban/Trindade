@@ -21,6 +21,53 @@ button:disabled, a[aria-disabled="true"] {
 }
 button:disabled svg { color: #374151 !important; }
 .safe-bottom-bar { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+
+/* El pie del teléfono, con una sola cuenta. La barra de lanzamiento era `sticky` dentro de
+   `main`, y el offset de un sticky se mide desde la caja de contenido del contenedor de
+   scroll: al `bottom: 4.75rem` se le sumaban los 96px del `pb-24` de `main`, así que la barra
+   quedaba 103px por encima de la navegación diaria, con productos viéndose en el hueco
+   (medido en 390x844 y 430x932; arriba del todo incluso se metía 45px bajo la navegación,
+   porque un sticky tampoco sale de su bloque contenedor). Ahora las barras de acción son
+   `fixed`, como ya era la de Relatórios, y se anclan a esta altura y a ninguna otra.
+
+   --daily-nav-height es la navegación diaria tal como se dibuja: ítems de 52px y borde de 1px,
+   más pt-1 y el pb de .safe-bottom-bar (1rem entre los dos), más el área segura una sola vez.
+   Las barras que van encima no vuelven a sumar el área segura en su propio padding: el inset
+   vive en la navegación, que es la que toca el borde de la pantalla. Si la navegación cambia
+   de alto, esta variable y el e2e de geometría lo dicen en voz alta.
+
+   Los clearances son el hueco que el contenido deja al final del scroll para que la barra fija
+   no tape el último producto ni la última tarjeta: la de lanzamiento con su motivo de
+   deshabilitado mide unos 137px (menos sin motivo) y la de guardar 69px. */
+:root {
+  --daily-nav-height: calc(53px + 1rem + env(safe-area-inset-bottom, 0px));
+  --launch-bar-clearance: 8.75rem;
+  --save-bar-clearance: 4.5rem;
+}
+/* El scroll de la aplicación deja sitio a lo que flota encima de él. Antes era `pb-24 md:p-6`:
+   desde 768px el p-6 pisaba el pb-24 y, con la navegación diaria todavía visible hasta lg, el
+   final del contenido quedaba bajo ella (la barra de Salida se metía 29px y el botón de
+   Relatórios entero, medido en 800px). El scroll-padding es la otra mitad: cuando el navegador
+   trae a la vista el campo enfocado -- el gesto del teclado numérico en el teléfono --, deja
+   este hueco libre en vez de dejar el campo bajo la barra. El selector lleva el elemento a
+   propósito: con la clase sola, el md:p-6 de main volvía a ganar desde 768px. */
+main.app-scroll {
+  padding-bottom: calc(var(--daily-nav-height) + 1rem);
+  scroll-padding-bottom: calc(var(--daily-nav-height) + var(--launch-bar-clearance) + 1rem);
+}
+@media (min-width: 640px) {
+  /* Desde sm las barras de acción vuelven al flujo; solo flota la navegación diaria. */
+  main.app-scroll { scroll-padding-bottom: calc(var(--daily-nav-height) + 1rem); }
+}
+@media (min-width: 768px) {
+  main.app-scroll {
+    padding-bottom: calc(var(--daily-nav-height) + 1.5rem);
+    scroll-padding-bottom: calc(var(--daily-nav-height) + 1.5rem);
+  }
+}
+@media (min-width: 1024px) {
+  main.app-scroll { padding-bottom: 1.5rem; scroll-padding-bottom: 1.5rem; }
+}
 @media (max-width: 639px) {
   button, a, [role="button"], select, input:not([type="checkbox"]):not([type="radio"]) {
     min-height: 44px;
