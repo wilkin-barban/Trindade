@@ -46,14 +46,15 @@ test.describe('Massas history days', () => {
       await expect(field).toHaveAttribute('type', 'date');
       await expect(field).toHaveAttribute('max', today);
       // Today is the day the page opens on, because it is the one that can still be managed.
-      await expect(strip).toBeVisible();
-      await expect(todayChip).toHaveAttribute('aria-pressed', 'true');
-      await expect(todayChip).toHaveText(/^\d{2}\/\d{2}(?: · \d+)?$/);
+      // D4: the open day already reads in the field, so it is not repeated as a chip.
+      await expect(field).toHaveValue(today);
+      await expect(todayChip).toHaveCount(0);
       // The card this screen used to draw is gone: one control, not two designs.
       await expect(page.getByText('Escolha o dia')).toHaveCount(0);
 
       // A day in the URL is the day that opens.
       await goToProtected(page, `/massas-history?date=${older}`);
+      await expect(strip).toBeVisible();
       await expect(todayChip).toHaveAttribute('aria-pressed', 'false');
       await expect(field).toHaveValue(older);
       await expect(page.getByTestId('massas-history-empty')).toHaveCount(0);
@@ -62,7 +63,8 @@ test.describe('Massas history days', () => {
       // Pressing today moves the page back to today and leaves the URL without a day: today is the default, and
       // a link that repeats the default is a link that goes stale tomorrow.
       await todayChip.click();
-      await expect(todayChip).toHaveAttribute('aria-pressed', 'true');
+      await expect(field).toHaveValue(today);
+      await expect(todayChip).toHaveCount(0);
       await expect(page).toHaveURL(/\/massas-history$/);
       await expect(page.getByTestId('massas-history-empty').or(page.getByTestId('massas-unified-card'))).toBeVisible();
       await expect(page.getByRole('alert')).toHaveCount(0);
