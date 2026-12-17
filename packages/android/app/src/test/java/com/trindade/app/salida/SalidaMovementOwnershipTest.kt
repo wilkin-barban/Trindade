@@ -1,6 +1,7 @@
 package com.trindade.app.salida
 
 import com.trindade.app.contract.models.SalidaCreateResponseMovement
+import com.trindade.app.contract.models.SalidaMovementErp
 import com.trindade.app.contract.models.SalidaMovementReconciliation
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +66,29 @@ class SalidaMovementOwnershipTest {
         assertTrue(salidaOffersResend(mine, "wilkin", viewerIsAdmin = false, isPending = true))
         assertTrue(salidaOffersResend(mine, "ana", viewerIsAdmin = true, isPending = true))
         assertFalse(salidaOffersResend(mine, "ana", viewerIsAdmin = false, isPending = true))
+    }
+
+    @Test
+    fun `a failed movement is verified before any resend, never resent blind`() {
+        // D1 regression: failed read as "Pendente" with a blind "Reenviar ao ERP" and no reason.
+        val failed = movement("wilkin").copy(
+            erp = SalidaMovementErp(
+                status = SalidaMovementErp.Status.failed,
+                message = "deadlock",
+                sentAt = "2026-11-19T10:00:00.000Z",
+            ),
+        )
+
+        assertFalse(salidaOffersResend(failed, "wilkin", viewerIsAdmin = false, isPending = true))
+        assertFalse(salidaOffersResend(failed, "ana", viewerIsAdmin = true, isPending = true))
+        assertTrue(salidaNeedsVerifyBeforeResend(failed, verifiedMissing = false, uncertain = false))
+        // After a complete verification proves absence, the send is offered again.
+        assertTrue(
+            salidaOffersResend(
+                failed, "wilkin", viewerIsAdmin = false, isPending = true, verifiedMissing = true,
+            ),
+        )
+        assertFalse(salidaNeedsVerifyBeforeResend(failed, verifiedMissing = true, uncertain = false))
     }
 
     @Test

@@ -13,6 +13,7 @@ import { cleanPhone, filterPhoneInput } from '../../lib/phone';
 import { ROLE_ID } from '../../lib/roles';
 import { AeroIntegrationPanel } from '../massas/AeroIntegrationPanel';
 import { AdminWorkerErpCredentialSection } from './AdminWorkerErpCredentialSection';
+import { AdminErpCredentialConfirmDialog } from './AdminErpCredentialConfirmDialog';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import {
   aeroSettingsEditable,
@@ -384,6 +385,11 @@ export function AdminDashboard() {
   // Resetting another account's password asks first: it revokes that person's sessions.
   const [resetConfirm, setResetConfirm] = useState<{ id: number; username: string } | null>(null);
   const [resettingPassword, setResettingPassword] = useState(false);
+  // Resetear la credencial ERP de otro pide la contraseña del admin en un diálogo propio:
+  // el prompt del navegador la mostraba en claro en el iPhone (auditoría de diseño P1).
+  const [erpResetTarget, setErpResetTarget] = useState<{ id: number; username: string } | null>(null);
+  const [erpResetBusy, setErpResetBusy] = useState(false);
+  const [erpResetError, setErpResetError] = useState('');
 
   // ---- Data Fetching ----
 
@@ -906,18 +912,37 @@ export function AdminDashboard() {
     }
   }
 
-  async function resetErpCredential(worker: User) {
-    if (!window.confirm(t('admin.workers.erpResetConfirm', { username: worker.username }))) return;
-    const currentPassword = window.prompt(t('admin.workers.erpResetPasswordPrompt'));
-    if (!currentPassword) return;
+  function openErpReset(worker: User) {
+    setErpResetError('');
+    setErpResetTarget({ id: worker.id, username: worker.username });
+  }
+
+  /**
+   * Borra la credencial ERP guardada de un trabajador, reautenticando al admin.
+   *
+   * La contraseña llega del diálogo propio, enmascarada; un rechazo se lee inline en
+   * ese mismo diálogo, que queda abierto para corregirla, y solo el éxito lo cierra.
+   */
+  async function confirmErpReset(password: string) {
+    if (!erpResetTarget || erpResetBusy) return;
+    const guard = actionGuards(`admin-erp-reset:${erpResetTarget.id}`);
+    if (!guard.tryAcquire()) return;
+    setErpResetBusy(true);
+    setErpResetError('');
     try {
-      await api.del(`/integration/aero/settings/users/${worker.id}`, {
-        body: JSON.stringify({ current_password: currentPassword }),
+      await api.del(`/integration/aero/settings/users/${erpResetTarget.id}`, {
+        body: JSON.stringify({ current_password: password }),
       });
-      setWorkers((current) => current.map((w) => w.id === worker.id ? { ...w, erp_credential_configured: false } : w));
+      const targetId = erpResetTarget.id;
+      setWorkers((current) => current.map((w) => w.id === targetId ? { ...w, erp_credential_configured: false } : w));
+      setErpResetTarget(null);
+      setError('');
       setSuccess(t('admin.workers.erpResetDone'));
     } catch {
-      setError(t('admin.workers.erpResetError'));
+      setErpResetError(t('admin.workers.erpResetError'));
+    } finally {
+      setErpResetBusy(false);
+      guard.release();
     }
   }
 
@@ -1808,7 +1833,7 @@ export function AdminDashboard() {
                                         size="sm"
                                         variant="outline"
                                         data-testid={`admin-worker-erp-reset-${w.id}`}
-                                        onClick={() => void resetErpCredential(w)}
+                                        onClick={() => openErpReset(w)}
                                       >
                                         {t('admin.workers.erpReset')}
                                       </Button>
@@ -1884,6 +1909,27 @@ export function AdminDashboard() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Reset de credencial ERP: diálogo propio con la contraseña enmascarada y error inline. */}
+      {erpResetTarget && (
+        <AdminErpCredentialConfirmDialog
+          title={t('admin.workers.erpResetTitle', { username: erpResetTarget.username })}
+          description={t('admin.workers.erpResetConfirm')}
+          confirmLabel={t('admin.workers.erpReset')}
+          busyLabel={t('admin.saving')}
+          busy={erpResetBusy}
+          error={erpResetError}
+          passwordLabel={t('admin.workers.erpResetPasswordLabel')}
+          passwordRequired={t('admin.workers.erpCredential.currentRequired')}
+          testId="admin-erp-reset-dialog"
+          onCancel={() => {
+            if (erpResetBusy) return;
+            setErpResetTarget(null);
+            setErpResetError('');
+          }}
+          onConfirm={(password) => void confirmErpReset(password)}
+        />
       )}
 
       {/* Delete confirmation modal */}
