@@ -1,6 +1,7 @@
 package com.trindade.app.ui
 
 import java.time.LocalDate
+import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,6 +62,14 @@ class HistoryFormattingTest {
         } finally {
             TimeZone.setDefault(default)
         }
+    }
+
+    @Test
+    fun `the month is named in the app language, not always in portuguese`() {
+        // D4: en espanol era "Reportes de Dezembro de 2026".
+        assertEquals("Diciembre de 2026", displayMonth("2026-12", Locale.forLanguageTag("es")))
+        assertEquals("Dezembro de 2026", displayMonth("2026-12", Locale.forLanguageTag("pt-BR")))
+        assertEquals("2026-13", displayMonth("2026-13", Locale.forLanguageTag("es")))
     }
 
     @Test

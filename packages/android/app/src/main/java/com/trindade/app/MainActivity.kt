@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
                 Destination(
                     RolePolicy.EntryPoint.MASSAS_HISTORY,
                     R.string.massas_history_title,
-                    R.drawable.ic_calendar,
+                    R.drawable.ic_history,
                     NavTarget(Tab.MASSAS_LAUNCH, Overlay.MASSAS_HISTORY),
                 ),
             ),
@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 Destination(
                     RolePolicy.EntryPoint.REPORTS,
                     R.string.history_title,
-                    R.drawable.ic_file_clock,
+                    R.drawable.ic_history,
                     NavTarget(Tab.REPORTS, Overlay.REPORTS_HISTORY),
                 ),
             ),
@@ -1166,6 +1166,10 @@ fun MainAppShell(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.widthIn(min = 320.dp, max = 320.dp),
+                // D4: la paleta calida de la app; el default de Material es un lavanda
+                // que no existe en ningun otro sitio de Trindade.
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                drawerContentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 if (drawerState.isOpen || drawerState.isAnimationRunning) {
                     Column(
@@ -1221,6 +1225,14 @@ fun MainAppShell(
                                             }
                                         },
                                         selected = destination.target == activeTarget,
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            unselectedContainerColor = MaterialTheme.colorScheme.surface,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
                                         onClick = {
                                             onSelectDrawerEntry(destination)
                                             scope.launch { drawerState.close() }

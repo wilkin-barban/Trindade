@@ -28,6 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminVehicleResponseVehicle
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -57,6 +59,7 @@ fun VehiclesScreen(
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var localDeleteTarget by remember { mutableStateOf<AdminVehicleResponseVehicle?>(null) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
 
@@ -91,7 +94,11 @@ fun VehiclesScreen(
         }
 
 
-        state.vehicles.forEach { vehicle ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleVehicles = state.vehicles.filter { vehicle ->
+            matchesSearchQuery(searchQuery, vehicle.description, vehicle.licensePlate)
+        }
+        visibleVehicles.forEach { vehicle ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -149,6 +156,9 @@ fun VehiclesScreen(
 
         if (!state.loading && state.vehicles.isEmpty()) {
             Text(stringResource(R.string.admin_no_vehicles))
+        }
+        if (!state.loading && state.vehicles.isNotEmpty() && visibleVehicles.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
         }
     }
 

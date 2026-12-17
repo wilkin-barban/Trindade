@@ -83,7 +83,7 @@ fun SalidaReportCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            "👤 ${operator.username}" + if (operator.erpOnly) " (${stringResource(R.string.salida_report_erp_only)})" else "",
+                            operator.username + if (operator.erpOnly) " (${stringResource(R.string.salida_report_erp_only)})" else "",
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.bodyMedium,
                         )

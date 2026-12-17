@@ -14,6 +14,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -99,7 +102,32 @@ fun CategoryForm(
 ) {
     val isSpanish = isSpanishLocale()
     Column(modifier = Modifier.fillMaxWidth().padding(start = (depth * 16).dp)) {
-        Text(text = localizedName(category.namePt, category.nameEs, isSpanish), style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = localizedName(category.namePt, category.nameEs, isSpanish),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            // D4: el avance de la seccion junto a su nombre, para saber donde falta sin recorrerla.
+            if (depth == 0) {
+                val section = reportSectionProgress(category, children, form)
+                if (section.totalTasks > 0) {
+                    Text(
+                        text = "${section.completedTasks}/${section.totalTasks}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (section.isComplete) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
         HorizontalDivider()
 
         TaskBlocks(
@@ -365,6 +393,7 @@ private fun TemperatureBlock(
                     onChange(index, sanitizeTemperatureInput(it))
                 },
                 label = { Text(stringResource(R.string.report_temperature_reading_label, index + 1)) },
+                suffix = { Text("°C", style = MaterialTheme.typography.bodyMedium) },
                 singleLine = true,
                 isError = !readOnly && index in missing,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -388,3 +417,141 @@ private fun localizedName(namePt: String, nameEs: String, isSpanish: Boolean): S
     if (isSpanish && nameEs.isNotBlank()) nameEs else namePt.ifBlank { nameEs }
 
 
+
+/** El avance de una sección del reporte: tareas completadas sobre el total que se dibuja. */
+data class ReportSectionProgress(val completedTasks: Int, val totalTasks: Int) {
+    val isComplete: Boolean get() = totalTasks > 0 && completedTasks == totalTasks
+}
+
+/** El avance del formulario entero, en secciones y en tareas (D4). */
+data class ReportProgress(
+    val completedSections: Int,
+    val totalSections: Int,
+    val completedTasks: Int,
+    val totalTasks: Int,
+)
+
+/**
+ * Si una tarea ya está respondida.
+ *
+ * Una verificación marcada, una temperatura con todas sus lecturas y una verificación de
+ * productos con al menos un producto elegido. Es un contador de avance, no una regla de
+ * guardado: lo único que el servidor exige son las temperaturas, y eso sigue decidiéndolo
+ * `missingTemperatureReadings`.
+ */
+internal fun isReportTaskComplete(task: ReportCategoryTasksInner, form: ReportFormState): Boolean =
+    when (task.taskType) {
+        ReportCategoryTasksInner.TaskType.check -> form.checks[task.id] == true
+        ReportCategoryTasksInner.TaskType.check_assai,
+        ReportCategoryTasksInner.TaskType.check_normal,
+        -> form.selectedProducts[task.id].orEmpty().isNotEmpty()
+        ReportCategoryTasksInner.TaskType.temperature ->
+            form.temperatures[task.id].orEmpty().isNotEmpty() && form.missingIndices(task.id).isEmpty()
+    }
+
+/** Las tareas que una sección dibuja: las suyas y las de los tipos de caja encendidos. */
+internal fun reportSectionTasks(
+    category: CategoriesResponseCategoriesInner,
+    children: List<CategoriesResponseCategoriesInner>,
+    form: ReportFormState,
+): List<ReportCategoryTasksInner> =
+    category.tasks + children.filter { form.boxTypeEnabled(it.id) }.flatMap { it.tasks }
+
+internal fun reportSectionProgress(
+    category: CategoriesResponseCategoriesInner,
+    children: List<CategoriesResponseCategoriesInner>,
+    form: ReportFormState,
+): ReportSectionProgress {
+    val tasks = reportSectionTasks(category, children, form)
+    return ReportSectionProgress(
+        completedTasks = tasks.count { isReportTaskComplete(it, form) },
+        totalTasks = tasks.size,
+    )
+}
+
+/** El avance total sobre las categorías raíz que el formulario dibuja. */
+internal fun reportProgress(
+    categories: List<CategoriesResponseCategoriesInner>,
+    form: ReportFormState,
+): ReportProgress {
+    val roots = categories.filter { it.parentCategoryId == null }
+    val sections = roots.map { root ->
+        reportSectionProgress(root, categories.filter { it.parentCategoryId == root.id }, form)
+    }.filter { it.totalTasks > 0 }
+    return ReportProgress(
+        completedSections = sections.count { it.isComplete },
+        totalSections = sections.size,
+        completedTasks = sections.sumOf { it.completedTasks },
+        totalTasks = sections.sumOf { it.totalTasks },
+    )
+}
+
+/**
+ * Cuántas secciones raíz deben todavía una lectura de temperatura.
+ *
+ * Es lo que el error de guardado nombra (D4): "faltan las temperaturas" a secas obligaba a
+ * recorrer el formulario entero; el número de secciones, junto al contador de cada
+ * encabezado, dice dónde mirar. Los nombres no viajan porque el ViewModel no conoce el
+ * idioma de la pantalla y un nombre en el otro idioma sería la mezcla que se está corrigiendo.
+ */
+internal fun missingTemperatureSections(
+    categories: List<CategoriesResponseCategoriesInner>,
+    missing: Set<TemperatureSlot>,
+): Int {
+    if (missing.isEmpty()) return 0
+    val missingTaskIds = missing.mapTo(mutableSetOf()) { it.taskId }
+    return categories.filter { it.parentCategoryId == null }.count { root ->
+        val own = root.tasks.any { it.id in missingTaskIds }
+        val child = categories
+            .filter { it.parentCategoryId == root.id }
+            .any { category -> category.tasks.any { it.id in missingTaskIds } }
+        own || child
+    }
+}
+
+/**
+ * La tarjeta de avance del Relatório (D4): secciones y tareas completadas con su barra.
+ *
+ * El formulario son decenas de tareas en un solo scroll; sin esto el operario no sabe
+ * cuánto le falta hasta llegar al final. Se dibuja igual en el alta y en la edición.
+ */
+@Composable
+fun ReportProgressCard(
+    categories: List<CategoriesResponseCategoriesInner>,
+    form: ReportFormState,
+    modifier: Modifier = Modifier,
+) {
+    val progress = reportProgress(categories, form)
+    if (progress.totalTasks == 0) return
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.report_progress_sections,
+                    progress.completedSections,
+                    progress.totalSections,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(
+                    R.string.report_progress_tasks,
+                    progress.completedTasks,
+                    progress.totalTasks,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LinearProgressIndicator(
+                progress = { progress.completedTasks.toFloat() / progress.totalTasks.toFloat() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

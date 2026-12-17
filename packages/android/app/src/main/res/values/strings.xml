@@ -103,7 +103,7 @@
     <string name="export_load">Gerar texto do WhatsApp</string>
     <string name="export_copy">Copiar texto</string>
     <string name="export_share_text">Compartilhar texto</string>
-    <string name="export_send_to_fletero">Enviar direto para o fletero</string>
+    <string name="export_send_to_fletero">Enviar direto para o motorista terceirizado</string>
     <string name="export_share_pdf">Exportar PDF</string>
 
     <!-- The history of the reports this surface produces. Its own door is on the generator rather than
@@ -282,7 +282,7 @@
          happened, and one sentence says why nothing on this day can be added until it is reactivated. -->
     <string name="loading_batch_deactivated">O lote deste dia está desativado. Reative-o no histórico para carregar de novo.</string>
     <string name="loading_closed_day">Este dia já passou. Apenas consulta.</string>
-    <string name="loading_fleteros">%1$d/%2$d fleteros na hora</string>
+    <string name="loading_fleteros">%1$d/%2$d motoristas terceirizados na hora</string>
     <string name="loading_add_entry">Adicionar</string>
     <string name="loading_pick_driver">Motorista</string>
     <string name="loading_pick_vehicle">Veículo</string>
@@ -293,7 +293,7 @@
          and a company driver's row carries the plate it has to be given. -->
     <string name="loading_picker_title">Motoristas do horário %1$s</string>
     <string name="loading_picker_hint">Selecione um ou mais motoristas para este horário.</string>
-    <string name="loading_picker_tab_fleteros">Fleteros</string>
+    <string name="loading_picker_tab_fleteros">Terceirizados</string>
     <string name="loading_picker_tab_casa">Motoristas da casa</string>
     <string name="loading_picker_plate">Chapa</string>
     <string name="loading_batch_refused">Algumas linhas não entraram.</string>
@@ -304,7 +304,7 @@
     <string name="loading_picker_plate_missing">Escolha a chapa de %1$s para continuar.</string>
     <string name="loading_picker_accept">Aceitar</string>
     <string name="loading_picker_empty">Nenhum motorista disponível.</string>
-    <string name="loading_picker_save_fletero">Salvar fletero</string>
+    <string name="loading_picker_save_fletero">Salvar motorista terceirizado</string>
     <!-- The loading edit surface, the web's own `LoadingEditPage`, which is a screen of its own rather
          than a mode inside the grid: it carries its own heading and names its own save. Both are the
          page's own `pt-BR` text out of the locale's `loading` block, as the strings above are:
@@ -335,10 +335,10 @@
     <string name="tasks_name_es_value">Nome (ES): %1$s</string>
     <string name="tasks_category_value">Categoria: %1$s</string>
     <string name="tasks_type_value">Tipo: %1$s</string>
-    <string name="tasks_type_check">Check</string>
+    <string name="tasks_type_check">Verificação</string>
     <string name="tasks_type_temperature">Temperatura</string>
-    <string name="tasks_type_check_assai">Check Assaí</string>
-    <string name="tasks_type_check_normal">Check Normal</string>
+    <string name="tasks_type_check_assai">Verificação Assaí</string>
+    <string name="tasks_type_check_normal">Verificação Normal</string>
     <string name="tasks_status_active">Status: Ativo</string>
     <string name="tasks_status_inactive">Status: Inativo</string>
     <string name="tasks_temperature_readings">Leituras de temperatura</string>
@@ -364,7 +364,7 @@
     <string name="drivers_type">Tipo</string>
     <string name="drivers_type_value">Tipo: %1$s</string>
     <string name="drivers_type_casa">Próprio (Casa)</string>
-    <string name="drivers_type_fletero">Terceirizado (Fletero)</string>
+    <string name="drivers_type_fletero">Terceirizado</string>
     <string name="drivers_status_active">Status: Ativo</string>
     <string name="drivers_status_inactive">Status: Inativo</string>
     <string name="drivers_edit">Editar</string>
@@ -404,10 +404,10 @@
     <string name="categories_name_es_value">Nome (ES): %1$s</string>
     <string name="categories_type_label">Tipo</string>
     <string name="categories_type_value">Tipo: %1$s</string>
-    <string name="categories_type_check">Check</string>
+    <string name="categories_type_check">Verificação</string>
     <string name="categories_type_temperature">Temperatura</string>
-    <string name="categories_type_check_assai">Check Assaí</string>
-    <string name="categories_type_check_normal">Check Normal</string>
+    <string name="categories_type_check_assai">Verificação Assaí</string>
+    <string name="categories_type_check_normal">Verificação Normal</string>
     <string name="categories_order">Ordem</string>
     <string name="categories_order_value">Ordem: %1$d</string>
     <string name="categories_status_active">Status: Ativo</string>
@@ -687,7 +687,7 @@
     <string name="help_assai_desc">Calcule as quantidades recomendadas de caixas por produto conforme a regra de dia de entrega (Segunda ou Quarta/Sexta).</string>
 
     <string name="help_loading_title">Cronograma de Carga</string>
-    <string name="help_loading_desc">Planeje as viagens, motoristas, veículos e horários de carregamento para a frota e fleteros com visualização por dia.</string>
+    <string name="help_loading_desc">Planeje as viagens, motoristas, veículos e horários de carregamento para a frota e motoristas terceirizados com visualização por dia.</string>
 
     <string name="history_help_title">Sobre o Histórico de Relatórios</string>
     <string name="history_help_desc">Os relatórios salvos aparecem do mais recente ao mais antigo, com data, turno e operador.</string>
@@ -702,7 +702,7 @@
     <string name="loading_history_help_filters_title">Filtrar por dia ou mês</string>
     <string name="loading_history_help_filters_desc">Escolha um dia ou um mês para reduzir a lista. O botão Limpar volta a mostrar o histórico completo.</string>
     <string name="loading_history_help_open_title">Abrir um dia</string>
-    <string name="loading_history_help_open_desc">O toque abre a mensagem do dia, com o compartilhar por WhatsApp, o PDF e os fleteros com telefone para enviar um a um. No dia de hoje, quem pode corrigir vê também Editar, que abre a grade do dia.</string>
+    <string name="loading_history_help_open_desc">O toque abre a mensagem do dia, com o compartilhar por WhatsApp, o PDF e os motoristas terceirizados com telefone para enviar um a um. No dia de hoje, quem pode corrigir vê também Editar, que abre a grade do dia.</string>
     <string name="loading_history_help_lifecycle_title">Desativar e excluir</string>
     <string name="loading_history_help_lifecycle_desc">Desativar bloqueia novos lançamentos naquele dia sem apagar o que já existe, e Reativar o devolve. Excluir apaga o dia. Cada ação aparece apenas quando o servidor a permite.</string>
     <string name="stock_history_help_title">Sobre o Histórico de Contagem</string>
@@ -823,13 +823,13 @@
     <string name="help_dashboard_section2_title">Lançamento de Massas</string>
     <string name="help_dashboard_section2_desc">Acesse a 3ª posição do painel para lançar as caixas produzidas do dia ou consultar o histórico de produção.</string>
 
-    <string name="help_reports_section1_title">Checklist e Turnos</string>
+    <string name="help_reports_section1_title">Verificação e Turnos</string>
     <string name="help_reports_section1_desc">Preencha as tarefas operacionais de início ou fim de turno e selecione o turno correspondente.</string>
     <string name="help_reports_section2_title">Temperaturas e Câmaras</string>
     <string name="help_reports_section2_desc">Registre as medições de temperatura das câmaras frias para garantir o padrão de qualidade e auditoria.</string>
 
     <string name="help_reports_history_section1_title">Consulta de Relatórios</string>
-    <string name="help_reports_history_section1_desc">Revise os relatórios finalizados com dados de temperatura, checklist e operadores responsáveis.</string>
+    <string name="help_reports_history_section1_desc">Revise os relatórios finalizados com dados de temperatura, verificação e operadores responsáveis.</string>
 
     <string name="help_loading_history_section1_title">Consulta de Cronogramas</string>
     <string name="help_loading_history_section1_desc">Consulte os cronogramas de carregamento salvos e verifique as saídas de viagens de cada dia.</string>
@@ -837,7 +837,7 @@
     <string name="help_stock_history_section1_title">Histórico de Fechamento</string>
     <string name="help_stock_history_section1_desc">Consulte as contagens de estoque registradas em datas anteriores para fechamento de fábrica e conferência de sobras.</string>
 
-    <string name="loading_whatsapp_unavailable">Não foi possível abrir o WhatsApp. Verifique o número do fletero.</string>
+    <string name="loading_whatsapp_unavailable">Não foi possível abrir o WhatsApp. Verifique o número do motorista terceirizado.</string>
     <string name="loading_save">Salvar Horário</string>
 
     <!-- Additional Screen Labels & Common Actions -->
@@ -970,12 +970,12 @@
     <string name="drivers_new_driver">Novo motorista</string>
     <string name="drivers_type_label">Tipo do motorista</string>
     <string name="drivers_casa">Casa</string>
-    <string name="drivers_fletero">Fletero</string>
+    <string name="drivers_fletero">Terceirizado</string>
     <string name="drivers_save">Salvar</string>
     <string name="drivers_saving">Salvando…</string>
     <string name="drivers_chip_active">Ativo</string>
     <string name="drivers_chip_inactive">Inativo</string>
-    <string name="loading_new_fletero">Novo fletero</string>
+    <string name="loading_new_fletero">Novo motorista terceirizado</string>
     <string name="loading_fletero_name">Nome</string>
     <string name="loading_fletero_plate">Placa</string>
     <string name="admin_loading">Carregando…</string>
@@ -1051,10 +1051,10 @@
     <string name="admin_language_spanish">Español</string>
     <string name="admin_language_portuguese">Português</string>
     <string name="admin_field_type">Tipo</string>
-    <string name="admin_type_check">Check</string>
+    <string name="admin_type_check">Verificação</string>
     <string name="admin_type_temperature">Temperatura</string>
-    <string name="admin_type_check_assai">Check Assaí</string>
-    <string name="admin_type_check_normal">Check Normal</string>
+    <string name="admin_type_check_assai">Verificação Assaí</string>
+    <string name="admin_type_check_normal">Verificação Normal</string>
     <string name="admin_field_order">Ordem</string>
     <string name="admin_category_order">Ordem: %1$d</string>
     <string name="admin_tasks_title">Tarefas</string>
@@ -1324,4 +1324,76 @@
     <string name="salida_verified_absent_body">A verificação completa não encontrou esta saída. Você já pode enviar este mesmo movimento.</string>
     <string name="salida_send_erp">Enviar ao ERP</string>
     <string name="salida_verify_incomplete">A leitura do ERP ficou incompleta (%2$d lançamento(s) ilegível(is)) e não prova que %1$s não entrou. Verifique de novo antes de enviar.</string>
+
+    <!-- D4: credito, turno, busca admin, progresso do relatorio e chaves de auditoria traduzidas. -->
+    <string name="developer_credit">Desenvolvido por Wilkin Barban Rosabal</string>
+    <string name="developer_credit_email">E-mail: wilkin.barban@gmail.com</string>
+    <string name="report_shift">Turno</string>
+    <string name="admin_search_label">Buscar</string>
+    <string name="admin_search_no_results">Nenhum resultado para \"%1$s\".</string>
+    <string name="report_progress_sections">Seções concluídas: %1$d de %2$d</string>
+    <string name="report_progress_tasks">Tarefas concluídas: %1$d de %2$d</string>
+    <string name="report_temperatures_required_section_one">Falta colocar as temperaturas de %1$d seção do relatório.</string>
+    <string name="report_temperatures_required_section_other">Falta colocar as temperaturas de %1$d seções do relatório.</string>
+    <string name="admin_audit_key_schedule_date">Data do carregamento</string>
+    <string name="admin_audit_key_time_slot">Horário</string>
+    <string name="admin_audit_key_driver">Motorista</string>
+    <string name="admin_audit_key_vehicle">Veículo</string>
+    <string name="admin_audit_key_report">Relatório</string>
+    <string name="admin_audit_key_category">Categoria</string>
+    <string name="admin_audit_key_task">Tarefa</string>
+    <string name="admin_audit_key_user">Usuário</string>
+    <string name="admin_audit_key_username">Nome de usuário</string>
+    <string name="admin_audit_key_display_name">Nome exibido</string>
+    <string name="admin_audit_key_name">Nome</string>
+    <string name="admin_audit_key_name_pt">Nome em português</string>
+    <string name="admin_audit_key_name_es">Nome em espanhol</string>
+    <string name="admin_audit_key_phone">Telefone</string>
+    <string name="admin_audit_key_driver_type">Tipo de motorista</string>
+    <string name="admin_audit_key_license_plate">Placa</string>
+    <string name="admin_audit_key_description">Descrição</string>
+    <string name="admin_audit_key_sort_order">Ordem</string>
+    <string name="admin_audit_key_active">Ativo</string>
+    <string name="admin_audit_key_shift">Turno</string>
+    <string name="admin_audit_key_date">Data</string>
+    <string name="admin_audit_key_notes">Observações</string>
+    <string name="admin_audit_key_temperature">Temperatura</string>
+    <string name="admin_audit_key_readings">Leituras</string>
+    <string name="admin_audit_key_product">Produto</string>
+    <string name="admin_audit_key_quantity">Quantidade</string>
+    <string name="admin_audit_key_boxes">Caixas</string>
+    <string name="admin_audit_key_units">Unidades</string>
+    <string name="admin_audit_key_status">Estado</string>
+    <string name="admin_audit_key_role">Função</string>
+    <string name="admin_audit_key_file">Arquivo</string>
+    <string name="admin_audit_key_size">Tamanho</string>
+    <string name="admin_audit_key_type">Tipo</string>
+    <plurals name="history_pagination_records">
+        <item quantity="one">Página %1$d de %2$d (%3$d registro)</item>
+        <item quantity="other">Página %1$d de %2$d (%3$d registros)</item>
+    </plurals>
+    <plurals name="loading_picker_selected_count">
+        <item quantity="one">%1$d selecionado</item>
+        <item quantity="other">%1$d selecionados</item>
+    </plurals>
+    <plurals name="salida_products_count_plural">
+        <item quantity="one">%1$d produto</item>
+        <item quantity="other">%1$d produtos</item>
+    </plurals>
+    <plurals name="admin_task_readings_plural">
+        <item quantity="one">%1$d leitura</item>
+        <item quantity="other">%1$d leituras</item>
+    </plurals>
+    <plurals name="dashboard_goods_count">
+        <item quantity="one">%1$d mercadoria</item>
+        <item quantity="other">%1$d mercadorias</item>
+    </plurals>
+    <plurals name="dashboard_higiene_tasks">
+        <item quantity="one">Hig. &amp; Org. -&gt; %1$d Tarefa</item>
+        <item quantity="other">Hig. &amp; Org. -&gt; %1$d Tarefas</item>
+    </plurals>
+    <plurals name="dashboard_recepcion_goods">
+        <item quantity="one">Recepção -&gt; %1$d Mercadoria</item>
+        <item quantity="other">Recepção -&gt; %1$d Mercadorias</item>
+    </plurals>
 </resources>

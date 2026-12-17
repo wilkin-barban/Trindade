@@ -65,6 +65,8 @@ val BrandOnErrorContainer = Color(0xFF410002)
 val HelpAmber = Color(0xFF92400E)
 val SuccessGreen = Color(0xFF2E7D32)
 
+val BrandSurfaceContainerLowest = Color(0xFFFFFFFF)
+val BrandSurfaceContainerLow = Color(0xFFFFF1EE)
 val BrandSurfaceContainer = Color(0xFFFBEBE8)
 val BrandSurfaceContainerHigh = Color(0xFFF5E5E2)
 val BrandSurfaceContainerHighest = Color(0xFFEFE0DC)
@@ -94,9 +96,20 @@ val TrindadeLightColorScheme: ColorScheme = lightColorScheme(
     onSurfaceVariant = BrandOnSurfaceVariant,
     outline = BrandOutline,
     outlineVariant = BrandOutlineVariant,
+    surfaceContainerLowest = BrandSurfaceContainerLowest,
+    surfaceContainerLow = BrandSurfaceContainerLow,
     surfaceContainer = BrandSurfaceContainer,
     surfaceContainerHigh = BrandSurfaceContainerHigh,
     surfaceContainerHighest = BrandSurfaceContainerHighest,
+    // D4: los roles que faltaban caian al lavanda por defecto de Material (el fondo
+    // del drawer era el caso visible). Todos salen de la misma paleta calida.
+    surfaceDim = BrandSurfaceContainerHighest,
+    surfaceBright = BrandSurface,
+    surfaceTint = BrandRed,
+    inverseSurface = BrandOnSurface,
+    inverseOnSurface = BrandSurface,
+    inversePrimary = BrandPrimaryContainer,
+    scrim = Color(0xFF000000),
 )
 
 /**

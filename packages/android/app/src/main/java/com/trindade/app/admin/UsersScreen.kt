@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -74,6 +76,7 @@ fun UsersScreen(
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var localDeleteTarget by remember { mutableStateOf<AdminUserResponseUser?>(null) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
 
@@ -111,7 +114,11 @@ fun UsersScreen(
         }
 
 
-        state.users.forEach { user ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleUsers = state.users.filter { user ->
+            matchesSearchQuery(searchQuery, user.username, user.displayName, user.roleName)
+        }
+        visibleUsers.forEach { user ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -197,6 +204,9 @@ fun UsersScreen(
 
         if (!state.loading && state.users.isEmpty()) {
             Text(stringResource(R.string.admin_no_users))
+        }
+        if (!state.loading && state.users.isNotEmpty() && visibleUsers.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
         }
     }
 

@@ -51,6 +51,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   asociados y a 14 px, columna de cajas de Assaí nunca vacía y botones Adicionar/Resetar
   de la calculadora de stock solo cuando aplican. Estoque sigue degradado y no operativo.
 
+### Diseño D4: consistencia Android (sobre D3, solo Android)
+
+- Idioma: turno y crédito del desarrollador traducidos, mes del histórico en el idioma de la
+  app, «fleteros»/«Check» fuera del portugués, claves de detalle de auditoría traducidas y
+  voseo fuera del español (tú neutro). Nombres de tareas Admin en el idioma de la app.
+- Plurales con `<plurals>` (1 registro, 1 seleccionado, 1 producto, 1 lectura, mercaderías)
+  y paginación/compartir ocultos sin datos; vacío único en Massas y Salida.
+- Iconografía sin emojis de UI en dashboard, diálogos, turno e histórico; un solo icono de
+  histórico, Saída y Estoque distintos en el drawer y drawer en la paleta cálida.
+- Mostrar/Ocultar contraseña en registro, cambio obligatorio y perfil, con el mismo
+  componente del login. Búsqueda sin acentos en las listas Admin.
+- Relatório con contador de secciones/tareas completadas, avance por sección, temperaturas
+  en °C y error que nombra cuántas secciones deben lecturas. Filtros de Salida con acento.
+- Estoque no operativo intacto; sin cambios web ni backend.
 
 ### Diseño D2: usabilidad diaria web y Android (sobre D1)
 

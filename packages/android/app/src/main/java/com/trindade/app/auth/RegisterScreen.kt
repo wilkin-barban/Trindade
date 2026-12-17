@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.ui.components.PasswordField
 
 /** Worker enrollment requests approval; a successful request never signs the user in. */
 @Composable
@@ -120,27 +121,19 @@ fun RegisterScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    state.password,
-                    onPasswordChange,
-                    label = { Text(stringResource(R.string.register_password)) },
+                PasswordField(
+                    value = state.password,
+                    onValueChange = onPasswordChange,
+                    label = stringResource(R.string.register_password),
                     supportingText = { Text(stringResource(R.string.register_password_helper)) },
-                    singleLine = true,
                     enabled = !state.submitting,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    state.confirmPassword,
-                    onConfirmPasswordChange,
-                    label = { Text(stringResource(R.string.register_confirm_password)) },
-                    singleLine = true,
+                PasswordField(
+                    value = state.confirmPassword,
+                    onValueChange = onConfirmPasswordChange,
+                    label = stringResource(R.string.register_confirm_password),
                     enabled = !state.submitting,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 state.message?.let { message ->
                     Spacer(Modifier.height(12.dp))

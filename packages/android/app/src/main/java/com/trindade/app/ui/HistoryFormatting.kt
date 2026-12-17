@@ -31,21 +31,24 @@ internal fun displayDate(iso: String): String {
 }
 
 /**
- * The ISO `YYYY-MM` as a month in words, e.g. `Setembro de 2026`.
+ * The ISO `YYYY-MM` as a month in words, e.g. `Setembro de 2026` / `Diciembre de 2026`.
  *
- * Portuguese by name rather than by the device's locale, because the app's copy is Portuguese and a phone
- * set to Spanish would otherwise label the months in a language the rest of the screen is not in.
+ * D4: in the app's own locale, which the caller reads from the composition. It used to be
+ * Portuguese by name, so a Spanish operator read "Reportes de Dezembro de 2026" -- the one
+ * word of the sentence in the other language. Only the two languages the app ships are
+ * honoured; anything else falls back to pt-BR, the plant's language and the default copy.
  */
-internal fun displayMonth(iso: String): String {
+internal fun displayMonth(iso: String, locale: Locale = PORTUGUESE): String {
     val month = runCatching { YearMonth.parse(iso) }.getOrNull() ?: return iso
+    val effective = if (locale.language.startsWith("es")) SPANISH else PORTUGUESE
     val name = month.month
-        .getDisplayName(TextStyle.FULL, PORTUGUESE)
-        .replaceFirstChar { it.uppercase() }
+        .getDisplayName(TextStyle.FULL, effective)
+        .replaceFirstChar { it.uppercase(effective) }
     return "$name de ${month.year}"
 }
 
-/** The one locale these screens format in, which is the language of their own copy. */
 private val PORTUGUESE: Locale = Locale.forLanguageTag("pt-BR")
+private val SPANISH: Locale = Locale.forLanguageTag("es")
 
 /**
  * The last [count] months as ISO `YYYY-MM`, newest first, ending at [today]'s own month.

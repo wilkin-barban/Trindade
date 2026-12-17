@@ -598,7 +598,7 @@ private fun DriverPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.loading_picker_selected, state.pickedCount),
+                        text = androidx.compose.ui.res.pluralStringResource(R.plurals.loading_picker_selected_count, state.pickedCount, state.pickedCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
