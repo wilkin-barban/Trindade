@@ -29,6 +29,36 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
   administradores), credencial ERP sin configurar (I2, máximo uno por día de planta), cambio de
   contraseña pendiente (I3) y resumen del día de planta anterior (S3).
 
+### Android: notificaciones del buzón (MVP, Vía 1)
+
+- Cliente del buzón escrito a mano en `network/NotificationsApi.kt` con DTO `@Serializable` propios,
+  siguiendo el patrón de `MassasApi`/`SalidaApi`. Elección documentada: NO se regenera el cliente
+  generado de `packages/android/contract/` para estos tres endpoints (la regeneración queda como
+  paso separado; ver la nota al final).
+- Sondeo con WorkManager: trabajo periódico de 15 min con red conectada y backoff exponencial,
+  más sondeo inmediato al abrir la app y tras iniciar sesión. Cursor, caché del centro, diferidos,
+  recordatorios y permiso persistidos por usuario con el namespace de la Fase 3 (`UserLocalState`).
+- Canales: «Erros e pendências do ERP» (alta, sonido+vibración) y «Confirmações» (baja, silencioso),
+  creados al arrancar. Permiso `POST_NOTIFICATIONS` pedido una sola vez tras iniciar sesión, con
+  explicación previa en `AppAlertDialog`; si se deniega, el centro de avisos sigue funcionando y
+  se puede pedir de nuevo desde ahí.
+- Política pura y testeable (`NotificationPolicy`, patrón `UpdateDetector`): severidad→canal,
+  agrupación por `attemptId` (una notificación por intento, la segunda la sustituye), horas de
+  silencio 22:00–06:00 America/Sao_Paulo (las alertas se difieren y se publican al salir de la
+  franja, excepto `possible_duplicate`, que se publica siempre) y recordatorio silencioso de
+  incierto sin leer con ≥4 h, una sola vez por aviso.
+- Centro de avisos: campana con contador de no leídos en la cabecera, lista paginada por `beforeId`,
+  estado leído/no leído, recarga, «marcar todos como lidos» y navegación al registro (lado E → día
+  de Massas del `movementDate`; lado S → histórico de Saída; el lanzamiento/movimiento exacto no es
+  direccionable con la navegación actual, que es por día/módulo). Textos en pt-BR y es.
+- I4: cuando el chequeo de actualización existente detecta una versión nueva, se publica además
+  una notificación silenciosa, una por versión.
+- Nota de contrato: el paso `check-android-contract-types` de `make ci-android` ya fallaba en la
+  base de esta rama — el backend publicó los endpoints en OpenAPI sin regenerar
+  `packages/android/contract/` (faltan solo los tipos `Notification*`) — y sigue fallando igual con
+  este cambio, que no toca ni el contrato ni el cliente generado. La suite JVM (1838 tests) y los
+  builds debug y release pasan.
+
 ## [0.8.14]
 
 ### Contrato Android de exportación
