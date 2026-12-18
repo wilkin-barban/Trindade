@@ -14,6 +14,7 @@ import { migratePasswordChangeAndGuestRemoval } from './password-change-guest-re
 import { applyAeroTrustMigration } from './aero-trust-migration.js';
 import { migrateIdempotencyKeys } from './idempotency-migration.js';
 import { migrateDispatchUnits } from './dispatch-units-migration.js';
+import { migrateNotifications } from './notifications-migration.js';
 import {
   DuplicateActiveReportsError,
   SchemaShapeMigrationError,
@@ -336,6 +337,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 21, apply: () => migrateIdempotencyKeys(db) },
     { to: 22, apply: () => migrateReportUniqueAndShape(db) },
     { to: 23, apply: () => migrateDispatchUnits(db) },
+    { to: 24, apply: () => migrateNotifications(db) },
   ];
 
   try {
