@@ -17,6 +17,7 @@ import { appRoutes } from './modules/app/app.routes.js';
 import { massasRoutes } from './modules/massas/massas.routes.js';
 import { salidaRoutes } from './modules/salida/salida.routes.js';
 import { aeroIntegrationRoutes } from './modules/integration/aero.routes.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
 
 export interface ApiRouteOptions {
   jwtSecret: string;
@@ -53,6 +54,7 @@ export async function registerApiRoutes(
     publicBaseUrl: options.publicBaseUrl,
   });
   await fastify.register(aeroIntegrationRoutes, { prefix: '/api/integration/aero' });
+  await fastify.register(notificationsRoutes, { prefix: '/api/notifications' });
   await fastify.register(authRoutes, {
     prefix: '/api/auth',
     jwtSecret: options.jwtSecret,
