@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -1152,56 +1153,77 @@ internal fun MassasLaunchRowActions(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (state == MassasRowState.RECONCILED) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = stringResource(R.string.massas_state_reconciled),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary,
             )
             if (isAdmin) {
-                // Botón del sistema de diseño (patrón AdminSecondaryButton/AdminDestructiveButton):
-                // contorno, 48 dp y labelLarge; el override conserva su color de error y su testTag.
-                OutlinedButton(
-                    onClick = { onLockedOverride(launch) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
+                // El desbloqueo entra en la misma rejilla de dos columnas que el resto de las acciones
+                // de la fila: media columna, compacto, con su color de error y su testTag.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.erp_locked_override_title),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    OutlinedButton(
+                        onClick = { onLockedOverride(launch) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.erp_locked_override_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
     } else if (canEdit(launch)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Segunda fila de la rejilla de acciones de la fila: Editar | Excluir, cada uno en su columna de
+        // igual ancho, compactos (48 dp, sin el relleno vertical de la pastilla suelta), para que la
+        // tarjeta no crezca una fila por acción.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             OutlinedButton(
                 onClick = { onEdit(launch) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.primary,
                 ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
-                Text(stringResource(R.string.massas_edit), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.massas_edit),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
             OutlinedButton(
                 onClick = { onDelete(launch) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
                 Text(
                     stringResource(R.string.massas_delete),
                     style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

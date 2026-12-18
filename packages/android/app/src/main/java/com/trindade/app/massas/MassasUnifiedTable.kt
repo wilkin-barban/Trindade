@@ -238,40 +238,51 @@ private fun UnifiedRow(
                 Text(stringResource(R.string.erp_uncertain_verify_first), style = MaterialTheme.typography.bodySmall)
             }
             if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
-            RowAction(
-                label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
-                onClick = onVerify,
-                enabled = !verifying,
-            )
+            // Rejilla de acciones de la fila: dos columnas de igual ancho (weight 1f), en el orden de
+            // lectura — Verificar no ERP | Enviar — y Editar | Excluir debajo, en MassasLaunchRowActions.
+            // Antes cada acción era una pastilla suelta apilada en vertical y la tarjeta crecía una fila
+            // por acción; ahora el bloque ocupa dos filas de 48 dp y las columnas no saltan entre estados:
+            // sin Enviar, su columna queda vacía y Verificar no se estira.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GridActionButton(
+                    label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                    onClick = onVerify,
+                    enabled = !verifying,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canManagePending) {
+                    GridActionButton(
+                        label = stringResource(R.string.massas_action_send),
+                        onClick = onSend,
+                        enabled = sendEnabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
         if (!readOnly) {
             when (row.state) {
                 MassasRowState.RECONCILED -> Unit
-                MassasRowState.PENDING_ERP -> if (!canManagePending) {
-                    Unit
-                } else ActionRow(
-                    primaryLabel = stringResource(R.string.massas_action_send),
-                    onPrimary = onSend,
-                    primaryEnabled = sendEnabled,
-                    // Sin segunda acción: un lanzamiento se confirma contra el ERP, no con la palabra del operario.
-                    secondaryLabel = null,
-                    onSecondary = {},
-                )
+                // La fila pendiente ya dibujó sus acciones arriba, en la rejilla con Verificar no ERP.
+                MassasRowState.PENDING_ERP -> Unit
                 MassasRowState.ERP_ONLY -> when {
                     canImport -> {
-                        ActionRow(
-                            primaryLabel = stringResource(R.string.massas_action_import),
-                            onPrimary = onImport,
-                            secondaryLabel = null,
-                            onSecondary = {},
+                        GridActionButton(
+                            label = stringResource(R.string.massas_action_import),
+                            onClick = onImport,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     canCreate -> {
-                        ActionRow(
-                            primaryLabel = stringResource(R.string.massas_action_create_operator, row.operatorName),
-                            onPrimary = onCreateOperator,
-                            secondaryLabel = null,
-                            onSecondary = {},
+                        GridActionButton(
+                            label = stringResource(R.string.massas_action_create_operator, row.operatorName),
+                            onClick = onCreateOperator,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     isInactive -> {
@@ -309,33 +320,24 @@ private fun UnifiedRow(
     }
 }
 
-@Composable
-private fun ActionRow(
-    primaryLabel: String,
-    onPrimary: () -> Unit,
-    secondaryLabel: String?,
-    onSecondary: () -> Unit,
-    primaryEnabled: Boolean = true,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RowAction(label = primaryLabel, onClick = onPrimary, enabled = primaryEnabled)
-        if (secondaryLabel != null) {
-            RowAction(label = secondaryLabel, onClick = onSecondary)
-        }
-    }
-}
-
 /**
- * La acción de la fila como botón del sistema de diseño (patrón `AdminSecondaryButton`): `OutlinedButton`
- * con contorno `outline`, contenido `primary`, `labelLarge` y objetivo táctil de 48 dp. Antes era un texto
- * clicable que se leía como enlace; la fila es densa, pero la acción tiene que leerse como botón. El estado
- * deshabilitado lo dibuja el propio `OutlinedButton`, con el contorno atenuado como en el patrón.
+ * El botón de la rejilla de acciones de la fila (patrón `AdminSecondaryButton`): `OutlinedButton` con
+ * contorno `outline`, contenido `primary` y `labelLarge` en una sola línea, con el objetivo táctil de 48 dp
+ * pero sin el relleno vertical de la pastilla suelta — la altura es el mínimo táctil y el ancho lo manda la
+ * columna que lo invoca (weight 1f o el ancho completo), así las acciones se alinean en una rejilla regular
+ * en vez de apilarse. El estado deshabilitado lo dibuja el propio `OutlinedButton`, con el contorno
+ * atenuado como en el patrón.
  */
 @Composable
-private fun RowAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun GridActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
         enabled = enabled,
         border = BorderStroke(
             width = 1.dp,
@@ -344,9 +346,9 @@ private fun RowAction(label: String, onClick: () -> Unit, enabled: Boolean = tru
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.primary,
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
     }
 }
 
