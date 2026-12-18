@@ -216,6 +216,48 @@ internal fun massasHistoryShowsDayBody(origin: MassasOrigin, readOnly: Boolean):
     origin == MassasOrigin.LAUNCH || !readOnly
 
 /**
+ * La cabecera de la pestaña de lanzamiento, con el mismo patrón visual que `SalidaHeader`: título del módulo
+ * en `titleLarge` negrita y la fecha en `bodySmall` a la izquierda; a la derecha, en una fila de 8 dp, el
+ * botón de histórico (solo cuando la grilla es del lanzamiento y el día no es de solo lectura, la condición
+ * que ya gobernaba su visibilidad) y el de ayuda.
+ *
+ * La frase del módulo (`massas_tagline`) ya no vive en esta cabecera: Saída no muestra la suya acá, y la
+ * frase sigue en uso en el Dashboard y como subtítulo del diálogo de ayuda de este mismo módulo.
+ */
+@Composable
+internal fun MassasHeader(
+    date: String,
+    showHistory: Boolean,
+    onOpenHistory: () -> Unit,
+    onHelp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // El título de Massas es más largo que el de Saída («Saída / Baixa»): sin el peso, la columna lo
+        // dibuja a su ancho intrínseco y exprime los botones de la derecha hasta recortar «Ajuda». Con
+        // weight(1f) el título parte en dos líneas y las acciones conservan su tamaño, como en Saída.
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.massas_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(date, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showHistory) {
+                ModuleHistoryButton(onClick = onOpenHistory)
+            }
+            ModuleHelpButton(onClick = onHelp)
+        }
+    }
+}
+
+/**
  * Si esta visita ofrece el sync del espejo del ERP.
  *
  * Dos hechos, y los dos tienen que valer: la pantalla es el histórico (el lanzamiento no sincroniza, lanza) y el
@@ -308,32 +350,16 @@ fun MassasLaunchScreen(
                 onHelp = { viewModel.toggleHelpDialog(true) },
             )
         } else {
-            // Encabezado: sus acciones en las esquinas, sin repetir el título que la pestaña ya dice, y la
-            // frase del módulo debajo de ellas.
-            // The actions and the module's line are one block, 4dp apart, the same block the other three
-            // modules draw: the line belongs to the header, not to the gap between the header and the next card.
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // La grilla es del lanzamiento: la vista de día que abre el historial no la monta, y por eso el
-                    // operario que entra a consultar no se encuentra el formulario encima de lo que vino a leer.
-                    if (origin == MassasOrigin.LAUNCH && !state.isReadOnly) {
-                        ModuleHistoryButton(onClick = onNavigateToHistory)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    ModuleHelpButton(onClick = { viewModel.toggleHelpDialog(true) })
-                }
-                // The tagline is the module's own line, not a read-only notice: the date and the read-only
-                // state are already in the card below, and swapping the description for the date left the
-                // header saying two different kinds of thing depending on who was looking at it.
-                Text(
-                    text = stringResource(R.string.massas_tagline),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // La pestaña de lanzamiento lleva la cabecera común de módulo (título, fecha y acciones a la
+            // derecha), la misma que dibuja Saída. La grilla es del lanzamiento: la vista de día que abre el
+            // historial no la monta, y por eso el botón de histórico solo aparece con ese origen y sin solo
+            // lectura, como ya pasaba con la fila de acciones anterior.
+            MassasHeader(
+                date = state.date,
+                showHistory = origin == MassasOrigin.LAUNCH && !state.isReadOnly,
+                onOpenHistory = onNavigateToHistory,
+                onHelp = { viewModel.toggleHelpDialog(true) },
+            )
         }
 
         MassasActionResults(
