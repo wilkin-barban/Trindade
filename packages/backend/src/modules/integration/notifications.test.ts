@@ -17,7 +17,7 @@ import {
   recordDispatchUnits,
   resolveDispatchUnitsFromSnapshot,
 } from './aero.dispatch-units.service.js';
-import type { NotificationItem } from './notifications.schema.js';
+import type { NotificationItem } from '../notifications/notifications.schema.js';
 import { listNotifications } from '../notifications/notifications.service.js';
 
 /**
