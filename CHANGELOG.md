@@ -12,6 +12,23 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ---
 
+## [Sin publicar]
+
+### Backend: buzón de notificaciones por usuario (MVP, Vía 1)
+
+- Revisión de esquema 24: tabla `user_notifications` (buzón por usuario con `source_key` UNIQUE de
+  deduplicación, índices por usuario/id y usuario/leído). Migración aditiva; no se aplica a producción
+  con este cambio.
+- Nuevo módulo `modules/notifications` con `GET /api/notifications` (cursor `afterId` para sondeo y
+  `beforeId`+`limit` para el centro de avisos), `POST /api/notifications/:id/read` y
+  `POST /api/notifications/read-all`, todo con JWT y estrictamente del propio usuario.
+- Los avisos se derivan con un barrido idempotente sobre `aero_dispatch_units`, agrupado por intento:
+  incierto (C2, «NÃO envie de novo»), fallido (C1), incierto resuelto presente/ausente (C3/C4),
+  parcial (C6, incluido el veredicto parcial de Salida sin listas por item), confirmación directa
+  solo al buzón (I1), posible duplicado por exceso de asientos del espejo (C5, al autor y a los
+  administradores), credencial ERP sin configurar (I2, máximo uno por día de planta), cambio de
+  contraseña pendiente (I3) y resumen del día de planta anterior (S3).
+
 ## [0.8.14]
 
 ### Contrato Android de exportación
