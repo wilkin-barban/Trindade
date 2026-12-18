@@ -486,6 +486,9 @@ dependencies {
     // The QR encoder behind the "Escanear Código QR" card. It is the symbology only, which is the point: the
     // screen receives a matrix of modules and paints it, so the code is asserted in a JVM test with no device.
     implementation(libs.zxing.core)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.work.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

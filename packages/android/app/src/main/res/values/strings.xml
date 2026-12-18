@@ -1396,4 +1396,29 @@
         <item quantity="one">Recepção -&gt; %1$d Mercadoria</item>
         <item quantity="other">Recepção -&gt; %1$d Mercadorias</item>
     </plurals>
+
+    <string name="notif_title">Avisos</string>
+    <string name="notif_back">Voltar</string>
+    <string name="notif_refresh">Atualizar</string>
+    <string name="notif_empty">Nenhum aviso por aqui.</string>
+    <string name="notif_unreachable">Não foi possível carregar os avisos. Verifique a conexão e tente de novo.</string>
+    <string name="notif_unread_count">%1$d não lidos</string>
+    <string name="notif_mark_all_read">Marcar todos como lidos</string>
+    <string name="notif_load_more">Carregar mais</string>
+    <string name="notif_state_unread">Não lido</string>
+    <string name="notif_state_read">Lido</string>
+    <string name="notif_open">Avisos</string>
+    <string name="notif_channel_alerts">Erros e pendências do ERP</string>
+    <string name="notif_channel_alerts_desc">Falhas, envios sem confirmação e possíveis duplicidades dos seus lançamentos no ERP.</string>
+    <string name="notif_channel_confirmations">Confirmações</string>
+    <string name="notif_channel_confirmations_desc">Confirmações e lembretes sem som: credencial do ERP, atualizações e envios confirmados.</string>
+    <string name="notif_permission_title">Ativar avisos do ERP?</string>
+    <string name="notif_permission_message">Com os avisos ativados, o celular te avisa se um envio ao ERP falhar, ficar sem confirmação ou for confirmado depois — mesmo com o app fechado. Sem ativar, você só vê os avisos abrindo o app.</string>
+    <string name="notif_permission_allow">Ativar</string>
+    <string name="notif_permission_later">Agora não</string>
+    <string name="notif_permission_off_banner">Os avisos do celular estão desativados. O centro de avisos continua funcionando aqui dentro do app.</string>
+    <string name="notif_permission_enable">Ativar avisos</string>
+    <string name="notif_reminder_uncertain_title">Envio ainda sem confirmação no ERP</string>
+    <string name="notif_update_available_title">Atualização do app disponível</string>
+    <string name="notif_update_available_body">A versão %1$s do Trindade já está disponível. Abra o app para atualizar.</string>
 </resources>
