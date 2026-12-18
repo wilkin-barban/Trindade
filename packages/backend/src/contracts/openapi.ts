@@ -114,6 +114,13 @@ import {
 } from '../modules/stock/stock.schema.js';
 import { LatestReleaseResponseSchema, PreparedReleaseSchema } from '../modules/app/app.schema.js';
 import {
+  NotificationItemSchema,
+  NotificationListQuerySchema,
+  NotificationListResponseSchema,
+  NotificationReadAllResponseSchema,
+  NotificationReadResponseSchema,
+} from '../modules/notifications/notifications.schema.js';
+import {
   CreateSalidaBodySchema,
   SalidaCatalogResponseSchema,
   SalidaCreateResponseSchema,
@@ -416,6 +423,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'HealthResponse', HealthResponseSchema);
   registerComponent(registry, 'UserOptionsResponse', UserOptionsResponseSchema);
   registerComponent(registry, 'LatestReleaseResponse', LatestReleaseResponseSchema);
+  registerComponent(registry, 'NotificationItem', NotificationItemSchema);
+  registerComponent(registry, 'NotificationListResponse', NotificationListResponseSchema);
+  registerComponent(registry, 'NotificationReadResponse', NotificationReadResponseSchema);
+  registerComponent(registry, 'NotificationReadAllResponse', NotificationReadAllResponseSchema);
   registerComponent(registry, 'PreparedRelease', PreparedReleaseSchema);
   registerComponent(registry, 'MassaProductTotal', MassaProductTotalSchema);
   registerComponent(registry, 'MassaIndividualLaunch', MassaIndividualLaunchSchema);
@@ -2601,6 +2612,52 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The summary counts, and the progress pairs for two fixed categories', DashboardSummarySchema),
       401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/notifications',
+    summary: 'List the caller’s notification mailbox',
+    description:
+      'The mailbox is strictly the caller’s own. Listing lazily generates everything derivable first: ' +
+      'dispatch notices swept from `aero_dispatch_units` grouped by attempt, possible duplicates, and the ' +
+      'caller’s informational notices (ERP credential, pending password change, previous plant day summary). ' +
+      'With `afterId` it answers only newer rows ascending (the polling cursor); otherwise newest first, ' +
+      'paged with `beforeId` and `limit` (the in-app centre). `unreadCount` counts the caller’s unread rows.',
+    tags: ['notifications'],
+    request: { query: NotificationListQuerySchema },
+    responses: {
+      200: jsonResponse('The mailbox page and the unread count', NotificationListResponseSchema),
+      400: errorResponse('The query parameters failed validation'),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/read-all',
+    summary: 'Mark every own notification as read',
+    tags: ['notifications'],
+    responses: {
+      200: jsonResponse('How many rows were marked, and the unread count afterwards', NotificationReadAllResponseSchema),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/{id}/read',
+    summary: 'Mark one own notification as read',
+    description:
+      'Only the owner can mark a row: another user’s id answers 404, so the endpoint never confirms ' +
+      'that the row exists.',
+    tags: ['notifications'],
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: jsonResponse('The marked row and the unread count afterwards', NotificationReadResponseSchema),
+      401: UNAUTHORIZED,
+      404: errorResponse('No such notification for this user'),
     },
   });
 
