@@ -1,21 +1,22 @@
 package com.trindade.app.massas
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.trindade.app.network.MassaIndividualLaunch
@@ -324,21 +325,28 @@ private fun ActionRow(
     }
 }
 
-/** A 44dp-high tap target that reads as a link, not as a filled button: the row is already dense. */
+/**
+ * La acción de la fila como botón del sistema de diseño (patrón `AdminSecondaryButton`): `OutlinedButton`
+ * con contorno `outline`, contenido `primary`, `labelLarge` y objetivo táctil de 48 dp. Antes era un texto
+ * clicable que se leía como enlace; la fila es densa, pero la acción tiene que leerse como botón. El estado
+ * deshabilitado lo dibuja el propio `OutlinedButton`, con el contorno atenuado como en el patrón.
+ */
 @Composable
 private fun RowAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Box(
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
-            .padding(end = 4.dp)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.CenterStart,
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        enabled = enabled,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.primary,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
     }
 }
 

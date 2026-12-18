@@ -1152,41 +1152,56 @@ internal fun MassasLaunchRowActions(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (state == MassasRowState.RECONCILED) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(R.string.massas_state_reconciled),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary,
             )
             if (isAdmin) {
-                TextButton(
+                // Botón del sistema de diseño (patrón AdminSecondaryButton/AdminDestructiveButton):
+                // contorno, 48 dp y labelLarge; el override conserva su color de error y su testTag.
+                OutlinedButton(
                     onClick = { onLockedOverride(launch) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
                 ) {
                     Text(
                         stringResource(R.string.erp_locked_override_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
         }
     } else if (canEdit(launch)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
                 onClick = { onEdit(launch) },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ),
             ) {
-                Text(stringResource(R.string.massas_edit), style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.massas_edit), style = MaterialTheme.typography.labelLarge)
             }
-            TextButton(
+            OutlinedButton(
                 onClick = { onDelete(launch) },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
             ) {
                 Text(
                     stringResource(R.string.massas_delete),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
