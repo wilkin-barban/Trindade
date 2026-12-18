@@ -48,12 +48,15 @@ import {
  * - 23: adds `aero_dispatch_units`, the durable per-body ERP dispatch state
  *   that blocks resending a launch/item whose trip may already have recorded
  *   in the ERP (timeout/uncertainty) until a later mirror read reconciles it
- *   or verifies it absent. Backfilled from redeemed tickets and live claims.
+ *   or verifies it absent.
+ * - 24: adds `user_notifications`, the per-user notification mailbox the
+ *   backend derives from dispatch units and account state (MVP, Vía 1), with
+ *   a UNIQUE `source_key` so regenerating a notice never duplicates it. Backfilled from redeemed tickets and live claims.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -154,6 +157,9 @@ export const REVISION_TWENTY_ONE_TABLES = ['idempotency_keys'] as const;
 /** Revision 23 añade las unidades durables de despacho ERP anti-duplicado. */
 export const REVISION_TWENTY_THREE_TABLES = ['aero_dispatch_units'] as const;
 
+/** Revision 24 añade el buzón de avisos por usuario (notificaciones MVP). */
+export const REVISION_TWENTY_FOUR_TABLES = ['user_notifications'] as const;
+
 const TABLES_THROUGH_REVISION_NINETEEN: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
@@ -171,9 +177,14 @@ const TABLES_THROUGH_REVISION_TWENTY_TWO: readonly string[] = [
   ...REVISION_TWENTY_ONE_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+const TABLES_THROUGH_REVISION_TWENTY_THREE: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TWENTY_TWO,
   ...REVISION_TWENTY_THREE_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_THREE,
+  ...REVISION_TWENTY_FOUR_TABLES,
 ].sort();
 
 /**
@@ -201,7 +212,10 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 23) return SCHEMA_TABLES;
+  if (version >= 24) return SCHEMA_TABLES;
+  // Revision 24 adds user_notifications; asking a 23 database for it would
+  // classify it incompatible and block the migration that creates it.
+  if (version >= 23) return TABLES_THROUGH_REVISION_TWENTY_THREE;
   // Revision 22 adds an index, not a table: 21 and 22 share the inventory.
   // Revision 23 adds aero_dispatch_units; asking a 22 database for it would
   // classify it incompatible and block the migration that creates it.

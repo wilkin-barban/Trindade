@@ -1525,6 +1525,477 @@
           "webUrl"
         ]
       },
+      "NotificationItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "alert",
+              "silent",
+              "center"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "side": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "E",
+                  "S",
+                  null
+                ]
+              },
+              "attemptId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "movementDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "productName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "productCode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "quantity": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unitCount": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "entLan": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "launchId": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "movementId": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "counts": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "launched": {
+                    "type": "integer"
+                  },
+                  "confirmed": {
+                    "type": "integer"
+                  },
+                  "pending": {
+                    "type": "integer"
+                  },
+                  "errors": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "launched",
+                  "confirmed",
+                  "pending",
+                  "errors"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "severity",
+          "title",
+          "body",
+          "createdAt",
+          "readAt",
+          "payload"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "alert",
+                    "silent",
+                    "center"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "readAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "payload": {
+                  "type": "object",
+                  "properties": {
+                    "side": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "E",
+                        "S",
+                        null
+                      ]
+                    },
+                    "attemptId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "movementDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "productName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "productCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "quantity": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "unitCount": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "entLan": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "launchId": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "movementId": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "counts": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "launched": {
+                          "type": "integer"
+                        },
+                        "confirmed": {
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "type": "integer"
+                        },
+                        "errors": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "launched",
+                        "confirmed",
+                        "pending",
+                        "errors"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "severity",
+                "title",
+                "body",
+                "createdAt",
+                "readAt",
+                "payload"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unreadCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "unreadCount"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationReadResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "alert",
+                  "silent",
+                  "center"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "readAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "side": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "E",
+                      "S",
+                      null
+                    ]
+                  },
+                  "attemptId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "movementDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "productName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "productCode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "quantity": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "unitCount": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "entLan": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "launchId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "movementId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "counts": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "launched": {
+                        "type": "integer"
+                      },
+                      "confirmed": {
+                        "type": "integer"
+                      },
+                      "pending": {
+                        "type": "integer"
+                      },
+                      "errors": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "launched",
+                      "confirmed",
+                      "pending",
+                      "errors"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "severity",
+              "title",
+              "body",
+              "createdAt",
+              "readAt",
+              "payload"
+            ],
+            "additionalProperties": false
+          },
+          "unreadCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item",
+          "unreadCount"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationReadAllResponse": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer"
+          },
+          "unreadCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "unreadCount"
+        ],
+        "additionalProperties": false
+      },
       "PreparedRelease": {
         "type": "object",
         "properties": {
@@ -15192,6 +15663,161 @@
           },
           "401": {
             "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "summary": "List the caller’s notification mailbox",
+        "description": "The mailbox is strictly the caller’s own. Listing lazily generates everything derivable first: dispatch notices swept from `aero_dispatch_units` grouped by attempt, possible duplicates, and the caller’s informational notices (ERP credential, pending password change, previous plant day summary). With `afterId` it answers only newer rows ascending (the polling cursor); otherwise newest first, paged with `beforeId` and `limit` (the in-app centre). `unreadCount` counts the caller’s unread rows.",
+        "tags": [
+          "notifications"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "afterId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "beforeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The mailbox page and the unread count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query parameters failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "summary": "Mark every own notification as read",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "How many rows were marked, and the unread count afterwards",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadAllResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "summary": "Mark one own notification as read",
+        "description": "Only the owner can mark a row: another user’s id answers 404, so the endpoint never confirms that the row exists.",
+        "tags": [
+          "notifications"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The marked row and the unread count afterwards",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such notification for this user",
             "content": {
               "application/json": {
                 "schema": {

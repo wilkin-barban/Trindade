@@ -1,21 +1,22 @@
 package com.trindade.app.massas
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.trindade.app.network.MassaIndividualLaunch
@@ -237,40 +238,51 @@ private fun UnifiedRow(
                 Text(stringResource(R.string.erp_uncertain_verify_first), style = MaterialTheme.typography.bodySmall)
             }
             if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
-            RowAction(
-                label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
-                onClick = onVerify,
-                enabled = !verifying,
-            )
+            // Rejilla de acciones de la fila: dos columnas de igual ancho (weight 1f), en el orden de
+            // lectura — Verificar no ERP | Enviar — y Editar | Excluir debajo, en MassasLaunchRowActions.
+            // Antes cada acción era una pastilla suelta apilada en vertical y la tarjeta crecía una fila
+            // por acción; ahora el bloque ocupa dos filas de 48 dp y las columnas no saltan entre estados:
+            // sin Enviar, su columna queda vacía y Verificar no se estira.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GridActionButton(
+                    label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                    onClick = onVerify,
+                    enabled = !verifying,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canManagePending) {
+                    GridActionButton(
+                        label = stringResource(R.string.massas_action_send),
+                        onClick = onSend,
+                        enabled = sendEnabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
         if (!readOnly) {
             when (row.state) {
                 MassasRowState.RECONCILED -> Unit
-                MassasRowState.PENDING_ERP -> if (!canManagePending) {
-                    Unit
-                } else ActionRow(
-                    primaryLabel = stringResource(R.string.massas_action_send),
-                    onPrimary = onSend,
-                    primaryEnabled = sendEnabled,
-                    // Sin segunda acción: un lanzamiento se confirma contra el ERP, no con la palabra del operario.
-                    secondaryLabel = null,
-                    onSecondary = {},
-                )
+                // La fila pendiente ya dibujó sus acciones arriba, en la rejilla con Verificar no ERP.
+                MassasRowState.PENDING_ERP -> Unit
                 MassasRowState.ERP_ONLY -> when {
                     canImport -> {
-                        ActionRow(
-                            primaryLabel = stringResource(R.string.massas_action_import),
-                            onPrimary = onImport,
-                            secondaryLabel = null,
-                            onSecondary = {},
+                        GridActionButton(
+                            label = stringResource(R.string.massas_action_import),
+                            onClick = onImport,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     canCreate -> {
-                        ActionRow(
-                            primaryLabel = stringResource(R.string.massas_action_create_operator, row.operatorName),
-                            onPrimary = onCreateOperator,
-                            secondaryLabel = null,
-                            onSecondary = {},
+                        GridActionButton(
+                            label = stringResource(R.string.massas_action_create_operator, row.operatorName),
+                            onClick = onCreateOperator,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     isInactive -> {
@@ -308,37 +320,35 @@ private fun UnifiedRow(
     }
 }
 
+/**
+ * El botón de la rejilla de acciones de la fila (patrón `AdminSecondaryButton`): `OutlinedButton` con
+ * contorno `outline`, contenido `primary` y `labelLarge` en una sola línea, con el objetivo táctil de 48 dp
+ * pero sin el relleno vertical de la pastilla suelta — la altura es el mínimo táctil y el ancho lo manda la
+ * columna que lo invoca (weight 1f o el ancho completo), así las acciones se alinean en una rejilla regular
+ * en vez de apilarse. El estado deshabilitado lo dibuja el propio `OutlinedButton`, con el contorno
+ * atenuado como en el patrón.
+ */
 @Composable
-private fun ActionRow(
-    primaryLabel: String,
-    onPrimary: () -> Unit,
-    secondaryLabel: String?,
-    onSecondary: () -> Unit,
-    primaryEnabled: Boolean = true,
+private fun GridActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RowAction(label = primaryLabel, onClick = onPrimary, enabled = primaryEnabled)
-        if (secondaryLabel != null) {
-            RowAction(label = secondaryLabel, onClick = onSecondary)
-        }
-    }
-}
-
-/** A 44dp-high tap target that reads as a link, not as a filled button: the row is already dense. */
-@Composable
-private fun RowAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Box(
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
-            .padding(end = 4.dp)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.CenterStart,
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        enabled = enabled,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.primary,
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
+        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
     }
 }
 

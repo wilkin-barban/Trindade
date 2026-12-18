@@ -1,6 +1,13 @@
 package com.trindade.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
@@ -302,6 +309,27 @@ class MainActivity : ComponentActivity() {
     lateinit var updateRepository: com.trindade.app.update.UpdateRepository
 
     @Inject
+    lateinit var notificationsRepository: com.trindade.app.notifications.NotificationsRepository
+
+    @Inject
+    lateinit var notificationStore: com.trindade.app.notifications.NotificationStore
+
+    @Inject
+    lateinit var notificationPublisher: com.trindade.app.notifications.NotificationPublisher
+
+    /** Aviso tocado en la cortina del sistema, si la actividad llegó por ahí. */
+    var notificationTapId by mutableStateOf<Int?>(null)
+        private set
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationTapId = intent.getIntExtra(
+            com.trindade.app.notifications.NotificationPublisher.EXTRA_NOTIFICATION_ID, -1,
+        ).takeIf { it > 0 }
+    }
+
+    @Inject
     @com.trindade.app.di.NetworkModule.BackendClient
     lateinit var backendHttpClient: okhttp3.OkHttpClient
 
@@ -324,6 +352,9 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT,
             ),
         )
+        notificationTapId = intent?.getIntExtra(
+            com.trindade.app.notifications.NotificationPublisher.EXTRA_NOTIFICATION_ID, -1,
+        )?.takeIf { it > 0 }
         setContent {
             TrindadeTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -358,6 +389,12 @@ class MainActivity : ComponentActivity() {
                     // El día que se acaba de cerrar se comparte con Editar; el que viene del histórico, no.
                     var loadingShareSaved by rememberSaveable { mutableStateOf(false) }
                     var massasHistoryOpen by rememberSaveable { mutableStateOf(false) }
+                    var notificationsOpen by rememberSaveable { mutableStateOf(false) }
+                    var showNotifPermissionDialog by rememberSaveable { mutableStateOf(false) }
+                    val notifPermissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { /* El resultado no cambia la pantalla: el centro funciona igual. */ }
+                    val notifUnread by notificationsRepository.unreadCount.collectAsState()
                     var salidaHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var stockHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var massasLaunchDay by remember { mutableStateOf<String?>(null) }
@@ -432,6 +469,10 @@ class MainActivity : ComponentActivity() {
                                 )
                                 updateAvailable = availability.isUpdateAvailable
                                 mandatoryUpdate = availability.isMandatory
+                                if (availability.isUpdateAvailable) {
+                                    // I4: aviso silencioso, uno por versión (lo decide el store).
+                                    notificationsRepository.notifyUpdateAvailableOnce(release.version)
+                                }
                                 if (availability.isMandatory) {
                                     showMandatoryUpdateDialog = true
                                 } else if (availability.isUpdateAvailable && !optionalUpdateDismissed) {
@@ -443,6 +484,20 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(signedIn) {
                         checkAppUpdate()
+                    }
+
+                    // Sondeo inmediato al abrir la app / tras login, y explicación del permiso
+                    // de notificaciones la primera vez (una sola vez por usuario; si se deniega,
+                    // no se insiste en cada arranque y el centro sigue funcionando).
+                    LaunchedEffect(signedIn, mustChangePassword) {
+                        if (signedIn && mustChangePassword == false) {
+                            notificationsRepository.poll()
+                            if (!notificationPublisher.hasPermission() &&
+                                !notificationStore.permissionPromptShown()
+                            ) {
+                                showNotifPermissionDialog = true
+                            }
+                        }
                     }
 
                     DisposableEffect(lifecycleOwner, signedIn) {
@@ -478,6 +533,8 @@ class MainActivity : ComponentActivity() {
                         loadingShareDay = null
                         loadingShareSaved = false
                         massasHistoryOpen = false
+                        notificationsOpen = false
+                        showNotifPermissionDialog = false
                         salidaHistoryOpen = false
                         stockHistoryOpen = false
                         massasLaunchDay = null
@@ -705,6 +762,70 @@ class MainActivity : ComponentActivity() {
                                 onEdit = { openLoadingEditor(loadingShareDay!!) },
                             )
                         }
+                        notificationTapId != null && signedIn -> {
+                            // Tocar un aviso del sistema: marcarlo leído y llevar a su registro;
+                            // si no se encuentra en el buzón, abrir el centro.
+                            val tapId = notificationTapId!!
+                            LaunchedEffect(tapId) {
+                                val page = notificationsRepository.loadCenter(beforeId = null)
+                                val tapped = page?.firstOrNull { it.id == tapId }
+                                    ?: notificationsRepository.findCached(tapId)
+                                notificationTapId = null
+                                if (tapped != null) {
+                                    notificationsRepository.markRead(tapId)
+                                    when (tapped.payload.side) {
+                                        "E" -> {
+                                            tab = Tab.MASSAS_LAUNCH
+                                            val date = tapped.payload.movementDate
+                                            if (date != null) {
+                                                massasLaunchDay = date
+                                                massasDayFromList = true
+                                                massasDayFromHistory =
+                                                    date != com.trindade.app.massas.MassasLaunchViewModel.saopauloToday()
+                                            } else {
+                                                openMassasHistory()
+                                            }
+                                        }
+                                        "S" -> {
+                                            tab = Tab.SALIDA
+                                            salidaHistoryOpen = true
+                                        }
+                                        else -> notificationsOpen = true
+                                    }
+                                } else {
+                                    notificationsOpen = true
+                                }
+                            }
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
+                        notificationsOpen -> {
+                            BackHandler(onBack = { notificationsOpen = false })
+                            com.trindade.app.notifications.NotificationsRoute(
+                                onBack = { notificationsOpen = false },
+                                onNavigateToItem = { item ->
+                                    notificationsOpen = false
+                                    when (item.payload.side) {
+                                        "E" -> {
+                                            tab = Tab.MASSAS_LAUNCH
+                                            val date = item.payload.movementDate
+                                            if (date != null) {
+                                                massasLaunchDay = date
+                                                massasDayFromList = true
+                                                massasDayFromHistory =
+                                                    date != com.trindade.app.massas.MassasLaunchViewModel.saopauloToday()
+                                            } else {
+                                                openMassasHistory()
+                                            }
+                                        }
+                                        "S" -> {
+                                            tab = Tab.SALIDA
+                                            salidaHistoryOpen = true
+                                        }
+                                        else -> Unit
+                                    }
+                                },
+                            )
+                        }
                         profileOpen -> {
                             BackHandler(onBack = onBackProfile)
                             ProfileRoute(
@@ -792,6 +913,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectTab = { tab = it },
                             onOpenProfile = { profileOpen = true },
+                            notificationsUnread = notifUnread,
+                            onOpenNotifications = { notificationsOpen = true },
                             updateAvailable = updateAvailable,
                             tabDestinations = TAB_DESTINATIONS,
                             drawerEntries = DRAWER_ENTRIES,
@@ -993,6 +1116,49 @@ class MainActivity : ComponentActivity() {
                     }
 
                     }
+                    if (showNotifPermissionDialog) {
+                        AppAlertDialog(
+                            onDismissRequest = {
+                                notificationStore.savePermissionPromptShown(true)
+                                showNotifPermissionDialog = false
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.notif_permission_title),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.notif_permission_message),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        notificationStore.savePermissionPromptShown(true)
+                                        showNotifPermissionDialog = false
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.notif_permission_allow))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        notificationStore.savePermissionPromptShown(true)
+                                        showNotifPermissionDialog = false
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.notif_permission_later))
+                                }
+                            },
+                        )
+                    }
                     if (mandatoryUpdate && showMandatoryUpdateDialog) {
                         AppAlertDialog(
                             onDismissRequest = { /* Bloqueo obligatorio: tocar fuera no descarta */ },
@@ -1120,6 +1286,8 @@ fun MainAppShell(
      */
     onSelectDestination: (MainActivity.Destination) -> Unit = { onSelectTab(it.target.tab) },
     onOpenProfile: () -> Unit,
+    notificationsUnread: Int = 0,
+    onOpenNotifications: () -> Unit = {},
     updateAvailable: Boolean = false,
     modifier: Modifier = Modifier,
     // La superposición que ocupa la pantalla, si hay una: sin esto el cajón marcaría como elegido el
@@ -1291,6 +1459,35 @@ fun MainAppShell(
                                 .weight(1f, fill = false)
                                 .padding(horizontal = 8.dp),
                         )
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier
+                                .testTag("header_notifications_button")
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Box {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_bell),
+                                    contentDescription = stringResource(R.string.notif_open),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                if (notificationsUnread > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(16.dp)
+                                            .background(MaterialTheme.colorScheme.error, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (notificationsUnread > 99) "99" else notificationsUnread.toString(),
+                                            color = MaterialTheme.colorScheme.onError,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = onOpenProfile,
                             modifier = Modifier

@@ -62,6 +62,8 @@ describe('Database Initialization', () => {
       'idempotency_keys',
       // Revisión 23 (Fase 4 anti-duplicado): unidad durable por cuerpo ERP.
       'aero_dispatch_units',
+      // Revisión 24: buzón de avisos por usuario.
+      'user_notifications',
     ];
 
     for (const table of expected) {

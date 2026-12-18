@@ -1,5 +1,9 @@
 import type Database from 'better-sqlite3';
 import { codeKey, operatorKey } from '../massas/massas-reconcile.js';
+import {
+  notifySalidaPartial,
+  syncDispatchNotifications,
+} from '../notifications/notifications.service.js';
 import type { AeroMovementSide } from './aero.payloads.service.js';
 
 /**
@@ -181,6 +185,11 @@ export function recordDispatchUnits(
       now,
     );
   });
+  // Barrido de notificaciones: un claim Android nace `uncertain`, y ese es
+  // exactamente el aviso anti-duplicado C2. Un `armed` web todavía no salió.
+  if (input.status === 'uncertain') {
+    syncDispatchNotifications(db, [input.attemptId]);
+  }
 }
 
 /** El ticket se canjeó: el sobre salió y el desenlace ya es incierto hasta el resultado. */
@@ -196,6 +205,7 @@ export function markDispatchUnitsRedeemed(
         SET status = 'uncertain', uncertain_since = COALESCE(uncertain_since, ?), updated_at = ?
       WHERE attempt_id = ? AND status = 'armed'`,
   ).run(nowIso, nowIso, attemptId);
+  syncDispatchNotifications(db, [attemptId]);
 }
 
 
@@ -311,6 +321,7 @@ export function applyDispatchUnitOutcomes(
     if (status === 'failed') failedUnits.push(unit);
   });
   expireDispatchClaimsForResolvedUnits(db, failedUnits, nowIso);
+  syncDispatchNotifications(db, [attemptId]);
 }
 
 /**
@@ -414,6 +425,7 @@ export function resolveDispatchUnitsOnRelease(
     if (input.movementId !== undefined && unit.movement_id !== input.movementId) continue;
     update.run(nowIso, nowIso, unit.id);
   }
+  syncDispatchNotifications(db, [input.attemptId]);
 }
 
 export interface BlockingDispatchUnit {
@@ -525,6 +537,7 @@ export function resolveDispatchUnitsFromStoredSnapshots(
     )
     .all(...[filter.date, filter.kind].filter((value) => value !== undefined)) as AeroDispatchUnitRow[];
   if (units.length === 0) return;
+  const affectedAttempts = [...new Set(units.map((unit) => unit.attempt_id))];
 
   const snapshots = db
     .prepare(
@@ -602,6 +615,7 @@ export function resolveDispatchUnitsFromStoredSnapshots(
     // declarar ausencia: queda incierto hasta verificar bien.
   }
   expireDispatchClaimsForResolvedUnits(db, absentUnits, nowIso);
+  syncDispatchNotifications(db, affectedAttempts);
 }
 
 /**
@@ -655,6 +669,7 @@ export function resolveDispatchUnitsFromSnapshot(
         ORDER BY id ASC`,
     )
     .all(input.date, ...input.sides) as AeroDispatchUnitRow[];
+  const affectedAttempts = [...new Set(units.map((unit) => unit.attempt_id))];
 
   const update = db.prepare(
     `UPDATE ${TABLE}
@@ -693,6 +708,8 @@ export function resolveDispatchUnitsFromSnapshot(
     // la unidad sigue incierta/confirmada y bloqueada hasta verificar bien.
   }
   expireDispatchClaimsForResolvedUnits(db, absentUnits, nowIso);
+  // Esta lectura es el momento en que los inciertos se resuelven (C3/C4).
+  syncDispatchNotifications(db, affectedAttempts);
 }
 
 /** Estado de despacho por lanzamiento para el DTO de Masas (solo bloqueantes). */
@@ -817,6 +834,10 @@ export function applySalidaItemOutcomes(
   } else if (input.status === 'sent') {
     for (const id of input.claimedItemIds) outcomeByItem.set(id, 'confirmed');
   } else {
+    // Sin listas por item no hay desenlace por cuerpo que aplicar
+    // (fail-closed), pero el veredicto parcial SÍ es un hecho conocido:
+    // el aviso C6 sale de aquí, no del estado de las unidades.
+    if (input.status === 'partial') notifySalidaPartial(db, input.movementId);
     return;
   }
   if (outcomeByItem.size === 0) return;
@@ -860,4 +881,9 @@ export function applySalidaItemOutcomes(
     if (status === 'failed') failedUnits.push(unit);
   }
   expireDispatchClaimsForResolvedUnits(db, failedUnits, nowIso);
+  if (input.status === 'partial') notifySalidaPartial(db, input.movementId);
+  syncDispatchNotifications(
+    db,
+    units.map((unit) => unit.attempt_id),
+  );
 }

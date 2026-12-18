@@ -17,6 +17,7 @@ import { adminRoutes } from './modules/admin/admin.routes.js';
 import { auditRoutes } from './modules/audit/audit.routes.js';
 import { appRoutes } from './modules/app/app.routes.js';
 import { aeroIntegrationRoutes } from './modules/integration/aero.routes.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
 import { stockRoutes } from './modules/stock/stock.routes.js';
 import { massasRoutes } from './modules/massas/massas.routes.js';
 import { salidaRoutes } from './modules/salida/salida.routes.js';
@@ -157,6 +158,7 @@ export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissi
   await app.register(auditRoutes, { prefix: '/api/admin' });
   await app.register(appRoutes, { prefix: '/api/app' });
   await app.register(aeroIntegrationRoutes, { prefix: '/api/integration/aero' });
+  await app.register(notificationsRoutes, { prefix: '/api/notifications' });
   // The launch screen is what the ERP mirror is read next to, so the E2E app serves it like production does.
   await app.register(massasRoutes, { prefix: '/api/massas-launch' });
   // The baixa module is served here for the same reason the launch screen is: a screen tested against a

@@ -491,3 +491,21 @@ CREATE TABLE IF NOT EXISTS aero_dispatch_units (
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_status_date_side ON aero_dispatch_units(status, movement_date, side);
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_movement ON aero_dispatch_units(movement_id);
 CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_attempt ON aero_dispatch_units(attempt_id);
+
+-- Revision 24: el buzón de avisos por usuario (notificaciones MVP, Vía 1). Una fila por aviso
+-- generado desde las unidades de despacho y el estado de la cuenta; `source_key` UNIQUE es la
+-- clave determinista de deduplicación del barrido que los genera (intento+tipo, usuario+día).
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  type         TEXT    NOT NULL,
+  severity     TEXT    NOT NULL CHECK(severity IN ('alert','silent','center')),
+  title        TEXT    NOT NULL,
+  body         TEXT    NOT NULL,
+  payload_json TEXT,
+  source_key   TEXT    NOT NULL UNIQUE,
+  created_at   TEXT    NOT NULL,
+  read_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read ON user_notifications(user_id, read_at);
