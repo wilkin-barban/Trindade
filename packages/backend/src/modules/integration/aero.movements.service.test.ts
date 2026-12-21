@@ -118,6 +118,25 @@ describe('Aero movements storage with provenance', () => {
     assert.equal(parsed?.movements.length, 1);
     assert.equal(parsed?.movements[0].ent_lan, 36814);
     assert.equal(parsed?.skipped, 3);
+    // Revisión 25: cada descartado conserva su identidad legible y su motivo.
+    assert.deepEqual(
+      parsed?.skippedSeats.map((skip) => [skip.ent_lan, skip.reason]),
+      [
+        [36813, 'missing_product_desc'],
+        [36815, 'entry_date_mismatch'],
+        [36816, 'side_not_in_read'],
+      ],
+    );
+    const emptyDesc = parsed?.skippedSeats[0];
+    assert.equal(emptyDesc?.side, 'E');
+    assert.equal(emptyDesc?.product_code, '000039');
+    assert.equal(emptyDesc?.quantity, 528);
+    assert.equal(emptyDesc?.operator_name, 'JOSIANE');
+    assert.equal(emptyDesc?.entry_date, TODAY);
+    assert.equal(emptyDesc?.movement_type, 'E');
+    // El de otra fecha conserva la fecha que traía; el de otro lado, su tipo.
+    assert.equal(parsed?.skippedSeats[1]?.entry_date, TOMORROW);
+    assert.equal(parsed?.skippedSeats[2]?.movement_type, 'S');
   });
 
   it('read-attempt is one-use, owner-bound and identical retry is idempotent', () => {

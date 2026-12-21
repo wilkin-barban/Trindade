@@ -31,8 +31,10 @@ import type { AeroMovementSide } from './aero.payloads.service.js';
  *   No bloquea: el reintento es seguro.
  * - `reconciled`: una lectura posterior encontró el asiento coincidente.
  *   Terminal, sin reenvío.
- * - `verified_absent`: una lectura completa posterior (día/lado correctos,
- *   sin asientos descartados) no encontró el asiento. Reintento seguro.
+ * - `verified_absent`: una lectura completa posterior (día/lado correctos)
+ *   no encontró el asiento y ninguno de sus asientos descartados podría ser
+ *   el de esta unidad (revisión 25; antes de ella, cualquier descartado del
+ *   lado bloqueaba). Reintento seguro.
  *
  * La resolución contra el espejo ocurre al ingerir el snapshot, con la lista
  * exacta de asientos de esa lectura. Una unidad nacida por backfill después
@@ -485,6 +487,71 @@ function unitMatchesSeat(unit: AeroDispatchUnitRow, seat: DispatchSeatLike): boo
   return names.includes(operatorKey(seat.operator_name));
 }
 
+/**
+ * Un asiento que el parser del espejo descartó, con la identidad que se pudo
+ * leer de la respuesta cruda (revisión 25, tabla `aero_movement_skipped_seats`).
+ *
+ * Cada campo es `null` cuando no se pudo leer: el parser valida en orden y el
+ * asiento se descarta en el primer campo que falla, pero todos los campos se
+ * leen antes de validar, así que un descarte por `PRO_DES` vacío (el patrón
+ * conocido, p. ej. ENT_LAN 36813) conserva ENT_LAN, producto, cantidad,
+ * operador y fecha. `side` es el lado al que se atribuye el descarte (el del
+ * sobre cuando la lectura trae un sobre por lado; si no, el `ENTSAI`
+ * declarado; `null` cuando ni eso se puede saber) y `movement_type` es el
+ * `ENTSAI` tal cual vino, cuando es legible.
+ */
+export interface AeroSkippedSeat {
+  side: AeroMovementSide | null;
+  reason: string;
+  ent_lan: number | null;
+  product_code: string | null;
+  product_desc: string | null;
+  quantity: number | null;
+  entry_date: string | null;
+  operator_name: string | null;
+  movement_type: AeroMovementSide | null;
+}
+
+/**
+ * ¿Podría este asiento descartado ser, en realidad, el asiento de la unidad?
+ *
+ * Es la imagen especular de `unitMatchesSeat`, campo a campo: un campo
+ * legible que difiere de forma definitiva (otro lado, otra fecha, otro
+ * producto, otra cantidad, otro operador, otro tipo de movimiento) prueba
+ * que el descartado es otro asiento y no bloquea la ausencia de esta
+ * unidad; un campo ilegible (`null`) no excluye nada y bloquea. Ante la
+ * duda, bloquea: la garantía anti-duplicado no se debilita en ningún caso
+ * dudoso.
+ */
+export function skippedSeatCouldMatchUnit(skip: AeroSkippedSeat, unit: AeroDispatchUnitRow): boolean {
+  if (skip.side !== null && skip.side !== unit.side) return false;
+  if (skip.movement_type !== null && skip.movement_type !== unit.side) return false;
+  if (skip.entry_date !== null && skip.entry_date !== unit.movement_date) return false;
+  if (skip.product_code === null) return true;
+  if (codeKey(skip.product_code) !== codeKey(unit.product_code)) return false;
+  if (skip.quantity === null) return true;
+  if (roundUnits(skip.quantity) !== roundUnits(unit.quantity)) return false;
+  if (skip.operator_name === null) return true;
+  const names = parseNames(unit.operator_names).map(operatorKey);
+  return names.includes(operatorKey(skip.operator_name));
+}
+
+/**
+ * ¿Bloquean los descartados de una lectura la prueba de ausencia de la
+ * unidad? `unknownSkipped` cuenta los descartados sin identidad registrada
+ * (snapshots anteriores a la revisión 25, o un conteo mayor que las filas
+ * guardadas): un solo descartado desconocido bloquea todo, como antes de
+ * esta regla.
+ */
+export function absenceBlockedBySkippedSeats(
+  skippedSeats: readonly AeroSkippedSeat[],
+  unknownSkipped: number,
+  unit: AeroDispatchUnitRow,
+): boolean {
+  if (unknownSkipped > 0) return true;
+  return skippedSeats.some((skip) => skippedSeatCouldMatchUnit(skip, unit));
+}
+
 
 interface StoredSnapshotRow {
   id: number;
@@ -507,14 +574,64 @@ function parseStoredSides(raw: string): AeroMovementSide[] {
   }
 }
 
+interface StoredSkippedSeatRow {
+  snapshot_id: number;
+  side: AeroMovementSide | null;
+  reason: string;
+  ent_lan: number | null;
+  product_code: string | null;
+  product_desc: string | null;
+  quantity: number | null;
+  entry_date: string | null;
+  operator_name: string | null;
+  movement_type: AeroMovementSide | null;
+}
+
+function skippedSeatsTableExists(db: Database.Database): boolean {
+  return (
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'aero_movement_skipped_seats'")
+      .get() !== undefined
+  );
+}
+
+/**
+ * Los descartados con identidad de cada snapshot guardado (revisión 25).
+ * Un snapshot anterior a esa revisión no tiene filas: sus descartados
+ * quedan «desconocidos» y bloquean como bloqueaban antes.
+ */
+function loadSkippedSeatsBySnapshot(db: Database.Database): Map<number, AeroSkippedSeat[]> {
+  const bySnapshot = new Map<number, AeroSkippedSeat[]>();
+  if (!skippedSeatsTableExists(db)) return bySnapshot;
+  const rows = db
+    .prepare(
+      `SELECT snapshot_id, side, reason, ent_lan, product_code, product_desc, quantity,
+              entry_date, operator_name, movement_type
+         FROM aero_movement_skipped_seats
+        ORDER BY id ASC`,
+    )
+    .all() as StoredSkippedSeatRow[];
+  for (const row of rows) {
+    const { snapshot_id: snapshotId, ...skip } = row;
+    const list = bySnapshot.get(snapshotId) ?? [];
+    list.push(skip);
+    bySnapshot.set(snapshotId, list);
+  }
+  return bySnapshot;
+}
+
 /**
  * Resuelve unidades contra snapshots completos que ya estaban guardados
  * cuando la unidad nació (caso Salida #66: las lecturas S completas de las
  * 08:27/08:34 prueban ausencia, pero la unidad incierta nació en el backfill
  * de la revisión 23 y la verificación posterior E+S trajo descartados del
  * lado E). Conservador:
- * - el snapshot es del día/lado de la unidad, sin descartados, y empezó
- *   después de la incertidumbre (o es la auto-lectura del mismo viaje);
+ * - el snapshot es del día/lado de la unidad, empezó después de la
+ *   incertidumbre (o es la auto-lectura del mismo viaje) y ninguno de sus
+ *   asientos descartados podría ser el asiento de esta unidad (regla de la
+ *   revisión 25: un descartado de otro producto/cantidad/operador no
+ *   bloquea; uno ilegible o coincidente sí, y un snapshot sin identidad de
+ *   descartados —anterior a la 25— con descartados bloquea como antes);
  * - si el espejo trae un asiento coincidente no consumido, concilia o, si
  *   ese asiento no vino de un snapshot elegible, no declara ausencia;
  * - sin asiento coincidente en el espejo, la lectura completa posterior
@@ -546,11 +663,11 @@ export function resolveDispatchUnitsFromStoredSnapshots(
          FROM aero_movement_snapshots s
          LEFT JOIN aero_bridge_tickets t ON t.id = s.ticket_id
          LEFT JOIN aero_movement_read_attempts r ON r.attempt_id = s.attempt_id
-        WHERE s.skipped_count = 0
         ORDER BY s.id ASC`,
     )
     .all() as StoredSnapshotRow[];
   if (snapshots.length === 0) return;
+  const skippedBySnapshot = loadSkippedSeatsBySnapshot(db);
 
   const seats = db
     .prepare(
@@ -582,6 +699,13 @@ export function resolveDispatchUnitsFromStoredSnapshots(
     const eligible = snapshots.filter((snapshot) => {
       if (snapshot.movement_date !== unit.movement_date) return false;
       if (!parseStoredSides(snapshot.sides).includes(unit.side)) return false;
+      // Regla refinada (revisión 25): el snapshot solo es elegible para
+      // esta unidad si ninguno de sus descartados podría ser su asiento.
+      // Sin filas de identidad (snapshot anterior a la 25) todo descartado
+      // cuenta como desconocido y bloquea, igual que antes.
+      const knownSkipped = skippedBySnapshot.get(snapshot.id) ?? [];
+      const unknownSkipped = Math.max(0, snapshot.skipped_count - knownSkipped.length);
+      if (absenceBlockedBySkippedSeats(knownSkipped, unknownSkipped, unit)) return false;
       if (snapshot.attempt_id === unit.attempt_id || snapshot.attempt_id === unit.read_attempt_id) return true;
       if (snapshot.source_started_at === null) return false;
       const since = unit.uncertain_since ?? unit.armed_at;
@@ -619,6 +743,23 @@ export function resolveDispatchUnitsFromStoredSnapshots(
 }
 
 /**
+ * ¿Bloquean los descartados de esta lectura la ausencia de la unidad?
+ * Con identidades (revisión 25) manda la regla refinada y los descartados
+ * contados sin identidad bloquean como desconocidos; sin identidades se
+ * conserva la regla anterior (conteo por lado).
+ */
+function absenceBlockedForUnit(
+  input: { skipped: number; skippedBySide?: Partial<Record<AeroMovementSide, number>>; skippedSeats?: readonly AeroSkippedSeat[] },
+  unit: AeroDispatchUnitRow,
+): boolean {
+  if (input.skippedSeats === undefined) {
+    return (input.skippedBySide?.[unit.side] ?? input.skipped) !== 0;
+  }
+  const unknownSkipped = Math.max(0, input.skipped - input.skippedSeats.length);
+  return absenceBlockedBySkippedSeats(input.skippedSeats, unknownSkipped, unit);
+}
+
+/**
  * Resuelve unidades inciertas/confirmadas contra una lectura ERP recién
  * ingerida. Solo una lectura posterior al intento prueba algo:
  * - la auto-lectura del mismo viaje (mismo attempt o read-attempt pareado)
@@ -626,9 +767,15 @@ export function resolveDispatchUnitsFromStoredSnapshots(
  * - cualquier otra lectura debe haber empezado después de que la unidad se
  *   volvió incierta (`sourceStartedAt`: canje del ticket de lectura o
  *   emisión del read-attempt, nunca la hora de ingestión).
- * Con asiento coincidente la unidad se concilia sin reenviar; sin asiento y
- * sin descartados la lectura es completa y el reintento es seguro; con
- * descartados no se puede probar la ausencia y sigue bloqueada.
+ * Con asiento coincidente la unidad se concilia sin reenviar; sin asiento
+ * la ausencia solo se declara si ningún descartado de la lectura podría
+ * ser el asiento de la unidad (regla refinada de la revisión 25, ver
+ * `skippedSeatCouldMatchUnit`): un descartado de otro producto, cantidad u
+ * operador no bloquea; uno ilegible en producto o cantidad bloquea todo su
+ * lado; y si la lectura trae menos identidades que descartados contados,
+ * los que faltan bloquean como desconocidos. Sin `skippedSeats` (llamadas
+ * anteriores a la revisión 25) rige la regla vieja: cualquier descartado
+ * del lado bloquea la ausencia.
  */
 export function resolveDispatchUnitsFromSnapshot(
   db: Database.Database,
@@ -641,6 +788,8 @@ export function resolveDispatchUnitsFromSnapshot(
     skipped: number;
     /** Descartados por lado: un ilegible de entrada no invalida la salida. */
     skippedBySide?: Partial<Record<AeroMovementSide, number>>;
+    /** Identidad de cada descartado de esta lectura (revisión 25). */
+    skippedSeats?: readonly AeroSkippedSeat[];
     sourceStartedAt: string | null;
     now?: Date;
   },
@@ -700,12 +849,13 @@ export function resolveDispatchUnitsFromSnapshot(
     if (seat) {
       consumed.add(`${seat.ent_lan}|${codeKey(seat.product_code)}`);
       update.run('reconciled', nowIso, input.snapshotId, seat.ent_lan, nowIso, unit.id);
-    } else if ((input.skippedBySide?.[unit.side] ?? input.skipped) === 0) {
+    } else if (!absenceBlockedForUnit(input, unit)) {
       update.run('verified_absent', nowIso, input.snapshotId, null, nowIso, unit.id);
       absentUnits.push(unit);
     }
-    // Con descartados y sin asiento coincidente no hay prueba de ausencia:
-    // la unidad sigue incierta/confirmada y bloqueada hasta verificar bien.
+    // Con un descartado que podría ser el asiento de la unidad no hay
+    // prueba de ausencia: la unidad sigue incierta/confirmada y bloqueada
+    // hasta verificar bien.
   }
   expireDispatchClaimsForResolvedUnits(db, absentUnits, nowIso);
   // Esta lectura es el momento en que los inciertos se resuelven (C3/C4).
