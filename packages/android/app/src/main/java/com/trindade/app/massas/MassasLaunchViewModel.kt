@@ -1540,6 +1540,9 @@ class MassasLaunchViewModel @Inject constructor(
         val user = state.value.currentUser ?: return false
         if (launch.id in state.value.sendingLaunchIds) return false
         if (launch.erpDispatchState != null) return false
+        // Nacido de un asiento importado: el asiento ya está en el ERP y el
+        // bloqueo es absoluto; ni el camino normal ni el desbloqueo lo tocan.
+        if (launch.entLan != null) return false
         // Bloqueado/conciliado no se edita ni se borra por el camino normal, ni siendo
         // Administrador: el override es una acción explícita aparte, con motivo.
         return canEditOrDeleteLaunch(
@@ -1685,12 +1688,15 @@ class MassasLaunchViewModel @Inject constructor(
 
     /**
      * ¿El lanzamiento ya tiene asiento en el ERP? Conciliado en la tabla del
-     * día o con unidad de despacho confirmada/conciliada. Con asiento, el
-     * bloqueo es absoluto (regla de Wilkin, 21/12/2026): ningún camino de
-     * esta pantalla abre el desbloqueo, y el servidor lo rechaza igual.
+     * día, con unidad de despacho confirmada/conciliada, o nacido de un
+     * asiento importado (`entLan`: el asiento es el propio lanzamiento,
+     * ampliación de Wilkin del 21/12/2026). Con asiento, el bloqueo es
+     * absoluto: ningún camino de esta pantalla abre el desbloqueo, y el
+     * servidor lo rechaza igual.
      */
     private fun isSettledInErp(launch: MassaIndividualLaunch): Boolean =
-        launch.erpDispatchState == "confirmed" ||
+        launch.entLan != null ||
+            launch.erpDispatchState == "confirmed" ||
             launch.erpDispatchState == "reconciled" ||
             launch.id in reconciledLaunchIds(state.value.unifiedRows)
 

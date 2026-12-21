@@ -1161,11 +1161,12 @@ internal fun MassasLaunchRowActions(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.primary,
         )
-    } else if (launch.erpDispatchState != null) {
+    } else if (launch.erpDispatchState != null || launch.entLan != null) {
         // Incierto en el servidor: sin editar/excluir normal; solo el
         // desbloqueo administrativo explícito con motivo. Confirmado o
-        // conciliado por unidad: el asiento ya está en el ERP y el bloqueo
-        // es absoluto, sin botón de desbloqueo para nadie.
+        // conciliado por unidad, o nacido de un asiento importado
+        // (`entLan`): el asiento ya está en el ERP y el bloqueo es absoluto,
+        // sin botón de desbloqueo para nadie.
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = stringResource(R.string.erp_locked_title),
