@@ -13439,10 +13439,10 @@
               "enum": [
                 "true"
               ],
-              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
+              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
             },
             "required": false,
-            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
+            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
             "name": "x-admin-override",
             "in": "header"
           },
@@ -13564,7 +13564,7 @@
     "/api/salida/{movementId}": {
       "delete": {
         "summary": "Delete a salida the ERP has not confirmed",
-        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Only its owner -- or the Administrador -- may withdraw it. With an active dispatch claim, an ERP verdict of `sent`/`partial`, or mirror reconciliation (partial or total) it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers (`X-Admin-Override: true` + `X-Override-Reason`) are sent. With the seat already present in the ERP (mirror reconciliation, partial or total, or a confirmed dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen even with override. The items, the photos (rows and files), the claim and the movement are removed together.",
+        "description": "Requires an authenticated account: a missing or invalid token answers 401. Every role of this API (Administrador and Trabalhador) is admitted, unless it must change a temporary password first. Only its owner -- or the Administrador -- may withdraw it. With an active dispatch claim, an ERP verdict of `sent`/`partial`, or mirror reconciliation (partial or total) it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers (`X-Admin-Override: true` + `X-Override-Reason`) are sent. The override only bypasses an active claim or an uncertain dispatch outcome: with the seat already present in the ERP (a `sent`/`partial` verdict, mirror reconciliation, partial or total, or a confirmed dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen even with override. The items, the photos (rows and files), the claim and the movement are removed together.",
         "tags": [
           "salida"
         ],
@@ -13583,10 +13583,10 @@
               "enum": [
                 "true"
               ],
-              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
+              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
             },
             "required": false,
-            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
+            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
             "name": "x-admin-override",
             "in": "header"
           },
@@ -13771,10 +13771,10 @@
               "enum": [
                 "true"
               ],
-              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
+              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
             },
             "required": false,
-            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
+            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
             "name": "x-admin-override",
             "in": "header"
           },
@@ -14106,7 +14106,7 @@
     "/api/massas-launch/{id}": {
       "put": {
         "summary": "Update boxes of a massas launch",
-        "description": "Owner or Administrador. With an active dispatch claim, an imported ERP seat (`ent_lan`) or mirror reconciliation it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers are sent. With the seat already present in the ERP (mirror reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen even with override.",
+        "description": "Owner or Administrador. With an active dispatch claim, an imported ERP seat (`ent_lan`) or mirror reconciliation it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers are sent. The override only bypasses an active claim or an uncertain dispatch outcome: with the seat already present in the ERP (the imported seat itself, mirror reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen even with override.",
         "tags": [
           "massas"
         ],
@@ -14125,10 +14125,10 @@
               "enum": [
                 "true"
               ],
-              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
+              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
             },
             "required": false,
-            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
+            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
             "name": "x-admin-override",
             "in": "header"
           },
@@ -14219,7 +14219,7 @@
       },
       "delete": {
         "summary": "Delete a massas launch",
-        "description": "Owner or Administrador. ERP-locked launches (active claim, imported seat, mirror reconciliation) answer 409 `erp.locked` unless the audited Administrador override headers are sent. With the seat already present in the ERP (mirror reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen.",
+        "description": "Owner or Administrador. ERP-locked launches (active claim, imported seat, mirror reconciliation) answer 409 `erp.locked` unless the audited Administrador override headers are sent. The override only bypasses an active claim or an uncertain dispatch outcome: with the seat already present in the ERP (the imported seat itself, mirror reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen.",
         "tags": [
           "massas"
         ],
@@ -14238,10 +14238,10 @@
               "enum": [
                 "true"
               ],
-              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
+              "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras."
             },
             "required": false,
-            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
+            "description": "Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.",
             "name": "x-admin-override",
             "in": "header"
           },

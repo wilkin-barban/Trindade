@@ -492,7 +492,10 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
  * de Administrador (Fase 3, 8A). Las fotos visuales no usan este bloqueo: no
  * forman parte del ERP y se anexan/quitan tras conciliar (Fase 4).
  * - `claim-active`: un viaje de despacho está en curso (claim sin vencer).
- * - `erp-sent` / `erp-partial`: el veredicto registrado del viaje.
+ * - `erp-sent` / `erp-partial`: el veredicto registrado del viaje. Causas
+ *   ABSOLUTAS desde la ampliación de Wilkin (21/12/2026): el ERP ya aceptó
+ *   todo o parte del movimiento, aunque ninguna unidad ni el espejo lo
+ *   prueben todavía por separado.
  * - `reconciled` / `reconciled-partial`: el espejo del día ya trae asientos de
  *   salida que describen todos o algunos items. La conciliación se lee del día
  *   entero, en orden, para que un asiento no liquide dos bajas idénticas.
@@ -500,9 +503,10 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
  *   confirmada por el ERP (o conciliada, que además suma `reconciled`): el
  *   asiento ya está grabado en la empresa aunque el espejo no lo muestre.
  *
- * `reconciled`, `reconciled-partial` y `erp-confirmed` son causas ABSOLUTAS
- * (regla de Wilkin, 21/12/2026): con el asiento presente en el ERP no hay
- * override que valga. Las demás causas conservan el override auditado.
+ * `reconciled`, `reconciled-partial`, `erp-confirmed`, `erp-sent` y
+ * `erp-partial` son causas ABSOLUTAS (regla de Wilkin, 21/12/2026, con su
+ * ampliación): con el asiento presente en el ERP no hay override que valga.
+ * Solo `claim-active` y `erp-uncertain` conservan el override auditado.
  * Un veredicto `failed` sin asientos no bloquea: es un borrador que no llegó.
  */
 export function salidaMovementLockReasons(

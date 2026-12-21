@@ -494,13 +494,30 @@ describe('phase three backend', () => {
       assert.ok(JSON.parse(audit.details).lockReasons.includes('erp-uncertain'));
     });
 
-    it('asiento importado (ent_lan) bloquea como erp-sent', async () => {
+    it('asiento importado (ent_lan) bloquea como erp-sent y es absoluto: ni el override lo sortea', async () => {
+      // Ampliación de Wilkin (21/12/2026): el lanzamiento importado ES el
+      // asiento del ERP, aunque el espejo ya no lo traiga; su bloqueo no
+      // admite desbloqueo de Administrador ni para editar ni para borrar.
       const id = await launchMassas(1);
       db.prepare('UPDATE massa_launches SET ent_lan = ? WHERE id = ?').run(910002, id);
       const blocked = await del(id, admin());
       assert.equal(blocked.statusCode, 409, blocked.body);
       assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
       assert.ok(JSON.parse(blocked.body).details.reasons.includes('erp-sent'));
+      assert.equal(JSON.parse(blocked.body).details.absolute, true);
+
+      const refusedDelete = await del(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      });
+      assert.equal(refusedDelete.statusCode, 409, refusedDelete.body);
+      assert.equal(JSON.parse(refusedDelete.body).details.absolute, true);
+      assert.ok(JSON.parse(refusedDelete.body).details.reasons.includes('erp-sent'));
+
+      const refusedEdit = await put(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      }, 9);
+      assert.equal(refusedEdit.statusCode, 409, refusedEdit.body);
+      assert.equal(JSON.parse(refusedEdit.body).details.absolute, true);
     });
   });
 
@@ -516,7 +533,10 @@ describe('phase three backend', () => {
     const delMovement = (id: number, headers: Record<string, string>) =>
       app.inject({ method: 'DELETE', url: `/api/salida/${id}`, headers });
 
-    it('veredicto sent y partial bloquean el borrado', async () => {
+    it('veredicto sent y partial bloquean el borrado y son absolutos: ni el override los sortea', async () => {
+      // Ampliación de Wilkin (21/12/2026): el veredicto registrado ya es la
+      // aceptación del ERP de todo o parte del movimiento, aunque ninguna
+      // unidad ni el espejo lo prueben por separado; sin desbloqueo posible.
       for (const [status, reason] of [['sent', 'erp-sent'], ['partial', 'erp-partial']] as const) {
         const id = await launchSalida([{ code: '1355', quantity: 3 }]);
         db.prepare('UPDATE salida_movements SET erp_status = ? WHERE id = ?').run(status, id);
@@ -524,6 +544,15 @@ describe('phase three backend', () => {
         assert.equal(blocked.statusCode, 409, blocked.body);
         assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
         assert.ok(JSON.parse(blocked.body).details.reasons.includes(reason));
+        assert.equal(JSON.parse(blocked.body).details.absolute, true);
+
+        const refused = await delMovement(id, {
+          ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+        });
+        assert.equal(refused.statusCode, 409, refused.body);
+        assert.equal(JSON.parse(refused.body).details.absolute, true);
+        assert.ok(JSON.parse(refused.body).details.reasons.includes(reason));
+        assert.equal(count('SELECT COUNT(*) AS total FROM salida_movements WHERE id = ?', id), 1);
       }
     });
 

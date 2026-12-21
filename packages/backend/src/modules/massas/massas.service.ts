@@ -351,6 +351,8 @@ function assertDayStillOpen(launchDate: string): void {
  *   editar las cajas a mitad de viaje dejaría el asiento con otra cantidad.
  * - `erp-sent`: el lanzamiento nació de un asiento importado (`ent_lan`); es la
  *   copia local de un registro de la empresa, aunque el espejo ya no lo traiga.
+ *   Causa ABSOLUTA desde la ampliación de Wilkin (21/12/2026): el asiento es
+ *   el propio lanzamiento, así que no hay override que lo sortee.
  * - `reconciled`: el espejo del día ya trae el asiento que describe estas cajas.
  *   La conciliación se decide para el día, no para una fila: los asientos se
  *   consumen uno a uno y en orden. Preguntar por un lanzamiento aislado hacía
@@ -360,10 +362,11 @@ function assertDayStillOpen(launchDate: string): void {
  *   por el ERP (o conciliada, que además suma `reconciled`): el asiento ya
  *   está grabado en la empresa aunque el espejo aún no lo muestre.
  *
- * `reconciled` y `erp-confirmed` son causas ABSOLUTAS (regla de Wilkin,
- * 21/12/2026): con el asiento presente en el ERP no hay override que valga;
- * `assertErpUnlocked` las rechaza también para el Administrador. Las demás
- * causas conservan el override auditado.
+ * `reconciled`, `erp-confirmed` y `erp-sent` son causas ABSOLUTAS (regla de
+ * Wilkin, 21/12/2026, con su ampliación): con el asiento presente en el ERP
+ * no hay override que valga; `assertErpUnlocked` las rechaza también para el
+ * Administrador. Solo `claim-active` y `erp-uncertain` conservan el override
+ * auditado: en ninguno de los dos hay asiento probado.
  */
 export function massaLaunchLockReasons(
   db: Database.Database,

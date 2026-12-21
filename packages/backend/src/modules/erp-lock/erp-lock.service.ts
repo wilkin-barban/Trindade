@@ -27,8 +27,15 @@ import { log as auditLog } from '../audit/audit.service.js';
  *   ese registro dejaría el libro local contando otra cosa que la empresa.
  *   El error lo dice: `ErpLockedError.absolute` y la respuesta 409 lleva
  *   `details.absolute: true` para que cada cliente lo muestre sin diálogo de
- *   desbloqueo. Las demás causas (`claim-active`, `erp-sent`, `erp-partial`,
- *   `erp-uncertain`) conservan el override auditado de siempre.
+ *   desbloqueo.
+ * - Ampliación de la misma regla (Wilkin, 21/12/2026): también son absolutas
+ *   `erp-sent` y `erp-partial`. El lanzamiento importado de Masas ES el
+ *   asiento (`ent_lan` propio) aunque el espejo ya no lo traiga, y el
+ *   veredicto `sent`/`partial` de Salida es la palabra registrada del viaje:
+ *   el ERP aceptó todo o parte del movimiento. Sin asiento probado solo
+ *   quedan `claim-active` (viaje en curso, sin desenlace) y `erp-uncertain`
+ *   (resultado desconocido y sin verificar), y solo para esas dos causas
+ *   conserva el Administrador el override auditado.
  */
 
 export const ERP_LOCK_ERROR_CODES = {
@@ -48,12 +55,18 @@ export type ErpLockReason =
 
 /**
  * Causas con asiento presente en el ERP: bloqueo absoluto, sin override
- * posible (regla de Wilkin, 21/12/2026). El resto de causas describe estados
- * en los que el asiento todavía no es un hecho —un viaje en curso, un
- * resultado incierto, un veredicto sin conciliar— y ahí el Administrador sí
- * puede asumir la corrección con motivo auditado.
+ * posible (regla de Wilkin, 21/12/2026, con su ampliación del mismo día).
+ * `reconciled`/`reconciled-partial` lo prueban con el espejo, `erp-confirmed`
+ * con la unidad de despacho, `erp-sent` con el propio asiento importado de
+ * Masas o el veredicto registrado de Salida, y `erp-partial` con el veredicto
+ * que ya aceptó parte del movimiento. Fuera de la lista solo quedan los
+ * estados en los que el asiento todavía no es un hecho —un viaje en curso
+ * (`claim-active`) o un resultado incierto sin verificar (`erp-uncertain`)—
+ * y ahí el Administrador sí puede asumir la corrección con motivo auditado.
  */
 export const ABSOLUTE_ERP_LOCK_REASONS: ReadonlySet<ErpLockReason> = new Set([
+  'erp-sent',
+  'erp-partial',
   'erp-confirmed',
   'reconciled',
   'reconciled-partial',
