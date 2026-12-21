@@ -425,6 +425,12 @@ export function MassasHistoryPage() {
   // from the row when it arms the claim, so editing before that is safe.
   const lockedLaunchIds = useMemo(() => {
     const inFlight = new Set((readAeroQueue()?.inFlight ?? []).flatMap((item) => item.launchIds ?? []));
+    // Un lanzamiento importado trae su `ent_lan`: el asiento del ERP es él
+    // mismo, así que su bloqueo es absoluto aunque el espejo ya no lo traiga
+    // (ampliación de Wilkin, 21/12/2026).
+    const importedLaunchIds = new Set(
+      (dayView?.launches ?? []).filter((launch) => launch.ent_lan != null).map((launch) => launch.id),
+    );
     const locked = new Map<number, ErpLockState>();
     for (const row of unifiedRows) {
       for (const launchId of row.launchIds) {
@@ -433,12 +439,13 @@ export function MassasHistoryPage() {
           inFlightLaunchIds: inFlight,
           launchId,
           erpDispatchState: row.erpDispatchState,
+          imported: importedLaunchIds.has(launchId),
         });
         if (state) locked.set(launchId, state);
       }
     }
     return locked;
-  }, [unifiedRows]);
+  }, [unifiedRows, dayView]);
 
   const aeroCannotReachInternet = useCallback(() => {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;

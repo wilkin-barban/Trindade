@@ -24,17 +24,28 @@ describe('absolute erp lock (regla de Wilkin, 21/12/2026)', () => {
     assert.equal(massasLockIsAbsolute(undefined), false);
   });
 
-  it('salida: mirror reconciliation or a settled unit item is absolute', () => {
+  it('salida: mirror reconciliation, a settled unit item or a sent/partial verdict is absolute', () => {
     assert.equal(salidaLockIsAbsolute({ reconciliation: { status: 'reconciled' } }), true);
     assert.equal(salidaLockIsAbsolute({ reconciliation: { status: 'partial' } }), true);
     // Item bloqueado y no incierto: su unidad quedó confirmada o conciliada.
     assert.equal(salidaLockIsAbsolute({ erp_blocked_item_ids: [10, 11], erp_uncertain_item_ids: [10] }), true);
     // Solo incierto: el override auditado sigue existiendo.
     assert.equal(salidaLockIsAbsolute({ erp_blocked_item_ids: [10], erp_uncertain_item_ids: [10] }), false);
-    // Veredicto sin unidades asentadas ni conciliación: no es absoluto.
-    assert.equal(salidaLockIsAbsolute({ erp: { status: 'sent' } } as never), false);
+    // Ampliación de Wilkin (21/12/2026): el veredicto registrado sent/partial
+    // ya es la aceptación del ERP, aunque ninguna unidad ni el espejo lo
+    // prueben por separado; también es absoluto.
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'sent' } }), true);
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'partial' } }), true);
+    // Un veredicto fallido no llegó al ERP: no bloquea en absoluto.
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'failed' } }), false);
     assert.equal(salidaLockIsAbsolute({}), false);
     assert.equal(salidaLockIsAbsolute(null), false);
+  });
+
+  it('massas: an imported launch (ent_lan) reads as sent and is absolute', () => {
+    assert.equal(massasLockState({ reconciled: false, launchId: 7, imported: true }), 'sent');
+    assert.equal(massasLockIsAbsolute(massasLockState({ reconciled: false, launchId: 7, imported: true })), true);
+    assert.equal(massasLockState({ reconciled: false, launchId: 7, imported: false }), null);
   });
 
   it('detects the absolute marker only on an erp.locked 409', () => {
