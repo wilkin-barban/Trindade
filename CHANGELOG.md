@@ -14,6 +14,29 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Backend y clientes: conciliado en el ERP sin desbloqueo posible
+
+- Regla de Wilkin (21/12/2026): un lanzamiento de Masas o un movimiento de Salida con asiento
+  presente en el ERP no se desbloquea, no se edita y no se borra — de ningún producto y sin
+  excepción, tampoco con el override de Administrador. El bloqueo pasa a ser absoluto para las
+  causas `reconciled`/`reconciled-partial` (el espejo trae el asiento) y `erp-confirmed`
+  (unidad de despacho confirmada por el ERP, con su asiento grabado aunque el espejo aún no
+  lo muestre).
+- Backend: `assertErpUnlocked` rechaza esas causas también con override válido; el 409
+  `erp.locked` lleva `details.absolute: true` y un mensaje que lo dice. Las unidades de
+  despacho se leen por estado sin colapsar (`massasDispatchStatusesByLaunch`; items de Salida
+  confirmados/conciliados separados de los solo inciertos).
+- El override auditado sigue existiendo para lo que todavía no es un asiento: claim activo,
+  resultado incierto (`erp-uncertain`) y las demás causas previas sin asiento probado.
+- Web: en Masas desaparecen «Editar com desbloqueio»/«Excluir com desbloqueio» de las filas
+  conciliadas o confirmadas (queda solo «Bloqueado pelo ERP») y en Salida el «Desbloqueio
+  administrativo» de los movimientos conciliados o con items ya asentados; un 409 absoluto ya
+  no abre el diálogo de desbloqueo. Android: la misma regla en la pantalla de Massas (sin
+  botón de desbloqueo en filas conciliadas/confirmadas y sin abrir el diálogo desde el
+  ViewModel); llegará a los teléfonos con el próximo build.
+- Sin migración y sin cambios de datos del contrato: solo descripciones del OpenAPI
+  actualizadas y el artefacto regenerado.
+
 ### Backend: expiración de armed huérfanas y reparación de trazabilidad ENT_LAN (revisión 26)
 
 - Revisión de esquema 26, sin tablas nuevas. Cadena: 24 (notificaciones) → 25 (descartados con
