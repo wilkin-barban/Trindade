@@ -341,7 +341,9 @@ describe('phase three backend', () => {
       assert.equal(JSON.parse(deleted.body).code, 'erp.locked');
     });
 
-    it('conciliado por espejo bloquea; override auditado lo sortea', async () => {
+    it('conciliado por espejo bloquea siempre: ni el override de administrador lo sortea', async () => {
+      // Regla de Wilkin (21/12/2026): con el asiento presente en el ERP, el
+      // lanzamiento no se desbloquea, no se edita y no se borra, sin excepción.
       // 7 cajas: cantidad única del día, para que ningún lanzamiento previo consuma el asiento.
       const id = await launchMassas(7);
       // 1045 = 10 un/cx: el asiento E de 70 unidades del propio operador concilia.
@@ -355,8 +357,9 @@ describe('phase three backend', () => {
       assert.equal(blocked.statusCode, 409, blocked.body);
       assert.equal(JSON.parse(blocked.body).code, 'erp.locked');
       assert.ok(JSON.parse(blocked.body).details.reasons.includes('reconciled'));
+      assert.equal(JSON.parse(blocked.body).details.absolute, true);
 
-      // Override incompleto: 400 estable.
+      // Override incompleto: 400 estable (la validación del flujo sigue viva).
       const noReason = await put(id, { ...admin(), 'x-admin-override': 'true' });
       assert.equal(noReason.statusCode, 400, noReason.body);
       assert.equal(JSON.parse(noReason.body).code, 'erp.override_reason_required');
@@ -368,22 +371,127 @@ describe('phase three backend', () => {
       assert.equal(forbidden.statusCode, 403, forbidden.body);
       assert.equal(JSON.parse(forbidden.body).code, 'erp.override_forbidden');
 
-      // Admin con override + motivo: procede y audita.
-      const allowed = await put(id, {
+      // Admin con override + motivo: TAMBIÉN 409 absoluto; el lanzamiento no
+      // cambia y no queda auditoría de override.
+      const refused = await put(id, {
         ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
       }, 6);
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).code, 'erp.locked');
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
+      assert.ok(JSON.parse(refused.body).details.reasons.includes('reconciled'));
+      const boxes = (db.prepare('SELECT boxes FROM massa_launches WHERE id = ?').get(id) as { boxes: number }).boxes;
+      assert.equal(boxes, 7, 'el lanzamiento conciliado no se editó');
+      assert.equal(
+        count(`SELECT COUNT(*) AS total FROM audit_logs WHERE action = 'erp_lock_override' AND entity_type = 'massa_launch' AND entity_id = ?`, id),
+        0,
+        'sin auditoría de override: el desbloqueo no ocurrió',
+      );
+
+      // Borrar con override: también 409 absoluto.
+      const refusedDelete = await del(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      });
+      assert.equal(refusedDelete.statusCode, 409, refusedDelete.body);
+      assert.equal(JSON.parse(refusedDelete.body).details.absolute, true);
+    });
+
+    it('claim activo: el override auditado del administrador sigue funcionando', async () => {
+      // El claim es un viaje en curso, sin asiento todavía: es el caso
+      // legítimo que el override conserva.
+      const id = await launchMassas(14);
+      const now = new Date();
+      db.prepare(
+        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(id, fixtures.admin.id, now.toISOString(), new Date(now.getTime() + 600_000).toISOString(), 'p3-attempt-override');
+
+      const allowed = await put(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'corregir durante el viaje',
+      }, 15);
       assert.equal(allowed.statusCode, 200, allowed.body);
       const audit = db.prepare(
-        `SELECT user_id, details FROM audit_logs
+        `SELECT details FROM audit_logs
           WHERE action = 'erp_lock_override' AND entity_type = 'massa_launch' AND entity_id = ?
           ORDER BY id DESC LIMIT 1`,
-      ).get(id) as { user_id: number; details: string } | undefined;
+      ).get(id) as { details: string } | undefined;
       assert.ok(audit, 'override auditado');
-      assert.equal(audit.user_id, fixtures.admin.id);
-      const details = JSON.parse(audit.details);
-      assert.equal(details.operation, 'update');
-      assert.equal(details.reason, 'cajas mal cargadas');
-      assert.ok(details.lockReasons.includes('reconciled'));
+      assert.ok(JSON.parse(audit.details).lockReasons.includes('claim-active'));
+    });
+
+    const insertMassasUnit = (
+      launchId: number,
+      status: 'uncertain' | 'confirmed' | 'reconciled',
+      boxes: number,
+      entLan?: number,
+    ) => {
+      const nowIso = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO aero_dispatch_units
+           (attempt_id, unit_index, kind, source, user_id, movement_date, side, launch_ids,
+            movement_id, item_ids, product_code, quantity, operator_names, status, armed_at,
+            uncertain_since, resolved_at, resolved_ent_lan, created_at, updated_at)
+         VALUES (?, 0, 'massas', 'android_claim', ?, ?, 'E', ?, NULL, '[]', '1045', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `p3-unit-${status}-${launchId}`, fixtures.admin.id, today, JSON.stringify([launchId]),
+        boxes * 10, JSON.stringify([fixtures.admin.username]), status, nowIso,
+        status === 'uncertain' ? nowIso : null,
+        status === 'reconciled' ? nowIso : null,
+        entLan ?? null, nowIso, nowIso,
+      );
+    };
+
+    it('unidad confirmada por el ERP bloquea siempre: ni el override la sortea', async () => {
+      const id = await launchMassas(11);
+      insertMassasUnit(id, 'confirmed', 11);
+
+      const blocked = await put(id, admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('erp-confirmed'));
+      assert.equal(JSON.parse(blocked.body).details.absolute, true);
+
+      const refused = await del(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
+      assert.ok(JSON.parse(refused.body).details.reasons.includes('erp-confirmed'));
+    });
+
+    it('unidad conciliada bloquea siempre: ni el override la sortea', async () => {
+      const id = await launchMassas(12);
+      insertMassasUnit(id, 'reconciled', 12, 910050);
+
+      const refused = await put(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'cajas mal cargadas',
+      }, 9);
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
+      assert.ok(JSON.parse(refused.body).details.reasons.includes('reconciled'));
+    });
+
+    it('unidad incierta: el override auditado sigue funcionando', async () => {
+      // Incierto no es asiento probado: el Administrador puede asumir la
+      // corrección con motivo, como hasta ahora.
+      const id = await launchMassas(13);
+      insertMassasUnit(id, 'uncertain', 13);
+
+      const blocked = await put(id, admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('erp-uncertain'));
+      assert.notEqual(JSON.parse(blocked.body).details.absolute, true);
+
+      const allowed = await put(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'verificado en planta',
+      }, 10);
+      assert.equal(allowed.statusCode, 200, allowed.body);
+      const audit = db.prepare(
+        `SELECT details FROM audit_logs
+          WHERE action = 'erp_lock_override' AND entity_type = 'massa_launch' AND entity_id = ?
+          ORDER BY id DESC LIMIT 1`,
+      ).get(id) as { details: string } | undefined;
+      assert.ok(audit, 'override auditado');
+      assert.ok(JSON.parse(audit.details).lockReasons.includes('erp-uncertain'));
     });
 
     it('asiento importado (ent_lan) bloquea como erp-sent', async () => {
@@ -429,6 +537,15 @@ describe('phase three backend', () => {
       const blockedTotal = await delMovement(total, admin());
       assert.equal(blockedTotal.statusCode, 409, blockedTotal.body);
       assert.ok(JSON.parse(blockedTotal.body).details.reasons.includes('reconciled'));
+      assert.equal(JSON.parse(blockedTotal.body).details.absolute, true);
+
+      // Regla de Wilkin (21/12/2026): conciliado no se desbloquea ni siendo
+      // Administrador con motivo; el override también recibe 409 absoluto.
+      const refusedTotal = await delMovement(total, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+      });
+      assert.equal(refusedTotal.statusCode, 409, refusedTotal.body);
+      assert.equal(JSON.parse(refusedTotal.body).details.absolute, true);
 
       const partial = await launchSalida([
         { code: '1359', quantity: 4 },
@@ -442,6 +559,92 @@ describe('phase three backend', () => {
       const blockedPartial = await delMovement(partial, admin());
       assert.equal(blockedPartial.statusCode, 409, blockedPartial.body);
       assert.ok(JSON.parse(blockedPartial.body).details.reasons.includes('reconciled-partial'));
+      assert.equal(JSON.parse(blockedPartial.body).details.absolute, true);
+
+      // Parcial también es absoluto: el item conciliado ya tiene su asiento
+      // en el ERP y borrar el movimiento lo dejaría sin registro local.
+      const refusedPartial = await delMovement(partial, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+      });
+      assert.equal(refusedPartial.statusCode, 409, refusedPartial.body);
+      assert.equal(JSON.parse(refusedPartial.body).details.absolute, true);
+      assert.ok(JSON.parse(refusedPartial.body).details.reasons.includes('reconciled-partial'));
+    });
+
+    const insertSalidaUnit = (
+      movementId: number,
+      itemId: number,
+      status: 'uncertain' | 'confirmed' | 'reconciled',
+      productCode: string,
+      quantity: number,
+      entLan?: number,
+    ) => {
+      const nowIso = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO aero_dispatch_units
+           (attempt_id, unit_index, kind, source, user_id, movement_date, side, launch_ids,
+            movement_id, item_ids, product_code, quantity, operator_names, status, armed_at,
+            uncertain_since, resolved_at, resolved_ent_lan, created_at, updated_at)
+         VALUES (?, 0, 'salida', 'android_claim', ?, ?, 'S', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `p3-salida-unit-${status}-${movementId}`, fixtures.admin.id, today, movementId,
+        JSON.stringify([itemId]), productCode, quantity,
+        JSON.stringify([fixtures.admin.username]), status, nowIso,
+        status === 'uncertain' ? nowIso : null,
+        status === 'reconciled' ? nowIso : null,
+        entLan ?? null, nowIso, nowIso,
+      );
+    };
+
+    const firstItemId = (movementId: number): number =>
+      (db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ? ORDER BY id LIMIT 1').get(movementId) as { id: number }).id;
+
+    it('unidad de salida confirmada por el ERP bloquea siempre: ni el override la sortea', async () => {
+      const id = await launchSalida([{ code: '1625', quantity: 5 }]);
+      insertSalidaUnit(id, firstItemId(id), 'confirmed', '1625', 5);
+
+      const refused = await delMovement(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+      });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
+      assert.ok(JSON.parse(refused.body).details.reasons.includes('erp-confirmed'));
+      assert.equal(count('SELECT COUNT(*) AS total FROM salida_movements WHERE id = ?', id), 1);
+    });
+
+    it('unidad de salida conciliada bloquea siempre: ni el override la sortea', async () => {
+      const id = await launchSalida([{ code: '1528', quantity: 7 }]);
+      insertSalidaUnit(id, firstItemId(id), 'reconciled', '1528', 7, 910150);
+
+      const refused = await delMovement(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta',
+      });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
+      assert.ok(JSON.parse(refused.body).details.reasons.includes('reconciled'));
+    });
+
+    it('unidad de salida incierta: el override auditado sigue funcionando', async () => {
+      const id = await launchSalida([{ code: '1781', quantity: 9 }]);
+      insertSalidaUnit(id, firstItemId(id), 'uncertain', '1781', 9);
+
+      const blocked = await delMovement(id, admin());
+      assert.equal(blocked.statusCode, 409, blocked.body);
+      assert.ok(JSON.parse(blocked.body).details.reasons.includes('erp-uncertain'));
+      assert.notEqual(JSON.parse(blocked.body).details.absolute, true);
+
+      const allowed = await delMovement(id, {
+        ...admin(), 'x-admin-override': 'true', 'x-override-reason': 'verificado en planta',
+      });
+      assert.equal(allowed.statusCode, 200, allowed.body);
+      assert.equal(count('SELECT COUNT(*) AS total FROM salida_movements WHERE id = ?', id), 0);
+      const audit = db.prepare(
+        `SELECT details FROM audit_logs
+          WHERE action = 'erp_lock_override' AND entity_type = 'salida_movement' AND entity_id = ?
+          ORDER BY id DESC LIMIT 1`,
+      ).get(id) as { details: string } | undefined;
+      assert.ok(audit, 'override auditado');
+      assert.ok(JSON.parse(audit.details).lockReasons.includes('erp-uncertain'));
     });
 
     it('la foto visual se anexa y se quita tras claim, enviado, parcial y conciliado; el movimiento sigue bloqueado', async () => {

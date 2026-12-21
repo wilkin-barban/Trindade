@@ -375,7 +375,9 @@ const ADMIN_OVERRIDE_HEADERS = z.object({
     description:
       'Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, ' +
       'enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser ' +
-      'Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`.',
+      'Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. ' +
+      'Con el asiento ya presente en el ERP (conciliado o unidad confirmada) el bloqueo es absoluto: ' +
+      'responde 409 `erp.locked` con `details.absolute: true` también con las cabeceras.',
   }),
   'x-override-reason': z.string().min(3).max(500).optional().openapi({
     description: 'Motivo del override; queda auditado con usuario y entidad.',
@@ -2035,7 +2037,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       `${SALIDA_AUTH_ONLY} Only its owner -- or the Administrador -- may withdraw it. With an active dispatch ` +
       'claim, an ERP verdict of `sent`/`partial`, or mirror reconciliation (partial or total) it is locked: ' +
       '409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers ' +
-      '(`X-Admin-Override: true` + `X-Override-Reason`) are sent. Past days stay frozen even with override. ' +
+      '(`X-Admin-Override: true` + `X-Override-Reason`) are sent. With the seat already present in the ERP ' +
+      '(mirror reconciliation, partial or total, or a confirmed dispatch unit) the lock is absolute: 409 ' +
+      'with `details.absolute: true` even with the headers. Past days stay frozen even with override. ' +
       'The items, the photos (rows and files), the claim and the movement are removed together.',
     tags: ['salida'],
     request: { params: SALIDA_MOVEMENT_ID_PARAMS, headers: ADMIN_OVERRIDE_HEADERS },
@@ -2177,7 +2181,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       'Owner or Administrador. With an active dispatch claim, an imported ERP seat (`ent_lan`) or mirror ' +
       'reconciliation it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, ' +
-      'unless the audited override headers are sent. Past days stay frozen even with override.',
+      'unless the audited override headers are sent. With the seat already present in the ERP (mirror ' +
+      'reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with ' +
+      '`details.absolute: true` even with the headers. Past days stay frozen even with override.',
     tags: ['massas'],
     request: {
       params: MASSA_LAUNCH_ID_PARAMS,
@@ -2200,7 +2206,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Delete a massas launch',
     description:
       'Owner or Administrador. ERP-locked launches (active claim, imported seat, mirror reconciliation) ' +
-      'answer 409 `erp.locked` unless the audited Administrador override headers are sent. Past days stay frozen.',
+      'answer 409 `erp.locked` unless the audited Administrador override headers are sent. With the seat ' +
+      'already present in the ERP (mirror reconciliation or a confirmed/reconciled dispatch unit) the lock ' +
+      'is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen.',
     tags: ['massas'],
     request: {
       params: MASSA_LAUNCH_ID_PARAMS,

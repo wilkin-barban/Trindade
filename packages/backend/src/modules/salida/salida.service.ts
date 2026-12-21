@@ -496,6 +496,13 @@ export function getSalidaPhotoByPublicToken(db: Database.Database, token: string
  * - `reconciled` / `reconciled-partial`: el espejo del día ya trae asientos de
  *   salida que describen todos o algunos items. La conciliación se lee del día
  *   entero, en orden, para que un asiento no liquide dos bajas idénticas.
+ * - `erp-confirmed`: alguna unidad de despacho del movimiento quedó
+ *   confirmada por el ERP (o conciliada, que además suma `reconciled`): el
+ *   asiento ya está grabado en la empresa aunque el espejo no lo muestre.
+ *
+ * `reconciled`, `reconciled-partial` y `erp-confirmed` son causas ABSOLUTAS
+ * (regla de Wilkin, 21/12/2026): con el asiento presente en el ERP no hay
+ * override que valga. Las demás causas conservan el override auditado.
  * Un veredicto `failed` sin asientos no bloquea: es un borrador que no llegó.
  */
 export function salidaMovementLockReasons(
@@ -515,12 +522,15 @@ export function salidaMovementLockReasons(
   if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
   if (row.erp_status === 'sent') reasons.push('erp-sent');
   if (row.erp_status === 'partial') reasons.push('erp-partial');
-  if ((salidaDispatchItemsByMovement(db, row.movement_date).get(movementId)?.blockedItemIds.length ?? 0) > 0) {
-    reasons.push('erp-uncertain');
-  }
+  const dispatchItems = salidaDispatchItemsByMovement(db, row.movement_date).get(movementId);
+  if ((dispatchItems?.uncertainItemIds.length ?? 0) > 0) reasons.push('erp-uncertain');
+  if ((dispatchItems?.confirmedItemIds.length ?? 0) > 0) reasons.push('erp-confirmed');
+  if ((dispatchItems?.reconciledItemIds.length ?? 0) > 0) reasons.push('reconciled');
 
   const movement = listSalidaMovements(db, { date: row.movement_date }).find(({ id }) => id === movementId);
-  if (movement?.reconciliation.status === 'reconciled') reasons.push('reconciled');
+  if (movement?.reconciliation.status === 'reconciled' && !reasons.includes('reconciled')) {
+    reasons.push('reconciled');
+  }
   if (movement?.reconciliation.status === 'partial') reasons.push('reconciled-partial');
   return reasons;
 }

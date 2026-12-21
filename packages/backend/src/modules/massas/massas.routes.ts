@@ -357,9 +357,11 @@ export async function massasRoutes(fastify: FastifyInstance) {
     } catch (error) {
       if (error instanceof ErpLockedError) {
         return reply.status(409).send(apiError(
-          'Este lançamento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
+          error.absolute
+            ? 'Este lançamento já está conciliado no ERP e não pode ser alterado, nem com desbloqueio de administrador.'
+            : 'Este lançamento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
           ERP_LOCK_ERROR_CODES.LOCKED,
-          { reasons: error.reasons },
+          { reasons: error.reasons, ...(error.absolute ? { absolute: true } : {}) },
         ));
       }
       const code = (error as unknown as { code?: string })?.code;
@@ -399,9 +401,11 @@ export async function massasRoutes(fastify: FastifyInstance) {
     } catch (error) {
       if (error instanceof ErpLockedError) {
         return reply.status(409).send(apiError(
-          'Este lançamento já está no ERP ou sendo enviado e não pode ser excluído sem override de administrador.',
+          error.absolute
+            ? 'Este lançamento já está conciliado no ERP e não pode ser excluído, nem com desbloqueio de administrador.'
+            : 'Este lançamento já está no ERP ou sendo enviado e não pode ser excluído sem override de administrador.',
           ERP_LOCK_ERROR_CODES.LOCKED,
-          { reasons: error.reasons },
+          { reasons: error.reasons, ...(error.absolute ? { absolute: true } : {}) },
         ));
       }
       const code = (error as unknown as { code?: string })?.code;
