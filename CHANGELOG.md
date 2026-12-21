@@ -14,6 +14,31 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Backend: identidad de asientos descartados del espejo y ausencia por coincidencia (revisión 25)
+
+- Revisión de esquema 25: tabla `aero_movement_skipped_seats` (identidad legible y motivo exacto de
+  cada asiento que el parser del espejo descarta, por snapshot). Migración aditiva; no se aplica a
+  producción con este cambio.
+- El parser (`parseSeatDetailed`) lee todos los campos antes de validar, como antes, pero ahora el
+  primer rechazo produce un motivo (`missing_product_desc`, `invalid_quantity`,
+  `entry_date_mismatch`, `side_not_in_read`, …) y la identidad que sí se pudo leer (ENT_LAN,
+  producto, descripción, cantidad, fecha, operador, tipo). La ingesta de snapshots (ticket web y
+  read-attempt Android) persiste esos descartes en la misma transacción que guarda el espejo.
+- Regla de ausencia refinada en `resolveDispatchUnitsFromSnapshot` y
+  `resolveDispatchUnitsFromStoredSnapshots`: un descartado solo bloquea el `verified_absent` de las
+  unidades con las que podría coincidir — imagen especular de `unitMatchesSeat`, campo a campo —.
+  Un descartado de otro producto/cantidad/operador ya no bloquea (caso 21/12/2026: las unidades de
+  #615/#616 quedaron `uncertain` todo el día por un descartado de otro producto); uno sin producto
+  o cantidad legibles bloquea todo su lado; y los snapshots anteriores a la revisión 25, sin
+  identidad registrada, siguen bloqueando por conteo, exactamente como antes. La garantía
+  anti-duplicado no cambia en ningún caso dudoso.
+- Sin cambios de API ni de clientes: las apps siguen viendo los mismos estados; con el despliegue,
+  la próxima «Verificar no ERP» podrá resolver unidades bloqueadas por descartados ajenos.
+- Relación con el PR #18 (retenido): la pieza de «descartados con identidad» de aquel PR queda
+  supersecada por esta tabla y esta numeración (la suya era la 24, ya tomada por notificaciones);
+  el resto del #18 (expiración de `armed`, trazabilidad de backfill, desbloqueo administrativo) no
+  está incluido aquí.
+
 ### Backend: buzón de notificaciones por usuario (MVP, Vía 1)
 
 - Revisión de esquema 24: tabla `user_notifications` (buzón por usuario con `source_key` UNIQUE de
