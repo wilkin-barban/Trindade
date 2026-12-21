@@ -14,6 +14,36 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Backend y clientes: conciliado en el ERP sin desbloqueo posible
+
+- Regla de Wilkin (21/12/2026): un lanzamiento de Masas o un movimiento de Salida con asiento
+  presente en el ERP no se desbloquea, no se edita y no se borra — de ningún producto y sin
+  excepción, tampoco con el override de Administrador. El bloqueo pasa a ser absoluto para las
+  causas `reconciled`/`reconciled-partial` (el espejo trae el asiento) y `erp-confirmed`
+  (unidad de despacho confirmada por el ERP, con su asiento grabado aunque el espejo aún no
+  lo muestre).
+- Ampliación de la misma regla (Wilkin, 21/12/2026): también son absolutos `erp-sent` y
+  `erp-partial`. El lanzamiento importado de Masas es el propio asiento (`ent_lan`) aunque el
+  espejo ya no lo traiga, y el veredicto `sent`/`partial` de Salida es la aceptación registrada
+  del ERP de todo o parte del movimiento, aunque ninguna unidad ni el espejo lo prueben por
+  separado.
+- Backend: `assertErpUnlocked` rechaza esas causas también con override válido; el 409
+  `erp.locked` lleva `details.absolute: true` y un mensaje que lo dice. Las unidades de
+  despacho se leen por estado sin colapsar (`massasDispatchStatusesByLaunch`; items de Salida
+  confirmados/conciliados separados de los solo inciertos).
+- El override auditado queda solo para lo que todavía no es un asiento: claim activo
+  (`claim-active`, viaje en curso sin desenlace) y resultado incierto sin verificar
+  (`erp-uncertain`).
+- Web: en Masas desaparecen «Editar com desbloqueio»/«Excluir com desbloqueio» de las filas
+  conciliadas, confirmadas o importadas (queda solo «Bloqueado pelo ERP») y en Salida el
+  «Desbloqueio administrativo» de los movimientos conciliados, con items ya asentados o con
+  veredicto `sent`/`partial`; un 409 absoluto ya no abre el diálogo de desbloqueo. Android: la
+  misma regla en la pantalla de Masas (sin botón de desbloqueo en filas
+  conciliadas/confirmadas/importadas y sin abrir el diálogo desde el ViewModel); llegará a
+  los teléfonos con el próximo build.
+- Sin migración y sin cambios de datos del contrato: solo descripciones del OpenAPI
+  actualizadas y el artefacto regenerado.
+
 ### Backend: expiración de armed huérfanas y reparación de trazabilidad ENT_LAN (revisión 26)
 
 - Revisión de esquema 26, sin tablas nuevas. Cadena: 24 (notificaciones) → 25 (descartados con

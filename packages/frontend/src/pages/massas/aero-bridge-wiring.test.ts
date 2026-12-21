@@ -180,8 +180,10 @@ describe('aero bridge wiring: a reconciled launch is settled', () => {
     // Fase 3 (8A): reconciliado = bloqueado. Solo un Administrador ve los
     // controles, y la pantalla los pasa por el override con motivo auditado;
     // una cuenta común ve la frase del bloqueo y ningún botón muerto.
+    // Regla de Wilkin (21/12/2026): con el asiento en el ERP el bloqueo es
+    // absoluto — ni el Administrador gestiona la fila; solo queda la frase.
     assert.ok(unified.includes("lockedLaunchIds?.get(launch.id) ?? (reconciled ? 'reconciled' : null)"));
-    assert.ok(unified.includes('const canManage = ownerOrAdmin && (!lockState || isAdmin)'));
+    assert.ok(unified.includes('const canManage = ownerOrAdmin && (!lockState || (isAdmin && !massasLockIsAbsolute(lockState)))'));
     assert.ok(unified.includes('erpLockMessageKey(lockState)'));
     // Y el listado del historial, que no tiene mitad ERP, no se vuelve de sólo lectura por esto.
     assert.ok(unified.includes('const canManage = '));

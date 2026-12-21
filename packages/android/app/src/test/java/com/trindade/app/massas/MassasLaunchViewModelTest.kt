@@ -210,6 +210,55 @@ class MassasLaunchViewModelTest {
 
         testVm.promptDelete(settled.id)
         assertEquals(null, testVm.state.value.deleteConfirmLaunchId)
+
+        // Ni el desbloqueo administrativo se abre para un conciliado.
+        testVm.requestLockedOverride(settled)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+    }
+
+    @Test
+    fun `a launch with a seat already in the ERP never opens the admin override`() = runTest {
+        // Regla de Wilkin (21/12/2026): confirmado o conciliado por el ERP no se
+        // desbloquea, ni siendo Administrador. Solo lo incierto conserva el override.
+        val confirmed = launch(21).copy(erpDispatchState = "confirmed")
+        val reconciledUnit = launch(22).copy(erpDispatchState = "reconciled")
+        val uncertain = launch(23).copy(erpDispatchState = "uncertain")
+        val repo = DayRepository(massasApi, dayWith(confirmed, reconciledUnit, uncertain))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+
+        testVm.requestLockedOverride(confirmed)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+
+        testVm.requestLockedOverride(reconciledUnit)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+
+        testVm.requestLockedOverride(uncertain)
+        assertEquals(uncertain.id, testVm.state.value.lockedOverrideLaunchId)
+    }
+
+    @Test
+    fun `an imported launch never opens the admin override and offers no edit or delete`() = runTest {
+        // Ampliación de Wilkin (21/12/2026): el lanzamiento importado ES el
+        // asiento del ERP (`entLan`), aunque el espejo del día ya no lo traiga
+        // y ninguna unidad lo confirme. Bloqueo absoluto, como el conciliado.
+        val imported = launch(31).copy(entLan = 910031)
+        val repo = DayRepository(massasApi, dayWith(imported))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+
+        assertFalse("Un lanzamiento importado no se edita", testVm.canEdit(imported))
+
+        testVm.startEdit(imported)
+        assertEquals(null, testVm.state.value.editingLaunchId)
+
+        testVm.promptDelete(imported.id)
+        assertEquals(null, testVm.state.value.deleteConfirmLaunchId)
+
+        testVm.requestLockedOverride(imported)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
     }
 
     /**

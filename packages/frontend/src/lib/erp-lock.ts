@@ -83,20 +83,76 @@ export function salidaLockState(
 }
 
 /**
+ * ¿El servidor rechazó por bloqueo ABSOLUTO? 409 `erp.locked` con
+ * `details.absolute: true`: el asiento ya está en el ERP y ni el override de
+ * Administrador lo sortea, así que la UI no ofrece el diálogo de desbloqueo
+ * ni como reintento.
+ */
+export function isAbsoluteErpLockedError(error: unknown): boolean {
+  if (!isErpLockedError(error)) return false;
+  const details = (error as { details?: unknown }).details;
+  return (
+    !!details &&
+    typeof details === 'object' &&
+    (details as { absolute?: unknown }).absolute === true
+  );
+}
+
+/**
+ * Bloqueos de Masas que ni el Administrador sortea (regla de Wilkin,
+ * 21/12/2026): el asiento ya está en el ERP. Son `reconciled` (el espejo lo
+ * trae) y `sent` (la unidad de despacho quedó confirmada por el ERP, o el
+ * lanzamiento nació de un asiento importado: su `ent_lan` es el asiento). La
+ * UI ni ofrece «com desbloqueio» para ellos; el servidor los rechaza igual.
+ */
+export function massasLockIsAbsolute(state: ErpLockState | null | undefined): boolean {
+  return state === 'reconciled' || state === 'sent';
+}
+
+/**
+ * Lo mismo para un movimiento de Salida, leído de su propio DTO: veredicto
+ * registrado `sent`/`partial` (el ERP ya aceptó todo o parte, ampliación de
+ * Wilkin del 21/12/2026), conciliado total o parcial con el espejo, o algún
+ * item bloqueado por una unidad ya asentada (bloqueado y no incierto:
+ * confirmado o conciliado, su asiento ya está en el ERP).
+ */
+export function salidaLockIsAbsolute(
+  movement: {
+    erp?: { status: string } | null;
+    reconciliation?: { status: string } | null;
+    erp_blocked_item_ids?: number[];
+    erp_uncertain_item_ids?: number[];
+  } | null | undefined,
+): boolean {
+  if (!movement) return false;
+  if (movement.erp?.status === 'sent' || movement.erp?.status === 'partial') {
+    return true;
+  }
+  if (movement.reconciliation?.status === 'reconciled' || movement.reconciliation?.status === 'partial') {
+    return true;
+  }
+  const uncertain = new Set(movement.erp_uncertain_item_ids ?? []);
+  return (movement.erp_blocked_item_ids ?? []).some((itemId) => !uncertain.has(itemId));
+}
+
+/**
  * El bloqueo que la UI ya conoce de un lanzamiento de Masas: conciliado con
- * el espejo, o dentro del viaje que la cola ya armó (claim activo). Un
- * lanzamiento en cola esperando su viaje todavía no tiene claim: el servidor
- * construye el cuerpo desde la fila al armarlo, así que editarlo es seguro.
+ * el espejo, nacido de un asiento importado, o dentro del viaje que la cola
+ * ya armó (claim activo). Un lanzamiento en cola esperando su viaje todavía
+ * no tiene claim: el servidor construye el cuerpo desde la fila al armarlo,
+ * así que editarlo es seguro.
  */
 export function massasLockState(args: {
   reconciled: boolean;
   inFlightLaunchIds?: ReadonlySet<number> | readonly number[];
   launchId: number;
   erpDispatchState?: 'uncertain' | 'confirmed' | 'reconciled' | null;
+  /** El lanzamiento nació de un asiento importado (`ent_lan`): el asiento es él. */
+  imported?: boolean;
 }): ErpLockState | null {
   if (args.erpDispatchState === 'uncertain') return 'uncertain';
   if (args.reconciled || args.erpDispatchState === 'reconciled') return 'reconciled';
-  if (args.erpDispatchState === 'confirmed') return 'sent';
+  if (args.erpDispatchState === 'confirmed' || args.imported) return 'sent';
   const inFlight = args.inFlightLaunchIds;
   const claimed = inFlight instanceof Set ? inFlight.has(args.launchId) : ((inFlight ?? []) as readonly number[]).includes(args.launchId);
   return claimed ? 'claim_active' : null;

@@ -123,11 +123,13 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
       'idempotency.conflict',
     ));
 
-  const erpLocked = (reply: FastifyReply, reasons: readonly string[]) =>
+  const erpLocked = (reply: FastifyReply, reasons: readonly string[], absolute = false) =>
     reply.status(409).send(apiError(
-      'Este movimento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
+      absolute
+        ? 'Este movimento já está conciliado no ERP e não pode ser excluído, nem com desbloqueio de administrador.'
+        : 'Este movimento já está no ERP ou sendo enviado e não pode ser alterado sem override de administrador.',
       ERP_LOCK_ERROR_CODES.LOCKED,
-      { reasons: [...reasons] },
+      { reasons: [...reasons], ...(absolute ? { absolute: true } : {}) },
     ));
 
   // ---- Catalog ----
@@ -894,7 +896,7 @@ export async function salidaRoutes(fastify: FastifyInstance, options: SalidaRout
 
       return reply.send({ success: true });
     } catch (error) {
-      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons);
+      if (error instanceof ErpLockedError) return erpLocked(reply, error.reasons, error.absolute);
       const code = (error as unknown as { code?: string })?.code;
       if (code === 'NOT_FOUND') {
         return reply.status(404).send(apiError('Movimento não encontrado', SALIDA_ERROR_CODES.NOT_FOUND));

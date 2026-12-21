@@ -19,7 +19,7 @@ import { confirmAeroMovementsFromTicket, readAeroMovementsSnapshot, triggerAeroM
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
 import { salidaOffersDelete, salidaOffersResend, salidaSendableItemIds, salidaOutboxIsOwed, salidaOutboxNeedsVerify, salidaPrimaryStatus, salidaSeatsOfDay, salidaTripProgress, settleSalidaOutboxAfterVerify } from '../../lib/salida';
 import { AdminOverrideDialog } from '../../components/ui/admin-override-dialog';
-import { isErpLockedError, overrideHeaders, salidaLockState, type ErpLockState } from '../../lib/erp-lock';
+import { isAbsoluteErpLockedError, isErpLockedError, overrideHeaders, salidaLockIsAbsolute, salidaLockState, type ErpLockState } from '../../lib/erp-lock';
 import { useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
 import {
   SalidaSuccessDialog,
@@ -482,7 +482,7 @@ export function SalidaHistoryPage() {
         await load();
         setErpRefetchKey((key) => key + 1);
       } catch (error) {
-        if (isAdmin && !override && isErpLockedError(error)) {
+        if (isAdmin && !override && isErpLockedError(error) && !isAbsoluteErpLockedError(error)) {
           setOverrideTarget({ movement: target, lockState: null });
           return;
         }
@@ -1584,7 +1584,9 @@ export function SalidaHistoryPage() {
                   : undefined
               }
               onLockedOverrideDelete={
-                isAdmin && salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
+                isAdmin &&
+                !salidaLockIsAbsolute(movement) &&
+                salidaLockState(movement, readSalidaOutbox(undefined, movement.id))
                   ? (target) =>
                       setOverrideTarget({
                         movement: target,

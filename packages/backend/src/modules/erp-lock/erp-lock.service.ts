@@ -19,6 +19,23 @@ import { log as auditLog } from '../audit/audit.service.js';
  *   => 400 `erp.override_reason_required`.
  * - El override solo sortea el bloqueo ERP: no reabre días pasados
  *   (`HISTORY_FROZEN` sigue absoluto) ni cambia la propiedad del registro.
+ * - Regla de Wilkin (21/12/2026): con asiento presente en el ERP el bloqueo es
+ *   ABSOLUTO y ni el override de Administrador lo sortea. Son las causas
+ *   `reconciled` y `reconciled-partial` (el espejo trae el asiento) y
+ *   `erp-confirmed` (la unidad de despacho quedó confirmada por el ERP, con
+ *   su asiento grabado aunque el espejo aún no lo muestre). Editar o borrar
+ *   ese registro dejaría el libro local contando otra cosa que la empresa.
+ *   El error lo dice: `ErpLockedError.absolute` y la respuesta 409 lleva
+ *   `details.absolute: true` para que cada cliente lo muestre sin diálogo de
+ *   desbloqueo.
+ * - Ampliación de la misma regla (Wilkin, 21/12/2026): también son absolutas
+ *   `erp-sent` y `erp-partial`. El lanzamiento importado de Masas ES el
+ *   asiento (`ent_lan` propio) aunque el espejo ya no lo traiga, y el
+ *   veredicto `sent`/`partial` de Salida es la palabra registrada del viaje:
+ *   el ERP aceptó todo o parte del movimiento. Sin asiento probado solo
+ *   quedan `claim-active` (viaje en curso, sin desenlace) y `erp-uncertain`
+ *   (resultado desconocido y sin verificar), y solo para esas dos causas
+ *   conserva el Administrador el override auditado.
  */
 
 export const ERP_LOCK_ERROR_CODES = {
@@ -32,8 +49,33 @@ export type ErpLockReason =
   | 'erp-sent'
   | 'erp-partial'
   | 'erp-uncertain'
+  | 'erp-confirmed'
   | 'reconciled'
   | 'reconciled-partial';
+
+/**
+ * Causas con asiento presente en el ERP: bloqueo absoluto, sin override
+ * posible (regla de Wilkin, 21/12/2026, con su ampliación del mismo día).
+ * `reconciled`/`reconciled-partial` lo prueban con el espejo, `erp-confirmed`
+ * con la unidad de despacho, `erp-sent` con el propio asiento importado de
+ * Masas o el veredicto registrado de Salida, y `erp-partial` con el veredicto
+ * que ya aceptó parte del movimiento. Fuera de la lista solo quedan los
+ * estados en los que el asiento todavía no es un hecho —un viaje en curso
+ * (`claim-active`) o un resultado incierto sin verificar (`erp-uncertain`)—
+ * y ahí el Administrador sí puede asumir la corrección con motivo auditado.
+ */
+export const ABSOLUTE_ERP_LOCK_REASONS: ReadonlySet<ErpLockReason> = new Set([
+  'erp-sent',
+  'erp-partial',
+  'erp-confirmed',
+  'reconciled',
+  'reconciled-partial',
+]);
+
+/** Las causas absolutas presentes en una lista de bloqueo, en el orden dado. */
+export function absoluteErpLockReasons(reasons: readonly ErpLockReason[]): ErpLockReason[] {
+  return reasons.filter((reason) => ABSOLUTE_ERP_LOCK_REASONS.has(reason));
+}
 
 export type AdminOverrideParse =
   | { ok: true; override: { reason: string } | null }
@@ -94,23 +136,31 @@ export function parseAdminOverride(
 export class ErpLockedError extends Error {
   readonly code = 'ERP_LOCKED';
   readonly reasons: ErpLockReason[];
+  /** Causas con asiento presente en el ERP: si hay alguna, ni el override pasa. */
+  readonly absoluteReasons: ErpLockReason[];
+  readonly absolute: boolean;
   constructor(reasons: ErpLockReason[]) {
     super(`Registro bloqueado pelo ERP: ${reasons.join(', ')}`);
     this.name = 'ErpLockedError';
     this.reasons = reasons;
+    this.absoluteReasons = absoluteErpLockReasons(reasons);
+    this.absolute = this.absoluteReasons.length > 0;
   }
 }
 
 /**
  * Decide si una mutación puede seguir: sin causas de bloqueo siempre; con
- * causas, solo con override de administrador ya validado. Devuelve si el
- * override sorteó un bloqueo real (para auditar solo ese caso).
+ * causas sorteables, solo con override de administrador ya validado; con
+ * alguna causa absoluta (asiento presente en el ERP), nunca, ni con
+ * override. Devuelve si el override sorteó un bloqueo real (para auditar
+ * solo ese caso).
  */
 export function assertErpUnlocked(
   reasons: readonly ErpLockReason[],
   override: { reason: string } | null,
 ): { bypassed: boolean } {
   if (reasons.length === 0) return { bypassed: false };
+  if (absoluteErpLockReasons(reasons).length > 0) throw new ErpLockedError([...reasons]);
   if (override === null) throw new ErpLockedError([...reasons]);
   return { bypassed: true };
 }

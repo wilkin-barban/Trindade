@@ -354,6 +354,18 @@ describe('salida routes', () => {
       const body = JSON.parse(response.body);
       assert.equal(body.code, 'erp.locked');
       assert.deepEqual(body.details.reasons, ['erp-sent']);
+      // Ampliación de Wilkin (21/12/2026): el veredicto sent es absoluto,
+      // también frente al override de Administrador.
+      assert.equal(body.details.absolute, true);
+      assert.ok(service.salidaMovementExists(db, movementId));
+
+      const refused = await app.inject({
+        method: 'DELETE',
+        url: `/api/salida/${movementId}`,
+        headers: { ...wilkin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta' },
+      });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
       assert.ok(service.salidaMovementExists(db, movementId));
     });
 

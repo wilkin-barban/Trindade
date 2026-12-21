@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isErpLockedError, massasLockState, overrideHeaders, salidaLockState } from './erp-lock';
+import { isAbsoluteErpLockedError, isErpLockedError, massasLockIsAbsolute, massasLockState, overrideHeaders, salidaLockIsAbsolute, salidaLockState } from './erp-lock';
 
 describe('erp lock error detection', () => {
   it('recognises erp.locked and per-module variants only on 409', () => {
@@ -10,6 +10,50 @@ describe('erp lock error detection', () => {
     assert.equal(isErpLockedError({ status: 409, code: 'idempotency.key_reused' }), false);
     assert.equal(isErpLockedError({ status: 403, code: 'erp.locked' }), false);
     assert.equal(isErpLockedError(null), false);
+  });
+});
+
+describe('absolute erp lock (regla de Wilkin, 21/12/2026)', () => {
+  it('massas: reconciled and confirmed (sent) are absolute; the rest keeps the override', () => {
+    assert.equal(massasLockIsAbsolute('reconciled'), true);
+    assert.equal(massasLockIsAbsolute('sent'), true);
+    assert.equal(massasLockIsAbsolute('uncertain'), false);
+    assert.equal(massasLockIsAbsolute('claim_active'), false);
+    assert.equal(massasLockIsAbsolute('partial'), false);
+    assert.equal(massasLockIsAbsolute(null), false);
+    assert.equal(massasLockIsAbsolute(undefined), false);
+  });
+
+  it('salida: mirror reconciliation, a settled unit item or a sent/partial verdict is absolute', () => {
+    assert.equal(salidaLockIsAbsolute({ reconciliation: { status: 'reconciled' } }), true);
+    assert.equal(salidaLockIsAbsolute({ reconciliation: { status: 'partial' } }), true);
+    // Item bloqueado y no incierto: su unidad quedó confirmada o conciliada.
+    assert.equal(salidaLockIsAbsolute({ erp_blocked_item_ids: [10, 11], erp_uncertain_item_ids: [10] }), true);
+    // Solo incierto: el override auditado sigue existiendo.
+    assert.equal(salidaLockIsAbsolute({ erp_blocked_item_ids: [10], erp_uncertain_item_ids: [10] }), false);
+    // Ampliación de Wilkin (21/12/2026): el veredicto registrado sent/partial
+    // ya es la aceptación del ERP, aunque ninguna unidad ni el espejo lo
+    // prueben por separado; también es absoluto.
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'sent' } }), true);
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'partial' } }), true);
+    // Un veredicto fallido no llegó al ERP: no bloquea en absoluto.
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'failed' } }), false);
+    assert.equal(salidaLockIsAbsolute({}), false);
+    assert.equal(salidaLockIsAbsolute(null), false);
+  });
+
+  it('massas: an imported launch (ent_lan) reads as sent and is absolute', () => {
+    assert.equal(massasLockState({ reconciled: false, launchId: 7, imported: true }), 'sent');
+    assert.equal(massasLockIsAbsolute(massasLockState({ reconciled: false, launchId: 7, imported: true })), true);
+    assert.equal(massasLockState({ reconciled: false, launchId: 7, imported: false }), null);
+  });
+
+  it('detects the absolute marker only on an erp.locked 409', () => {
+    assert.equal(isAbsoluteErpLockedError({ status: 409, code: 'erp.locked', details: { absolute: true } }), true);
+    assert.equal(isAbsoluteErpLockedError({ status: 409, code: 'erp.locked', details: { reasons: ['reconciled'] } }), false);
+    assert.equal(isAbsoluteErpLockedError({ status: 409, code: 'erp.locked' }), false);
+    assert.equal(isAbsoluteErpLockedError({ status: 400, code: 'erp.locked', details: { absolute: true } }), false);
+    assert.equal(isAbsoluteErpLockedError(null), false);
   });
 });
 

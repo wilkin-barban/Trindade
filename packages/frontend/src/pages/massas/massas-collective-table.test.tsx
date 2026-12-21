@@ -308,21 +308,20 @@ describe('MassasCollectiveTable — the unified day in both sections', () => {
 
   it('never offers to edit or delete a launch the ERP already has', () => {
     const seats = [seat({ entLan: 40002, productCode: '1045', quantity: 40, operatorName: 'ALICE' })];
-    // Fase 3 (8A): Delphi holds the seat. A common account sees the lock and no
-    // controls; only an Administrador gets the buttons, and the page routes
-    // them through the audited override with a reason before sending anything.
+    // Delphi holds the seat. A common account sees the lock and no controls.
     const { unmount } = renderTable({ launches: [ALICE_LAUNCH], seats, isAdmin: false });
     expect(screen.getByTestId('massas-settled-111')).toBeInTheDocument();
     expect(screen.queryByTitle(/^(Editar|Editar lançamento)$/i)).not.toBeInTheDocument();
     expect(screen.queryByTitle(/^(Eliminar|Borrar|Excluir)$/i)).not.toBeInTheDocument();
     unmount();
+    // Regla de Wilkin (21/12/2026): conciliado no se desbloquea, ni siendo
+    // Administrador. Queda solo «Bloqueado pelo ERP», sin botones.
     renderTable({ launches: [ALICE_LAUNCH], seats, isAdmin: true });
-    expect(screen.getByTestId('massas-locked-111')).toBeInTheDocument();
-    // Admin bloqueado: nada de editar/excluir normal, solo desbloqueio explícito.
+    expect(screen.getByTestId('massas-settled-111')).toBeInTheDocument();
     expect(screen.queryByTitle(/^(Editar|Editar lançamento)$/i)).not.toBeInTheDocument();
     expect(screen.queryByTitle(/^(Eliminar|Borrar|Excluir)$/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('massas-override-edit-111')).toBeInTheDocument();
-    expect(screen.getByTestId('massas-override-delete-111')).toBeInTheDocument();
+    expect(screen.queryByTestId('massas-override-edit-111')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('massas-override-delete-111')).not.toBeInTheDocument();
   });
 
   it('does not double count a launch the ERP already has', () => {

@@ -6,6 +6,7 @@ import { reconcileMassasDay } from './massas-reconcile.js';
 import {
   deleteDispatchUnitsFor,
   massasDispatchStateByLaunch,
+  massasDispatchStatusesByLaunch,
 } from '../integration/aero.dispatch-units.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import {
@@ -350,11 +351,22 @@ function assertDayStillOpen(launchDate: string): void {
  *   editar las cajas a mitad de viaje dejaría el asiento con otra cantidad.
  * - `erp-sent`: el lanzamiento nació de un asiento importado (`ent_lan`); es la
  *   copia local de un registro de la empresa, aunque el espejo ya no lo traiga.
+ *   Causa ABSOLUTA desde la ampliación de Wilkin (21/12/2026): el asiento es
+ *   el propio lanzamiento, así que no hay override que lo sortee.
  * - `reconciled`: el espejo del día ya trae el asiento que describe estas cajas.
  *   La conciliación se decide para el día, no para una fila: los asientos se
  *   consumen uno a uno y en orden. Preguntar por un lanzamiento aislado hacía
  *   que dos lanzamientos idénticos reclamaran el mismo asiento y los dos
  *   quedaran congelados, con la caja duplicada imposible de corregir.
+ * - `erp-confirmed`: una unidad de despacho del lanzamiento quedó confirmada
+ *   por el ERP (o conciliada, que además suma `reconciled`): el asiento ya
+ *   está grabado en la empresa aunque el espejo aún no lo muestre.
+ *
+ * `reconciled`, `erp-confirmed` y `erp-sent` son causas ABSOLUTAS (regla de
+ * Wilkin, 21/12/2026, con su ampliación): con el asiento presente en el ERP
+ * no hay override que valga; `assertErpUnlocked` las rechaza también para el
+ * Administrador. Solo `claim-active` y `erp-uncertain` conservan el override
+ * auditado: en ninguno de los dos hay asiento probado.
  */
 export function massaLaunchLockReasons(
   db: Database.Database,
@@ -367,15 +379,23 @@ export function massaLaunchLockReasons(
     .get(launch.id) as { expires_at: string } | undefined;
   if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
   if (launch.ent_lan !== null) reasons.push('erp-sent');
-  // Una fila incierta/confirmada no se edita ni se borra sin override: el ERP
-  // puede tener ya el asiento con la cantidad original.
-  if (massasDispatchStateByLaunch(db, launch.launch_date).has(launch.id)) reasons.push('erp-uncertain');
+  // El estado de despacho se lee por unidad, sin colapsar: una fila incierta
+  // conserva el override auditado (el ERP puede tener ya el asiento con la
+  // cantidad original, y el Administrador asume la corrección), pero una
+  // confirmada o conciliada ya ES un asiento en el ERP y su bloqueo es
+  // absoluto.
+  const dispatchStatuses = massasDispatchStatusesByLaunch(db, launch.launch_date).get(launch.id);
+  if (dispatchStatuses?.has('uncertain')) reasons.push('erp-uncertain');
+  if (dispatchStatuses?.has('confirmed')) reasons.push('erp-confirmed');
+  if (dispatchStatuses?.has('reconciled')) reasons.push('reconciled');
   if (aeroMovementsTableExists(db)) {
     const seats = listAeroMovements(db, launch.launch_date);
     if (seats.length > 0) {
       const launches = massasLaunchDayView(db, launch.launch_date).launches;
       const { matchedLaunchIds } = reconcileMassasDay(launches, seats);
-      if (matchedLaunchIds.includes(launch.id)) reasons.push('reconciled');
+      if (matchedLaunchIds.includes(launch.id) && !reasons.includes('reconciled')) {
+        reasons.push('reconciled');
+      }
     }
   }
   return reasons;

@@ -71,7 +71,7 @@ describe('Fase 3: Salida lock + multi-trip progress', () => {
     expect(screen.queryByTestId('salida-delete-7')).not.toBeInTheDocument();
   });
 
-  it('a reconciled movement shows no normal Excluir, only admin override, and keeps photo/share', () => {
+  it('a reconciled movement shows no Excluir at all, not even admin override, and keeps photo/share', () => {
     render(
       <SalidaMovementCard
         movement={{ ...movement, reconciliation: { status: 'reconciled', ent_lans: [1], matched_item_ids: [1] }, erp: { status: 'sent', message: null, sentAt: '2026-11-13T11:01:00.000Z' } }}
@@ -84,9 +84,56 @@ describe('Fase 3: Salida lock + multi-trip progress', () => {
       />,
     );
     expect(screen.queryByTestId('salida-delete-7')).not.toBeInTheDocument();
-    expect(screen.getByTestId('salida-delete-override-7')).toHaveTextContent('erpLock.overrideAction');
+    // Regla de Wilkin (21/12/2026): conciliado no se desbloquea, ni siendo
+    // Administrador. La foto y el compartir quedan: no forman parte del ERP.
+    expect(screen.queryByTestId('salida-delete-override-7')).not.toBeInTheDocument();
     expect(screen.getByTestId('salida-share-7')).toBeInTheDocument();
     expect(screen.getByTestId('salida-photo-picker-7')).toBeInTheDocument();
+  });
+
+  it('a sent verdict without a settled seat no longer offers the admin override', () => {
+    // Ampliación de Wilkin (21/12/2026): el veredicto enviado ya es la
+    // aceptación del ERP, aunque ninguna unidad ni el espejo lo prueben por
+    // separado; el bloqueo es absoluto y no hay desbloqueo que ofrecer.
+    render(
+      <SalidaMovementCard
+        movement={{
+          ...movement,
+          reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] },
+          erp: { status: 'sent', message: null, sentAt: '2026-11-13T11:01:00.000Z' },
+          erp_blocked_item_ids: [],
+          erp_uncertain_item_ids: [],
+        }}
+        timeLabel="11:00"
+        onShare={vi.fn()}
+        onDelete={vi.fn()}
+        onLockedOverrideDelete={vi.fn()}
+        lockState="sent"
+      />,
+    );
+    expect(screen.queryByTestId('salida-delete-override-7')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('salida-delete-7')).not.toBeInTheDocument();
+  });
+
+  it('a movement locked only by an active claim still offers the admin override', () => {
+    // Lo único que conserva el desbloqueo auditado, junto con el resultado
+    // incierto: un viaje en curso, sin desenlace ni asiento.
+    render(
+      <SalidaMovementCard
+        movement={{
+          ...movement,
+          reconciliation: { status: 'pending', ent_lans: [], matched_item_ids: [] },
+          erp: null,
+          erp_blocked_item_ids: [],
+          erp_uncertain_item_ids: [],
+        }}
+        timeLabel="11:00"
+        onShare={vi.fn()}
+        onLockedOverrideDelete={vi.fn()}
+        lockState="claim_active"
+      />,
+    );
+    expect(screen.getByTestId('salida-delete-override-7')).toHaveTextContent('erpLock.overrideAction');
   });
 
   it('an uncertain trip offers verify-first and no resend', () => {

@@ -953,17 +953,60 @@ export function massasDispatchStateByLaunch(
   return states;
 }
 
+/**
+ * Todos los estados de despacho bloqueantes por lanzamiento, sin colapsar a
+ * uno solo como el DTO: el bloqueo ERP necesita saber si ALGUNA unidad del
+ * lanzamiento ya tiene asiento en el ERP (`confirmed`/`reconciled`), aunque
+ * otra unidad del mismo lanzamiento siga incierta.
+ */
+export function massasDispatchStatusesByLaunch(
+  db: Database.Database,
+  date: string,
+): Map<number, Set<'uncertain' | 'confirmed' | 'reconciled'>> {
+  const statuses = new Map<number, Set<'uncertain' | 'confirmed' | 'reconciled'>>();
+  if (!aeroDispatchUnitsTableExists(db)) return statuses;
+  expireArmedDispatchUnits(db);
+  const rows = db
+    .prepare(
+      `SELECT * FROM ${TABLE}
+        WHERE kind = 'massas' AND movement_date = ?
+          AND status IN ('uncertain', 'confirmed', 'reconciled')
+        ORDER BY id ASC`,
+    )
+    .all(date) as AeroDispatchUnitRow[];
+  for (const unit of rows) {
+    for (const launchId of dispatchUnitLaunchIds(unit)) {
+      const set = statuses.get(launchId) ?? new Set<'uncertain' | 'confirmed' | 'reconciled'>();
+      set.add(unit.status as 'uncertain' | 'confirmed' | 'reconciled');
+      statuses.set(launchId, set);
+    }
+  }
+  return statuses;
+}
+
 /** Items bloqueados/inciertos por movimiento para el DTO de Salida. */
 export function salidaDispatchItemsByMovement(
   db: Database.Database,
   date: string,
 ): Map<
   number,
-  { uncertainItemIds: number[]; blockedItemIds: number[]; verifiedAbsentItemIds: number[] }
+  {
+    uncertainItemIds: number[];
+    blockedItemIds: number[];
+    verifiedAbsentItemIds: number[];
+    confirmedItemIds: number[];
+    reconciledItemIds: number[];
+  }
 > {
   const byMovement = new Map<
     number,
-    { uncertainItemIds: number[]; blockedItemIds: number[]; verifiedAbsentItemIds: number[] }
+    {
+      uncertainItemIds: number[];
+      blockedItemIds: number[];
+      verifiedAbsentItemIds: number[];
+      confirmedItemIds: number[];
+      reconciledItemIds: number[];
+    }
   >();
   if (!aeroDispatchUnitsTableExists(db)) return byMovement;
   expireArmedDispatchUnits(db);
@@ -980,7 +1023,13 @@ export function salidaDispatchItemsByMovement(
     if (unit.movement_id === null) continue;
     const entry =
       byMovement.get(unit.movement_id) ??
-      { uncertainItemIds: [], blockedItemIds: [], verifiedAbsentItemIds: [] };
+      {
+        uncertainItemIds: [],
+        blockedItemIds: [],
+        verifiedAbsentItemIds: [],
+        confirmedItemIds: [],
+        reconciledItemIds: [],
+      };
     for (const itemId of dispatchUnitItemIds(unit)) {
       if (unit.status === 'verified_absent') {
         if (!entry.verifiedAbsentItemIds.includes(itemId)) entry.verifiedAbsentItemIds.push(itemId);
@@ -989,6 +1038,14 @@ export function salidaDispatchItemsByMovement(
       if (!entry.blockedItemIds.includes(itemId)) entry.blockedItemIds.push(itemId);
       if (unit.status === 'uncertain' && !entry.uncertainItemIds.includes(itemId)) {
         entry.uncertainItemIds.push(itemId);
+      }
+      // Confirmado/conciliado: el asiento ya está en el ERP; el bloqueo de
+      // esos items es absoluto (regla de Wilkin, 21/12/2026).
+      if (unit.status === 'confirmed' && !entry.confirmedItemIds.includes(itemId)) {
+        entry.confirmedItemIds.push(itemId);
+      }
+      if (unit.status === 'reconciled' && !entry.reconciledItemIds.includes(itemId)) {
+        entry.reconciledItemIds.push(itemId);
       }
     }
     byMovement.set(unit.movement_id, entry);
