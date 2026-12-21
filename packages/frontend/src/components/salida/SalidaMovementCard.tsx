@@ -25,7 +25,7 @@ import {
 } from '../../lib/salida';
 import { api } from '../../api/client';
 import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
-import { erpLockMessageKey, type ErpLockState } from '../../lib/erp-lock';
+import { erpLockMessageKey, salidaLockIsAbsolute, type ErpLockState } from '../../lib/erp-lock';
 
 /**
  * One movement of the history, as a card: what left, when, by whom, and whether the company agreed.
@@ -478,7 +478,7 @@ export function SalidaMovementCard({
                 {t('salida.delete')}
               </Button>
             )}
-            {onLockedOverrideDelete && lockState && (
+            {onLockedOverrideDelete && lockState && !salidaLockIsAbsolute(movement) && (
               <Button
                 type="button"
                 variant="outline"

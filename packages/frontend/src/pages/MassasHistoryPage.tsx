@@ -5,7 +5,7 @@ import { api, ApiClientError } from '../api/client';
 import { resolveApiErrorKey } from '../lib/api-error-normalizer';
 import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
 import { AdminOverrideDialog } from '../components/ui/admin-override-dialog';
-import { erpLockMessageKey, isErpLockedError, massasLockState, overrideHeaders, type ErpLockState } from '../lib/erp-lock';
+import { erpLockMessageKey, isAbsoluteErpLockedError, isErpLockedError, massasLockIsAbsolute, massasLockState, overrideHeaders, type ErpLockState } from '../lib/erp-lock';
 import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../lib/use-submission-guard';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
@@ -957,7 +957,9 @@ export function MassasHistoryPage() {
     if (!isToday) return;
     const lockState = lockedLaunchIds.get(launch.id) ?? null;
     if (lockState) {
-      if (!isAdmin) {
+      // Bloqueo absoluto (asiento ya en el ERP): ni el Administrador abre el
+      // desbloqueo; la frase del bloqueo es toda la respuesta.
+      if (!isAdmin || massasLockIsAbsolute(lockState)) {
         setNotice({ type: 'error', message: t(erpLockMessageKey(lockState)) });
         return;
       }
@@ -1003,7 +1005,7 @@ export function MassasHistoryPage() {
       // The server revealed a lock the screen did not know about: an admin may
       // still proceed, but only through the same audited override; anyone else
       // gets the truthful lock message and no override is ever sent for them.
-      if (isAdmin && !overrideReason && !overrideReasonRef.current && isErpLockedError(err) && launch) {
+      if (isAdmin && !overrideReason && !overrideReasonRef.current && isErpLockedError(err) && !isAbsoluteErpLockedError(err) && launch) {
         setOverrideRequest({ action: 'edit-save', launch, lockState: null });
         return;
       }
@@ -1029,7 +1031,7 @@ export function MassasHistoryPage() {
     const launch = dayView?.launches.find((row) => row.id === launchId);
     const lockState = lockedLaunchIds.get(launchId) ?? null;
     if (lockState && launch) {
-      if (!isAdmin) {
+      if (!isAdmin || massasLockIsAbsolute(lockState)) {
         setNotice({ type: 'error', message: t(erpLockMessageKey(lockState)) });
         return;
       }
@@ -1065,7 +1067,7 @@ export function MassasHistoryPage() {
       await loadDay(date);
     } catch (err) {
       const launch = dayView?.launches.find((row) => row.id === target.id);
-      if (isAdmin && !override && isErpLockedError(err) && launch) {
+      if (isAdmin && !override && isErpLockedError(err) && !isAbsoluteErpLockedError(err) && launch) {
         setOverrideRequest({ action: 'delete', launch, lockState: null });
         return;
       }

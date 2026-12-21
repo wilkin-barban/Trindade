@@ -6,7 +6,7 @@ import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
 import { CloudUpload, Loader2, Search, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
-import { erpLockMessageKey, type ErpLockState } from '../../lib/erp-lock';
+import { erpLockMessageKey, massasLockIsAbsolute, type ErpLockState } from '../../lib/erp-lock';
 import { Lock } from 'lucide-react';
 import {
   canCreateOperatorRow,
@@ -301,7 +301,9 @@ export function MassasUnifiedTable({
                           const ownerOrAdmin = currentUserId === launch.user_id || isAdmin;
                           // Locked: only an admin may proceed, and only through the page's override
                           // confirmation. A non-admin sees why, with no dead button to tap.
-                          const canManage = ownerOrAdmin && (!lockState || isAdmin);
+                          // Absolute lock (seat already in the ERP): nobody proceeds, admin
+                          // included -- the row shows only «Bloqueado pelo ERP».
+                          const canManage = ownerOrAdmin && (!lockState || (isAdmin && !massasLockIsAbsolute(lockState)));
                           const isEditing = editingLaunchId === launch.id;
                           return (
                             <div key={launch.id} data-testid={`massas-launch-detail-${launch.id}`} className="border-t border-gray-100 pt-2">

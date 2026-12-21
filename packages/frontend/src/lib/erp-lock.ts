@@ -83,6 +83,53 @@ export function salidaLockState(
 }
 
 /**
+ * ¿El servidor rechazó por bloqueo ABSOLUTO? 409 `erp.locked` con
+ * `details.absolute: true`: el asiento ya está en el ERP y ni el override de
+ * Administrador lo sortea, así que la UI no ofrece el diálogo de desbloqueo
+ * ni como reintento.
+ */
+export function isAbsoluteErpLockedError(error: unknown): boolean {
+  if (!isErpLockedError(error)) return false;
+  const details = (error as { details?: unknown }).details;
+  return (
+    !!details &&
+    typeof details === 'object' &&
+    (details as { absolute?: unknown }).absolute === true
+  );
+}
+
+/**
+ * Bloqueos de Masas que ni el Administrador sortea (regla de Wilkin,
+ * 21/12/2026): el asiento ya está en el ERP. Son `reconciled` (el espejo lo
+ * trae) y `sent` (la unidad de despacho quedó confirmada por el ERP). La UI
+ * ni ofrece «com desbloqueio» para ellos; el servidor los rechaza igual.
+ */
+export function massasLockIsAbsolute(state: ErpLockState | null | undefined): boolean {
+  return state === 'reconciled' || state === 'sent';
+}
+
+/**
+ * Lo mismo para un movimiento de Salida, leído de su propio DTO: conciliado
+ * total o parcial con el espejo, o algún item bloqueado por una unidad ya
+ * asentada (bloqueado y no incierto: confirmado o conciliado, su asiento ya
+ * está en el ERP).
+ */
+export function salidaLockIsAbsolute(
+  movement: {
+    reconciliation?: { status: string } | null;
+    erp_blocked_item_ids?: number[];
+    erp_uncertain_item_ids?: number[];
+  } | null | undefined,
+): boolean {
+  if (!movement) return false;
+  if (movement.reconciliation?.status === 'reconciled' || movement.reconciliation?.status === 'partial') {
+    return true;
+  }
+  const uncertain = new Set(movement.erp_uncertain_item_ids ?? []);
+  return (movement.erp_blocked_item_ids ?? []).some((itemId) => !uncertain.has(itemId));
+}
+
+/**
  * El bloqueo que la UI ya conoce de un lanzamiento de Masas: conciliado con
  * el espejo, o dentro del viaje que la cola ya armó (claim activo). Un
  * lanzamiento en cola esperando su viaje todavía no tiene claim: el servidor
