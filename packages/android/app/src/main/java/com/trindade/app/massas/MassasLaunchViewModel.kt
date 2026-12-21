@@ -1600,7 +1600,7 @@ class MassasLaunchViewModel @Inject constructor(
                 )
             }
             is MassasWriteResult.Refused -> {
-                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin()) {
+                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin() && !isSettledInErp(launchId)) {
                     _state.value = _state.value.copy(
                         editingLaunchId = null,
                         lockedOverrideLaunchId = launchId,
@@ -1662,7 +1662,7 @@ class MassasLaunchViewModel @Inject constructor(
                 )
             }
             is MassasWriteResult.Refused -> {
-                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin()) {
+                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin() && !isSettledInErp(launchId)) {
                     _state.value = _state.value.copy(
                         lockedOverrideLaunchId = launchId,
                         lockedOverrideBoxes = null,
@@ -1683,9 +1683,27 @@ class MassasLaunchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * ¿El lanzamiento ya tiene asiento en el ERP? Conciliado en la tabla del
+     * día o con unidad de despacho confirmada/conciliada. Con asiento, el
+     * bloqueo es absoluto (regla de Wilkin, 21/12/2026): ningún camino de
+     * esta pantalla abre el desbloqueo, y el servidor lo rechaza igual.
+     */
+    private fun isSettledInErp(launch: MassaIndividualLaunch): Boolean =
+        launch.erpDispatchState == "confirmed" ||
+            launch.erpDispatchState == "reconciled" ||
+            launch.id in reconciledLaunchIds(state.value.unifiedRows)
+
+    private fun isSettledInErp(launchId: Int): Boolean {
+        val launch = state.value.dayView?.launches?.firstOrNull { it.id == launchId }
+        return (launch != null && isSettledInErp(launch)) ||
+            launchId in reconciledLaunchIds(state.value.unifiedRows)
+    }
+
     /** Entrada explícita al override de un lanzamiento bloqueado: solo Administrador. */
     fun requestLockedOverride(launch: MassaIndividualLaunch) {
         if (!isAdmin() || state.value.isSubmitting) return
+        if (isSettledInErp(launch)) return
         _state.value = _state.value.copy(
             lockedOverrideLaunchId = launch.id,
             lockedOverrideBoxes = launch.boxes,

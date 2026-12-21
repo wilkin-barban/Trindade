@@ -210,6 +210,32 @@ class MassasLaunchViewModelTest {
 
         testVm.promptDelete(settled.id)
         assertEquals(null, testVm.state.value.deleteConfirmLaunchId)
+
+        // Ni el desbloqueo administrativo se abre para un conciliado.
+        testVm.requestLockedOverride(settled)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+    }
+
+    @Test
+    fun `a launch with a seat already in the ERP never opens the admin override`() = runTest {
+        // Regla de Wilkin (21/12/2026): confirmado o conciliado por el ERP no se
+        // desbloquea, ni siendo Administrador. Solo lo incierto conserva el override.
+        val confirmed = launch(21).copy(erpDispatchState = "confirmed")
+        val reconciledUnit = launch(22).copy(erpDispatchState = "reconciled")
+        val uncertain = launch(23).copy(erpDispatchState = "uncertain")
+        val repo = DayRepository(massasApi, dayWith(confirmed, reconciledUnit, uncertain))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+
+        testVm.requestLockedOverride(confirmed)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+
+        testVm.requestLockedOverride(reconciledUnit)
+        assertEquals(null, testVm.state.value.lockedOverrideLaunchId)
+
+        testVm.requestLockedOverride(uncertain)
+        assertEquals(uncertain.id, testVm.state.value.lockedOverrideLaunchId)
     }
 
     /**

@@ -1153,49 +1153,26 @@ internal fun MassasLaunchRowActions(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (state == MassasRowState.RECONCILED) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = stringResource(R.string.massas_state_reconciled),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (isAdmin) {
-                // El desbloqueo entra en la misma rejilla de dos columnas que el resto de las acciones
-                // de la fila: media columna, compacto, con su color de error y su testTag.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { onLockedOverride(launch) },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.erp_locked_override_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
+        // Conciliado: el asiento ya está en el ERP y la fila es de solo lectura
+        // para todos, Administrador incluido (regla de Wilkin, 21/12/2026):
+        // sin editar, sin excluir y sin desbloqueo.
+        Text(
+            text = stringResource(R.string.massas_state_reconciled),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+        )
     } else if (launch.erpDispatchState != null) {
-        // Incierto/confirmado en el servidor: sin editar/excluir normal; solo
-        // el desbloqueo administrativo explícito con motivo.
+        // Incierto en el servidor: sin editar/excluir normal; solo el
+        // desbloqueo administrativo explícito con motivo. Confirmado o
+        // conciliado por unidad: el asiento ya está en el ERP y el bloqueo
+        // es absoluto, sin botón de desbloqueo para nadie.
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = stringResource(R.string.erp_locked_title),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.error,
             )
-            if (isAdmin) {
+            if (isAdmin && launch.erpDispatchState == "uncertain") {
                 TextButton(
                     onClick = { onLockedOverride(launch) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
