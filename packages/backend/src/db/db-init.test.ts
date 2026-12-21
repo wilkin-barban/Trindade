@@ -64,6 +64,8 @@ describe('Database Initialization', () => {
       'aero_dispatch_units',
       // Revisión 24: buzón de avisos por usuario.
       'user_notifications',
+      // Revision 25: identidad de los asientos descartados del espejo.
+      'aero_movement_skipped_seats',
     ];
 
     for (const table of expected) {

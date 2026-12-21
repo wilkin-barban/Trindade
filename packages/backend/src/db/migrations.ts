@@ -15,6 +15,7 @@ import { applyAeroTrustMigration } from './aero-trust-migration.js';
 import { migrateIdempotencyKeys } from './idempotency-migration.js';
 import { migrateDispatchUnits } from './dispatch-units-migration.js';
 import { migrateNotifications } from './notifications-migration.js';
+import { migrateSkippedSeats } from './skipped-seats-migration.js';
 import {
   DuplicateActiveReportsError,
   SchemaShapeMigrationError,
@@ -338,6 +339,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 22, apply: () => migrateReportUniqueAndShape(db) },
     { to: 23, apply: () => migrateDispatchUnits(db) },
     { to: 24, apply: () => migrateNotifications(db) },
+    { to: 25, apply: () => migrateSkippedSeats(db) },
   ];
 
   try {

@@ -8,6 +8,7 @@ import { PLANT_WS_URL } from './aero.bridge-security.js';
 import { saveAeroVaultSettings } from './aero.settings.service.js';
 import { claimLaunchesForDispatch } from '../massas/massas-dispatch.service.js';
 import { migrateDispatchUnits } from '../../db/dispatch-units-migration.js';
+import { resolveDispatchUnitsFromStoredSnapshots } from './aero.dispatch-units.service.js';
 
 /**
  * Regresión anti-duplicado por timeout/incertidumbre ERP.
@@ -204,19 +205,105 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     assert.equal(retry.statusCode, 201, retry.body);
   });
 
-  it('una lectura con asientos descartados no prueba la ausencia', async () => {
+  it('un descartado que podría ser el asiento de la fila no prueba la ausencia (revisión 25)', async () => {
     const launchId = launch('22', 2);
     const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
     const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
     assert.equal((await redeem(ticket)).statusCode, 200);
     expireMassasClaim(launchId);
 
+    // El descartado coincide con la unidad en producto, cantidad y
+    // operador: solo le falta la descripción (el patrón PRO_DES vacío).
+    // Podría ser el asiento grabado de esta fila: la ausencia no se prueba.
+    const unit = db
+      .prepare('SELECT product_code, quantity, operator_names FROM aero_dispatch_units WHERE attempt_id = ?')
+      .get(attemptId) as { product_code: string; quantity: number; operator_names: string };
+    const operator = (JSON.parse(unit.operator_names) as string[])[0];
     await verifyRead('E', [
       {
         ENT_LAN: 39999,
+        PRO_COD: unit.product_code,
+        PRO_DES: '',
+        PRO_QTD: unit.quantity,
+        ENT_DTA: today,
+        ENT_USU: operator,
+        ENTSAI: 'E',
+      },
+    ]);
+    assert.equal(unitStatus(attemptId), 'uncertain');
+    const blocked = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.json().code, 'AERO_BRIDGE_UNCERTAIN');
+
+    // Y el descartado quedó registrado con su identidad y motivo.
+    const skip = db
+      .prepare(
+        `SELECT side, reason, ent_lan, product_code, quantity, operator_name
+           FROM aero_movement_skipped_seats ORDER BY id DESC LIMIT 1`,
+      )
+      .get() as {
+      side: string;
+      reason: string;
+      ent_lan: number;
+      product_code: string;
+      quantity: number;
+      operator_name: string;
+    };
+    assert.equal(skip.side, 'E');
+    assert.equal(skip.reason, 'missing_product_desc');
+    assert.equal(skip.ent_lan, 39999);
+    assert.equal(skip.product_code, unit.product_code);
+    assert.equal(skip.quantity, unit.quantity);
+    assert.equal(skip.operator_name, operator?.toUpperCase());
+  });
+
+  it('escenario 21/12/2026: el descartado de otro producto y operador no bloquea la ausencia de #615/#616', async () => {
+    // Dos filas inciertas por timeout del host, como las unidades 93/94.
+    const attemptIds: string[] = [];
+    for (const code of ['84', '91']) {
+      const launchId = launch(code, 10);
+      const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+      assert.equal((await redeem(ticket)).statusCode, 200);
+      expireMassasClaim(launchId);
+      assert.equal(unitStatus(attemptId), 'uncertain');
+      attemptIds.push(attemptId);
+    }
+
+    // La lectura de verificación descarta un solo asiento: otro producto,
+    // otra cantidad y otra operadora (JOSIANE, PRO_DES vacío, como el de
+    // aquel día). No puede ser el asiento de ninguna de las dos filas.
+    await verifyRead('E', [
+      {
+        ENT_LAN: 36813,
         PRO_COD: '000039',
         PRO_DES: '',
         PRO_QTD: 528,
+        ENT_DTA: today,
+        ENT_USU: 'JOSIANE',
+        ENTSAI: 'E',
+      },
+    ]);
+    for (const attemptId of attemptIds) {
+      assert.equal(unitStatus(attemptId), 'verified_absent');
+    }
+  });
+
+  it('un descartado sin producto ni cantidad legibles bloquea todo su lado (revisión 25)', async () => {
+    const launchId = launch('5000', 3);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    expireMassasClaim(launchId);
+
+    // Producto vacío y cantidad no numérica: no se puede excluir que sea
+    // el asiento de la fila, aunque el operador declarado sea otro.
+    await verifyRead('E', [
+      {
+        ENT_LAN: 39998,
+        PRO_COD: '',
+        PRO_DES: 'MASSA ROLO 2KG',
+        PRO_QTD: 'n/a',
         ENT_DTA: today,
         ENT_USU: 'JOSIANE',
         ENTSAI: 'E',
@@ -226,6 +313,14 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     const blocked = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
     assert.equal(blocked.statusCode, 409);
     assert.equal(blocked.json().code, 'AERO_BRIDGE_UNCERTAIN');
+    const skip = db
+      .prepare(
+        'SELECT reason, product_code, quantity FROM aero_movement_skipped_seats ORDER BY id DESC LIMIT 1',
+      )
+      .get() as { reason: string; product_code: string | null; quantity: number | null };
+    assert.equal(skip.reason, 'invalid_quantity');
+    assert.equal(skip.product_code, null);
+    assert.equal(skip.quantity, null);
   });
 
   it('lote parcial: solo la fila incierta bloquea; la fallida cierta reintenta y la confirmada no se reenvía', async () => {
@@ -618,6 +713,78 @@ describe('anti-duplicado por incertidumbre ERP', () => {
 
     const relaunch = await issueTicket({ action: 'saida', movementId, itemIds });
     assert.equal(relaunch.statusCode, 201, relaunch.body);
+  });
+
+  it('snapshots guardados (revisión 25): la identidad del descartado decide por unidad; sin identidad bloquea como antes', async () => {
+    // Dos unidades inciertas del mismo día/lado, nacidas antes que los
+    // snapshots que se insertan abajo (el caso del backfill, vía almacenada).
+    const attemptIds: string[] = [];
+    const units: Array<{ product_code: string; quantity: number; operator_names: string }> = [];
+    for (const code of ['84', '91']) {
+      const launchId = launch(code, 7);
+      const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+      assert.equal((await redeem(ticket)).statusCode, 200);
+      expireMassasClaim(launchId);
+      assert.equal(unitStatus(attemptId), 'uncertain');
+      attemptIds.push(attemptId);
+      units.push(
+        db
+          .prepare('SELECT product_code, quantity, operator_names FROM aero_dispatch_units WHERE attempt_id = ?')
+          .get(attemptId) as { product_code: string; quantity: number; operator_names: string },
+      );
+    }
+    const unitA = units[0]!;
+
+    const insertStoredSnapshot = (attempt: string, skippedCount: number): number => {
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO aero_movement_read_attempts
+           (attempt_id, user_id, movement_date, sides, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(attempt, fixtures.admin.id, today, JSON.stringify(['E']), now, now, now);
+      return Number(
+        db
+          .prepare(
+            `INSERT INTO aero_movement_snapshots
+               (source_kind, attempt_id, user_id, movement_date, sides, saved_count, skipped_count, created_at)
+             VALUES ('android_read_attempt', ?, ?, ?, ?, 0, ?, ?)`,
+          )
+          .run(attempt, fixtures.admin.id, today, JSON.stringify(['E']), skippedCount, now)
+          .lastInsertRowid,
+      );
+    };
+
+    // Snapshot con un descartado que coincide con la unidad A (producto,
+    // cantidad y operador; solo falta la descripción): bloquea a A y no a B.
+    const withIdentity = insertStoredSnapshot('stored-25-with-identity', 1);
+    db.prepare(
+      `INSERT INTO aero_movement_skipped_seats
+         (snapshot_id, side, reason, ent_lan, product_code, product_desc, quantity,
+          entry_date, operator_name, movement_type, created_at)
+       VALUES (?, 'E', 'missing_product_desc', 39997, ?, NULL, ?, ?, ?, 'E', ?)`,
+    ).run(
+      withIdentity,
+      unitA.product_code,
+      unitA.quantity,
+      today,
+      (JSON.parse(unitA.operator_names) as string[])[0]?.toUpperCase(),
+      new Date().toISOString(),
+    );
+    resolveDispatchUnitsFromStoredSnapshots(db, {});
+    assert.equal(unitStatus(attemptIds[0]!), 'uncertain');
+    assert.equal(unitStatus(attemptIds[1]!), 'verified_absent');
+
+    // Snapshot con descartados contados pero sin identidad (legado,
+    // anterior a la revisión 25): sigue bloqueando como antes.
+    insertStoredSnapshot('stored-25-legacy-no-identity', 1);
+    resolveDispatchUnitsFromStoredSnapshots(db, {});
+    assert.equal(unitStatus(attemptIds[0]!), 'uncertain');
+
+    // Un snapshot completo posterior sí prueba la ausencia de A.
+    insertStoredSnapshot('stored-25-clean', 0);
+    resolveDispatchUnitsFromStoredSnapshots(db, {});
+    assert.equal(unitStatus(attemptIds[0]!), 'verified_absent');
   });
 
   it('backfill 22→23: ticket canjeado sin resultado y claim huérfano nacen inciertos y bloquean', () => {

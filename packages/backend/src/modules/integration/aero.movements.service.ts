@@ -5,7 +5,10 @@ import { matchOperatorUserId, type OperatorCandidate } from '../massas/massas-op
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { repairErpText } from './aero-text.js';
 import { buildMovementsPayloadPlan, isValidAeroDate, type AeroMovementSide } from './aero.payloads.service.js';
-import { resolveDispatchUnitsFromSnapshot } from './aero.dispatch-units.service.js';
+import {
+  resolveDispatchUnitsFromSnapshot,
+  type AeroSkippedSeat,
+} from './aero.dispatch-units.service.js';
 
 export type SeatOwnerStatus = 'active' | 'inactive' | 'missing';
 export type AeroSnapshotSourceKind = 'bridge_ticket' | 'android_read_attempt';
@@ -37,6 +40,14 @@ export const AERO_READ_ATTEMPT_TTL_MS = 15 * 60 * 1000;
 
 export function aeroMovementsTableExists(db: Database.Database): boolean {
   return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(TABLE) !== undefined;
+}
+
+function skippedSeatsTableExists(db: Database.Database): boolean {
+  return (
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'aero_movement_skipped_seats'")
+      .get() !== undefined
+  );
 }
 
 export interface AeroMovementsRefusal {
@@ -124,6 +135,8 @@ export function saveAeroMovementSnapshot(
     movements: readonly AeroMovementItemInput[];
     skipped: number;
     skippedBySide?: Partial<Record<AeroMovementSide, number>>;
+    /** Identidad y motivo de cada descartado (revisión 25): se persiste con el snapshot. */
+    skippedSeats?: readonly AeroSkippedSeat[];
     rawHash?: string | null;
     now?: Date;
     /**
@@ -195,6 +208,33 @@ export function saveAeroMovementSnapshot(
         snapshot_id: id,
       });
     }
+    // Los descartados quedan registrados con su identidad y motivo
+    // (revisión 25) en la misma transacción: la regla de ausencia y
+    // cualquier auditoría posterior leen esta tabla, no solo el conteo.
+    // Una base anterior a la 25 no tiene la tabla y sigue solo con conteos.
+    if (args.skippedSeats && args.skippedSeats.length > 0 && skippedSeatsTableExists(db)) {
+      const insertSkip = db.prepare(
+        `INSERT INTO aero_movement_skipped_seats
+           (snapshot_id, side, reason, ent_lan, product_code, product_desc, quantity,
+            entry_date, operator_name, movement_type, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const skip of args.skippedSeats) {
+        insertSkip.run(
+          id,
+          skip.side,
+          skip.reason,
+          skip.ent_lan,
+          skip.product_code,
+          skip.product_desc,
+          skip.quantity,
+          skip.entry_date,
+          skip.operator_name,
+          skip.movement_type,
+          syncedAt,
+        );
+      }
+    }
     // La misma transacción que guarda el espejo resuelve las unidades
     // inciertas/confirmadas de este día/lado contra esta lectura exacta.
     resolveDispatchUnitsFromSnapshot(db, {
@@ -205,6 +245,7 @@ export function saveAeroMovementSnapshot(
       seats: args.movements,
       skipped: args.skipped,
       skippedBySide: args.skippedBySide,
+      skippedSeats: args.skippedSeats,
       sourceStartedAt: args.sourceStartedAt ?? null,
       now,
     });
@@ -233,33 +274,87 @@ function dateText(value: unknown): string | null {
   return match && isValidAeroDate(match[1]) ? match[1] : null;
 }
 
-function parseSeat(raw: unknown, date: string, sides: readonly AeroMovementSide[]): AeroMovementItemInput | null {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+/**
+ * Parsea un asiento crudo y, si se descarta, conserva su identidad legible
+ * y el motivo exacto del primer rechazo (revisión 25). Todos los campos se
+ * leen antes de validar —como hacía `parseSeat`—, así que un descarte por
+ * un campo conserva los demás: el patrón conocido (PRO_DES vacío) guarda
+ * ENT_LAN, producto, cantidad, fecha y operador, y eso es lo que permite
+ * a la regla de ausencia decidir si el descartado podría ser el asiento
+ * que se busca o es demostrablemente otro.
+ *
+ * `envelopeSide` es el lado del sobre cuando la lectura trae un sobre por
+ * lado; con un sobre único de dos lados es `null` y el lado del descarte
+ * sale del `ENTSAI` declarado (o queda desconocido).
+ */
+function parseSeatDetailed(
+  raw: unknown,
+  date: string,
+  sides: readonly AeroMovementSide[],
+  envelopeSide: AeroMovementSide | null,
+): { seat: AeroMovementItemInput } | { skip: AeroSkippedSeat } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {
+      skip: {
+        side: envelopeSide,
+        reason: 'not_an_object',
+        ent_lan: null,
+        product_code: null,
+        product_desc: null,
+        quantity: null,
+        entry_date: null,
+        operator_name: null,
+        movement_type: null,
+      },
+    };
+  }
   const record = raw as Record<string, unknown>;
-  const entLan = typeof record.ENT_LAN === 'number' ? record.ENT_LAN : Number(record.ENT_LAN);
-  const quantity = typeof record.PRO_QTD === 'number' ? record.PRO_QTD : Number.parseFloat(String(record.PRO_QTD));
+  const entLanRaw = typeof record.ENT_LAN === 'number' ? record.ENT_LAN : Number(record.ENT_LAN);
+  const quantityRaw = typeof record.PRO_QTD === 'number' ? record.PRO_QTD : Number.parseFloat(String(record.PRO_QTD));
   const productCode = text(record.PRO_COD);
   const rawDesc = text(record.PRO_DES);
   const productDesc = rawDesc ? repairErpText(rawDesc).trim() : null;
   const entryDate = dateText(record.ENT_DTA);
   const rawOperator = text(record.ENT_USU);
   const operatorName = rawOperator ? repairErpText(rawOperator).trim().toUpperCase() : null;
-  const movementType = record.ENTSAI;
+  const declaredType = record.ENTSAI === 'E' || record.ENTSAI === 'S' ? record.ENTSAI : null;
 
-  // PRO_DES vacío se descarta y se cuenta, como hoy: no se guarda por esta fase.
-  if (!Number.isInteger(entLan) || entLan <= 0) return null;
-  if (!Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) return null;
-  if (!productCode || productCode.length > 32 || !productDesc || productDesc.length > 160) return null;
-  if (!entryDate || entryDate !== date || !operatorName || operatorName.length > 120) return null;
-  if ((movementType !== 'E' && movementType !== 'S') || !sides.includes(movementType)) return null;
-  return {
-    ent_lan: entLan,
+  const skip: AeroSkippedSeat = {
+    side: envelopeSide ?? declaredType,
+    reason: '',
+    ent_lan: Number.isInteger(entLanRaw) && entLanRaw > 0 ? entLanRaw : null,
     product_code: productCode,
     product_desc: productDesc,
-    quantity,
+    quantity: Number.isFinite(quantityRaw) ? quantityRaw : null,
     entry_date: entryDate,
     operator_name: operatorName,
-    movement_type: movementType,
+    movement_type: declaredType,
+  };
+  const reject = (reason: string): { skip: AeroSkippedSeat } => ({ skip: { ...skip, reason } });
+
+  // El orden de validación es el de siempre; el primer fallo es el motivo.
+  if (!Number.isInteger(entLanRaw) || entLanRaw <= 0) return reject('invalid_ent_lan');
+  if (!Number.isFinite(quantityRaw) || quantityRaw < 0 || quantityRaw > 1_000_000) return reject('invalid_quantity');
+  if (!productCode) return reject('missing_product_code');
+  if (productCode.length > 32) return reject('product_code_too_long');
+  if (!productDesc) return reject('missing_product_desc');
+  if (productDesc.length > 160) return reject('product_desc_too_long');
+  if (!entryDate) return reject('invalid_entry_date');
+  if (entryDate !== date) return reject('entry_date_mismatch');
+  if (!operatorName) return reject('missing_operator_name');
+  if (operatorName.length > 120) return reject('operator_name_too_long');
+  if (declaredType === null) return reject('invalid_movement_type');
+  if (!sides.includes(declaredType)) return reject('side_not_in_read');
+  return {
+    seat: {
+      ent_lan: entLanRaw,
+      product_code: productCode,
+      product_desc: productDesc,
+      quantity: quantityRaw,
+      entry_date: entryDate,
+      operator_name: operatorName,
+      movement_type: declaredType,
+    },
   };
 }
 
@@ -268,6 +363,8 @@ export interface ParsedRawMovements {
   skipped: number;
   /** Descartados atribuidos al lado de cada sobre, en el orden de `sides`. */
   skippedBySide: Record<AeroMovementSide, number>;
+  /** Identidad y motivo de cada descartado, en el orden de la lectura (revisión 25). */
+  skippedSeats: AeroSkippedSeat[];
 }
 
 /**
@@ -289,6 +386,7 @@ export function parseRawAeroMovements(
   const movements: AeroMovementItemInput[] = [];
   let skipped = 0;
   const skippedBySide: Record<AeroMovementSide, number> = { E: 0, S: 0 };
+  const skippedSeats: AeroSkippedSeat[] = [];
   for (let index = 0; index < responses.length; index += 1) {
     const response = responses[index];
     if (typeof response !== 'object' || response === null || Array.isArray(response)) return null;
@@ -296,11 +394,13 @@ export function parseRawAeroMovements(
     if (record.success !== true || !Array.isArray(record.data)) return null;
     if (record.data.length > 1000) return null;
     const allowedSides = Array.isArray(rawResult) ? [sides[index]] : sides;
+    const envelopeSide = allowedSides.length === 1 ? allowedSides[0]! : null;
     for (const rawSeat of record.data) {
-      const seat = parseSeat(rawSeat, date, allowedSides);
-      if (seat) movements.push(seat);
+      const outcome = parseSeatDetailed(rawSeat, date, allowedSides, envelopeSide);
+      if ('seat' in outcome) movements.push(outcome.seat);
       else {
         skipped += 1;
+        skippedSeats.push(outcome.skip);
         // Con un sobre por lado el descartado pertenece a ese lado; con un
         // sobre único de dos lados se atribuye por ENTSAI si se puede leer y,
         // si no, a ambos: la ausencia de ninguno queda probada.
@@ -318,7 +418,7 @@ export function parseRawAeroMovements(
   // Duplicado exacto de clave en la misma lectura: gana el último, como el upsert.
   const byKey = new Map<string, AeroMovementItemInput>();
   for (const movement of movements) byKey.set(`${movement.ent_lan}|${movement.product_code}`, movement);
-  return { movements: [...byKey.values()], skipped, skippedBySide };
+  return { movements: [...byKey.values()], skipped, skippedBySide, skippedSeats };
 }
 
 export function hashRawAeroResult(rawResult: unknown): string {
@@ -411,6 +511,7 @@ export function ingestAeroReadAttempt(
       movements: parsed.movements,
       skipped: parsed.skipped,
       skippedBySide: parsed.skippedBySide,
+      skippedSeats: parsed.skippedSeats,
       rawHash,
       now,
       sourceStartedAt: attempt.created_at,
@@ -479,6 +580,7 @@ export function ingestBridgeTicketMovements(
     movements: parsed.movements,
     skipped: parsed.skipped,
     skippedBySide: parsed.skippedBySide,
+    skippedSeats: parsed.skippedSeats,
     rawHash: hashRawAeroResult(rawRead),
     now,
     // La auto-lectura del mismo ticket se resuelve por attempt; una lectura

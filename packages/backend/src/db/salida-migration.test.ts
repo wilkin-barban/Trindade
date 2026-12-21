@@ -130,7 +130,8 @@ describe('schema revision 11', () => {
     assert.equal(requiredTablesFor(21).includes('idempotency_keys'), true);
     // La 22 agrega solo un índice; `aero_dispatch_units` entra en la 23 (anti-duplicado).
     assert.equal(requiredTablesFor(22).includes('aero_dispatch_units'), false);
-    assert.deepEqual([...requiredTablesFor(24)].sort(), [...SCHEMA_TABLES].sort());
+    assert.equal(requiredTablesFor(24).includes('aero_movement_skipped_seats'), false);
+    assert.deepEqual([...requiredTablesFor(25)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {
