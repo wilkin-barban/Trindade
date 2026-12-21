@@ -59,11 +59,16 @@ import {
  *   where legible, same product/quantity/operator); an illegible discard
  *   still blocks its whole side, and pre-25 snapshots keep blocking by
  *   count, exactly as before.
+ * - 26: no new tables. Expires orphaned `armed` dispatch units whose bridge
+ *   ticket never redeemed (they wrote nothing in the ERP and would otherwise
+ *   block their launch forever), and repairs reconciled ENT_LAN assignments
+ *   that pointed at seats first seen before the launch existed, reassigning
+ *   chronologically and leaving a real duplicate seat unassigned.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -227,6 +232,8 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
+  // Revision 26 adds no table (it expires orphaned armed units and repairs
+  // ENT_LAN traceability in place): 25 and 26 share the inventory.
   if (version >= 25) return SCHEMA_TABLES;
   // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
   // it would classify it incompatible and block the migration that creates it.

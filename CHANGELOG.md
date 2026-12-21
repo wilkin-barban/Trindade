@@ -14,6 +14,24 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Backend: expiración de armed huérfanas y reparación de trazabilidad ENT_LAN (revisión 26)
+
+- Revisión de esquema 26, sin tablas nuevas. Cadena: 24 (notificaciones) → 25 (descartados con
+  identidad) → 26 (esta auditoría de despacho). La migración expira las unidades `armed`
+  huérfanas y repara la trazabilidad; no se aplica a producción con este cambio.
+- Una unidad de despacho `armed` cuyo ticket nunca se canjeó se resuelve `failed` al vencer
+  el ticket o tras la purga con una gracia de 15 minutos (caso #557); un ticket canjeado
+  nunca se libera por esta vía. La expiración también corre al consultar bloqueos y estados
+  de despacho, no solo durante la migración.
+- Trazabilidad de filas idénticas: el backfill y la resolución contra snapshots guardados
+  solo asignan un asiento visto por primera vez después de armar la unidad, en orden
+  cronológico. La migración repara las asignaciones reconciliadas que apuntaban a asientos
+  anteriores a la fila; un asiento exceso de un duplicado real queda sin asignar, que es la
+  verdad auditable.
+- Reactivación del PR #18: rebaseado sobre el main actual (tras los PR #19–#27). Su pieza de
+  «descartados con identidad» quedó podada por supersecada por la revisión 25 (PR #27) y su
+  migración se renumeró de 24 a 26. Esta preparación no incluye merge ni despliegue.
+
 ### Backend: identidad de asientos descartados del espejo y ausencia por coincidencia (revisión 25)
 
 - Revisión de esquema 25: tabla `aero_movement_skipped_seats` (identidad legible y motivo exacto de
@@ -207,6 +225,11 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 - Sin `buildNumber` comparable, la actualización de la misma versión es un aviso descartable y no bloquea
   la app; el bloqueo queda para versión mayor o `buildNumber` mayor comprobable.
 - Con el sistema en modo oscuro, los iconos de la barra de estado siguen visibles sobre el tema claro.
+
+- Un registro ya lanzado/conciliado en el ERP ya no muestra «Excluir» ni editar normales
+  en web ni Android (Masas y Salida): solo el desbloqueo administrativo explícito con
+  motivo auditado para Administrador. Foto y compartir de Salida siguen permitidos y el
+  backend sigue rechazando editar/borrar sin override (`409 erp.locked`).
 
 ### Credencial ERP colocada por el Administrador
 
