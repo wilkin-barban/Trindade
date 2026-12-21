@@ -176,7 +176,7 @@ describe('phase 1 accounts', () => {
 
     const result = migrateDatabase(legacy);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(legacy.pragma('user_version', { simple: true }), 24); // pasos posteriores corren encima de la 19
+    assert.equal(legacy.pragma('user_version', { simple: true }), 25); // pasos posteriores corren encima de la 19
     assert.equal(legacy.prepare("SELECT COUNT(*) FROM users WHERE username = 'invitado'").pluck().get(), 0);
     assert.equal(legacy.prepare('SELECT user_id FROM audit_logs').pluck().get(), null);
     const flags = legacy.prepare('SELECT username, must_change_password FROM users ORDER BY username').all();

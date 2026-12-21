@@ -52,11 +52,18 @@ import {
  * - 24: adds `user_notifications`, the per-user notification mailbox the
  *   backend derives from dispatch units and account state (MVP, Vía 1), with
  *   a UNIQUE `source_key` so regenerating a notice never duplicates it. Backfilled from redeemed tickets and live claims.
+ * - 25: adds `aero_movement_skipped_seats`, the identity and rejection
+ *   reason of every ERP seat the mirror parser discards, per snapshot. With
+ *   it, the absence proof is refined: a discarded seat only blocks the
+ *   `verified_absent` verdict of units it could actually be (same side and,
+ *   where legible, same product/quantity/operator); an illegible discard
+ *   still blocks its whole side, and pre-25 snapshots keep blocking by
+ *   count, exactly as before.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -160,6 +167,9 @@ export const REVISION_TWENTY_THREE_TABLES = ['aero_dispatch_units'] as const;
 /** Revision 24 añade el buzón de avisos por usuario (notificaciones MVP). */
 export const REVISION_TWENTY_FOUR_TABLES = ['user_notifications'] as const;
 
+/** Revision 25 añade la identidad de los asientos descartados del espejo ERP. */
+export const REVISION_TWENTY_FIVE_TABLES = ['aero_movement_skipped_seats'] as const;
+
 const TABLES_THROUGH_REVISION_NINETEEN: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
@@ -182,9 +192,14 @@ const TABLES_THROUGH_REVISION_TWENTY_THREE: readonly string[] = [
   ...REVISION_TWENTY_THREE_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+const TABLES_THROUGH_REVISION_TWENTY_FOUR: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TWENTY_THREE,
   ...REVISION_TWENTY_FOUR_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_FOUR,
+  ...REVISION_TWENTY_FIVE_TABLES,
 ].sort();
 
 /**
@@ -212,7 +227,10 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 24) return SCHEMA_TABLES;
+  if (version >= 25) return SCHEMA_TABLES;
+  // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
+  // it would classify it incompatible and block the migration that creates it.
+  if (version >= 24) return TABLES_THROUGH_REVISION_TWENTY_FOUR;
   // Revision 24 adds user_notifications; asking a 23 database for it would
   // classify it incompatible and block the migration that creates it.
   if (version >= 23) return TABLES_THROUGH_REVISION_TWENTY_THREE;

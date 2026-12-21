@@ -335,6 +335,23 @@ CREATE TABLE IF NOT EXISTS aero_movement_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_aero_movement_snapshots_date ON aero_movement_snapshots(movement_date);
 
+-- Revision 25: identidad y motivo de cada asiento que el parser descarta del espejo.
+CREATE TABLE IF NOT EXISTS aero_movement_skipped_seats (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  snapshot_id   INTEGER NOT NULL REFERENCES aero_movement_snapshots(id) ON DELETE CASCADE,
+  side          TEXT CHECK (side IN ('E','S')),
+  reason        TEXT NOT NULL,
+  ent_lan       INTEGER,
+  product_code  TEXT,
+  product_desc  TEXT,
+  quantity      REAL,
+  entry_date    TEXT,
+  operator_name TEXT,
+  movement_type TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_skipped_seats_snapshot ON aero_movement_skipped_seats(snapshot_id);
+
 CREATE TABLE IF NOT EXISTS aero_movement_read_attempts (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt_id    TEXT NOT NULL UNIQUE,
