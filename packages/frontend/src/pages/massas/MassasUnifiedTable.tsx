@@ -327,14 +327,14 @@ export function MassasUnifiedTable({
                                       {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-xs text-amber-700">{t('massas.unified.openBox')}</p>}
                                     </div>}
                                     {!readOnly && (canManage ? (
-                                      <div className="flex flex-wrap items-center justify-end gap-1">
+                                      <div className={lockState ? 'flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end' : 'flex flex-wrap items-center justify-end gap-1'}>
                                         {lockState && (
                                           <span data-testid={`massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5" />{t('erpLock.lockedLabel')}</span>
                                         )}
                                         {lockState ? (
                                           <>
-                                            <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="min-h-[44px] px-2 text-xs text-red-600" data-testid={`massas-override-edit-${launch.id}`}>{t('erpLock.overrideEdit')}</Button>
-                                            <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="min-h-[44px] px-2 text-xs text-red-600" data-testid={`massas-override-delete-${launch.id}`}>{t('erpLock.overrideDelete')}</Button>
+                                            <Button size="sm" variant="outline" onClick={() => onStartEdit?.(launch)} className="min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:w-auto" data-testid={`massas-override-edit-${launch.id}`}><span className="min-w-0 break-words">{t('erpLock.overrideEdit')}</span></Button>
+                                            <Button size="sm" variant="outline" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:w-auto" data-testid={`massas-override-delete-${launch.id}`}><span className="min-w-0 break-words">{t('erpLock.overrideDelete')}</span></Button>
                                           </>
                                         ) : (
                                           <>
