@@ -471,24 +471,28 @@ export function SalidaMovementCard({
                 variant="outline"
                 size="sm"
                 onClick={() => onDelete(movement)}
-                className="min-h-[44px] w-full justify-center px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
+                className="min-h-[44px] w-full justify-center whitespace-normal px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
                 data-testid={`salida-delete-${movement.id}`}
               >
-                <Trash2 className="h-4 w-4" />
-                {t('salida.delete')}
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{t('salida.delete')}</span>
               </Button>
             )}
+            {/* El desbloqueo lleva la etiqueta larga de la tarjeta: a ancho completo en el teléfono y
+                con el mismo patrón de envoltura que Verificar/Reenviar. Sin `whitespace-normal`, la
+                base de Button (`whitespace-nowrap`) dejaba el texto más ancho que la celda de media
+                fila y se salía de la caja por ambos lados, rompiendo la tarjeta. */}
             {onLockedOverrideDelete && lockState && !salidaLockIsAbsolute(movement) && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => onLockedOverrideDelete(movement)}
-                className="min-h-[44px] w-full justify-center px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:col-span-1 sm:w-auto"
                 data-testid={`salida-delete-override-${movement.id}`}
               >
-                <Trash2 className="h-4 w-4" />
-                {t('erpLock.overrideAction')}
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{t('erpLock.overrideAction')}</span>
               </Button>
             )}
           </div>

@@ -14,6 +14,27 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Web: los botones de desbloqueo se ven como botones y nunca desbordan
+
+- Pedido de Wilkin (22/12/2026) con capturas de su iPhone: en Salida, «Desbloqueio
+  administrativo» era más ancho que su caja y el texto se salía por ambos lados; en Massas,
+  «Editar com desbloqueio» y «Excluir com desbloqueio» se veían como texto rojo suelto, sin
+  caja, al lado del botón con borde de «Verificar no ERP».
+- Causa: la base de `Button` impone `whitespace-nowrap` y la etiqueta de Salida vivía en una
+  celda de media fila sin el patrón de envoltura que ya usaban Verificar/Reenviar en la misma
+  tarjeta; en Massas las dos acciones eran `variant="ghost"`, sin borde ni fondo.
+- Corrección, solo presentación (la lógica de bloqueo/desbloqueo no cambia): los tres botones
+  comparten el patrón de peligro —borde rojo claro, fondo rojo suave, texto rojo seminegrita
+  que envuelve dentro de un `span`, 48 px de altura mínima— a ancho completo en el teléfono.
+  En Salida el desbloqueo ocupa la fila entera como Verificar/Reenviar; en Massas la fila de
+  acciones de un lanzamiento bloqueado se apila a ancho completo en el teléfono y vuelve a
+  una fila en escritorio. El botón normal de excluir de Salida gana la misma envoltura segura.
+- Verificación: spec e2e nuevo `erp-override-buttons-geometry.spec.ts` que mide la caja real
+  del texto contra la caja del botón a 390 px en portugués y español (antes: el texto salía
+  ~6 px por la derecha en Salida y los «botones» de Massas medían ~150 px, el ancho de su
+  texto; después: texto dentro, borde visible y ancho de tarjeta). Suite del frontend en
+  verde (858 node + 407 unit) y build con tipos en verde. Sin verificar: Safari real.
+
 ### Backend y clientes: conciliado en el ERP sin desbloqueo posible
 
 - Regla de Wilkin (21/12/2026): un lanzamiento de Masas o un movimiento de Salida con asiento
