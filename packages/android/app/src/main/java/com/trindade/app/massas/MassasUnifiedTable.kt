@@ -113,7 +113,8 @@ fun MassasUnifiedTable(
                         verifiedMissing = row.launchIds.any { it in state.verifiedMissingLaunchIds },
                         onVerify = { onVerify(row) },
                         canManagePending = canManagePending,
-                        sendEnabled = row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
+                        aeroReady = state.aeroReady,
+                        sendEnabled = state.aeroReady && row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
                         isAdmin = isAdmin,
                         canImport = canImport,
                         canCreate = canCreate,
@@ -181,6 +182,7 @@ private fun UnifiedRow(
     verifiedMissing: Boolean,
     onVerify: () -> Unit,
     canManagePending: Boolean,
+    aeroReady: Boolean,
     sendEnabled: Boolean,
     isAdmin: Boolean,
     canImport: Boolean,
@@ -243,14 +245,25 @@ private fun UnifiedRow(
                 MassasRowState.RECONCILED -> Unit
                 MassasRowState.PENDING_ERP -> if (!canManagePending) {
                     Unit
-                } else ActionRow(
-                    primaryLabel = stringResource(R.string.massas_action_send),
-                    onPrimary = onSend,
-                    primaryEnabled = sendEnabled,
-                    // Sin segunda acción: un lanzamiento se confirma contra el ERP, no con la palabra del operario.
-                    secondaryLabel = null,
-                    onSecondary = {},
-                )
+                } else {
+                    // Sin acceso ERP, el «Enviar» se apaga y el motivo se lee encima: la fila que más se mira es
+                    // la que tiene que decir por qué no se puede enviar, no callarlo.
+                    if (!aeroReady) {
+                        Text(
+                            text = stringResource(R.string.erp_launch_needs_configuration),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    ActionRow(
+                        primaryLabel = stringResource(R.string.massas_action_send),
+                        onPrimary = onSend,
+                        primaryEnabled = sendEnabled,
+                        // Sin segunda acción: un lanzamiento se confirma contra el ERP, no con la palabra del operario.
+                        secondaryLabel = null,
+                        onSecondary = {},
+                    )
+                }
                 MassasRowState.ERP_ONLY -> when {
                     canImport -> {
                         ActionRow(

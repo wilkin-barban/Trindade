@@ -1203,6 +1203,16 @@ class MassasLaunchViewModel @Inject constructor(
         if (state.value.isSubmitting) return
         viewModelScope.launch {
             _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
+            // Sin la integración, el drenado cortaba en silencio y el toque parecía ignorado: que conteste con
+            // el mismo diálogo que el resto de los caminos dice cuando no hay acceso al ERP.
+            if (!freshAeroSettings().ready) {
+                _state.value = _state.value.copy(
+                    isSubmitting = false,
+                    resultDialogMessage = UiText.of(R.string.massas_aero_not_configured),
+                    resultDialogIsSuccess = false,
+                )
+                return@launch
+            }
             flushPendingQueue()
             val refreshed = repository.day(state.value.date)
             if (refreshed != null) _state.value = _state.value.copy(dayView = refreshed)

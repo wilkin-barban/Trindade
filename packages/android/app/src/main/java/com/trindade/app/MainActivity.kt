@@ -753,6 +753,8 @@ class MainActivity : ComponentActivity() {
                                             viewModel = salidaViewModel,
                                             username = sessionUsername,
                                             onOpenHistory = { salidaHistoryOpen = true },
+                                            // El motivo sin acceso ERP lleva a la tarjeta de integración del panel.
+                                            onOpenIntegration = { tab = Tab.ADMIN },
                                         )
                                     }
                                 }
@@ -786,6 +788,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel = massasViewModel,
                                         onNavigateToHistory = { openMassasHistory() },
                                         onBackToHistory = if (massasDayFromList) onBackMassasLaunchTab else null,
+                                        // El motivo sin acceso ERP lleva a la tarjeta de integración del panel.
+                                        onOpenIntegration = { tab = Tab.ADMIN },
                                         // Hoy abierto desde el histórico también muestra operaciones y share; el
                                         // pasado es exactamente lo mismo, en modo de solo lectura.
                                         origin = if (massasDayFromList) {

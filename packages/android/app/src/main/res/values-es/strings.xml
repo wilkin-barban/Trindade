@@ -1231,4 +1231,6 @@
     <string name="erp_verify">Verificar en el ERP</string>
     <string name="erp_verifying">Verificando en el ERP…</string>
     <string name="erp_verify_missing">El ERP no registró esta salida.</string>
+    <string name="erp_launch_needs_configuration">Falta configurar el acceso al ERP.</string>
+    <string name="erp_configure_access">Configurar acceso</string>
 </resources>
