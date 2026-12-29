@@ -14,21 +14,22 @@ function read(...parts: string[]): string {
 }
 
 const consumers = [
-  ['Massas', read('..', 'pages', 'MassasLaunchPage.tsx')],
+  ['Massas launch', read('..', 'pages', 'MassasLaunchPage.tsx')],
+  ['Massas history', read('..', 'pages', 'MassasHistoryPage.tsx')],
   ['Panel', read('..', 'pages', 'massas', 'AeroIntegrationPanel.tsx')],
   ['Relatório', read('..', 'components', 'reports', 'ReceiptsSection.tsx')],
 ] as const;
 
 describe('the bridge error message', () => {
-  it('asks the code before choosing the Wi-Fi sentence, in every screen that shows it', () => {
+  it('translates the structured code in every screen that shows it', () => {
     for (const [name, source] of consumers) {
       assert.ok(
-        source.includes("parsed.code === 'wifi_required'"),
-        `${name} must branch on the error code before showing the Wi-Fi message`,
+        source.includes('aeroBridgeErrorMessage('),
+        `${name} must translate the structured bridge code instead of assuming Wi-Fi`,
       );
       assert.ok(
-        source.includes("t('massas.aero.bridgeError')"),
-        `${name} needs the generic sentence for the other codes`,
+        source.includes("'wifi_required'") || source.includes('erp_unreachable'),
+        `${name} may title only unreachable failures as ERP unavailable`,
       );
     }
   });

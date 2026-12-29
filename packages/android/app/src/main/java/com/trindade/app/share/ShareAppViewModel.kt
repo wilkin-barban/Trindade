@@ -6,13 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.trindade.app.R
 import com.trindade.app.admin.UsersRepository
 import com.trindade.app.auth.AuthRepository
-import com.trindade.app.auth.PasswordPolicy
 import com.trindade.app.auth.RolePolicy
 import com.trindade.app.admin.UserWriteResult
 import com.trindade.app.contract.models.AdminUserResponseUser
 import com.trindade.app.contract.models.CreateAdminUserRequest
 import com.trindade.app.contract.models.PreparedRelease
-import com.trindade.app.contract.models.UpdateAdminUserRequest
 import com.trindade.app.network.SystemApi
 import com.trindade.app.network.runCatchingCancellable
 import com.trindade.app.ui.UiText
@@ -34,6 +32,16 @@ data class ShareFeedback(
     val isSuccess: Boolean,
 )
 
+/**
+ * Compartir el acceso sin inventar credenciales.
+ *
+ * La temporal la genera el servidor al crear la cuenta o al restablecer la de una existente, y
+ * vuelve una sola vez: acá se guarda ligada a ese usuario -- id y login -- y cualquier cambio de
+ * nombre, modo, usuario o del interruptor de credenciales la invalida, porque una temporal pegada
+ * a otra persona es la contraseña de otro en el mensaje de este. Antes de crear o restablecer no
+ * hay contraseña que prometer: la vista previa no lleva ninguna y copiar/enviar con credenciales
+ * queda bloqueado hasta que el servidor entregue una.
+ */
 @HiltViewModel
 class ShareAppViewModel @Inject constructor(
     private val authRepository: AuthRepository,
@@ -50,7 +58,6 @@ class ShareAppViewModel @Inject constructor(
         val selectedUserId: Int? = null,
         val displayName: String = "",
         val username: String = "",
-        val password: String = "",
         val includeCredentials: Boolean = true,
         /** Creation is the default: the admin already knows the person's name, and leaving to the admin panel is
          * where the sharing stops happening. */
@@ -61,8 +68,14 @@ class ShareAppViewModel @Inject constructor(
         val usernameEdited: Boolean = false,
         /** The login whose account was already created in this visit, so sharing twice does not create twice. */
         val createdUsername: String? = null,
-        val syncedExistingPassword: Pair<Int, String>? = null,
-        val syncingPassword: Boolean = false,
+        /**
+         * La temporal que el servidor entregó, y de quién es. Sin dueño no se comparte: los dos
+         * campos de dueño son lo que ata la contraseña a la persona del mensaje.
+         */
+        val temporaryPassword: String? = null,
+        val temporaryForUserId: Int? = null,
+        val temporaryForUsername: String? = null,
+        val resettingPassword: Boolean = false,
         val creating: Boolean = false,
         val createSuccess: Boolean = false,
         val createError: ShareCreateError? = null,
@@ -133,7 +146,9 @@ class ShareAppViewModel @Inject constructor(
 
     fun onUserSelect(userId: Int?) {
         if (userId == null) {
-            _state.update { it.copy(selectedUserId = null, displayName = "", username = "", password = "") }
+            _state.update {
+                it.copy(selectedUserId = null, displayName = "", username = "").withoutTemporary()
+            }
             return
         }
         val found = _state.value.users.find { it.id == userId }
@@ -143,23 +158,21 @@ class ShareAppViewModel @Inject constructor(
                     selectedUserId = userId,
                     displayName = found.displayName,
                     username = found.username,
-                    password = quickWorkerPassword(found.username),
                     actionFeedback = null,
-                )
+                ).withoutTemporary()
             }
         }
     }
 
-    fun onPasswordChange(newPass: String) {
-        _state.update { it.copy(password = newPass) }
-    }
-
     fun onIncludeCredentialsToggle(enabled: Boolean) {
-        _state.update { it.copy(includeCredentials = enabled) }
+        _state.update { it.copy(includeCredentials = enabled).withoutTemporary() }
     }
 
     fun onCredentialModeSelect(mode: ShareCredentialMode) {
-        _state.update { it.copy(credentialMode = mode, createError = null, createSuccess = false) }
+        _state.update {
+            it.copy(credentialMode = mode, createError = null, createSuccess = false)
+                .withoutTemporary()
+        }
     }
 
     fun onQuickNameChange(value: String) {
@@ -168,8 +181,9 @@ class ShareAppViewModel @Inject constructor(
                 quickName = value,
                 createError = null,
                 createSuccess = false,
+                createdUsername = null,
                 quickUsername = if (state.usernameEdited) state.quickUsername else deriveUsername(value),
-            )
+            ).withoutTemporary()
         }
     }
 
@@ -181,17 +195,49 @@ class ShareAppViewModel @Inject constructor(
                 usernameEdited = true,
                 createError = null,
                 createSuccess = false,
-            )
+                createdUsername = null,
+            ).withoutTemporary()
         }
     }
 
     /** The login the message and the account use: what the admin typed, or what the name suggests. */
     fun quickLogin(): String = _state.value.quickUsername.ifBlank { deriveUsername(_state.value.quickName) }
 
-    fun quickPassword(): String = quickWorkerPassword(quickLogin())
+    /** La temporal vigente para la persona que el mensaje nombra ahora, o null si no hay una suya. */
+    fun currentTemporaryPassword(): String? {
+        val s = _state.value
+        val temporary = s.temporaryPassword?.takeIf { it.isNotBlank() } ?: return null
+        return when (s.credentialMode) {
+            ShareCredentialMode.CREATE ->
+                temporary.takeIf {
+                    s.temporaryForUsername.equals(quickLogin().trim(), ignoreCase = true)
+                }
+            ShareCredentialMode.EXISTING ->
+                temporary.takeIf {
+                    s.selectedUserId != null &&
+                        s.temporaryForUserId == s.selectedUserId &&
+                        s.temporaryForUsername.equals(s.username.trim(), ignoreCase = true)
+                }
+        }
+    }
 
     /**
-     * Creates the worker explicitly when the admin taps [ + Cadastrar Operário ] (S9-S11).
+     * Si copiar o enviar puede llevar credenciales ahora. Sin temporal del servidor no puede: el
+     * mensaje saldría prometiendo un acceso que nadie creó, o con la contraseña de otra persona.
+     */
+    fun canShareCredentials(): Boolean {
+        val s = _state.value
+        if (!s.isAdmin || !s.includeCredentials) return true
+        return currentTemporaryPassword() != null
+    }
+
+    /**
+     * Creates the worker explicitly when the admin taps [ + Cadastrar Operário ].
+     *
+     * Sin contraseña en el pedido: la genera el servidor y vuelve como `temporary_password`, que
+     * queda guardada ligada a este login para el mensaje. Un login que ya existe no se «crea» de
+     * nuevo ni se comparte con una contraseña supuesta: para esa persona está el modo existente y
+     * su restablecimiento.
      */
     fun createWorker() {
         val s = _state.value
@@ -205,10 +251,14 @@ class ShareAppViewModel @Inject constructor(
             _state.update { it.copy(createError = ShareCreateError.USERNAME_REQUIRED, createSuccess = false) }
             return
         }
-        if (s.createdUsername == username || existingWorker(s, username)) {
-            // Already registered: the message is shareable as it stands, and asking the backend again would
-            // only earn a 409 for a login that already works.
-            _state.update { it.copy(createdUsername = username, createSuccess = true, createError = null) }
+        if (s.createdUsername == username && currentTemporaryPassword() != null) {
+            _state.update { it.copy(createSuccess = true, createError = null) }
+            return
+        }
+        if (existingWorker(s, username)) {
+            _state.update {
+                it.copy(createSuccess = false, createError = ShareCreateError.ALREADY_EXISTS)
+            }
             return
         }
 
@@ -217,20 +267,36 @@ class ShareAppViewModel @Inject constructor(
             val result = usersRepository.create(
                 CreateAdminUserRequest(
                     username = username,
-                    password = quickWorkerPassword(username),
                     displayName = displayName,
                     roleId = CreateAdminUserRequest.RoleId._2,
                 ),
             )
             when (result) {
                 is UserWriteResult.Saved -> {
-                    _state.update {
-                        it.copy(
-                            creating = false,
-                            createdUsername = username,
-                            createSuccess = true,
-                            createError = null,
-                        )
+                    val temporary = result.temporaryPassword?.takeIf { it.isNotBlank() }
+                    if (temporary == null) {
+                        // La cuenta existe pero el servidor no entregó temporal: no hay credencial
+                        // que compartir y decir «listo» sería prometer un acceso sin contraseña.
+                        _state.update {
+                            it.copy(
+                                creating = false,
+                                createdUsername = username,
+                                createSuccess = false,
+                                createError = ShareCreateError.REFUSED,
+                            ).withoutTemporary()
+                        }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                creating = false,
+                                createdUsername = username,
+                                createSuccess = true,
+                                createError = null,
+                                temporaryPassword = temporary,
+                                temporaryForUserId = result.user?.id,
+                                temporaryForUsername = result.user?.username ?: username,
+                            )
+                        }
                     }
                     loadUsers()
                 }
@@ -251,39 +317,14 @@ class ShareAppViewModel @Inject constructor(
     }
 
     /**
-     * Whether the worker in creation mode is already registered (S12).
+     * Restablece la contraseña del usuario existente elegido, solo cuando el administrador lo pide.
      *
-     * Two things count: the account this visit just created, and one the company already had. The second
-     * matters because the plant's operators outlive the screen: a login that exists is a login that works,
-     * and refusing to share it would send the admin to create a duplicate the backend answers with 409.
+     * Nada de PATCH silencioso ni contraseña precargada: el botón es el acto, el servidor genera la
+     * temporal y la actual deja de valer. La temporal queda ligada a ese usuario para el mensaje.
      */
-    fun isWorkerRegistered(): Boolean {
+    fun resetExistingPassword() {
         val s = _state.value
-        if (!s.isAdmin || !s.includeCredentials || s.credentialMode != ShareCredentialMode.CREATE) return true
-        val username = quickLogin().trim().lowercase()
-        if (username.isEmpty()) return false
-        return s.createdUsername == username || existingWorker(s, username)
-    }
-
-    private fun existingWorker(state: UiState, username: String): Boolean =
-        knownUsernames.any { it.equals(username, ignoreCase = true) } ||
-            state.users.any { it.username.equals(username, ignoreCase = true) }
-
-    /**
-     * Checks that the worker is registered or that the existing worker's password is valid and synced
-     * on the backend before sharing (S12 + password policy parity).
-     */
-    suspend fun ensureWorkerCreated(): Boolean {
-        val s = _state.value
-        if (!s.isAdmin || !s.includeCredentials) return true
-        if (s.credentialMode == ShareCredentialMode.CREATE) {
-            if (!isWorkerRegistered()) {
-                _state.update { it.copy(createError = ShareCreateError.CREATION_REQUIRED) }
-                return false
-            }
-            return true
-        }
-        if (s.syncingPassword) return false
+        if (s.resettingPassword) return
         val userId = s.selectedUserId
         val selected = userId?.let { id -> s.users.find { it.id == id } }
         if (userId == null ||
@@ -293,43 +334,63 @@ class ShareAppViewModel @Inject constructor(
             selected.roleName.equals(RolePolicy.ADMIN, ignoreCase = true)
         ) {
             showFeedback(R.string.share_select_user_required, isSuccess = false)
-            return false
+            return
         }
-        val normalizedPassword = s.password.trim()
-        when (PasswordPolicy.violationOf(normalizedPassword)) {
-            PasswordPolicy.Violation.TOO_FEW_GRAPHEMES -> {
-                showFeedback(R.string.users_error_password_too_short, isSuccess = false)
-                return false
-            }
-            PasswordPolicy.Violation.TOO_MANY_BYTES -> {
-                showFeedback(R.string.users_error_password_too_many_bytes, isSuccess = false)
-                return false
-            }
-            null -> Unit
-        }
-        if (s.password != normalizedPassword) {
-            _state.update { it.copy(password = normalizedPassword) }
-        }
-        if (s.syncedExistingPassword == (userId to normalizedPassword)) return true
-        _state.update { it.copy(syncingPassword = true) }
-        return try {
-            when (usersRepository.update(userId, UpdateAdminUserRequest(password = normalizedPassword))) {
+        viewModelScope.launch {
+            _state.update { it.copy(resettingPassword = true, actionFeedback = null) }
+            when (val result = usersRepository.resetUserPassword(userId)) {
                 is UserWriteResult.Saved -> {
-                    _state.update { it.copy(syncedExistingPassword = userId to normalizedPassword) }
-                    true
+                    val temporary = result.temporaryPassword?.takeIf { it.isNotBlank() }
+                    if (temporary == null) {
+                        _state.update {
+                            it.copy(resettingPassword = false).withoutTemporary()
+                        }
+                        showFeedback(R.string.share_reset_refused, isSuccess = false)
+                    } else {
+                        _state.update {
+                            it.copy(
+                                resettingPassword = false,
+                                temporaryPassword = temporary,
+                                temporaryForUserId = userId,
+                                temporaryForUsername = result.user?.username ?: selected.username,
+                            )
+                        }
+                        showFeedback(R.string.share_reset_success, isSuccess = true)
+                    }
+                    loadUsers()
                 }
                 is UserWriteResult.Refused -> {
-                    showFeedback(R.string.share_existing_password_sync_error, isSuccess = false)
-                    false
+                    _state.update { it.copy(resettingPassword = false) }
+                    showFeedback(R.string.share_reset_refused, isSuccess = false)
                 }
                 UserWriteResult.Unreachable -> {
+                    _state.update { it.copy(resettingPassword = false) }
                     showFeedback(R.string.admin_error_unreachable, isSuccess = false)
-                    false
                 }
             }
-        } finally {
-            _state.update { it.copy(syncingPassword = false) }
         }
+    }
+
+    private fun existingWorker(state: UiState, username: String): Boolean =
+        knownUsernames.any { it.equals(username, ignoreCase = true) } ||
+            state.users.any { it.username.equals(username, ignoreCase = true) }
+
+    /**
+     * La puerta de copiar/enviar: con credenciales incluidas, solo se sale con la temporal que el
+     * servidor entregó para esta persona. No crea ni restablece nada por detrás.
+     */
+    suspend fun ensureWorkerCreated(): Boolean {
+        val s = _state.value
+        if (!s.isAdmin || !s.includeCredentials) return true
+        if (canShareCredentials()) return true
+        if (s.credentialMode == ShareCredentialMode.CREATE) {
+            _state.update { it.copy(createError = ShareCreateError.CREATION_REQUIRED) }
+        } else if (s.selectedUserId == null) {
+            showFeedback(R.string.share_select_user_required, isSuccess = false)
+        } else {
+            showFeedback(R.string.share_reset_required, isSuccess = false)
+        }
+        return false
     }
 
     fun onPhoneChange(raw: String) {
@@ -361,49 +422,56 @@ class ShareAppViewModel @Inject constructor(
 
     fun message(): String {
         val s = _state.value
-        if (s.isAdmin && s.includeCredentials && s.credentialMode == ShareCredentialMode.CREATE) {
-            val login = quickLogin()
-            val creds = if (login.isBlank()) null else ShareCredentials(
-                enabled = true,
-                displayName = s.quickName.ifBlank { null },
-                username = login,
-                password = quickWorkerPassword(login),
-            )
-            return buildShareMessage(
-                ShareMessageParams(
-                    platform = s.platform,
-                    release = s.release,
-                    credentials = creds,
-                    locale = Locale.getDefault().language,
-                ),
-            )
-        }
-        val creds = if (s.isAdmin && s.includeCredentials && s.username.isNotBlank()) {
-            ShareCredentials(
+        val temporary = currentTemporaryPassword()
+        val creds = when {
+            !s.isAdmin || !s.includeCredentials -> null
+            s.credentialMode == ShareCredentialMode.CREATE -> {
+                val login = quickLogin()
+                if (temporary == null || login.isBlank()) {
+                    // Antes de crear, la vista previa saluda y muestra los enlaces, pero no promete
+                    // usuario ni contraseña de una cuenta que todavía no existe.
+                    ShareCredentials(enabled = false, displayName = s.quickName.ifBlank { null })
+                } else {
+                    ShareCredentials(
+                        enabled = true,
+                        displayName = s.quickName.ifBlank { null },
+                        username = login,
+                        password = temporary,
+                    )
+                }
+            }
+            temporary == null || s.username.isBlank() ->
+                ShareCredentials(enabled = false, displayName = s.displayName.ifBlank { null })
+            else -> ShareCredentials(
                 enabled = true,
                 displayName = s.displayName.ifBlank { null },
-                username = s.username.ifBlank { null },
-                password = s.password.ifBlank { null },
+                username = s.username,
+                password = temporary,
             )
-        } else null
-
-        val locale = Locale.getDefault().language
+        }
         return buildShareMessage(
             ShareMessageParams(
                 platform = s.platform,
                 release = s.release,
                 credentials = creds,
-                locale = locale,
+                locale = Locale.getDefault().language,
             ),
         )
     }
+
+    /** La temporal deja de ser de esta pantalla en cuanto cambia a quién va dirigido el mensaje. */
+    private fun UiState.withoutTemporary(): UiState = copy(
+        temporaryPassword = null,
+        temporaryForUserId = null,
+        temporaryForUsername = null,
+    )
 
     /**
      * Asks the server to prepare this deployment's APK: it downloads the latest release, verifies it, and
      * only then serves it. Nothing is shared and nothing is downloaded here -- the phone learns which build
      * is now served, and the file itself travels by WhatsApp afterwards.
      *
-     * It touches no account: creating the worker and rewriting a password belong to the WhatsApp send alone.
+     * It touches no account: creating the worker and resetting a password are their own explicit buttons.
      * A button that says "prepare" and resets a real worker's password behind it is a silent effect on a
      * person's data.
      */

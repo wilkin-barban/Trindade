@@ -8,6 +8,8 @@
  * back, and the two audit lines that describe it.
  */
 
+import { getUserItem, removeUserItem, setUserItem, userScopedStorage } from './user-storage';
+
 export const AERO_PENDING_TEST_STORAGE_KEY = 'trindade.aero.pending-test.v1';
 
 /** What the endpoint answered, as far as the phone could tell. */
@@ -28,12 +30,16 @@ export interface AeroTestOutcome {
   verdict: AeroTestVerdict;
   raw: string;
   destinationUrl: string;
+  attemptId?: string;
+  bridgeVersion?: string;
 }
 
 export interface AeroPendingTest {
   destinationUrl: string;
   startedAt: string;
   reason: AeroTestBlockReason;
+  /** Server attemptId of the test trip, saved before leaving for Scriptable. */
+  attemptId?: string;
 }
 
 /**
@@ -89,7 +95,7 @@ export function saveAeroPendingTest(
   pending: AeroPendingTest,
   storage?: Pick<Storage, 'setItem'> | null,
 ): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.setItem(AERO_PENDING_TEST_STORAGE_KEY, JSON.stringify(pending));
   }
@@ -98,25 +104,32 @@ export function saveAeroPendingTest(
 export function loadAeroPendingTest(
   storage?: Pick<Storage, 'getItem'> | null,
 ): AeroPendingTest | null {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (!target) return null;
   const raw = target.getItem(AERO_PENDING_TEST_STORAGE_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
-    const { destinationUrl, startedAt, reason } = parsed as Record<string, unknown>;
+    const { destinationUrl, startedAt, reason, attemptId } = parsed as Record<string, unknown>;
     if (typeof destinationUrl !== 'string' || !destinationUrl) return null;
     if (typeof startedAt !== 'string' || !startedAt) return null;
     if (reason !== 'mixed_content' && reason !== 'insecure_target') return null;
-    return { destinationUrl, startedAt, reason };
+    return {
+      destinationUrl,
+      startedAt,
+      reason,
+      ...(typeof attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(attemptId)
+        ? { attemptId }
+        : {}),
+    };
   } catch {
     return null;
   }
 }
 
 export function clearAeroPendingTest(storage?: Pick<Storage, 'removeItem'> | null): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.removeItem(AERO_PENDING_TEST_STORAGE_KEY);
   }
@@ -188,7 +201,7 @@ const AERO_TEST_OUTCOME_KEY = 'aero_test_outcome';
 
 export function saveAeroTestOutcome(outcome: AeroTestOutcome): void {
   try {
-    globalThis.localStorage?.setItem(AERO_TEST_OUTCOME_KEY, JSON.stringify(outcome));
+    setUserItem(AERO_TEST_OUTCOME_KEY, JSON.stringify(outcome));
   } catch {
     // Storage disabled: the launch screen already showed the answer, and nothing is owed to the panel.
   }
@@ -196,7 +209,7 @@ export function saveAeroTestOutcome(outcome: AeroTestOutcome): void {
 
 export function loadAeroTestOutcome(): AeroTestOutcome | null {
   try {
-    const raw = globalThis.localStorage?.getItem(AERO_TEST_OUTCOME_KEY);
+    const raw = getUserItem(AERO_TEST_OUTCOME_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AeroTestOutcome>;
     if (parsed.verdict !== 'ok' && parsed.verdict !== 'error' && parsed.verdict !== 'unknown') return null;
@@ -204,6 +217,8 @@ export function loadAeroTestOutcome(): AeroTestOutcome | null {
       verdict: parsed.verdict,
       raw: String(parsed.raw ?? ''),
       destinationUrl: String(parsed.destinationUrl ?? ''),
+      ...(typeof parsed.attemptId === 'string' ? { attemptId: parsed.attemptId } : {}),
+      ...(typeof parsed.bridgeVersion === 'string' ? { bridgeVersion: parsed.bridgeVersion } : {}),
     };
   } catch {
     return null;
@@ -212,7 +227,7 @@ export function loadAeroTestOutcome(): AeroTestOutcome | null {
 
 export function clearAeroTestOutcome(): void {
   try {
-    globalThis.localStorage?.removeItem(AERO_TEST_OUTCOME_KEY);
+    removeUserItem(AERO_TEST_OUTCOME_KEY);
   } catch {
     // Nothing to clear when nothing could be written.
   }

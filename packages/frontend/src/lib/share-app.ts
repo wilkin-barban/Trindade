@@ -26,25 +26,6 @@ export { formatPhoneMask, toWhatsAppNumber } from './phone';
 /** The role a worker created from the share screen gets, and nothing else. */
 export const QUICK_WORKER_ROLE_ID = 2;
 
-/** The digits a generated password is padded with, in order, as long as they are needed. */
-const PASSWORD_SEQUENCE = '1234567890123456789012345678901234567890';
-
-/** The floor every generated password meets. */
-const PASSWORD_MIN_LENGTH = 15;
-
-/**
- * The temporary password handed to a new operator: the login plus the running digit sequence.
- *
- * A password nobody has to invent is one nobody reuses: the admin shares `pedro1234567890` with the operator
- * and the operator changes it. The sequence is written out rather than randomized so the same login always
- * yields the same password, which is what lets the screen show the value before the account exists.
- */
-export function quickWorkerPassword(username: string): string {
-  const base = String(username ?? '').trim().toLowerCase().slice(0, PASSWORD_MIN_LENGTH);
-  if (base.length >= PASSWORD_MIN_LENGTH) return base;
-  return base + PASSWORD_SEQUENCE.slice(0, PASSWORD_MIN_LENGTH - base.length);
-}
-
 /**
  * The login a display name suggests: lower-case, no accents, words glued together.
  *
@@ -102,11 +83,16 @@ export function buildShareMessage(params: ShareMessageParams): string {
     const credTitle = isEs ? '🔐 *Tus Credenciales:*' : '🔐 *Suas Credenciais:*';
     const userLabel = isEs ? 'Usuario' : 'Usuário';
     const passLabel = isEs ? 'Contraseña' : 'Senha';
-    // Sin contraseña no hay bloque de credenciales: inventar `123456789` entregaría una clave que la cuenta no
-    // tiene y que la política del servidor rechaza.
+    // Sin la temporal que devolvió el servidor no hay bloque de credenciales: prometer una clave antes de
+    // crear o restablecer entregaría una contraseña que la cuenta no tiene.
     const passValue = credentials.password?.trim();
     if (passValue) {
-      parts.push(`${credTitle}\n${userLabel}: *${credentials.username.trim()}*\n${passLabel}: *${passValue}*`);
+      // The only password this message may carry is the temporary one the server just issued, and it
+      // dies at the first sign-in: the line says so before the worker can treat it as their own.
+      const mustChange = isEs
+        ? 'Deberás cambiar esta contraseña temporal al entrar.'
+        : 'Você deverá trocar esta senha temporária ao entrar.';
+      parts.push(`${credTitle}\n${userLabel}: *${credentials.username.trim()}*\n${passLabel}: *${passValue}*\n${mustChange}`);
     }
   }
 

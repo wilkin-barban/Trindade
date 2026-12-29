@@ -104,6 +104,9 @@ open class FakeAdminApi(
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> =
         Response.error(501, EMPTY_BODY)
 
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> =
+        Response.error(501, EMPTY_BODY)
+
     override suspend fun deleteUser(id: Int): Response<Unit> =
         Response.success(Unit)
 

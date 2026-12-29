@@ -63,6 +63,19 @@ export async function changeLanguage(language: SupportedLanguage): Promise<void>
   await i18n.changeLanguage(language);
 }
 
+/**
+ * El documento habla el idioma de la interfaz: `lang` para lectores de pantalla y
+ * el título de la pestaña, sin restos en inglés. Se aplica al arrancar y en cada
+ * cambio; el título sale del bundle ya cargado, nunca de una copia acá.
+ */
+export function applyDocumentLanguage(language: string): void {
+  if (typeof document === 'undefined') return;
+  const target = normalizeLanguage(language) ?? FALLBACK_LANGUAGE;
+  document.documentElement.lang = target;
+  const title = i18n.t('app.documentTitle', { lng: target });
+  if (title && title !== 'app.documentTitle') document.title = title;
+}
+
 const initial = detectLanguage();
 
 /**
@@ -75,7 +88,7 @@ const initial = detectLanguage();
 // Cambiar de idioma por cualquier vía trae su bundle: la barra usa `changeLanguage`, pero una prueba o una
 // pantalla futura pueden llamar a i18next directo y no queremos claves crudas.
 i18n.on('languageChanged', (language) => {
-  void loadLanguageBundle(language);
+  void loadLanguageBundle(language).then(() => applyDocumentLanguage(language));
 });
 
 export const i18nReady = i18n
@@ -97,6 +110,7 @@ export const i18nReady = i18n
   .then(async () => {
     // El idioma activo, si no vino en el arranque.
     await loadLanguageBundle(initial);
+    applyDocumentLanguage(initial);
     // Y el fallback, cuando la página ya no tiene trabajo urgente: existe enseguida de la primera pintada, sin
     // bloquearla.
     if (typeof window === 'undefined') return;

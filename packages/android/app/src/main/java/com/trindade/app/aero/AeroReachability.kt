@@ -1,5 +1,7 @@
 package com.trindade.app.aero
 
+import com.trindade.app.network.runCatchingCancellable
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -68,7 +70,7 @@ class AeroReachability @Inject constructor(
     suspend fun hostReachable(wsUrl: String?, timeoutMillis: Int = DEFAULT_TIMEOUT_MS): Boolean? {
         val hostPort = aeroHostPort(wsUrl) ?: return null
         return withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(hostPort.host, hostPort.port), timeoutMillis)
                     true

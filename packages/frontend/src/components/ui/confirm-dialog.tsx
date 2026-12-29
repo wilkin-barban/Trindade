@@ -9,6 +9,10 @@ interface ConfirmDialogProps {
   /** Visible title naming the action and its target, e.g. "Excluir relatório de 15/06/2026". */
   title: string;
   panelTestId?: string;
+  /** Fase D3: descripción propia; por defecto, el aviso neutro de borrado del catálogo. */
+  description?: string;
+  /** Fase D3: etiqueta propia del botón que procede (p. ej. «Borrar» la credencial ERP). */
+  confirmLabel?: string;
 }
 
 /**
@@ -24,7 +28,7 @@ interface ConfirmDialogProps {
  * repeating it in the described element would make the same fact arrive twice and would turn a
  * fixed, reviewable sentence into a template.
  */
-export function ConfirmDialog({ open, onClose, onConfirm, title, panelTestId }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onClose, onConfirm, title, panelTestId, description, confirmLabel }: ConfirmDialogProps) {
   const { t } = useTranslation();
   return (
     <Dialog
@@ -37,14 +41,14 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, panelTestId }: 
       <div className="p-6">
         <h3 id="confirm-dialog-title" className="text-lg font-semibold text-gray-900 mb-2">{title}</h3>
         <p id="confirm-dialog-description" className="text-sm text-gray-600 mb-4">
-          {t('ui.deleteConfirm')}
+          {description ?? t('ui.deleteConfirm')}
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             {t('ui.cancel')}
           </Button>
-          <Button type="button" variant="destructive" size="sm" onClick={onConfirm}>
-            {t('ui.deletePermanently')}
+          <Button type="button" variant="destructive" size="sm" onClick={onConfirm} data-testid="confirm-dialog-confirm">
+            {confirmLabel ?? t('ui.deletePermanently')}
           </Button>
         </div>
       </div>

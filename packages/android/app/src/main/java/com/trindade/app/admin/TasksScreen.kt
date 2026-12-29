@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminTasksResponseTasksInner
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -39,6 +40,8 @@ import com.trindade.app.ui.components.AdminPrimaryButton
 import com.trindade.app.ui.components.AdminResultDialog
 import com.trindade.app.ui.components.AdminSecondaryButton
 import com.trindade.app.ui.components.NavigationActionButton
+import com.trindade.app.ui.isSpanishAppLocale
+import com.trindade.app.ui.localizedCatalogName
 import com.trindade.app.ui.resolve
 
 /** Task catalog UI. Role checks come from the server-backed ViewModel state, never from navigation. */
@@ -62,6 +65,8 @@ fun TasksScreen(
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val isSpanish = isSpanishAppLocale()
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
     Box(modifier = modifier.fillMaxSize()) {
     Column(
@@ -78,14 +83,20 @@ fun TasksScreen(
         if (state.loading) CircularProgressIndicator()
         state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
 
-        if (state.role == TasksViewModel.ADMIN || state.role == TasksViewModel.WORKER) {
+        if (state.canCreate) {
             AdminPrimaryButton(
                 onClick = { showForm = true },
                 enabled = !state.saving,
                 text = stringResource(R.string.admin_new_task),
             )
+        } else if (state.role != null && !state.loading) {
+            Text(stringResource(R.string.admin_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        state.tasks.forEach { task ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleTasks = state.tasks.filter { task ->
+            matchesSearchQuery(searchQuery, task.namePt, task.nameEs, task.categoryName)
+        }
+        visibleTasks.forEach { task ->
             val editable = state.canEdit(task)
             Card(
                 colors = CardDefaults.cardColors(
@@ -95,10 +106,10 @@ fun TasksScreen(
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(task.categoryName, style = MaterialTheme.typography.labelMedium)
-                    Text(task.namePt.ifBlank { task.nameEs }, style = MaterialTheme.typography.titleMedium)
+                    Text(localizedCatalogName(task.namePt, task.nameEs, isSpanish), style = MaterialTheme.typography.titleMedium)
                     Text(taskTypeLabel(task.taskType))
                     if (task.taskType == AdminTasksResponseTasksInner.TaskType.temperature) {
-                        Text(stringResource(R.string.admin_task_readings, task.temperatureReadings))
+                        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.admin_task_readings_plural, task.temperatureReadings, task.temperatureReadings))
                     }
                     Text(if (task.isActive == 1) stringResource(R.string.admin_status_active_fem) else stringResource(R.string.admin_status_inactive_fem))
                     Row(
@@ -113,7 +124,7 @@ fun TasksScreen(
                         if (state.canToggle(task)) {
                             AdminSecondaryButton(
                                 onClick = {
-                                    val taskName = task.namePt.ifBlank { task.nameEs }
+                                    val taskName = localizedCatalogName(task.namePt, task.nameEs, isSpanish)
                                     val isActivating = task.isActive != 1
                                     val titleRes = if (isActivating) R.string.admin_action_activate else R.string.admin_action_deactivate
                                     val bodyRes = if (isActivating) R.string.admin_dialog_toggle_on_body else R.string.admin_dialog_toggle_off_body
@@ -142,11 +153,14 @@ fun TasksScreen(
             }
         }
         if (!state.loading && state.tasks.isEmpty()) Text(stringResource(R.string.admin_no_tasks))
+        if (!state.loading && state.tasks.isNotEmpty() && visibleTasks.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
+        }
     }
 
     // El alta y la edición viven en el modal compartido, fuera del Column que scrollea: la lista queda detrás
     // y el formulario no empuja las tarjetas.
-    if (showForm || state.editingId != null) {
+    if (state.canCreate && (showForm || state.editingId != null)) {
         val isCreate = state.editingId == null
         AdminFormDialog(
             title = stringResource(if (isCreate) R.string.admin_new_task else R.string.admin_action_edit),
@@ -177,7 +191,7 @@ fun TasksScreen(
 
     }
     val deleteConfirmation = state.deleteTarget?.takeIf { state.canDelete(it) }?.let { task ->
-        val taskName = task.namePt.ifBlank { task.nameEs }
+        val taskName = localizedCatalogName(task.namePt, task.nameEs, isSpanish)
         AdminConfirmation(
             title = stringResource(R.string.admin_action_delete),
             message = stringResource(R.string.admin_dialog_delete_body, taskName),

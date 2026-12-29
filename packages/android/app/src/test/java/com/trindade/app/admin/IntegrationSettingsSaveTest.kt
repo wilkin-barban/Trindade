@@ -51,6 +51,8 @@ import retrofit2.Response
 class IntegrationSettingsSaveTest {
 
     private lateinit var store: RecordingStore
+    private val authApi = NoAuthApi()
+    private val tokenStore = NoTokenStore()
     private lateinit var viewModel: IntegrationSettingsViewModel
 
     /**
@@ -61,6 +63,7 @@ class IntegrationSettingsSaveTest {
         var failOnSave: Boolean = false,
     ) : AeroSettingsPort {
         var saves = 0
+        var clears = 0
 
         override fun load(): AeroSettings = stored
 
@@ -71,6 +74,11 @@ class IntegrationSettingsSaveTest {
         }
 
         override fun isConfigured(): Boolean = stored.ready
+
+        override fun clearCredential() {
+            clears++
+            stored = AeroSettings(wsUrl = stored.wsUrl)
+        }
 
         override fun syncedAt(date: String): String? = null
 
@@ -96,12 +104,13 @@ class IntegrationSettingsSaveTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         store = RecordingStore()
+        reachability.calls = 0
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
         viewModel = IntegrationSettingsViewModel(
             store = store,
             client = AeroErpClient(json),
             reachability = reachability,
-            authRepository = AuthRepository(NoAuthApi(), NoTokenStore(), json),
+            authRepository = AuthRepository(authApi, tokenStore, json),
             audit = audit,
         )
     }
@@ -120,11 +129,12 @@ class IntegrationSettingsSaveTest {
         viewModel.setWsUrl(wsUrl)
         viewModel.setUsername(username)
         viewModel.setPassword(password)
+        viewModel.setReauthPassword("trindade-password")
     }
 
     @Test
     fun `connection test records its request before preflight and pairs the refused result`() {
-        fillIn(wsUrl = "http://example.test/api")
+        fillIn()
         viewModel.test()
 
         assertEquals(listOf("requested"), phasesAtPreflight)
@@ -182,6 +192,61 @@ class IntegrationSettingsSaveTest {
     }
 
     @Test
+    fun `a failed reauthentication writes nothing`() {
+        fillIn()
+        authApi.reauthSucceeds = false
+        viewModel.save()
+        assertEquals(0, store.saves)
+        assertEquals(R.string.admin_integration_reauth_failed, viewModel.state.value.message?.resId)
+        assertEquals("", viewModel.state.value.reauthPassword)
+    }
+
+    @Test
+    fun `a worker configures tests and deletes only their own erp credential`() {
+        tokenStore.currentRole = "Trabalhador"
+        fillIn(username = "JAIME")
+        viewModel.test()
+        assertEquals(1, reachability.calls)
+        viewModel.save()
+        assertEquals(1, store.saves)
+        assertEquals("JAIME", store.stored.username)
+        viewModel.setReauthPassword("trindade-password")
+        viewModel.deleteCredential()
+        assertEquals(1, store.clears)
+        assertFalse(viewModel.state.value.hasStoredPassword)
+        assertEquals(R.string.admin_integration_deleted, viewModel.state.value.message?.resId)
+    }
+
+    @Test
+    fun `connection test is rate limited`() {
+        fillIn()
+        repeat(11) { viewModel.test() }
+        assertEquals(10, reachability.calls)
+        assertEquals(R.string.admin_integration_test_rate_limited, viewModel.state.value.message?.resId)
+    }
+
+    @Test
+    fun `the stored erp password is never loaded into the form state`() {
+        store.stored = AeroSettings(
+            wsUrl = "http://192.168.25.250:1453/api",
+            username = "WILKIN",
+            password = "stored-secret",
+        )
+        viewModel.load()
+        assertEquals("", viewModel.state.value.password)
+        assertTrue(viewModel.state.value.hasStoredPassword)
+    }
+
+    @Test
+    fun `saving clears the typed secrets from state`() {
+        fillIn()
+        viewModel.save()
+        assertEquals(1, store.saves)
+        assertEquals("", viewModel.state.value.password)
+        assertEquals("", viewModel.state.value.reauthPassword)
+    }
+
+    @Test
     fun `clearing the message leaves no answer behind`() {
         fillIn()
         viewModel.save()
@@ -195,6 +260,7 @@ class IntegrationSettingsSaveTest {
 
 /** Unused by the save path, and present because the view model takes the repository that reads the session. */
 private class NoAuthApi : AuthApi {
+    var reauthSucceeds = true
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("no se usa")
     override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = error("no se usa")
     override suspend fun logout(body: LogoutRequest): Response<Unit> = error("no se usa")
@@ -203,13 +269,17 @@ private class NoAuthApi : AuthApi {
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("no se usa")
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("no se usa")
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error("no se usa")
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> =
+        if (reauthSucceeds) Response.success(null)
+        else Response.error(401, okhttp3.ResponseBody.create(null, "{}"))
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("no se usa")
 }
 
 private class NoTokenStore : TokenStore {
+    var currentRole: String? = "Administrador"
     override fun accessToken(): String = "token"
     override fun refreshToken(): String = "refresh"
-    override fun role(): String? = null
+    override fun role(): String? = currentRole
     override fun save(accessToken: String, refreshToken: String) = Unit
     override fun saveRole(role: String) = Unit
     override fun clear() = Unit

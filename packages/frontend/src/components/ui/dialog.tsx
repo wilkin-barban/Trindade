@@ -1,8 +1,22 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 
 /** Everything a keyboard user can land on inside the dialog, in document order. */
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Qué diálogos están abiertos y cuál manda.
+ *
+ * Un diálogo puede abrir otro encima (borrar la credencial ERP dentro de Editar
+ * usuario): si cada uno escucha Escape por su cuenta, una tecla cierra los dos y se
+ * pierde el formulario de atrás. Solo responde el de arriba: el de mayor profundidad
+ * de anidamiento y, entre hermanos, el abierto último. La profundidad viaja por
+ * contexto porque los efectos de un hijo corren antes que los del padre, así que el
+ * orden de registro solo no distingue un diálogo anidado de uno hermano.
+ */
+const DialogDepthContext = createContext(0);
+const openDialogs: Array<{ token: symbol; depth: number; seq: number }> = [];
+let dialogSeq = 0;
 
 /**
  * Where Tab or Shift+Tab lands next inside a dialog.
@@ -50,6 +64,7 @@ interface DialogProps {
  * `describedBy`, so the sentence is announced once as context instead of being read as a name.
  */
 export function Dialog({ open, onClose, labelledBy, describedBy, panelTestId, panelClassName, children }: DialogProps) {
+  const depth = useContext(DialogDepthContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   // Kept in a ref so the effect does not depend on a callback the caller recreates on every
@@ -60,6 +75,12 @@ export function Dialog({ open, onClose, labelledBy, describedBy, panelTestId, pa
 
   useEffect(() => {
     if (!open) return;
+    const entry = { token: Symbol('dialog'), depth, seq: ++dialogSeq };
+    openDialogs.push(entry);
+    const isTop = () =>
+      openDialogs.every(
+        (other) => other === entry || other.depth < entry.depth || (other.depth === entry.depth && other.seq < entry.seq),
+      );
     const panel = panelRef.current;
     restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -67,6 +88,7 @@ export function Dialog({ open, onClose, labelledBy, describedBy, panelTestId, pa
     (focusable()[0] ?? panel)?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
+      if (!isTop()) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
@@ -86,11 +108,13 @@ export function Dialog({ open, onClose, labelledBy, describedBy, panelTestId, pa
 
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      const index = openDialogs.indexOf(entry);
+      if (index >= 0) openDialogs.splice(index, 1);
       document.removeEventListener('keydown', onKeyDown);
       const restore = restoreRef.current;
       if (restore && document.contains(restore)) restore.focus();
     };
-  }, [open]);
+  }, [open, depth]);
 
   if (!open) return null;
 
@@ -110,7 +134,7 @@ export function Dialog({ open, onClose, labelledBy, describedBy, panelTestId, pa
         }
         data-testid={panelTestId}
       >
-        {children}
+        <DialogDepthContext.Provider value={depth + 1}>{children}</DialogDepthContext.Provider>
       </div>
     </div>
   );

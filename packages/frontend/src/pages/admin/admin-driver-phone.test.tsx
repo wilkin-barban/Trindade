@@ -6,8 +6,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: 1, username: 'admin', role: 'Administrador' },
   get: vi.fn(), post: vi.fn(), patch: vi.fn(),
 }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user }) }));
-vi.mock('../../api/client', () => ({ api: mocks, ApiClientError: class extends Error {} }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user, logout: vi.fn() }) }));
+vi.mock('../../api/client', () => ({ api: mocks, ApiClientError: class extends Error {}, markPasswordChangedNotice: vi.fn() }));
 import { AdminDashboard } from './AdminDashboard';
 
 beforeEach(async () => {
@@ -46,5 +46,5 @@ it('sends null for a newly created house driver', async () => {
   fireEvent.change(within(form).getAllByRole('textbox')[0], { target: { value: 'Novo' } });
   fireEvent.change(within(form).getByRole('combobox'), { target: { value: 'casa' } });
   fireEvent.click(within(form).getByTestId('admin-drivers-accept'));
-  await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/admin/drivers', expect.objectContaining({ phone: null, driver_type: 'casa' })));
+  await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/admin/drivers', expect.objectContaining({ phone: null, driver_type: 'casa' }), { headers: { 'Idempotency-Key': expect.any(String) } }));
 });

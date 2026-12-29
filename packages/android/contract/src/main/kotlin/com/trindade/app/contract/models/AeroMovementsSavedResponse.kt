@@ -32,8 +32,14 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param saved 
+ * @param skipped 
  * @param massas 
  * @param insumos 
+ * @param snapshotId 
+ * @param sourceKind 
+ * @param attemptId 
+ * @param date 
+ * @param sides 
  */
 @Serializable
 
@@ -42,14 +48,52 @@ data class AeroMovementsSavedResponse (
     @SerialName(value = "saved")
     val saved: kotlin.Int,
 
+    @SerialName(value = "skipped")
+    val skipped: kotlin.Int,
+
     @SerialName(value = "massas")
     val massas: kotlin.Int,
 
     @SerialName(value = "insumos")
-    val insumos: kotlin.Int
+    val insumos: kotlin.Int,
+
+    @SerialName(value = "snapshotId")
+    val snapshotId: kotlin.Int,
+
+    @SerialName(value = "sourceKind")
+    val sourceKind: AeroMovementsSavedResponse.SourceKind,
+
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String,
+
+    @SerialName(value = "date")
+    val date: kotlin.String,
+
+    @SerialName(value = "sides")
+    val sides: kotlin.collections.List<AeroMovementsSavedResponse.Sides>
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: bridge_ticket,android_read_attempt
+     */
+    @Serializable
+    enum class SourceKind(val value: kotlin.String) {
+        @SerialName(value = "bridge_ticket") bridge_ticket("bridge_ticket"),
+        @SerialName(value = "android_read_attempt") android_read_attempt("android_read_attempt");
+    }
+    /**
+     * 
+     *
+     * Values: E,S
+     */
+    @Serializable
+    enum class Sides(val value: kotlin.String) {
+        @SerialName(value = "E") E("E"),
+        @SerialName(value = "S") S("S");
+    }
 
 }
 

@@ -196,7 +196,8 @@ class TimeSlotsAdminScreenTest {
         )
 
         // Types the four digits an operator actually presses; the field places the colon itself.
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("1430")
+        // D4: el buscador Admin tambien es un campo de texto; el del horario se nombra por su etiqueta.
+        composeRule.onNode(hasSetTextAction() and hasText("Horário")).performTextReplacement("1430")
         assertEquals("14:30", captured)
     }
 

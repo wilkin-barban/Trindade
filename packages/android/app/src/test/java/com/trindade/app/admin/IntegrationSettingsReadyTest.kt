@@ -14,7 +14,7 @@ import org.junit.Test
 class IntegrationSettingsReadyTest {
 
     private fun state(
-        wsUrl: String = "http://10.0.0.10:8080",
+        wsUrl: String = "http://192.168.25.250:1453/api",
         username: String = "WILKIN",
         password: String = "pw",
         userCode: String = "",
@@ -37,5 +37,6 @@ class IntegrationSettingsReadyTest {
         assertFalse("sin dirección", state(wsUrl = "").ready)
         assertFalse("sin usuario", state(username = " ").ready)
         assertFalse("sin contraseña", state(password = "").ready)
+        assertFalse("host no planta", state(wsUrl = "http://10.0.0.10:8080").ready)
     }
 }

@@ -16,16 +16,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -42,7 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,8 @@ import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.resolve
 import com.trindade.app.ui.filterPhoneDigits
+import com.trindade.app.ui.components.AppAlertDialog
+import com.trindade.app.ui.theme.TrindadeElevation
 import androidx.compose.ui.platform.testTag
 
 /**
@@ -103,9 +107,10 @@ internal fun MassasLaunchBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .testTag(MASSAS_LAUNCH_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
       Column {
         Row(
@@ -131,7 +136,11 @@ internal fun MassasLaunchBar(
                 modifier = Modifier
                     .weight(2f)
                     .defaultMinSize(minHeight = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(
@@ -180,6 +189,15 @@ internal fun MassasLaunchBar(
                     Text(stringResource(R.string.erp_configure_access), style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+        if (!hasAnyQuantity && !isSubmitting) {
+            Text(
+                text = stringResource(R.string.launch_disabled_reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)
+                    .testTag("massas-launch-disabled-reason"),
+            )
         }
 
         // Capa 2: a los quince segundos el operario tiene que poder decidir. Abandonar no pierde nada: el
@@ -232,6 +250,48 @@ enum class MassasOrigin {
  */
 internal fun massasHistoryShowsDayBody(origin: MassasOrigin, readOnly: Boolean): Boolean =
     origin == MassasOrigin.LAUNCH || !readOnly
+
+/**
+ * La cabecera de la pestaña de lanzamiento, con el mismo patrón visual que `SalidaHeader`: título del módulo
+ * en `titleLarge` negrita y la fecha en `bodySmall` a la izquierda; a la derecha, en una fila de 8 dp, el
+ * botón de histórico (solo cuando la grilla es del lanzamiento y el día no es de solo lectura, la condición
+ * que ya gobernaba su visibilidad) y el de ayuda.
+ *
+ * La frase del módulo (`massas_tagline`) ya no vive en esta cabecera: Saída no muestra la suya acá, y la
+ * frase sigue en uso en el Dashboard y como subtítulo del diálogo de ayuda de este mismo módulo.
+ */
+@Composable
+internal fun MassasHeader(
+    date: String,
+    showHistory: Boolean,
+    onOpenHistory: () -> Unit,
+    onHelp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // El título de Massas es más largo que el de Saída («Saída / Baixa»): sin el peso, la columna lo
+        // dibuja a su ancho intrínseco y exprime los botones de la derecha hasta recortar «Ajuda». Con
+        // weight(1f) el título parte en dos líneas y las acciones conservan su tamaño, como en Saída.
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.massas_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(date, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showHistory) {
+                ModuleHistoryButton(onClick = onOpenHistory)
+            }
+            ModuleHelpButton(onClick = onHelp)
+        }
+    }
+}
 
 /**
  * Si esta visita ofrece el sync del espejo del ERP.
@@ -328,32 +388,16 @@ fun MassasLaunchScreen(
                 onHelp = { viewModel.toggleHelpDialog(true) },
             )
         } else {
-            // Encabezado: sus acciones en las esquinas, sin repetir el título que la pestaña ya dice, y la
-            // frase del módulo debajo de ellas.
-            // The actions and the module's line are one block, 4dp apart, the same block the other three
-            // modules draw: the line belongs to the header, not to the gap between the header and the next card.
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // La grilla es del lanzamiento: la vista de día que abre el historial no la monta, y por eso el
-                    // operario que entra a consultar no se encuentra el formulario encima de lo que vino a leer.
-                    if (origin == MassasOrigin.LAUNCH && !state.isReadOnly) {
-                        ModuleHistoryButton(onClick = onNavigateToHistory)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    ModuleHelpButton(onClick = { viewModel.toggleHelpDialog(true) })
-                }
-                // The tagline is the module's own line, not a read-only notice: the date and the read-only
-                // state are already in the card below, and swapping the description for the date left the
-                // header saying two different kinds of thing depending on who was looking at it.
-                Text(
-                    text = stringResource(R.string.massas_tagline),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // La pestaña de lanzamiento lleva la cabecera común de módulo (título, fecha y acciones a la
+            // derecha), la misma que dibuja Saída. La grilla es del lanzamiento: la vista de día que abre el
+            // historial no la monta, y por eso el botón de histórico solo aparece con ese origen y sin solo
+            // lectura, como ya pasaba con la fila de acciones anterior.
+            MassasHeader(
+                date = state.date,
+                showHistory = origin == MassasOrigin.LAUNCH && !state.isReadOnly,
+                onOpenHistory = onNavigateToHistory,
+                onHelp = { viewModel.toggleHelpDialog(true) },
+            )
         }
 
         MassasActionResults(
@@ -369,6 +413,43 @@ fun MassasLaunchScreen(
                 if (follows && origin == MassasOrigin.LAUNCH) onNavigateToHistory()
             },
         )
+
+        // La temporal del operario recién creado, una sola vez: copiarla o anotarla acá, porque
+        // al cerrar el diálogo se limpia del estado y el servidor no la vuelve a mostrar.
+        val operatorTemporary = state.operatorTemporaryPassword
+        if (operatorTemporary != null) {
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            AppAlertDialog(
+                onDismissRequest = { viewModel.dismissOperatorTemporaryPassword() },
+                title = { Text(stringResource(R.string.temporary_password_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            R.string.massas_operator_temporary_body,
+                            state.operatorTemporaryDisplayName.orEmpty(),
+                            state.operatorTemporaryUsername.orEmpty(),
+                            operatorTemporary,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(
+                                androidx.compose.ui.text.AnnotatedString(operatorTemporary),
+                            )
+                        },
+                    ) {
+                        Text(stringResource(R.string.temporary_password_copy))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissOperatorTemporaryPassword() }) {
+                        Text(stringResource(R.string.temporary_password_close))
+                    }
+                },
+            )
+        }
 
         if (state.errorMessage != null) {
             Card(
@@ -448,7 +529,7 @@ fun MassasLaunchScreen(
                                 .fillMaxWidth()
                                 .background(
                                     color = if (boxes > 0) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = MaterialTheme.shapes.extraSmall,
                                 )
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -488,7 +569,7 @@ fun MassasLaunchScreen(
                                 modifier = Modifier
                                     .width(90.dp)
                                     .height(52.dp),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = MaterialTheme.shapes.extraSmall,
                             )
                         }
                     }
@@ -502,14 +583,23 @@ fun MassasLaunchScreen(
         if (origin == MassasOrigin.HISTORY) {
         // Un día pasado es el registro de lo que la planta hizo: debajo del encabezado y sus fechas queda
         // únicamente el mensaje que se comparte. Sin producción, sin filas, sin filtros, sin importar y sin
-        // sincronizar; el día vacío deja la prévia vacía y el envío deshabilitado.
+        // sincronizar. D4: el día vacío es un solo estado vacío, sin bloque de compartir apagado.
         if (!massasHistoryShowsDayBody(origin, state.isReadOnly)) {
-            MassasWhatsAppShare(
-                shareText = viewModel.getShareText(),
-                phone = state.phone,
-                onPhoneChange = viewModel::onPhoneChange,
-                whatsappLink = viewModel.getWhatsAppLink(),
-            )
+            val pastShareText = viewModel.getShareText()
+            if (pastShareText.isBlank()) {
+                Text(
+                    text = stringResource(R.string.massas_empty_day),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                MassasWhatsAppShare(
+                    shareText = pastShareText,
+                    phone = state.phone,
+                    onPhoneChange = viewModel::onPhoneChange,
+                    whatsappLink = viewModel.getWhatsAppLink(),
+                )
+            }
             return@Column
         }
         // O filtro por trabalhador fica na seção do dia, acima da produção: governa as duas listas e,
@@ -542,7 +632,7 @@ fun MassasLaunchScreen(
                         MassasFilterChip(
                             selected = selectedKey == op.key,
                             onClick = { viewModel.selectOperatorKey(op.key) },
-                            label = "👤 ${op.name}",
+                            label = op.name,
                         )
                     }
                 }
@@ -608,6 +698,7 @@ fun MassasLaunchScreen(
             canEdit = viewModel::canEdit,
             onEdit = viewModel::startEdit,
             onDelete = { viewModel.promptDelete(it.id) },
+            onLockedOverride = viewModel::requestLockedOverride,
         )
 
         // Lo que quedó en la cola se puede mandar sin cerrar la app, que es lo que hace el operario cuando
@@ -622,8 +713,11 @@ fun MassasLaunchScreen(
             }
         }
 
-        // PASO 5: Resumo Coletivo do Dia (segue o filtro de trabalhador e destaca os totais)
-        Card(
+        // PASO 5: Resumo Coletivo do Dia (segue o filtro de trabalhador e destaca os totais).
+        // D4: con el día vacío no se dibuja -- la tabla ya dice el único vacío y esta tarjeta
+        // repetía "ningún lanzamiento" debajo. Con filas y un filtro sin resultado sí se
+        // dibuja, porque ahí el vacío es del filtro, no del día.
+        if (rows.isNotEmpty()) Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -730,7 +824,7 @@ fun MassasLaunchScreen(
 
                                 if (workerNames.isNotEmpty()) {
                                     Text(
-                                        text = "👤 ${workerNames.joinToString(", ")}",
+                                        text = workerNames.joinToString(", "),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -744,8 +838,10 @@ fun MassasLaunchScreen(
 
         // PASO 6: Compartilhar no WhatsApp. La pieza vive en `MassasWhatsAppShare` y solo el histórico la
         // monta: el lanzamiento se queda con la grilla, la confirmación y la barra sticky.
-        MassasWhatsAppShare(
-            shareText = viewModel.getShareText(),
+        // D4: sin lanzamientos no hay texto que mandar y el bloque no se dibuja.
+        val dayShareText = viewModel.getShareText()
+        if (dayShareText.isNotBlank()) MassasWhatsAppShare(
+            shareText = dayShareText,
             phone = state.phone,
             onPhoneChange = viewModel::onPhoneChange,
             whatsappLink = viewModel.getWhatsAppLink(),
@@ -781,7 +877,7 @@ fun MassasLaunchScreen(
 
     // Diálogo de Confirmación de Borrado
     if (state.deleteConfirmLaunchId != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissDelete() },
             title = { Text(stringResource(R.string.massas_delete_confirm_title)) },
             text = { Text(stringResource(R.string.massas_delete_confirm_message)) },
@@ -801,6 +897,68 @@ fun MassasLaunchScreen(
         )
     }
 
+    if (state.lockedOverrideLaunchId != null) {
+        var overrideReason by remember(state.lockedOverrideLaunchId) { mutableStateOf("") }
+        var overrideBoxes by remember(state.lockedOverrideLaunchId) {
+            mutableStateOf(state.lockedOverrideBoxes?.toString() ?: "")
+        }
+        AppAlertDialog(
+            onDismissRequest = { viewModel.dismissLockedOverride() },
+            title = { Text(stringResource(R.string.erp_locked_override_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.erp_locked_body))
+                    Text(stringResource(R.string.erp_locked_override_body))
+                    if (state.lockedOverrideBoxes != null) {
+                        OutlinedTextField(
+                            value = overrideBoxes,
+                            onValueChange = { overrideBoxes = it.filter { c -> c.isDigit() } },
+                            label = { Text(stringResource(R.string.massas_boxes_quantity)) },
+                            modifier = Modifier.fillMaxWidth().testTag("massas-override-boxes"),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = overrideReason,
+                        onValueChange = { overrideReason = it },
+                        label = { Text(stringResource(R.string.erp_locked_override_reason)) },
+                        modifier = Modifier.fillMaxWidth().testTag("massas-override-reason"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.confirmLockedOverride(overrideReason, overrideBoxes.toIntOrNull())
+                    },
+                    enabled = overrideReason.isNotBlank() && !state.isSubmitting,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("massas-override-confirm"),
+                ) {
+                    Text(stringResource(R.string.erp_locked_override_confirm), color = MaterialTheme.colorScheme.onError)
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (state.lockedOverrideBoxes != null) {
+                        TextButton(
+                            onClick = { viewModel.confirmLockedOverride(overrideReason, delete = true) },
+                            enabled = overrideReason.isNotBlank() && !state.isSubmitting,
+                            modifier = Modifier.testTag("massas-override-delete"),
+                        ) {
+                            Text(
+                                stringResource(R.string.massas_delete),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { viewModel.dismissLockedOverride() }) {
+                        Text(stringResource(R.string.massas_cancel))
+                    }
+                }
+            },
+        )
+    }
+
     // Diálogo Modal de Edição de Lançamento (Rediseño amplio con cálculo de unidades)
     if (state.editingLaunchId != null) {
         val launchId = state.editingLaunchId
@@ -812,7 +970,7 @@ fun MassasLaunchScreen(
         val editedBoxes = state.editingBoxes.toIntOrNull() ?: 0
         val calculatedUnits = editedBoxes * unitsPerBox
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.cancelEdit() },
             title = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -873,11 +1031,11 @@ fun MassasLaunchScreen(
         val totalBoxes = state.confirmItems.sumOf { it.boxes }
         val totalUnits = state.confirmItems.sumOf { it.units }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissConfirmLaunch() },
             title = {
                 Text(
-                    text = "🍝 ${stringResource(R.string.massas_confirm_title)}",
+                    text = stringResource(R.string.massas_confirm_title),
                     fontWeight = FontWeight.Bold,
                 )
             },
@@ -904,7 +1062,7 @@ fun MassasLaunchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "📦 ${item.productName ?: stringResource(R.string.massas_product_fallback, item.productCode)}",
+                                    text = item.productName ?: stringResource(R.string.massas_product_fallback, item.productCode),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1019,6 +1177,8 @@ internal fun MassasLaunchRowActions(
     canEdit: (MassaIndividualLaunch) -> Boolean,
     onEdit: (MassaIndividualLaunch) -> Unit,
     onDelete: (MassaIndividualLaunch) -> Unit,
+    isAdmin: Boolean = false,
+    onLockedOverride: (MassaIndividualLaunch) -> Unit = {},
 ) {
     // The order is the rule: a seat nobody launched here is read only, and a launch the plant already has is
     // settled -- offering the buttons for it would let one of the two records disagree with the other. `canEdit`
@@ -1032,27 +1192,77 @@ internal fun MassasLaunchRowActions(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (state == MassasRowState.RECONCILED) {
+        // Conciliado: el asiento ya está en el ERP y la fila es de solo lectura
+        // para todos, Administrador incluido (regla de Wilkin, 21/12/2026):
+        // sin editar, sin excluir y sin desbloqueo.
         Text(
             text = stringResource(R.string.massas_state_reconciled),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.primary,
         )
-    } else if (canEdit(launch)) {
+    } else if (launch.erpDispatchState != null || launch.entLan != null) {
+        // Incierto en el servidor: sin editar/excluir normal; solo el
+        // desbloqueo administrativo explícito con motivo. Confirmado o
+        // conciliado por unidad, o nacido de un asiento importado
+        // (`entLan`): el asiento ya está en el ERP y el bloqueo es absoluto,
+        // sin botón de desbloqueo para nadie.
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
-                onClick = { onEdit(launch) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text(stringResource(R.string.massas_edit), style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = stringResource(R.string.erp_locked_title),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (isAdmin && launch.erpDispatchState == "uncertain") {
+                TextButton(
+                    onClick = { onLockedOverride(launch) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                ) {
+                    Text(
+                        stringResource(R.string.erp_locked_override_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
-            TextButton(
+        }
+    } else if (canEdit(launch)) {
+        // Segunda fila de la rejilla de acciones de la fila: Editar | Excluir, cada uno en su columna de
+        // igual ancho, compactos (48 dp, sin el relleno vertical de la pastilla suelta), para que la
+        // tarjeta no crezca una fila por acción.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = { onEdit(launch) },
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    stringResource(R.string.massas_edit),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            OutlinedButton(
                 onClick = { onDelete(launch) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
                 Text(
                     stringResource(R.string.massas_delete),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

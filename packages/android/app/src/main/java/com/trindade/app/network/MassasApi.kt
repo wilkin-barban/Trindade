@@ -1,6 +1,13 @@
 package com.trindade.app.network
 
+import com.trindade.app.contract.models.AeroDispatchClaim
+import com.trindade.app.contract.models.AeroDispatchClaimed
+import com.trindade.app.contract.models.AeroDispatchRelease
+import com.trindade.app.contract.models.AeroDispatchReleased
+import com.trindade.app.contract.models.AeroMovementsReadAttemptRequest
+import com.trindade.app.contract.models.AeroMovementsReadAttemptResponse
 import com.trindade.app.contract.models.MassasReportDayView
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.Response
@@ -36,6 +43,8 @@ data class MassaIndividualLaunch(
     @SerialName("display_name") val displayName: String = "",
     /** El asiento del ERP del que salió este lanzamiento; nulo cuando se cargó acá a mano. */
     @SerialName("ent_lan") val entLan: Int? = null,
+    /** Bloqueo anti-duplicado del servidor: `uncertain`/`confirmed`/`reconciled`, o null. */
+    @SerialName("erp_dispatch_state") val erpDispatchState: String? = null,
     /** Alguien dijo que ya está cargado en la tablet. Vive en el servidor desde la revisión 15. */
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
@@ -59,8 +68,10 @@ data class MassasLaunchDayView(
  */
 @Serializable
 data class CreateMassasLaunchItem(
-    @SerialName("product_code") val productCode: String,
-    val boxes: Int,
+    // Con ent_lan se omiten: producto/cajas/operador los deriva el servidor del asiento exacto.
+    @SerialName("product_code") val productCode: String? = null,
+    val boxes: Int? = null,
+    @SerialName("ent_lan") val entLan: Int? = null,
     @SerialName("operator_name") val operatorName: String? = null,
 )
 
@@ -68,13 +79,12 @@ data class CreateMassasLaunchItem(
 data class CreateMassasLaunchRequest(
     val date: String,
     /**
-     * El asiento del que sale esta importación y el operario que la tableta escribió. Los dos viajan
-     * juntos o no viajan: sin ellos el lanzamiento queda a nombre de quien apretó el botón y no hay con
-     * qué conciliarlo.
+     * Identidad del asiento importado, y nada más: en Fase 2 el servidor deriva producto, cajas y
+     * operador del espejo con procedencia; mandar esos datos solo puede contradecirlo.
+     * Sin items: un `items: []` explícito es un lote vacío para el backend, no una importación.
      */
     @SerialName("ent_lan") val entLan: Int? = null,
-    @SerialName("operator_name") val operatorName: String? = null,
-    val items: List<CreateMassasLaunchItem>,
+    val items: List<CreateMassasLaunchItem>? = null,
 )
 
 @Serializable
@@ -120,12 +130,24 @@ data class AeroStoredMovement(
     @SerialName("owner_user_id") val ownerUserId: Int? = null,
     /** `active`, `inactive` or `missing`: an inactive account is not a name to create. */
     @SerialName("owner_status") val ownerStatus: String? = null,
+    @SerialName("synced_at") val syncedAt: String? = null,
+    @SerialName("first_snapshot_id") val firstSnapshotId: Int? = null,
+    @SerialName("last_snapshot_id") val lastSnapshotId: Int? = null,
+    @SerialName("source_kind") val sourceKind: String? = null,
+    @SerialName("source_attempt_id") val sourceAttemptId: String? = null,
+    @SerialName("source_at") val sourceAt: String? = null,
 )
 
+/**
+ * La respuesta cruda del ERP de un read-attempt, sin transformar.
+ *
+ * El DTO generado declara `rawResult` como `Any?` contextual, que no serializa un [JsonElement] con el
+ * Json de la app; este cuerpo manual conserva el sobre exacto que el servidor parsea y hashea.
+ */
 @Serializable
-data class AeroMovementsSnapshotRequest(
-    val date: String,
-    val movements: List<AeroStoredMovement>,
+data class AeroMovementsFromReadAttemptBody(
+    val attemptId: String,
+    val rawResult: JsonElement,
 )
 
 /** What the backend counted with its two lenses: the same snapshot, read by two screens. */
@@ -134,6 +156,13 @@ data class AeroMovementsSaved(
     val saved: Int = 0,
     val massas: Int = 0,
     val insumos: Int = 0,
+    /** Asientos descartados por el servidor (p. ej. sin PRO_DES); se cuentan, no se esconden. */
+    val skipped: Int = 0,
+    val snapshotId: Int? = null,
+    val sourceKind: String? = null,
+    val attemptId: String? = null,
+    val date: String? = null,
+    val sides: List<String> = emptyList(),
 )
 
 @Serializable
@@ -182,10 +211,16 @@ interface MassasApi {
     suspend fun updateLaunch(
         @Path("id") id: Int,
         @Body request: UpdateMassasLaunchRequest,
+        @Header("X-Admin-Override") adminOverride: String? = null,
+        @Header("X-Override-Reason") overrideReason: String? = null,
     ): Response<MassaIndividualLaunch>
 
     @DELETE("api/massas-launch/{id}")
-    suspend fun deleteLaunch(@Path("id") id: Int): Response<DeleteMassasLaunchResponse>
+    suspend fun deleteLaunch(
+        @Path("id") id: Int,
+        @Header("X-Admin-Override") adminOverride: String? = null,
+        @Header("X-Override-Reason") overrideReason: String? = null,
+    ): Response<DeleteMassasLaunchResponse>
 
     /** The day as the report reads it: launches here plus the tablet production that reconciles with them. */
     @GET("api/massas-launch/report")
@@ -194,10 +229,17 @@ interface MassasApi {
     @GET("api/massas-launch/history")
     suspend fun history(): Response<MassasHistoryResponse>
 
-    /** Stores the day exactly as the ERP answered it; the lenses are counted server-side. */
-    @POST("api/integration/aero/movements")
-    suspend fun saveMovements(
-        @Body request: AeroMovementsSnapshotRequest,
+    /** Emite un read-attempt: el servidor construye los payloads de lectura y ata el intento al llamador. */
+    @POST("api/integration/aero/movements/read-attempts")
+    suspend fun readAttempts(
+        @Body request: AeroMovementsReadAttemptRequest,
+        @Header("X-Trindade-Client") client: String = "android",
+    ): Response<AeroMovementsReadAttemptResponse>
+
+    /** Ingiere la respuesta cruda del ERP; el snapshot transformado ya no se acepta. */
+    @POST("api/integration/aero/movements/from-read-attempt")
+    suspend fun fromReadAttempt(
+        @Body request: AeroMovementsFromReadAttemptBody,
         @Header("X-Trindade-Client") client: String = "android",
     ): Response<AeroMovementsSaved>
 
@@ -216,33 +258,15 @@ interface MassasApi {
      */
     @POST("api/integration/aero/dispatch-claims")
     suspend fun claimDispatch(
-        @Body request: AeroDispatchClaimRequest,
+        @Body request: AeroDispatchClaim,
         @Header("X-Trindade-Attempt") attemptId: String? = null,
-    ): Response<AeroDispatchClaimResponse>
+    ): Response<AeroDispatchClaimed>
 
-    /** Suelta el reclamo de un envío que no llegó, para que la fila se pueda reintentar ya. */
+    /** Suelta el reclamo con su attemptId: solo titular/Administrador, solo si no hubo escritura incierta. */
     @POST("api/integration/aero/dispatch-claims/release")
-    suspend fun releaseDispatchClaim(@Body request: AeroDispatchReleaseRequest): Response<Unit>
+    suspend fun releaseDispatchClaim(@Body request: AeroDispatchRelease): Response<AeroDispatchReleased>
 
     /** Every integration event, under this operator's own identity (S19). */
     @POST("api/integration/aero/log")
     suspend fun logEvent(@Body request: AeroAuditLogRequest): Response<Unit>
 }
-
-/** El reclamo de despacho: los lanzamientos que este dispositivo va a escribir en el ERP. */
-@Serializable
-data class AeroDispatchClaimRequest(
-    @SerialName("launchIds") val launchIds: List<Int>,
-)
-
-/** Lo que el servidor concedió. Una lista vacía no ocurre: el rechazo llega como `409`. */
-@Serializable
-data class AeroDispatchClaimResponse(
-    @SerialName("claimed") val claimed: List<Int> = emptyList(),
-)
-
-/** Libera el reclamo de los lanzamientos cuyo viaje no llegó al ERP. */
-@Serializable
-data class AeroDispatchReleaseRequest(
-    @SerialName("launchIds") val launchIds: List<Int>,
-)

@@ -1,7 +1,7 @@
-# Confidential photo downloads
+# Descargas confidenciales de fotos
 
-All three photo download routes send `Cache-Control: private, no-store` on success:
-`/p/:token`, `/api/reports/photos/public/:token`, and `/api/reports/photos/:photoId`.
-The authenticated route still requires a valid access token. This change does not
-implement signed-link expiry, revocation, retention cleanup or new access controls.
-It cannot invalidate copies already cached or downloaded before deployment.
+Las tres rutas de descarga de fotos envían `Cache-Control: private, no-store` al tener éxito:
+`/p/:token`, `/api/reports/photos/public/:token` y `/api/reports/photos/:photoId`.
+La ruta autenticada sigue exigiendo un token de acceso válido. Este cambio no
+implementa vencimiento de enlaces firmados, revocación, limpieza por retención ni controles de acceso nuevos.
+No puede invalidar copias ya guardadas en caché o descargadas antes del despliegue.

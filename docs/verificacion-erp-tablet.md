@@ -8,6 +8,11 @@ pulse «Sincronizar com ERP».
 >
 > Los cinco lanzamientos de la jornada quedaron conciliados y el operador confirmó el estado también en la
 > tablet y en la base del ERP de la empresa. El detalle está en el §7.
+>
+> Es el registro de aquella verificación, con la versión y el dispositivo de entonces. Hoy cada trabajador usa
+> su teléfono personal y su propia credencial del ERP; antes de repetir la prueba, contrasta la versión servida
+> y el flujo vigente en [integracion-aero-masas-web.md](integracion-aero-masas-web.md). Un viaje incierto no se
+> reenvía sin verificar antes en el espejo.
 
 ## 0. Antes de empezar
 
@@ -91,7 +96,7 @@ devolvió —masas e insumos—; la tabla de Masas oculta los insumos y eso no e
 
 `aero_movements` es un espejo crudo del ERP y **no tiene una columna `reconciled_at`**. La conciliación se
 calcula al leer, comparando los lanzamientos locales con los asientos por fecha, producto, unidades y operador.
-Para comprobar ese estado, usá la tabla unificada de la app/web o:
+Para comprobar ese estado, usa la tabla unificada de la app/web o:
 
 ```text
 GET /api/massas-launch/report?date=<día-de-hoy>

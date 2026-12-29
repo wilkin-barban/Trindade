@@ -54,7 +54,7 @@ class AssaiCalculatorScreenTest {
     fun `tapping whatsapp share never displays opening conversation text below button`() {
         val vm = preparedViewModel()
         composeRule.setContent {
-            TrindadeTheme { AssaiCalculatorScreen(viewModel = vm) }
+            TrindadeTheme { AssaiCalculatorScreen(providedViewModel = vm) }
         }
 
         composeRule.onNodeWithText(copy(R.string.whatsapp_send_button)).performScrollTo().performClick()
@@ -73,7 +73,7 @@ class AssaiCalculatorScreenTest {
         }
         composeRule.setContent {
             CompositionLocalProvider(LocalContext provides failingContext) {
-                TrindadeTheme { AssaiCalculatorScreen(viewModel = vm) }
+                TrindadeTheme { AssaiCalculatorScreen(providedViewModel = vm) }
             }
         }
 

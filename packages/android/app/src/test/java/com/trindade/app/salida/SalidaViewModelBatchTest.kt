@@ -1,6 +1,7 @@
 package com.trindade.app.salida
 
 import androidx.lifecycle.viewModelScope
+import com.trindade.app.R
 import com.trindade.app.aero.AeroErpClient
 import com.trindade.app.aero.AeroMirrorPort
 import com.trindade.app.aero.AeroSettings
@@ -52,24 +53,30 @@ class SalidaViewModelBatchTest {
         override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = Response.success(null)
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
         override suspend fun history(): Response<SalidaHistoryResponse> = Response.success(null)
-        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
-        Response.success(com.trindade.app.contract.models.SalidaDispatchClaim(movementId = id, claimedAt = "2026-12-10T12:00:00Z", expiresAt = "2026-12-10T12:10:00Z"))
+        override suspend fun claimDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+            Response.success(salidaTestPlan(id, "2026-11-26", body.itemIds))
 
-    override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
+    override suspend fun releaseDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
         Response.success(com.trindade.app.contract.models.SalidaDispatchRelease(movementId = id, released = true))
         override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> =
             Response.success(null)
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }
 
     private object NoopMirror : AeroMirrorPort {
-        override suspend fun saveMovements(
-            date: String,
-            movements: List<com.trindade.app.aero.AeroErpMovement>,
+        override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
         ) = com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
         override suspend fun log(request: AeroAuditLogRequest) = Unit
@@ -117,6 +124,7 @@ class SalidaViewModelBatchTest {
         override suspend fun sendToErp(
             movement: SalidaCreateResponseMovement,
             username: String?,
+            onProgress: (SalidaTripProgress) -> Unit,
         ): SalidaErpOutcome {
             sendGate?.await()
             return SalidaErpOutcome.Complete(movement.items.size)
@@ -163,18 +171,23 @@ class SalidaViewModelBatchTest {
         advanceUntilIdle()
 
         val notice = vm.state.value.notice
-        assertFalse("Multi-item batch must not time out at 25s: ${notice?.message}", notice?.isError == true)
-        assertTrue(notice?.message.orEmpty().contains("4"))
+        // The write completed past the single-item floor; this test wires no dispatcher, so the
+        // auto-read is reported as failed instead of claiming reconciliation.
+        assertTrue("Multi-item batch must not time out at 25s: ${notice?.message}", notice?.isError == true)
+        assertEquals(R.string.salida_erp_auto_failed, notice?.localizedMessage?.resId)
+        assertTrue(notice?.localizedMessage?.args?.firstOrNull().toString().contains("PRODUCT 1357"))
     }
 
     @Test
-    fun `isPending treats partial movement as resendable only while local outbox holds unsent items`() = runTest {
+    fun `isPending treats partial movement with server-known sendable items as resendable`() = runTest {
         val repo = FakeBatchRepository()
         val vm = SalidaViewModel(repo).also { createdVms += it }
         advanceUntilIdle()
 
         val partial = movement(id = 77, status = SalidaMovementErp.Status.partial, codes = listOf("1357", "1356"))
-        assertFalse(vm.isPending(partial))
+        // El servidor dice que ningún item está bloqueado: el parcial es relanzable
+        // aunque este teléfono no tenga outbox (otro teléfono pudo fallar cierto).
+        assertTrue(vm.isPending(partial))
 
         repo.pendingIds += 77
         assertTrue(vm.isPending(partial))
@@ -210,7 +223,11 @@ class SalidaViewModelBatchTest {
             matchedItemIds = emptyList(),
         ),
         erp = status?.let { SalidaMovementErp(status = it, message = null, sentAt = "2026-11-26T10:00:00.000Z") },
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `isPending, pendingCount, and resendPending respect outbox, partial reconciliation, and scaled timeout`() = runTest {
@@ -225,10 +242,10 @@ class SalidaViewModelBatchTest {
             override fun advance(outbox: SalidaOutbox): SalidaOutbox? = null
         }
         val noopMirror = object : AeroMirrorPort {
-            override suspend fun saveMovements(
-                date: String,
-                movements: List<com.trindade.app.aero.AeroErpMovement>,
-            ): com.trindade.app.aero.AeroSnapshotSave =
+            override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
+        ): com.trindade.app.aero.AeroSnapshotSave =
                 com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
             override suspend fun log(request: AeroAuditLogRequest) = Unit
@@ -262,7 +279,11 @@ class SalidaViewModelBatchTest {
                 message = null,
                 sentAt = "2026-11-26T10:00:00.000Z",
             ),
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
         val movFullRec = SalidaCreateResponseMovement(
             id = 202,
             movementDate = "2026-11-26",
@@ -292,7 +313,11 @@ class SalidaViewModelBatchTest {
                 message = null,
                 sentAt = "2026-11-26T10:00:00.000Z",
             ),
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
         val repo = object : SalidaRepository(
             api = StubSalidaApi(),
             erpClient = AeroErpClient(NetworkModule.provideJson()),
@@ -314,16 +339,15 @@ class SalidaViewModelBatchTest {
             override suspend fun retryPending(
                 movement: SalidaCreateResponseMovement?,
                 username: String?,
+                onProgress: (SalidaTripProgress) -> Unit,
             ): SalidaErpOutcome {
                 retryCalls++
                 gate.await()
                 return SalidaErpOutcome.Complete(2)
             }
         }
-        val p1 = SalidaErpPayload.payload(SalidaLine("1356", 2), "2026-11-26", "wilkin")!!
-        val p2 = SalidaErpPayload.payload(SalidaLine("1357", 2), "2026-11-26", "wilkin")!!
-        localOutbox.save(SalidaOutbox(movementId = 201, date = "2026-11-26", trips = listOf(listOf(p1, p2))))
-        localOutbox.save(SalidaOutbox(movementId = 202, date = "2026-11-26", trips = listOf(listOf(p1))))
+        localOutbox.save(SalidaOutbox(movementId = 201, date = "2026-11-26", itemIds = listOf(2011, 2012)))
+        localOutbox.save(SalidaOutbox(movementId = 202, date = "2026-11-26", itemIds = listOf(2021)))
 
         val vm = SalidaViewModel(repo).also { createdVms += it }
         advanceUntilIdle()
@@ -344,7 +368,8 @@ class SalidaViewModelBatchTest {
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertFalse(vm.state.value.notice?.isError == true)
-        assertTrue(vm.state.value.notice?.message.orEmpty().contains("completado"))
+        // Retry completed; without a dispatcher in this test the auto-read failure is explicit.
+        assertTrue(vm.state.value.notice?.isError == true)
+        assertEquals(R.string.salida_erp_auto_failed, vm.state.value.notice?.localizedMessage?.resId)
     }
 }

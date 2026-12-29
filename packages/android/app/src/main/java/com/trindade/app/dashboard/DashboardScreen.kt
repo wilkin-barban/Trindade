@@ -30,16 +30,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.auth.RolePolicy
 import com.trindade.app.contract.models.DashboardSummary
 import com.trindade.app.loading.saoPauloToday
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
+import com.trindade.app.ui.displayDate
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /**
  * The dashboard: the five cards the web's own dashboard draws, in the web's order and with the web's
@@ -95,6 +99,8 @@ fun DashboardScreen(
     // pestaña existe y la tarjeta solo tiene que llevar a ella.
     onOpenShare: () -> Unit,
     onShareActiveSchedule: () -> Unit,
+    /** El rol de la sesión: Estoque es solo del administrador mientras no esté operativo. */
+    role: String? = null,
     modifier: Modifier = Modifier,
     // Los tres accesos directos: la pantalla los ofrece y la ruta los entrega.
 ) {
@@ -171,7 +177,7 @@ fun DashboardScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = stringResource(R.string.dashboard_higiene_count, summary.higieneDone),
+                            text = pluralStringResource(R.plurals.dashboard_higiene_tasks, summary.higieneDone, summary.higieneDone),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -179,7 +185,7 @@ fun DashboardScreen(
                             // Lo que el ERP registró, contado por mercadería distinta. Sin sincronización se dice
                             // eso: un cero se lee como «no llegó nada» cuando en realidad nadie miró.
                             text = if (summary.recepcionSynced) {
-                                stringResource(R.string.dashboard_recepcion_count, summary.recepcionDone)
+                                pluralStringResource(R.plurals.dashboard_recepcion_goods, summary.recepcionDone, summary.recepcionDone)
                             } else {
                                 stringResource(R.string.dashboard_recepcion_not_synced)
                             },
@@ -226,7 +232,7 @@ fun DashboardScreen(
                     // The day the count belongs to, under it: a number of carregamentos without its day is
                     // one the operator cannot act on, which is what this card stops being once it is here.
                     Text(
-                        text = summary.activeScheduleDate,
+                        text = displayDate(summary.activeScheduleDate),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -244,14 +250,11 @@ fun DashboardScreen(
                     // La otra mitad de la paridad: la web ofrece mandar el cronograma por WhatsApp desde esta
                     // misma tarjeta. Sin fecha de lote no hay texto que mandar, así que el botón se apaga en
                     // vez de abrir un compartidor vacío.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // D4: sin cronograma no hay nada que compartir; el boton no se dibuja
+                    // en vez de quedar apagado prometiendo una accion que no existe.
+                    if (canViewActiveSchedule) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
-                            onClick = {
-                                if (activeScheduleBatchDate != null) {
-                                    onOpenScheduleShare(activeScheduleBatchDate)
-                                }
-                            },
-                            enabled = activeScheduleBatchDate != null,
+                            onClick = { onOpenScheduleShare(activeScheduleBatchDate!!) },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("dashboard-share-active-schedule"),
                         ) {
                             Text(text = stringResource(R.string.dashboard_share_schedule))
@@ -269,7 +272,7 @@ fun DashboardScreen(
 
                 // 3ra posição: Lançamento de Massas (entre Cronograma Ativo e Saída / Baixa)
                 DashboardCard(
-                    label = "🍝 " + stringResource(R.string.massas_title),
+                    label = stringResource(R.string.massas_title),
                     onClick = onOpenMassas,
                 ) {
                     Text(
@@ -298,7 +301,7 @@ fun DashboardScreen(
 
                 // 4ta posição: Saída / Baixa (entre Massas e Calculador de Estoque)
                 DashboardCard(
-                    label = "📤 " + stringResource(R.string.nav_salida),
+                    label = stringResource(R.string.nav_salida),
                     onClick = onOpenSalida,
                 ) {
                     Text(
@@ -325,17 +328,27 @@ fun DashboardScreen(
                     }
                 }
 
-                // La tarjeta lleva a la misma pestaña que su texto nombra: el acceso directo y el menú
-                // dicen lo mismo porque usan la misma cadena.
-                DashboardCard(
-                    label = stringResource(R.string.nav_stock_counter),
-                    onClick = onOpenStock,
-                ) {
-                    Text(
-                        text = stringResource(R.string.dashboard_stock_counter),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                // Estoque no está operativo: la tarjeta es solo del administrador, como la pestaña y
+                // el cajón. Al trabajador no se le ofrece una puerta que el menú ya no tiene.
+                if (RolePolicy.EntryPoint.STOCK_COUNTER in RolePolicy.visibleEntryPoints(role)) {
+                    DashboardCard(
+                        label = stringResource(R.string.nav_stock_counter),
+                        onClick = onOpenStock,
+                    ) {
+                        // D3: degradada, no una puerta operativa más: insignia visible y texto
+                        // atenuado, como la insignia del cajón y el banner de la pantalla.
+                        Text(
+                            text = stringResource(R.string.stock_not_operational_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = stringResource(R.string.dashboard_stock_counter),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 // La tarjeta lleva a la misma pestaña que su texto nombra: el acceso directo y el menú
                 // dicen lo mismo porque usan la misma cadena.
@@ -400,7 +413,7 @@ fun DashboardScreen(
                         SummaryRow(
                             label = stringResource(R.string.dashboard_recepcion_label),
                             value = if (summary.recepcionSynced) {
-                                stringResource(R.string.dashboard_goods_progress, summary.recepcionDone)
+                                pluralStringResource(R.plurals.dashboard_goods_count, summary.recepcionDone, summary.recepcionDone)
                             } else {
                                 stringResource(R.string.dashboard_recepcion_not_synced)
                             },
@@ -414,12 +427,12 @@ fun DashboardScreen(
                         description = stringResource(R.string.help_dashboard_desc),
                         sections = listOf(
                             HelpSection(
-                                title = "Módulos Operacionais",
-                                description = "Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas, Estoque e Calculadoras.",
+                                title = stringResource(R.string.help_dashboard_section1_title),
+                                description = stringResource(R.string.help_dashboard_section1_desc),
                             ),
                             HelpSection(
-                                title = "Lançamento de Massas",
-                                description = "Acesse a 3ª posição do painel para lançar as caixas produzidas do dia ou consultar o histórico de produção.",
+                                title = stringResource(R.string.help_dashboard_section2_title),
+                                description = stringResource(R.string.help_dashboard_section2_desc),
                             ),
                         ),
                         onDismissRequest = { showHelpDialog = false },
@@ -466,6 +479,7 @@ fun DashboardRoute(
     onOpenStock: () -> Unit,
     onOpenAssai: () -> Unit,
     onOpenShare: () -> Unit,
+    role: String? = null,
     viewModel: DashboardViewModel = hiltViewModel(key = sessionKey),
 ) {
     val state by viewModel.state.collectAsState()
@@ -491,6 +505,7 @@ fun DashboardRoute(
         onOpenAssai = onOpenAssai,
         onOpenShare = onOpenShare,
         onShareActiveSchedule = viewModel::shareActiveSchedule,
+        role = role,
     )
 }
 
@@ -539,6 +554,7 @@ private fun DashboardCard(
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
         ) {
             content()
         }
@@ -551,6 +567,7 @@ private fun DashboardCard(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
+            elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
         ) {
             content()
         }

@@ -59,6 +59,22 @@ class FleteroQuotaTest {
     }
 
     @Test
+    fun `one occupied slot counts in the hour around it and nowhere else`() {
+        // D1 regression (audit 18c): one fletero at 04:00 read as "1/3" on the empty 04:30 slot and
+        // looked impossible. The counter is the rolling hour -- the web's rule, so one shift is not
+        // split by exact slot -- and the label now says "na hora". Pin the whole neighbourhood so the
+        // figure on an empty slot is the documented window, never a stray count.
+        val schedules = listOf(fletero(1, "04:00"))
+
+        assertEquals(1, FleteroQuota.countInWindow(schedules, "04:00"))
+        assertEquals(1, FleteroQuota.countInWindow(schedules, "04:30"))
+        assertEquals(1, FleteroQuota.countInWindow(schedules, "03:30"))
+        assertEquals(0, FleteroQuota.countInWindow(schedules, "05:00"))
+        assertEquals(0, FleteroQuota.countInWindow(schedules, "03:00"))
+        assertFalse(FleteroQuota.isExceeded(schedules, "04:30"))
+    }
+
+    @Test
     fun `counts a slot against itself`() {
         // The counter for a slot includes an entry already sitting in it, which is what makes the
         // figure the operator reads match what is on the screen.

@@ -14,6 +14,8 @@ import {
   changePasswordSchema,
   loginSchema,
   logoutSchema,
+  reauthSchema,
+  ReauthResponseSchema,
   refreshSessionSchema,
   registerSchema,
   updateProfileSchema,
@@ -112,6 +114,13 @@ import {
 } from '../modules/stock/stock.schema.js';
 import { LatestReleaseResponseSchema, PreparedReleaseSchema } from '../modules/app/app.schema.js';
 import {
+  NotificationItemSchema,
+  NotificationListQuerySchema,
+  NotificationListResponseSchema,
+  NotificationReadAllResponseSchema,
+  NotificationReadResponseSchema,
+} from '../modules/notifications/notifications.schema.js';
+import {
   CreateSalidaBodySchema,
   SalidaCatalogResponseSchema,
   SalidaCreateResponseSchema,
@@ -120,7 +129,9 @@ import {
   SalidaErpSchema,
   SalidaHistoryResponseSchema,
   SalidaListResponseSchema,
+  SalidaDispatchClaimBodySchema,
   SalidaDispatchClaimSchema,
+  SalidaDispatchReleaseBodySchema,
   SalidaDispatchReleaseSchema,
   SalidaPhotoResponseSchema,
   SalidaPhotosResponseSchema,
@@ -153,8 +164,11 @@ import {
   AeroLogResponseSchema,
 } from '../modules/integration/aero.schema.js';
 import {
+  AeroAdminVaultSettingsRequestSchema,
   AeroBridgeTicketRequestSchema,
   AeroBridgeTicketResponseSchema,
+  AeroVaultCredentialSyncResponseSchema,
+  AeroVaultSettingsDeleteRequestSchema,
   AeroVaultSettingsRequestSchema,
   AeroVaultSettingsResponseSchema,
 } from '../modules/integration/aero.vault.contract.js';
@@ -164,11 +178,16 @@ import {
   AeroBridgeStepSchema,
   AeroBridgeTicketLastResultResponseSchema,
   AeroBridgeTicketResultBodySchema,
+  AeroBridgeTicketResultResponseSchema,
 } from '../modules/integration/aero.vault.schema.js';
 import {
   AeroMovementSchema,
   AeroMovementsBodySchema,
+  AeroMovementsFromReadAttemptBodySchema,
+  AeroMovementsFromTicketBodySchema,
   AeroMovementsListResponseSchema,
+  AeroMovementsReadAttemptBodySchema,
+  AeroMovementsReadAttemptResponseSchema,
   AeroMovementsSavedResponseSchema,
 } from '../modules/integration/aero.movements.schema.js';
 import {
@@ -330,14 +349,42 @@ const ADMINISTRATOR_OR_WORKER =
  * The sentence every baixa operation carries.
  *
  * The surface used to be a private beta of one account; it is open to every authenticated account now, and the
- * only refusal left is a missing or invalid token. The guest keeps its platform-wide read-only rule for writes,
- * which is a rule of the account and not of this module -- the suite asserts both against the running server.
+ * only refusal left is a missing or invalid token. An account still holding a temporary password is
+ * refused everywhere except the password-change surface (`auth.password_change_required`).
  */
 const SALIDA_AUTH_ONLY =
   'Requires an authenticated account: a missing or invalid token answers 401. Every role of this API ' +
-  '(Administrador and Trabalhador) is admitted; the read-only guest may read but not write.';
+  '(Administrador and Trabalhador) is admitted, unless it must change a temporary password first.';
 
 /** The public photo is a different contract: the token is its credential, so there is no session to ask for. */
+
+/** Fase 3: cabecera obligatoria de las creaciones críticas. */
+const IDEMPOTENCY_HEADERS = z.object({
+  'idempotency-key': z.string().uuid().openapi({
+    description:
+      'UUID de la intención. Obligatorio: sin clave 400 `idempotency.key_required`, no-UUID 400 ' +
+      '`idempotency.key_invalid`. Reutilizar la misma clave solo al reintentar la misma intención: ' +
+      'misma clave+payload devuelve la respuesta guardada sin duplicar; misma clave con otro payload ' +
+      'responde 409 `idempotency.conflict`. Retención de 7 días.',
+  }),
+});
+
+/** Fase 3: override auditado de Administrador sobre un registro bloqueado por el ERP. */
+const ADMIN_OVERRIDE_HEADERS = z.object({
+  'x-admin-override': z.enum(['true']).optional().openapi({
+    description:
+      'Solo Administrador, junto con `x-override-reason`. Sin ambas, un registro con claim activo, ' +
+      'enviado/parcial o conciliado responde 409 `erp.locked` (details.reasons). Pedirlo sin ser ' +
+      'Administrador responde 403 `erp.override_forbidden`; incompleto, 400 `erp.override_reason_required`. ' +
+      'El override solo sortea el claim activo y el resultado incierto sin verificar: con el asiento ya ' +
+      'presente en el ERP (conciliado, unidad confirmada, asiento importado de Masas o veredicto ' +
+      'sent/partial de Salida) el bloqueo es absoluto: responde 409 `erp.locked` con ' +
+      '`details.absolute: true` también con las cabeceras.',
+  }),
+  'x-override-reason': z.string().min(3).max(500).optional().openapi({
+    description: 'Motivo del override; queda auditado con usuario y entidad.',
+  }),
+});
 
 function buildRegistry(): OpenAPIRegistry {
   const registry = new OpenAPIRegistry();
@@ -354,6 +401,7 @@ function buildRegistry(): OpenAPIRegistry {
   registerComponent(registry, 'SuccessResponse', SuccessResponseSchema);
   registerComponent(registry, 'SetupStatusResponse', SetupStatusResponseSchema);
   registerComponent(registry, 'RegisterResponse', RegisterResponseSchema);
+  registerComponent(registry, 'ReauthResponse', ReauthResponseSchema);
   registerComponent(registry, 'TextResponse', TextResponseSchema);
   registerComponent(registry, 'Pagination', PaginationSchema);
   registerComponent(registry, 'Schedule', ScheduleSchema);
@@ -379,6 +427,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'HealthResponse', HealthResponseSchema);
   registerComponent(registry, 'UserOptionsResponse', UserOptionsResponseSchema);
   registerComponent(registry, 'LatestReleaseResponse', LatestReleaseResponseSchema);
+  registerComponent(registry, 'NotificationItem', NotificationItemSchema);
+  registerComponent(registry, 'NotificationListResponse', NotificationListResponseSchema);
+  registerComponent(registry, 'NotificationReadResponse', NotificationReadResponseSchema);
+  registerComponent(registry, 'NotificationReadAllResponse', NotificationReadAllResponseSchema);
   registerComponent(registry, 'PreparedRelease', PreparedReleaseSchema);
   registerComponent(registry, 'MassaProductTotal', MassaProductTotalSchema);
   registerComponent(registry, 'MassaIndividualLaunch', MassaIndividualLaunchSchema);
@@ -398,16 +450,24 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AeroDispatchReleased', AeroDispatchReleasedSchema);
   registerComponent(registry, 'AeroVaultSettings', AeroVaultSettingsResponseSchema);
   registerComponent(registry, 'AeroVaultSettingsRequest', AeroVaultSettingsRequestSchema);
+  registerComponent(registry, 'AeroVaultSettingsDeleteRequest', AeroVaultSettingsDeleteRequestSchema);
+  registerComponent(registry, 'AeroAdminVaultSettingsRequest', AeroAdminVaultSettingsRequestSchema);
+  registerComponent(registry, 'AeroVaultCredentialSync', AeroVaultCredentialSyncResponseSchema);
   registerComponent(registry, 'AeroBridgeTicketRequest', AeroBridgeTicketRequestSchema);
   registerComponent(registry, 'AeroBridgeTicketResponse', AeroBridgeTicketResponseSchema);
   registerComponent(registry, 'AeroBridgeStep', AeroBridgeStepSchema);
   registerComponent(registry, 'AeroBridgeEnvelope', AeroBridgeEnvelopeSchema);
   registerComponent(registry, 'AeroBridgeTicketResultBody', AeroBridgeTicketResultBodySchema);
+  registerComponent(registry, 'AeroBridgeTicketResultResponse', AeroBridgeTicketResultResponseSchema);
   registerComponent(registry, 'AeroBridgeTicketLastResultResponse', AeroBridgeTicketLastResultResponseSchema);
   registerComponent(registry, 'AeroMovement', AeroMovementSchema);
   registerComponent(registry, 'AeroMovementsBody', AeroMovementsBodySchema);
   registerComponent(registry, 'AeroMovementsListResponse', AeroMovementsListResponseSchema);
   registerComponent(registry, 'AeroMovementsSavedResponse', AeroMovementsSavedResponseSchema);
+  registerComponent(registry, 'AeroMovementsReadAttemptRequest', AeroMovementsReadAttemptBodySchema);
+  registerComponent(registry, 'AeroMovementsReadAttemptResponse', AeroMovementsReadAttemptResponseSchema);
+  registerComponent(registry, 'AeroMovementsFromTicketRequest', AeroMovementsFromTicketBodySchema);
+  registerComponent(registry, 'AeroMovementsFromReadAttemptRequest', AeroMovementsFromReadAttemptBodySchema);
   registerComponent(registry, 'AeroLogError', AeroErrorResponseSchema);
 
   // Response envelopes. These existed as schemas and were used in the paths below, but were never
@@ -432,6 +492,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   // Request bodies. Named so a client gets a named input type rather than one invented from the
   // operation id, which is what produced names like ApiAuthLoginPostRequest.
   registerComponent(registry, 'LoginRequest', loginSchema);
+  registerComponent(registry, 'ReauthRequest', reauthSchema);
   registerComponent(registry, 'RefreshRequest', refreshSessionSchema);
   registerComponent(registry, 'LogoutRequest', logoutSchema);
   registerComponent(registry, 'ChangePasswordRequest', changePasswordSchema);
@@ -503,7 +564,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'SalidaErpResultRequest', SalidaErpResultBodySchema);
   registerComponent(registry, 'SalidaErpResultResponse', SalidaErpResultResponseSchema);
   registerComponent(registry, 'SalidaListResponse', SalidaListResponseSchema);
+  registerComponent(registry, 'SalidaDispatchClaimRequest', SalidaDispatchClaimBodySchema);
   registerComponent(registry, 'SalidaDispatchClaim', SalidaDispatchClaimSchema);
+  registerComponent(registry, 'SalidaDispatchReleaseRequest', SalidaDispatchReleaseBodySchema);
   registerComponent(registry, 'SalidaDispatchRelease', SalidaDispatchReleaseSchema);
   registerComponent(registry, 'SalidaHistoryResponse', SalidaHistoryResponseSchema);
   registerComponent(registry, 'SalidaPhotoResponse', SalidaPhotoResponseSchema);
@@ -536,8 +599,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       200: jsonResponse(
         'Authenticated. The access token is returned in the body. The refresh token is the session: it is set as '
           + 'the HttpOnly `trindade_refresh` cookie (Path=/api/auth, SameSite=Strict, Secure over HTTPS) when the '
-          + 'caller sends `X-Trindade-Client: web`, and returned in the body only for native clients, which have no '
-          + 'cookie jar.',
+          + 'caller sends `X-Trindade-Client: web` or already presents the cookie, and returned in the body only '
+          + 'for native clients presenting no cookie. `user.must_change_password` tells the client to force a '
+          + 'password change before anything else.',
         LoginResponseSchema,
       ),
       400: INVALID_INPUT,
@@ -562,8 +626,9 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     request: { ...jsonRequest(refreshSessionSchema) },
     responses: {
       200: jsonResponse(
-        'The new access token. The presented refresh token is no longer valid: the web receives the rotated one '
-          + 'as an updated cookie, native clients receive it in the body.',
+        'The new access token and `must_change_password`. The presented refresh token is no longer valid: a '
+          + 'request that presented the cookie (or declares itself web) receives the rotated one only as an '
+          + 'updated cookie and never in the body; native body-only clients receive it in the body.',
         RefreshResponseSchema,
       ),
       400: INVALID_INPUT,
@@ -633,7 +698,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     method: 'post',
     path: '/api/auth/change-password',
     summary: 'Change the authenticated user password',
-    description: 'Ends every session of that user, so other devices must authenticate again.',
+    description: 'Ends every session of that user, so other devices must authenticate again. The new password must differ from the current one; a successful change clears `must_change_password`.',
     tags: ['auth'],
     request: { ...jsonRequest(changePasswordSchema) },
     responses: {
@@ -641,6 +706,25 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: errorResponse('The body failed validation, or the current password is wrong'),
       401: UNAUTHORIZED,
       404: USER_NOT_FOUND,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/auth/reauth',
+    summary: 'Confirm the current account password (any role)',
+    description:
+      'Android lo llama antes de cambiar su propia credencial ERP local. Cada trabajador tiene su usuario/senha Aero32: exige sesión y ' +
+      '`password` = contraseña de cuenta actual. No emite tokens nuevos ni extiende la sesión: solo confirma ' +
+      'en el momento. El cofre web no usa este endpoint: manda `current_password` en el propio cambio.',
+    tags: ['auth'],
+    request: { ...jsonRequest(reauthSchema) },
+    responses: {
+      200: jsonResponse('Confirmed: { ok: true, role }', ReauthResponseSchema),
+      400: errorResponse('The body failed validation (`auth.reauth_failed`)'),
+      401: errorResponse('Missing/invalid token, or wrong current password (`auth.reauth_failed`)'),
+      403: errorResponse('Password change required'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
     },
   });
 
@@ -726,10 +810,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       'informational, and the server accepts the assignment. The only uniqueness rules the server ' +
       'enforces are that one driver and one vehicle cannot appear twice on the same date.',
     tags: ['loading'],
-    request: { ...jsonRequest(CreateScheduleSchema) },
+    request: { headers: IDEMPOTENCY_HEADERS, ...jsonRequest(CreateScheduleSchema) },
     responses: {
-      201: jsonResponse('The created schedule, projected like a listed one', ScheduleResponseSchema),
-      400: errorResponse('The body failed validation, or the driver or vehicle is missing or inactive'),
+      201: jsonResponse('The created schedule, projected like a listed one (or the stored replay of the same Idempotency-Key)', ScheduleResponseSchema),
+      400: errorResponse('The body failed validation, the driver or vehicle is missing or inactive, or the Idempotency-Key is missing/invalid (`idempotency.key_required` / `idempotency.key_invalid`)'),
       401: UNAUTHORIZED,
       403: errorResponse('The date is read-only for this user'),
       404: errorResponse('The referenced driver or vehicle does not exist'),
@@ -737,7 +821,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
         'The day is closed (`LOADING_HISTORY_FROZEN`), the day was deactivated ' +
         '(`LOADING_BATCH_DEACTIVATED`), or that driver or vehicle is already assigned on this date ' +
         '(`DRIVER_ALREADY_SCHEDULED` / `VEHICLE_ALREADY_SCHEDULED`, with `field` and the ' +
-        '`existing.time_slot` that already holds it)'
+        '`existing.time_slot` that already holds it), or the Idempotency-Key was already used with ' +
+        'another payload (`idempotency.conflict`)'
       ),
     },
   });
@@ -1015,12 +1100,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     method: 'post',
     path: '/api/reports',
     summary: 'Create a report',
+    description:
+      'Creación crítica Fase 3: `Idempotency-Key` (UUID) obligatoria. El reintento con la misma clave y ' +
+      'payload devuelve el reporte guardado; la misma clave con otro payload responde 409 `idempotency.conflict`.',
     tags: ['reports'],
-    request: { ...jsonRequest(CreateReportBodySchema) },
+    request: { headers: IDEMPOTENCY_HEADERS, ...jsonRequest(CreateReportBodySchema) },
     responses: {
-      201: jsonResponse('The created report', ReportResponseSchema),
-      400: errorResponse('The body failed validation, or a report already exists for that shift and date'),
+      201: jsonResponse('The created report (or the stored replay of the same Idempotency-Key)', ReportResponseSchema),
+      400: errorResponse('The body failed validation, a report already exists for that shift and date, or the Idempotency-Key is missing/invalid'),
       401: UNAUTHORIZED,
+      409: errorResponse('The Idempotency-Key was already used with another payload (`idempotency.conflict`)'),
     },
   });
 
@@ -1178,10 +1267,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Attach a photo to a report',
     description:
       'Multipart with the file in a field named "file". Only JPEG, PNG, WebP, HEIC and HEIF are accepted, the declared ' +
-      'type must match the file content, and a report accepts at most five photos.',
+      'type must match the file content, and a report accepts at most five photos. Creación crítica Fase 3: ' +
+      '`Idempotency-Key` (UUID) obligatoria; la intención es reporte+bytes, el reintento devuelve la foto ' +
+      'guardada y la misma clave con otros bytes responde 409 `idempotency.conflict`.',
     tags: ['reports'],
     request: {
       params: REPORT_ID_PARAMS,
+      headers: IDEMPOTENCY_HEADERS,
       body: {
         content: {
           'multipart/form-data': {
@@ -1200,7 +1292,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       401: UNAUTHORIZED,
       403: errorResponse('The report is outside its edit window'),
       404: errorResponse('No such report'),
-      409: errorResponse('The report already carries five photos'),
+      409: errorResponse('The report already carries five photos, or the Idempotency-Key was used with other bytes (`idempotency.conflict`)'),
       413: errorResponse('The file exceeds the 5 MB limit'),
       415: errorResponse('The file is not JPEG, PNG, WebP, HEIC or HEIF, or its content does not match the declared type'),
     },
@@ -1570,11 +1662,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Create a user',
     description:
       `${ADMINISTRATOR_ONLY} ` +
-      'The password is stored hashed, and a duplicate username is refused with 400.',
+      'The server generates a random temporary password, returned once as `temporary_password`; any '
+      + '`password` sent by an older client is ignored. The new account must change it at first login '
+      + '(`must_change_password: true`). A duplicate or reserved username is refused with 400.',
     tags: ['admin'],
     request: { ...jsonRequest(CreateAdminUserSchema) },
     responses: {
-      201: jsonResponse('The created user, without its password hash', AdminUserResponseSchema),
+      201: jsonResponse('The created user and its one-time temporary password', AdminUserResponseSchema),
       400: errorResponse('The body failed validation, or the username is already taken'),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only'),
@@ -1587,8 +1681,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Update a user',
     description:
       `${ADMINISTRATOR_ONLY} ` +
-      'An administrator editing their own account may change their details or password, but may not ' +
-      'change their own `role_id` or `is_active`; that is refused with 403.',
+      'Sending `password` for another user resets it to a server-generated temporary password returned '
+      + 'once as `temporary_password` (the sent value is ignored) and forces a change at next login; '
+      + 'prefer POST /users/{id}/reset-password. An administrator may not change their own password here '
+      + '(use change-password with the current password), nor their own `role_id` or `is_active` (403).',
     tags: ['admin'],
     request: {
       params: ADMIN_ID_PARAMS,
@@ -1599,6 +1695,25 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: errorResponse('The identifier is not a number, the body failed validation, or the username is taken'),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only, or an administrator changing their own role or active flag'),
+      404: errorResponse('No such user'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/admin/users/{id}/reset-password',
+    summary: 'Reset a user password to a server-generated temporary password',
+    description:
+      `${ADMINISTRATOR_ONLY} ` +
+      'Generates a random temporary password returned once as `temporary_password`, revokes the user sessions ' +
+      'and forces a change at next login. Refused on the administrator own account: use change-password.',
+    tags: ['admin'],
+    request: { params: ADMIN_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The user and its one-time temporary password', AdminUserResponseSchema),
+      400: errorResponse('The identifier is not a number, or the administrator tried to reset their own password'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Administrador only'),
       404: errorResponse('No such user'),
     },
   });
@@ -1705,10 +1820,10 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
    * The baixa surface, open to every account with a session.
    *
    * Every operation but the tokenised photo is behind the authentication guard, so the only refusal it declares
-   * is 401 without a session. The read-only guest may read and is refused on writes by the account's own rule.
+   * is 401 without a session; an account that must change a temporary password is refused with 403.
    */
   const SALIDA_FORBIDDEN = errorResponse(
-    'The read-only guest account cannot write; every other authenticated account is admitted',
+    'The account must change its temporary password first (`auth.password_change_required`)',
   );
 
   registry.registerPath({
@@ -1738,16 +1853,17 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       'request. Each item stores the product name and block of that moment, so renaming the catalogue later ' +
       'cannot rewrite what was launched.',
     tags: ['salida'],
-    request: { ...jsonRequest(CreateSalidaBodySchema) },
+    request: { headers: IDEMPOTENCY_HEADERS, ...jsonRequest(CreateSalidaBodySchema) },
     responses: {
-      201: jsonResponse('The stored movement, with its items in launch order', SalidaCreateResponseSchema),
+      201: jsonResponse('The stored movement, with its items in launch order (or the stored replay of the same Idempotency-Key)', SalidaCreateResponseSchema),
       400: errorResponse(
-        'The items are not between 1 and 21, a quantity is not a positive whole number, a code repeats, or a ' +
-        'code is not in the catalogue (' +
-          '`SALIDA_INVALID_ITEMS` or `SALIDA_UNKNOWN_PRODUCT`)',
+        'The items are not between 1 and 21, a quantity is not a positive whole number, a code repeats, a ' +
+        'code is not in the catalogue (`SALIDA_INVALID_ITEMS` or `SALIDA_UNKNOWN_PRODUCT`), or the ' +
+        'Idempotency-Key is missing/invalid (`idempotency.key_required` / `idempotency.key_invalid`)',
       ),
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,
+      409: errorResponse('The Idempotency-Key was already used with another payload (`idempotency.conflict`)'),
     },
   });
 
@@ -1823,10 +1939,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Claim the ERP re-send of one baixa',
     description:
       `${SALIDA_AUTH_ONLY} Takes the single claim that allows this movement to be written to the ERP. A movement ` +
-      'already in flight is refused for every account until the claim expires, because a second write is a second ' +
-      'exit document. Only the plant\'s today can be claimed: the past is read-only.',
+      'already in flight is refused unless the holder or an administrator renews with previousAttemptId and ' +
+      'disjoint itemIds. The response carries server-built payloadBodies and a read-attempt; Android does not ' +
+      'build ERP payloads. Only the plant\'s today can be claimed: the past is read-only.',
     tags: ['salida'],
-    request: { params: SALIDA_ID_PARAMS },
+    request: { params: SALIDA_ID_PARAMS, ...jsonRequest(SalidaDispatchClaimBodySchema) },
     responses: {
       200: jsonResponse('The claim and when it expires', SalidaDispatchClaimSchema),
       400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
@@ -1844,16 +1961,17 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/salida/{id}/dispatch-release',
     summary: 'Release the ERP re-send claim of one baixa',
     description:
-      `${SALIDA_AUTH_ONLY} Frees the claim because that trip wrote nothing to the company. The movement stays ` +
-      'unconfirmed and the next attempt —same operator or an administrator— can take it immediately.',
+      `${SALIDA_AUTH_ONLY} Frees the claim only for its attempt holder or an administrator, with the exact ` +
+      'attemptId, because that trip wrote nothing to the company.',
     tags: ['salida'],
-    request: { params: SALIDA_ID_PARAMS },
+    request: { params: SALIDA_ID_PARAMS, ...jsonRequest(SalidaDispatchReleaseBodySchema) },
     responses: {
       200: jsonResponse('The claim was released', SalidaDispatchReleaseSchema),
       400: errorResponse('The identifier is not a valid number (`SALIDA_INVALID_ID`)'),
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,
       404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
+      409: errorResponse('The attempt does not match or the caller is not its holder/administrator (`SALIDA_DISPATCH_IN_FLIGHT`)'),
     },
   });
 
@@ -1882,10 +2000,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       `${SALIDA_AUTH_ONLY} Uploaded after the movement exists, so a launch is never held back by a camera. The ` +
       'file must be JPEG, PNG, WebP, HEIC or HEIF both in what it declares and in what its bytes are, at most 5 MB, and a ' +
-      'movement carries at most three: without photos it is still a valid movement.',
+      'movement carries at most three: without photos it is still a valid movement. Creación crítica Fase 3: ' +
+      '`Idempotency-Key` obligatoria (intención = movimiento+bytes). Con claim activo, veredicto ' +
+      'sent/partial o conciliación responde 409 `erp.locked` salvo override auditado de Administrador.',
     tags: ['salida'],
     request: {
       params: SALIDA_ID_PARAMS,
+      headers: IDEMPOTENCY_HEADERS.merge(ADMIN_OVERRIDE_HEADERS),
       body: {
         content: {
           'multipart/form-data': {
@@ -1904,7 +2025,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       401: UNAUTHORIZED,
       403: SALIDA_FORBIDDEN,
       404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
-      409: errorResponse('The movement already carries three photos (`SALIDA_PHOTO_LIMIT`)'),
+      409: errorResponse('The movement already carries three photos (`SALIDA_PHOTO_LIMIT`), is ERP-locked (`erp.locked`), or the Idempotency-Key was used with other bytes (`idempotency.conflict`)'),
       413: errorResponse('The file exceeds the 5 MB limit'),
       415: errorResponse('The file is not JPEG, PNG, WebP, HEIC or HEIF, or its content does not match the declared type'),
     },
@@ -1915,18 +2036,23 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/salida/{movementId}',
     summary: 'Delete a salida the ERP has not confirmed',
     description:
-      `${SALIDA_AUTH_ONLY} Only its owner -- or the Administrador -- may withdraw it, and only while the ERP ` +
-      'has not confirmed it: a movement in `sent`, `partial` or reconciled state is a fact of the company and ' +
-      'answers 409. The items, the photos (rows and files) and the movement are removed together.',
+      `${SALIDA_AUTH_ONLY} Only its owner -- or the Administrador -- may withdraw it. With an active dispatch ` +
+      'claim, an ERP verdict of `sent`/`partial`, or mirror reconciliation (partial or total) it is locked: ' +
+      '409 `erp.locked` with `details.reasons`, for the Administrador too, unless the audited override headers ' +
+      '(`X-Admin-Override: true` + `X-Override-Reason`) are sent. The override only bypasses an active claim ' +
+      'or an uncertain dispatch outcome: with the seat already present in the ERP (a `sent`/`partial` ' +
+      'verdict, mirror reconciliation, partial or total, or a confirmed dispatch unit) the lock is ' +
+      'absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen even with override. ' +
+      'The items, the photos (rows and files), the claim and the movement are removed together.',
     tags: ['salida'],
-    request: { params: SALIDA_MOVEMENT_ID_PARAMS },
+    request: { params: SALIDA_MOVEMENT_ID_PARAMS, headers: ADMIN_OVERRIDE_HEADERS },
     responses: {
       200: jsonResponse('The movement was deleted', SuccessResponseSchema),
-      400: errorResponse('The identifier is not a number (`SALIDA_INVALID_ID`)'),
+      400: errorResponse('The identifier is not a number (`SALIDA_INVALID_ID`), or the override is incomplete (`erp.override_reason_required`)'),
       401: UNAUTHORIZED,
-      403: errorResponse('The movement belongs to another operator (`SALIDA_NOT_OWNER`)'),
+      403: errorResponse('The movement belongs to another operator (`SALIDA_NOT_OWNER`), or a non-administrator asked for override (`erp.override_forbidden`)'),
       404: errorResponse('No such movement (`SALIDA_NOT_FOUND`)'),
-      409: errorResponse('The ERP already confirmed the movement (`SALIDA_ERP_CONFIRMED`)'),
+      409: errorResponse('ERP-locked (`erp.locked`, details.reasons) or past day (`SALIDA_HISTORY_FROZEN`)'),
     },
   });
 
@@ -1951,16 +2077,18 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/salida/photos/{photoId}',
     summary: 'Delete one photo of a movement',
     description:
-      `${SALIDA_AUTH_ONLY} Removes the row and then the file, best effort. The movement itself is never ` +
-      'touched: a baixa that already left the plant is a record of what happened, not a draft.',
+      `${SALIDA_AUTH_ONLY} Removes the row and then the file, best effort. If the movement is ERP-locked ` +
+      '(active claim, sent/partial verdict, mirror reconciliation) it answers 409 `erp.locked` unless the ' +
+      'audited Administrador override headers are sent. Past days stay frozen even with override.',
     tags: ['salida'],
-    request: { params: SALIDA_PHOTO_ID_PARAMS },
+    request: { params: SALIDA_PHOTO_ID_PARAMS, headers: ADMIN_OVERRIDE_HEADERS },
     responses: {
       200: jsonResponse('The photo was deleted', SuccessResponseSchema),
-      400: errorResponse('The identifier is not a number (`SALIDA_INVALID_ID`)'),
+      400: errorResponse('The identifier is not a number (`SALIDA_INVALID_ID`), or the override is incomplete (`erp.override_reason_required`)'),
       401: UNAUTHORIZED,
-      403: SALIDA_FORBIDDEN,
+      403: errorResponse('Password change required, or a non-administrator asked for override (`erp.override_forbidden`)'),
       404: errorResponse('No such photo (`SALIDA_NOT_FOUND`)'),
+      409: errorResponse('ERP-locked (`erp.locked`, details.reasons) or past day (`SALIDA_HISTORY_FROZEN`)'),
     },
   });
 
@@ -2036,14 +2164,15 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       'be created first, and an inactive account has to be reactivated instead of duplicated. A manual ' +
       'launch without a seat belongs to whoever sends it.',
     tags: ['massas'],
-    request: jsonRequest(MassasLaunchCreateBodySchema),
+    request: { headers: IDEMPOTENCY_HEADERS, ...jsonRequest(MassasLaunchCreateBodySchema) },
     responses: {
-      201: jsonResponse('The created launches', MassasLaunchCreateResponseSchema),
-      400: massasErrorResponse('The request body failed validation, empty items, or future date'),
+      201: jsonResponse('The created launches (or the stored replay of the same Idempotency-Key)', MassasLaunchCreateResponseSchema),
+      400: massasErrorResponse('The request body failed validation, empty items, future date, or the Idempotency-Key is missing/invalid (`idempotency.key_required` / `idempotency.key_invalid`)'),
       401: UNAUTHORIZED,
       403: massasErrorResponse("The ERP seat belongs to another operator and the asker is not an administrator"),
       409: massasErrorResponse(
-        'The ERP seat was already imported, or its operator is not linked here, or the linked account is inactive',
+        'The ERP seat was already imported, its operator is not linked here, the linked account is inactive, ' +
+        'or the Idempotency-Key was already used with another payload (`idempotency.conflict`)',
       ),
     },
   });
@@ -2052,18 +2181,25 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     method: 'put',
     path: '/api/massas-launch/{id}',
     summary: 'Update boxes of a massas launch',
-    description: 'Validates that the authenticated user owns the launch; answers 403 if it belongs to another user.',
+    description:
+      'Owner or Administrador. With an active dispatch claim, an imported ERP seat (`ent_lan`) or mirror ' +
+      'reconciliation it is locked: 409 `erp.locked` with `details.reasons`, for the Administrador too, ' +
+      'unless the audited override headers are sent. The override only bypasses an active claim or an ' +
+      'uncertain dispatch outcome: with the seat already present in the ERP (the imported seat itself, ' +
+      'mirror reconciliation or a confirmed/reconciled dispatch unit) the lock is absolute: 409 with ' +
+      '`details.absolute: true` even with the headers. Past days stay frozen even with override.',
     tags: ['massas'],
     request: {
       params: MASSA_LAUNCH_ID_PARAMS,
+      headers: ADMIN_OVERRIDE_HEADERS,
       ...jsonRequest(MassasLaunchUpdateBodySchema),
     },
     responses: {
-      409: massasErrorResponse('The launch is reconciled with the ERP or belongs to a closed day'),
+      409: massasErrorResponse('ERP-locked (`erp.locked`, details.reasons) or closed day (`MASSAS_HISTORY_FROZEN`)'),
       200: jsonResponse('The updated launch', MassaIndividualLaunchSchema),
-      400: massasErrorResponse('The identifier is not a number, or the body failed validation'),
+      400: massasErrorResponse('The identifier is not a number, the body failed validation, or the override is incomplete (`erp.override_reason_required`)'),
       401: UNAUTHORIZED,
-      403: massasErrorResponse('The launch belongs to another user'),
+      403: massasErrorResponse('The launch belongs to another user, or a non-administrator asked for override (`erp.override_forbidden`)'),
       404: massasErrorResponse('The launch does not exist'),
     },
   });
@@ -2072,17 +2208,23 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     method: 'delete',
     path: '/api/massas-launch/{id}',
     summary: 'Delete a massas launch',
-    description: 'Validates that the authenticated user owns the launch; answers 403 if it belongs to another user.',
+    description:
+      'Owner or Administrador. ERP-locked launches (active claim, imported seat, mirror reconciliation) ' +
+      'answer 409 `erp.locked` unless the audited Administrador override headers are sent. The override ' +
+      'only bypasses an active claim or an uncertain dispatch outcome: with the seat already present in ' +
+      'the ERP (the imported seat itself, mirror reconciliation or a confirmed/reconciled dispatch unit) ' +
+      'the lock is absolute: 409 with `details.absolute: true` even with the headers. Past days stay frozen.',
     tags: ['massas'],
     request: {
       params: MASSA_LAUNCH_ID_PARAMS,
+      headers: ADMIN_OVERRIDE_HEADERS,
     },
     responses: {
-      409: massasErrorResponse('The launch is reconciled with the ERP or belongs to a closed day'),
+      409: massasErrorResponse('ERP-locked (`erp.locked`, details.reasons) or closed day (`MASSAS_HISTORY_FROZEN`)'),
       200: jsonResponse('Deletion confirmation', MassasLaunchDeleteResponseSchema),
-      400: massasErrorResponse('The identifier is not a number'),
+      400: massasErrorResponse('The identifier is not a number, or the override is incomplete (`erp.override_reason_required`)'),
       401: UNAUTHORIZED,
-      403: massasErrorResponse('The launch belongs to another user'),
+      403: massasErrorResponse('The launch belongs to another user, or a non-administrator asked for override (`erp.override_forbidden`)'),
       404: massasErrorResponse('The launch does not exist'),
     },
   });
@@ -2108,13 +2250,13 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'post',
     path: '/api/integration/aero/dispatch-claims',
-    summary: 'Claim the dispatch of one or more launches before writing them to the ERP',
+    summary: 'Claim launchGroups and receive server-built ERP payloads plus a read-attempt',
     description:
       'The phone writes straight to Aero32, so the bridge ticket does not cover it: without this claim the ' +
       'server could not stop the same launch from being entered twice, which is what happened on 2026-11-30. ' +
-      'A launch that already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another device in the ' +
-      'last ten minutes answers 409 IN_FLIGHT. The claim expires, so a trip that never returns does not block ' +
-      'the row forever.',
+      'Each inner launchGroups group is one server-built payload (same product/date/owner). A launch that ' +
+      'already carries `ent_lan` answers 409 ALREADY_SENT; one claimed by another attempt answers 409 ' +
+      'IN_FLIGHT unless holder/administrator renews with previousAttemptId. Unknown ids answer 404.',
     tags: ['integration'],
     request: jsonRequest(AeroDispatchClaimSchema),
     responses: {
@@ -2122,7 +2264,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: jsonResponse('No launch was named', AeroErrorResponseSchema),
       401: errorResponse('Missing or invalid token'),
       403: jsonResponse('One of the launches belongs to another operator', AeroErrorResponseSchema),
-      409: jsonResponse('Already in the ERP, in flight, or no longer exists', AeroErrorResponseSchema),
+      404: jsonResponse('One launch does not exist', AeroErrorResponseSchema),
+      409: jsonResponse('Already in the ERP or in flight', AeroErrorResponseSchema),
     },
   });
 
@@ -2131,13 +2274,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/integration/aero/dispatch-claims/release',
     summary: 'Release the dispatch claim of a trip that never reached the ERP',
     description:
-      'Idempotent. The client calls it when the trip failed — host down, credentials refused — so the row can ' +
-      'be retried immediately instead of waiting ten minutes under the sentence "another device is sending it".',
+      'Only the attempt holder or an administrator can release, with the exact attemptId. Unknown launch ' +
+      'ids answer 404; a mismatched attempt answers 409.',
     tags: ['integration'],
     request: jsonRequest(AeroDispatchReleaseSchema),
     responses: {
       200: jsonResponse('The launches whose claim was released', AeroDispatchReleasedSchema),
+      400: jsonResponse('The release body is invalid', AeroErrorResponseSchema),
       401: errorResponse('Missing or invalid token'),
+      404: jsonResponse('One launch does not exist', AeroErrorResponseSchema),
+      409: jsonResponse('Attempt mismatch or caller is not holder/administrator', AeroErrorResponseSchema),
     },
   });
 
@@ -2163,23 +2309,73 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'post',
     path: '/api/integration/aero/movements',
-    summary: 'Store the snapshot the bridge brought back for one day',
+    summary: 'Legacy transformed snapshot (always refused: provenance required)',
     description:
-      "One row per ERP seat: a second sync of the same day updates the seats it recognises instead of " +
-      'appending duplicates, and seats the answer no longer mentions are left alone. Strict validation: ' +
-      'a body this module cannot describe is refused and writes nothing. A date before today in São ' +
-      'Paulo is a closed day and answers 409 `MASSAS_HISTORY_FROZEN` instead of overwriting it.',
+      'Transformed snapshots are no longer accepted from any authenticated account. Use ' +
+      '`/movements/from-ticket` for web or a read-attempt with the raw ERP result for Android. ' +
+      'This route answers 400 `AERO_MOVEMENTS_PROVENANCE_REQUIRED` and writes nothing.',
     tags: ['integration'],
     request: jsonRequest(AeroMovementsBodySchema),
     responses: {
-      201: jsonResponse('The seats that were stored', AeroMovementsSavedResponseSchema),
-      400: jsonResponse('The snapshot failed validation', AeroErrorResponseSchema),
+      400: jsonResponse('Provenance is required (`AERO_MOVEMENTS_PROVENANCE_REQUIRED`)', AeroErrorResponseSchema),
       401: UNAUTHORIZED,
-      409: jsonResponse(
-        'The snapshot is dated a closed day, so nothing was written',
-        AeroErrorResponseSchema,
-      ),
-      503: jsonResponse('The mirror table has not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/read-attempts',
+    summary: 'Issue a one-use Android read-attempt with server-built movement payloads',
+    description:
+      'Binds attemptId to the caller, date and sides for 15 minutes. payloadBodies are sent verbatim to ' +
+      'movimentoitem; the raw ERP result returns through /movements/from-read-attempt.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsReadAttemptBodySchema),
+    responses: {
+      201: jsonResponse('The read attempt and payload bodies', AeroMovementsReadAttemptResponseSchema),
+      400: jsonResponse('Date or sides are invalid', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/from-read-attempt',
+    summary: 'Ingest the raw ERP result of an Android read-attempt into the mirror',
+    description:
+      'The server parses rawResult (one envelope, or one per side in sides order), discards/counts invalid ' +
+      'seats including empty PRO_DES, and stores a snapshot with provenance. Identical retry is idempotent; ' +
+      'a different result for the same attempt conflicts.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsFromReadAttemptBodySchema),
+    responses: {
+      201: jsonResponse('The stored snapshot counts and provenance', AeroMovementsSavedResponseSchema),
+      400: jsonResponse('The raw ERP result is invalid for this attempt', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      403: jsonResponse('The attempt belongs to another operator', AeroErrorResponseSchema),
+      404: jsonResponse('No such read attempt', AeroErrorResponseSchema),
+      409: jsonResponse('Closed day or a different result was already ingested', AeroErrorResponseSchema),
+      410: jsonResponse('The read attempt expired', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/movements/from-ticket',
+    summary: 'Ingest the stored bridge-ticket result into the mirror',
+    description:
+      'Parses the result already stored for the exact server attemptId: movimentos directly, or the read ' +
+      'half of an entrada/saida write. Idempotent once a snapshot exists.',
+    tags: ['integration'],
+    request: jsonRequest(AeroMovementsFromTicketBodySchema),
+    responses: {
+      201: jsonResponse('The stored snapshot counts and provenance', AeroMovementsSavedResponseSchema),
+      400: jsonResponse('The body is invalid', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      403: jsonResponse('The attempt belongs to another operator', AeroErrorResponseSchema),
+      404: jsonResponse('No such ticket attempt', AeroErrorResponseSchema),
+      409: jsonResponse('No valid stored ERP read yet, or the day is closed', AeroErrorResponseSchema),
     },
   });
 
@@ -2190,7 +2386,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       'The ERP password is stored encrypted in SQLite and never leaves the server; this endpoint answers only ' +
       'whether a password is stored. Per authenticated operator (`Administrador` or `Trabalhador`): each account ' +
-      'reads only its own row. The address remains owner-only in the panel. Answers 503 ' +
+      'reads only its own row. The address is pinned to the plant host. Answers 503 ' +
       '`AERO_VAULT_NOT_CONFIGURED` until `AERO_VAULT_KEY` is present and a password has been saved.',
     tags: ['integration'],
     responses: {
@@ -2204,11 +2400,15 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'put',
     path: '/api/integration/aero/settings',
-    summary: "Save the ERP connection settings and, optionally, its password",
+    summary: "Save my own ERP credential (reautenticado con mi contraseña de cuenta)",
     description:
+      'Cada cuenta guarda solo su propia credencial Aero32 con `current_password` (contraseña de cuenta ' +
+      'actual) en el cuerpo; una contraseña de cuenta incorrecta responde 401 `auth.reauth_failed`. ' +
+      'El Administrador también puede colocarla desde Editar usuario con su reauth. ' +
       'A non-empty `password` is encrypted with AES-256-GCM and replaces the stored one. An absent or empty ' +
-      '`password` keeps the stored secret untouched, so the URL and the user can be changed without retyping ' +
-      'it; a first save with no password is refused. Per authenticated operator, like the read.',
+      '`password` keeps the stored secret untouched. wsUrl must be exactly http://192.168.25.250:1453/api ' +
+      '(trailing slashes normalized); every save increments vaultVersion and invalidates pending tickets. ' +
+      'A first save with no password is refused. The ERP password is never returned.',
     tags: ['integration'],
     request: jsonRequest(AeroVaultSettingsRequestSchema),
     responses: {
@@ -2217,8 +2417,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
         'The URL or the user is invalid, or there is no stored password and none was sent',
         ErrorEnvelopeSchema,
       ),
-      401: UNAUTHORIZED,
-      403: errorResponse('The caller is not an authenticated plant operator'),
+      401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
       503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
     },
   });
@@ -2226,15 +2426,98 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'delete',
     path: '/api/integration/aero/settings',
-    summary: 'Delete the stored ERP credentials and the pending tickets of the authenticated operator',
+    summary: 'Delete my own stored ERP credential and pending tickets (reautenticado)',
     description:
+      'Borrar la propia credencial exige `current_password` en el cuerpo. ' +
       'Removes the caller\'s vault row and unused bridge tickets. Signing out does NOT do this: the whole ' +
-      'point of the vault is that the next session and the next tab reuse it. Per authenticated operator.',
+      'point of the vault is that the next session and the next tab reuse it.',
     tags: ['integration'],
+    request: jsonRequest(AeroVaultSettingsDeleteRequestSchema),
     responses: {
       204: { description: 'Deleted' },
+      401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/settings/credential',
+    summary: 'Sync my own ERP credential to my Android device',
+    description:
+      'Solo la credencial propia del trabajador autenticado, por HTTPS, no-store y con rate limit. ' +
+      'Android la guarda cifrada local en el namespace del usuario al login/sync; si el admin la cambia ' +
+      'o la borra, el próximo sync reemplaza o limpia la local. Auditoría sin valores.',
+    tags: ['integration'],
+    responses: {
+      200: jsonResponse('Own credential or configured=false', AeroVaultCredentialSyncResponseSchema),
       401: UNAUTHORIZED,
       403: errorResponse('The caller is not an authenticated plant operator'),
+      429: errorResponse('Too many credential syncs; Retry-After gives seconds to wait'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin reads whether a worker ERP credential is configured',
+    description: 'Solo Administrador. Devuelve estado y usuario ERP, nunca la senha.',
+    tags: ['integration'],
+    request: { params: z.object({ userId: z.string() }) },
+    responses: {
+      200: jsonResponse('Worker vault status, never the secret', AeroVaultSettingsResponseSchema),
+      400: errorResponse('Invalid user ID'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin sets a worker ERP credential after admin reauth',
+    description:
+      'Administrador reautenticado coloca/cambia usuario+senha Aero32 del trabajador. Se guarda cifrada ' +
+      'en el vault del trabajador con host fijado; senha vacía conserva la guardada y la primera vez exige. ' +
+      'Sube vaultVersion e invalida tickets pendientes. Auditoría sin valores; nunca devuelve la senha.',
+    tags: ['integration'],
+    request: {
+      params: z.object({ userId: z.string() }),
+      ...jsonRequest(AeroAdminVaultSettingsRequestSchema),
+    },
+    responses: {
+      200: jsonResponse('Worker vault status, never the secret', AeroVaultSettingsResponseSchema),
+      400: errorResponse('Invalid user ID, username, or first save without password'),
+      401: errorResponse('Missing/invalid token, or wrong admin account password (`auth.reauth_failed`)'),
+      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
+      503: jsonResponse('The vault is not configured on this deployment', ErrorEnvelopeSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/integration/aero/settings/users/{userId}',
+    summary: 'Admin reset of another account ERP credential without seeing its value',
+    description:
+      'Administrador reautenticado borra el cofre ERP de otra cuenta y sus tickets pendientes. ' +
+      'Nunca devuelve ni revela la credencial; el trabajador la vuelve a configurar con su propio usuario/senha Aero32.',
+    tags: ['integration'],
+    request: {
+      params: z.object({ userId: z.string() }),
+      ...jsonRequest(AeroVaultSettingsDeleteRequestSchema),
+    },
+    responses: {
+      204: { description: 'Reset' },
+      400: errorResponse('Invalid user ID'),
+      401: errorResponse('Missing/invalid token, or wrong current account password (`auth.reauth_failed`)'),
+      403: errorResponse('Not an Administrador (`auth.admin_required`)'),
+      404: errorResponse('User not found'),
+      429: errorResponse('Too many failed confirmations; Retry-After gives seconds to wait'),
     },
   });
 
@@ -2243,15 +2526,16 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     path: '/api/integration/aero/bridge-tickets',
     summary: 'Issue a one-time ticket that the iPhone shortcut redeems for the ERP envelope',
     description:
-      'The server, not the browser, decides the ERP endpoint and serialises the bodies. The token is 32 random ' +
-      'bytes, stored only as its SHA-256, valid for 120 seconds and usable once; it never travels in a URL. ' +
-      '`callbackPath` must stay on the origin of `PUBLIC_APP_URL`. Per authenticated operator.',
+      'Discriminated intention only, never client payloads: entrada/entrada_lote launchGroups, saida ' +
+      'movementId+itemIds, movimentos date+sides, test empty. The server builds payloads from local rows, ' +
+      'claims bound to the returned attemptId, and pins production origin/callback/ws_url. The token is ' +
+      'valid for 120 seconds and usable once; it never travels in a URL.',
     tags: ['integration'],
     request: jsonRequest(AeroBridgeTicketRequestSchema),
     responses: {
       201: jsonResponse('The token and the absolute redemption URL', AeroBridgeTicketResponseSchema),
       400: jsonResponse(
-        'The action, the payload count or the callback path is invalid',
+        'The action, intention, callback allowlist or pinned destination is invalid',
         ErrorEnvelopeSchema,
       ),
       401: UNAUTHORIZED,
@@ -2277,6 +2561,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The envelope the shortcut sends to the ERP', AeroBridgeEnvelopeSchema),
       401: jsonResponse('The ticket header is missing', ErrorEnvelopeSchema),
+      400: jsonResponse('Pinned destination/vault version changed; ticket was not burned', ErrorEnvelopeSchema),
       404: jsonResponse('No ticket matches that token', ErrorEnvelopeSchema),
       410: jsonResponse('The ticket was already used or has expired', ErrorEnvelopeSchema),
     },
@@ -2288,19 +2573,21 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Store the result of a bridge ticket execution',
     description:
       'Unauthenticated by design: the ticket IS the credential. Present it in the `X-Trindade-Ticket` header. ' +
-      'Finds the ticket by token hash even if already consumed, stores JSON-serialized data in result and the ' +
-      'current timestamp in result_at. Overwrites previous result idempotently. Body must not exceed 2 MB.',
+      'Only after redemption and within 15 minutes. First result is immutable for every action; identical ' +
+      'retry is idempotent and a different one conflicts. A valid ERP read is ingested as a provenance ' +
+      'snapshot. Body must not exceed 2 MB.',
     tags: ['integration'],
     request: {
       headers: z.object({ 'x-trindade-ticket': z.string().min(1) }),
       ...jsonRequest(AeroBridgeTicketResultBodySchema),
     },
     responses: {
-      200: jsonResponse('The result was stored successfully', SuccessResponseSchema),
+      200: jsonResponse('The result was stored, with attempt and snapshot ids', AeroBridgeTicketResultResponseSchema),
       400: jsonResponse('The body is malformed or missing data', ErrorEnvelopeSchema),
       401: jsonResponse('The ticket header is missing', ErrorEnvelopeSchema),
       404: jsonResponse('No ticket matches that token', ErrorEnvelopeSchema),
-      409: jsonResponse('A different result was already stored for this correlated movements ticket', ErrorEnvelopeSchema),
+      409: jsonResponse('Different result already stored, or ticket not redeemed yet', ErrorEnvelopeSchema),
+      410: jsonResponse('The 15-minute result window expired', ErrorEnvelopeSchema),
       413: jsonResponse('The result exceeds the 2 MB limit', ErrorEnvelopeSchema),
     },
   });
@@ -2308,23 +2595,22 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'get',
     path: '/api/integration/aero/bridge-tickets/last-result',
-    summary: 'Read the newest result for a bridge action belonging to the current user within 10 minutes',
+    summary: 'Read the exact bridge attempt result belonging to the current user within 15 minutes',
     description:
-      'Authenticated per operator: returns the newest stored result for the specified action from a ticket ' +
-      'owned by the caller whose result was recorded within the last 10 minutes. For movimentos, the optional ' +
-      'attemptId selects the exact ticket callback; no other result is returned if that attempt is missing.',
+      'Authenticated per operator. action and attemptId are both required and must match the caller-owned ' +
+      'ticket exactly; there is no fallback to the newest result of another trip.',
     tags: ['integration'],
     request: {
       query: z.object({
         action: AeroBridgeActionSchema,
-        attemptId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+        attemptId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
       }),
     },
     responses: {
       200: jsonResponse('The parsed result data', AeroBridgeTicketLastResultResponseSchema),
       400: jsonResponse('The action parameter is invalid', ErrorEnvelopeSchema),
       401: UNAUTHORIZED,
-      404: jsonResponse('No result found within the last 10 minutes', ErrorEnvelopeSchema),
+      404: jsonResponse('No result found for that attempt within 15 minutes', ErrorEnvelopeSchema),
     },
   });
 
@@ -2339,6 +2625,52 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The summary counts, and the progress pairs for two fixed categories', DashboardSummarySchema),
       401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/notifications',
+    summary: 'List the caller’s notification mailbox',
+    description:
+      'The mailbox is strictly the caller’s own. Listing lazily generates everything derivable first: ' +
+      'dispatch notices swept from `aero_dispatch_units` grouped by attempt, possible duplicates, and the ' +
+      'caller’s informational notices (ERP credential, pending password change, previous plant day summary). ' +
+      'With `afterId` it answers only newer rows ascending (the polling cursor); otherwise newest first, ' +
+      'paged with `beforeId` and `limit` (the in-app centre). `unreadCount` counts the caller’s unread rows.',
+    tags: ['notifications'],
+    request: { query: NotificationListQuerySchema },
+    responses: {
+      200: jsonResponse('The mailbox page and the unread count', NotificationListResponseSchema),
+      400: errorResponse('The query parameters failed validation'),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/read-all',
+    summary: 'Mark every own notification as read',
+    tags: ['notifications'],
+    responses: {
+      200: jsonResponse('How many rows were marked, and the unread count afterwards', NotificationReadAllResponseSchema),
+      401: UNAUTHORIZED,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/{id}/read',
+    summary: 'Mark one own notification as read',
+    description:
+      'Only the owner can mark a row: another user’s id answers 404, so the endpoint never confirms ' +
+      'that the row exists.',
+    tags: ['notifications'],
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: jsonResponse('The marked row and the unread count afterwards', NotificationReadResponseSchema),
+      401: UNAUTHORIZED,
+      404: errorResponse('No such notification for this user'),
     },
   });
 

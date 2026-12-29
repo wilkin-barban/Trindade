@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
+import { InlineMessage } from '../ui/inline-message';
 import {
   freeVehicles,
   type PickedPlates,
@@ -238,20 +239,22 @@ export function DriverPickerDialog({
           )}
 
           {vehiclesError && (
-            <div className="flex items-center gap-2 text-xs text-red-600 mt-2" role="alert">
-              <span>{t('loading.vehiclesError')}</span>
-              <Button type="button" variant="outline" size="sm" onClick={onRetryVehicles}>
-                {t('ui.retry')}
-              </Button>
-            </div>
+            <InlineMessage tone="error" className="mt-2">
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{t('loading.vehiclesError')}</span>
+                <Button type="button" variant="outline" size="sm" onClick={onRetryVehicles}>
+                  {t('ui.retry')}
+                </Button>
+              </span>
+            </InlineMessage>
           )}
 
           {/* Named rather than counted: with several company drivers picked, "falta una chapa" leaves the
               operator hunting the list for the row that needs it. */}
           {plateRepeated.length > 0 && (
-            <p className="text-sm text-red-600 mt-2" role="alert" data-testid="driver-select-plate-repeated">
+            <InlineMessage tone="error" className="mt-2" testId="driver-select-plate-repeated">
               {t('loading.pickerPlateRepeated', { plate: plateRepeated.join(', ') })}
-            </p>
+            </InlineMessage>
           )}
 
           {plateMissing.length > 0 && (

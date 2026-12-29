@@ -227,6 +227,10 @@ otros escritores de la base durante la ventana.
    | 8 → 9 | Agrega `massa_launches.ent_lan` y su índice único parcial. Aditivo. |
    | 9 → 10 | Crea `aero_integration_settings` y `aero_bridge_tickets` con sus dos índices. Aditivo: no reescribe filas existentes ni invalida sesiones. |
    | 10 → 11 | Crea las tres tablas de Salida / Baixa y reconstruye `aero_bridge_tickets` con el `CHECK` que admite `saida`. Aditivo salvo la reconstrucción de esa tabla, que copia, cuenta y conserva todas las filas y sus dos índices. |
+   | 11 → 20 | Fases 1 y 2 (cuentas/`must_change`, claims atados a attempt, espejo con procedencia). Ver el CHANGELOG de cada fase. |
+   | 20 → 21 | Fase 3: crea `idempotency_keys` (usuario, acción, clave, hash de payload, respuesta guardada, expiración a 7 días) y su índice de expiración. Aditivo: no reescribe filas ni invalida sesiones. |
+   | 21 → 22 | Fase 4: crea el índice único parcial `uq_reports_active_date_turno` (un reporte activo por día/turno) y valida la forma real del esquema (columnas/FK/índices/CHECK) contra `schema.sql`. Si hay duplicados activos previos, se niega sin escribir ni borrar nada y nombra fecha/turno e IDs: resolverlos a mano y reintentar. Antes de validar, normaliza solo la deriva legacy conocida de producción en la 21: dropea los siete índices planos que `schema.sql` no declara (`idx_drivers_created_by_user_id`, `idx_report_tasks_created_by_user_id`, `idx_reports_active`, `idx_reports_history`, `idx_schedules_active`, `idx_schedules_history`, `idx_schedules_user`, solo si su definición es exactamente la conocida, no única) y reconstruye `massa_launch_dispatches` con la FK `user_id REFERENCES users(id)` que la revisión 16 no creó, preservando filas y `attempt_id`. Un índice homónimo con otra definición (p. ej. UNIQUE) o un claim huérfano de lanzamiento/usuario hace que se niegue sin escribir ni borrar nada. No invalida sesiones. |
+   | 22 → 23 | Fase 4 anti-duplicado: crea `aero_dispatch_units` (una fila durable por cuerpo ERP) y hace backfill desde tickets canjeados y claims huérfanos, reconciliando contra asientos del espejo posteriores al intento. Lo que no se puede probar queda `uncertain` y bloqueado para reenvío hasta verificar; nunca se declara ausente desde el espejo acumulado. Aditivo: no reescribe filas ni invalida sesiones. |
 
    Una base en revisión 3 ejecuta **todos** los pasos desde `3 → 4` hasta `9 → 10`; no solo `3 → 4`. Una base en
    revisión 10 ejecuta únicamente `10 → 11`. La migración no crea ni descifra la contraseña del ERP: eso lo hace el
@@ -239,8 +243,24 @@ otros escritores de la base durante la ventana.
      packages/backend/dist/db/status.js
    ```
 
-   Debe salir con código 0 e imprimir `verdict: current` en la revisión 11 con **23 tablas**. **No arrancar la API
-   hasta que lo haga.**
+   Debe salir con código 0 e imprimir `verdict: current` en la revisión 23 con **29 tablas** (Fase 4;
+   la 22 agrega un índice y la 23 la tabla `aero_dispatch_units`, y `current` ahora exige forma
+   real y FK limpias, no solo nombres de tablas). **No arrancar la API hasta que lo haga.** El
+   orden de la Fase 4 es el de siempre: parar la API, backup aprobado, clasificar,
+   `db:migrate` 21 → 23, confirmar, revisar las filas que el backfill deje `uncertain`
+   (verificar en el ERP, no reenviar a ciegas) y recién arrancar; la build nueva no debe
+   arrancar sobre DB21 sin migrar ni la vieja contra DB23. Si la
+   migración se niega por duplicados activos, la API sigue detenida: resolver los duplicados a mano
+   (la migración no borra ni desactiva nada) y repetir.
+
+   **Android Fase 4:** publicar y activar el APK firmado nuevo antes de que los trabajadores lo
+   actualicen. Tras actualizar, cada trabajador, en su propio teléfono (no comparten dispositivo), entra con su cuenta, abre Integración ERP,
+   configura su propio usuario/senha Aero32 confirmando su contraseña de Trindade y pulsa
+   **Testar conexão ERP** (prueba lo escrito antes de guardar o lo guardado sin mostrarlo).
+   El Administrador no coloca la credencial de nadie: solo ve configurada/no y puede resetearla
+   sin ver el valor. El lanzamiento pendiente #543 de Jaime se envía desde su fila existente tras
+   que Jaime configure la suya, sin crear otro lanzamiento. La foto visual de Salida se puede
+   anexar/quitar y compartir por WhatsApp tras conciliar; no requiere override ni paso extra.
 
 5. Si la migración o la validación fallan, mantener la API detenida y usar el rollback de la sección 9,
    escenario B, con la copia final. No arrancar un binario viejo contra una base migrada.
@@ -304,7 +324,7 @@ otros escritores de la base durante la ventana.
 - [ ] La SPA responde y contiene la marca Trindade.
 - [ ] Un login real funciona y devuelve `refreshToken`.
 - [ ] `GET /api/integration/aero/settings` sin token devuelve `401`.
-- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 11.
+- [ ] `make db-status` (o el comando equivalente en el contenedor) sale 0 con `current` en la revisión 23.
 - [ ] `docker logs --tail 30 trindade-api-1` no muestra errores ni rechazos no manejados.
 - [ ] La descarga del APK responde (`GET /api/app/download-apk`) y la versión publicada es la esperada.
 - [ ] `curl -I https://trindademasas.duckdns.org/` devuelve `Content-Security-Policy`, `X-Content-Type-Options`,
@@ -338,7 +358,11 @@ migración de esta release.
    curl -sS https://trindademasas.duckdns.org/api/health
    ```
 
-Si la migración ya se ejecutó, no usar este escenario. Una base en revisión **10** es `newer` para la imagen
+Si la migración ya se ejecutó, no usar este escenario. En particular, tras migrar a revisión **23**
+(Fase 4) —como antes con la 21 de la Fase 3— no se arranca el binario anterior contra la DB23 ni se baja
+`user_version` a mano: aunque la migración es aditiva, el rollback soportado es el escenario B (restaurar
+backup previo e imagen anterior).
+Una base en revisión **10** es `newer` para la imagen
 anterior, que se niega a abrirla en escritura, y ningún *downgrade* de esquema está soportado: el único camino de
 vuelta es el escenario B, restaurando el backup aprobado previo al cutover y levantando la imagen anterior.
 
@@ -361,10 +385,15 @@ Se usa si la migración falló, los datos se corrompieron o hay que volver atrá
    ./scripts/db-restore.sh "./backups/recovery-<timestamp>" --confirm
    ```
 
-   El script verifica el manifiesto y los SHA-256 antes de tocar el volumen, sobrescribe `trindade.db`, elimina
-   los sidecars `-wal` y `-shm` obsoletos, sincroniza las fotos, comprueba la integridad y el estado del esquema.
-   Solo reinicia `trindade-api-1` si estaba corriendo al invocarlo; la API debe estar detenida y debe seguir
-   detenida después del restore.
+   El restore es atómico (Fase 4): verifica el set en su lugar (manifiesto sin rutas que escapen,
+   inventario exacto de assets, SHA-256, integridad SQLite y FK) antes de tocar el volumen, prepara
+   DB/fotos junto al destino y los verifica, respalda el destino actual en
+   `/data/pre-restore-<timestamp>-<set>` (copia SQLite consistente + fotos, verificada; la ruta sale
+   en la prueba como `preRestoreBackupPath`) y recién intercambia por rename, apartando los sidecars
+   `-wal`/`-shm` obsoletos y conservando los originales hasta que el destino restaurado verifica. Si
+   algo falla, los originales vuelven y el destino queda intacto; el backup previo queda en el volumen
+   para recuperarlo o borrarlo a mano después. Solo reinicia `trindade-api-1` si estaba corriendo al
+   invocarlo; la API debe estar detenida y debe seguir detenida después del restore.
 
 3. **Revocar sesiones restauradas y rotar `JWT_SECRET`** antes de levantar la API. Revocar solo los refresh
    tokens no invalida los access JWT ya emitidos; rotar el secreto de firma sí. Es una compuerta obligatoria del
@@ -498,7 +527,7 @@ El certificado y el puerto 443 no los sirve el contenedor `web` de este reposito
 - `TRUSTED_PROXY_CIDRS` (el compose declara `127.0.0.1/8,::1/128,172.19.0.0/16`): quién puede declarar la IP del
   cliente con `X-Forwarded-For`. El valor por defecto del código es solo loopback; el rango del bridge vive en
   `docker-compose.yml` porque Docker lo asigna al crear la red (`docker network inspect trindade_default`). Si esa
-  red cambia, actualizá la variable: un peer fuera de la lista conserva su propia dirección aunque mande el
+  red cambia, actualiza la variable: un peer fuera de la lista conserva su propia dirección aunque mande el
   encabezado. `true`, `*` y `/0` se rechazan siempre.
 
 Para TLS con Nginx del host, usar `docker/nginx-standalone-host.conf.example` en dos pasos: primero HTTP para el

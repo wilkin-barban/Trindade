@@ -32,7 +32,11 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param status 
+ * @param attemptId 
  * @param message 
+ * @param sentItemIds 
+ * @param failedItemIds 
+ * @param uncertainItemIds 
  */
 @Serializable
 
@@ -41,8 +45,20 @@ data class SalidaErpResultRequest (
     @SerialName(value = "status")
     val status: SalidaErpResultRequest.Status,
 
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String,
+
     @SerialName(value = "message")
-    val message: kotlin.String? = null
+    val message: kotlin.String? = null,
+
+    @SerialName(value = "sentItemIds")
+    val sentItemIds: kotlin.collections.List<kotlin.Int>? = null,
+
+    @SerialName(value = "failedItemIds")
+    val failedItemIds: kotlin.collections.List<kotlin.Int>? = null,
+
+    @SerialName(value = "uncertainItemIds")
+    val uncertainItemIds: kotlin.collections.List<kotlin.Int>? = null
 
 ) {
 

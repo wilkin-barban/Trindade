@@ -32,8 +32,19 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param movementId 
+ * @param attemptId 
  * @param claimedAt 
  * @param expiresAt 
+ * @param renewed 
+ * @param claimedItemIds 
+ * @param itemIds 
+ * @param endpoint 
+ * @param payloadBodies 
+ * @param date 
+ * @param readAttemptId 
+ * @param readEndpoint 
+ * @param readBody 
+ * @param readExpiresAt 
  */
 @Serializable
 
@@ -42,14 +53,65 @@ data class SalidaDispatchClaim (
     @SerialName(value = "movement_id")
     val movementId: kotlin.Int,
 
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String,
+
     @SerialName(value = "claimed_at")
     val claimedAt: kotlin.String,
 
     @SerialName(value = "expires_at")
-    val expiresAt: kotlin.String
+    val expiresAt: kotlin.String,
+
+    @SerialName(value = "renewed")
+    val renewed: kotlin.Boolean,
+
+    @SerialName(value = "claimedItemIds")
+    val claimedItemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "itemIds")
+    val itemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "endpoint")
+    val endpoint: SalidaDispatchClaim.Endpoint,
+
+    @SerialName(value = "payloadBodies")
+    val payloadBodies: kotlin.collections.List<kotlin.String>,
+
+    @SerialName(value = "date")
+    val date: kotlin.String,
+
+    @SerialName(value = "readAttemptId")
+    val readAttemptId: kotlin.String,
+
+    @SerialName(value = "readEndpoint")
+    val readEndpoint: SalidaDispatchClaim.ReadEndpoint,
+
+    @SerialName(value = "readBody")
+    val readBody: kotlin.String,
+
+    @SerialName(value = "readExpiresAt")
+    val readExpiresAt: kotlin.String
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: saidasitem
+     */
+    @Serializable
+    enum class Endpoint(val value: kotlin.String) {
+        @SerialName(value = "saidasitem") saidasitem("saidasitem");
+    }
+    /**
+     * 
+     *
+     * Values: movimentoitemQuestion_Mark_methodEqualPATCH
+     */
+    @Serializable
+    enum class ReadEndpoint(val value: kotlin.String) {
+        @SerialName(value = "movimentoitem?_method=PATCH") movimentoitemQuestion_Mark_methodEqualPATCH("movimentoitem?_method=PATCH");
+    }
 
 }
 

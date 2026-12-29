@@ -10,6 +10,8 @@
  * fresh tab, and a queue that vanished on the way back would silently drop the second product of the day.
  * The lifetime is therefore explicit and short: a queue older than the shift is a leftover, not work.
  */
+import { userScopedStorage } from './user-storage';
+
 export interface AeroQueueItem {
   productCode: string;
   productName: string;
@@ -40,6 +42,11 @@ export interface AeroQueue {
    * products back at the front instead of asking the operator to remember.
    */
   inFlight: AeroQueueItem[];
+  /**
+   * Server attemptId of the last trip armed from this queue. Retrying the same launches
+   * presents it as previousAttemptId so the claim renews instead of colliding with itself.
+   */
+  attemptId?: string;
 }
 
 /**
@@ -73,23 +80,92 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    // Fase 3 (9A): la cola vive bajo el namespace de su dueño; un storage
+    // explícito (tests) se usa tal cual.
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }
 }
 
-function isItem(value: unknown): value is AeroQueueItem {
-  if (!value || typeof value !== 'object') return false;
+function validLaunchIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<number>();
+  for (const id of value) {
+    if (typeof id === 'number' && Number.isInteger(id) && id > 0) seen.add(id);
+  }
+  return [...seen];
+}
+
+/**
+ * One queue item, rebuilt from known fields only.
+ *
+ * Fase 2 migration: a legacy item without launchIds stored only product/quantity -- exactly
+ * the payload authority the server no longer accepts -- so it is dropped, never resent. The
+ * launch row itself stays pending in Trindade and the history offers it again by id. Any
+ * stored payload-shaped extra key is stripped with the rebuild.
+ */
+function readItem(value: unknown): AeroQueueItem | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const item = value as Partial<AeroQueueItem>;
-  return (
-    typeof item.productCode === 'string' &&
-    item.productCode.length > 0 &&
-    typeof item.productName === 'string' &&
-    typeof item.quantity === 'number' &&
-    Number.isFinite(item.quantity) &&
-    item.quantity > 0
-  );
+  const launchIds = validLaunchIds(item.launchIds);
+  if (
+    typeof item.productCode !== 'string' ||
+    item.productCode.length === 0 ||
+    typeof item.productName !== 'string' ||
+    typeof item.quantity !== 'number' ||
+    !Number.isFinite(item.quantity) ||
+    item.quantity <= 0 ||
+    launchIds.length === 0
+  ) {
+    return null;
+  }
+  return {
+    productCode: item.productCode,
+    productName: item.productName,
+    quantity: item.quantity,
+    ...(typeof item.operatorName === 'string' && item.operatorName.trim()
+      ? { operatorName: item.operatorName.trim() }
+      : {}),
+    launchIds,
+  };
+}
+
+function isItem(value: unknown): value is AeroQueueItem {
+  return readItem(value) !== null;
+}
+
+/**
+ * Merges items that are one server group (same product, same operator; the queue carries
+ * one date), so each item is exactly one launchGroup and answers line up with items.
+ */
+export function normalizeAeroQueueItems(items: readonly AeroQueueItem[]): AeroQueueItem[] {
+  const merged: AeroQueueItem[] = [];
+  const byKey = new Map<string, AeroQueueItem>();
+  const seen = new Set<number>();
+  for (const raw of items) {
+    const item = readItem(raw);
+    if (!item) continue;
+    const launchIds = item.launchIds!.filter((id) => !seen.has(id));
+    if (launchIds.length === 0) continue;
+    launchIds.forEach((id) => seen.add(id));
+    const key = [
+      item.productCode.trim().replace(/^0+/, '') || '0',
+      (item.operatorName ?? '').trim().toUpperCase().replace(/\s+/g, ' '),
+    ].join('|');
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.quantity += item.quantity;
+      existing.launchIds = [...existing.launchIds!, ...launchIds];
+    } else {
+      const entry = { ...item, launchIds };
+      byKey.set(key, entry);
+      merged.push(entry);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -121,10 +197,23 @@ export function readAeroQueue(storage: StorageLike | null = safeStorage(), now =
     if (!Number.isFinite(age) || age < 0 || age > AERO_QUEUE_TTL_MS) {
       throw new Error('stale');
     }
-    const items = parsed.items.filter(isItem);
-    const inFlight = Array.isArray(parsed.inFlight) ? parsed.inFlight.filter(isItem) : [];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) throw new Error('shape');
+    const items = normalizeAeroQueueItems(parsed.items.filter(isItem));
+    const inFlight = normalizeAeroQueueItems(
+      Array.isArray(parsed.inFlight) ? parsed.inFlight.filter(isItem) : [],
+    );
     if (items.length === 0 && inFlight.length === 0) throw new Error('empty');
-    return { createdAt: parsed.createdAt, date: parsed.date, items, inFlight };
+    const attemptId =
+      typeof parsed.attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(parsed.attemptId)
+        ? parsed.attemptId
+        : undefined;
+    return {
+      createdAt: parsed.createdAt,
+      date: parsed.date,
+      items,
+      inFlight,
+      ...(attemptId ? { attemptId } : {}),
+    };
   } catch {
     try {
       storage.removeItem(AERO_QUEUE_KEY);
@@ -138,7 +227,18 @@ export function readAeroQueue(storage: StorageLike | null = safeStorage(), now =
 export function writeAeroQueue(queue: AeroQueue, storage: StorageLike | null = safeStorage()): void {
   if (!storage) return;
   try {
-    storage.setItem(AERO_QUEUE_KEY, JSON.stringify(queue));
+    storage.setItem(
+      AERO_QUEUE_KEY,
+      JSON.stringify({
+        createdAt: queue.createdAt,
+        date: queue.date,
+        items: normalizeAeroQueueItems(queue.items),
+        inFlight: normalizeAeroQueueItems(queue.inFlight),
+        ...(queue.attemptId && /^[A-Za-z0-9_-]{1,128}$/.test(queue.attemptId)
+          ? { attemptId: queue.attemptId }
+          : {}),
+      }),
+    );
   } catch {
     /* private mode or a full quota: the launch is already saved, the queue is a convenience */
   }

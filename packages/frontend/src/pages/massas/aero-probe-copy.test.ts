@@ -47,7 +47,7 @@ describe('la prueba de conexión salió del navegador', () => {
     assert.ok(panel.includes('postAeroAuditEvent('));
     assert.ok(panel.includes('aeroTestResultEvent('));
     // Un solo identificador para la pareja: la línea pedida y la respuesta son la misma acción.
-    assert.ok(panel.includes('newAeroAttempt()'));
+    assert.ok(panel.includes('attemptId: ticket.attemptId'), 'server attempt pairs requested/result');
     assert.ok(panel.includes('...attempt'));
     // El callback se consume y se limpia para que un refresco no repita un veredicto ya leído.
     assert.ok(panel.includes('parseAeroCallback(window.location.search)'));

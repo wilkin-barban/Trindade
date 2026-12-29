@@ -53,8 +53,9 @@ import com.trindade.app.ui.filterPhoneDigits
  */
 @Composable
 fun AssaiCalculatorScreen(
-    viewModel: AssaiViewModel = hiltViewModel(),
+    providedViewModel: AssaiViewModel? = null,
 ) {
+    val viewModel: AssaiViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-assai")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val lines = viewModel.lines()

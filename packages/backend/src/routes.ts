@@ -17,7 +17,7 @@ import { appRoutes } from './modules/app/app.routes.js';
 import { massasRoutes } from './modules/massas/massas.routes.js';
 import { salidaRoutes } from './modules/salida/salida.routes.js';
 import { aeroIntegrationRoutes } from './modules/integration/aero.routes.js';
-import { GUEST_USERNAME } from './guest-user.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
 
 export interface ApiRouteOptions {
   jwtSecret: string;
@@ -54,6 +54,7 @@ export async function registerApiRoutes(
     publicBaseUrl: options.publicBaseUrl,
   });
   await fastify.register(aeroIntegrationRoutes, { prefix: '/api/integration/aero' });
+  await fastify.register(notificationsRoutes, { prefix: '/api/notifications' });
   await fastify.register(authRoutes, {
     prefix: '/api/auth',
     jwtSecret: options.jwtSecret,
@@ -109,10 +110,8 @@ export async function registerApiRoutes(
   // The user list the history filters offer.
   fastify.get('/api/users/options', { preHandler: [fastify.authenticate] }, async (_request, reply) => {
     const users = fastify.db
-      .prepare('SELECT id, display_name FROM users WHERE is_active = 1 AND username != ? ORDER BY display_name ASC')
-      .all(GUEST_USERNAME);
-    // El invitado no se ofrece como opción: no es una persona del sistema y su fila no es un dato de
-    // negocio, es infraestructura de la directiva.
+      .prepare('SELECT id, display_name FROM users WHERE is_active = 1 ORDER BY display_name ASC')
+      .all();
     return reply.send({ users });
   });
 

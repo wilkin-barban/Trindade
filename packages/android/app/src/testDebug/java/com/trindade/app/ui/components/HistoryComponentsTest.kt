@@ -256,10 +256,10 @@ class HistoryComponentsTest {
             }
         }
 
-        // The server answers zero pages for an empty history; "Página 1 de 0" would be arithmetic, not a page.
-        composeRule.onNodeWithText(copy(R.string.history_pagination, 1, 1, 0)).assertIsDisplayed()
-        composeRule.onNodeWithText(copy(R.string.history_previous)).assertIsNotEnabled()
-        composeRule.onNodeWithText(copy(R.string.history_next)).assertIsNotEnabled()
+        // D4: sin registros el pager no se dibuja; el estado vacio ya lo dijo.
+        composeRule.onNodeWithText(copy(R.string.history_pagination, 1, 1, 0)).assertDoesNotExist()
+        composeRule.onNodeWithText(copy(R.string.history_previous)).assertDoesNotExist()
+        composeRule.onNodeWithText(copy(R.string.history_next)).assertDoesNotExist()
     }
 
     @Test

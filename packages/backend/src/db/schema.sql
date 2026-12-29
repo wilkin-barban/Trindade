@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS users (
   role_id        INTEGER NOT NULL REFERENCES roles(id),
   is_active      INTEGER NOT NULL DEFAULT 1,
   security_version INTEGER NOT NULL DEFAULT 1 CHECK (security_version >= 1),
+  must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
   created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
   updated_at     TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -222,6 +223,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_reports_date     ON reports(report_date);
 CREATE INDEX IF NOT EXISTS idx_reports_user     ON reports(user_id);
 CREATE INDEX IF NOT EXISTS idx_reports_turno    ON reports(turno);
+-- Revision 22: one active report per plant day and shift. Inactive history may repeat the slot.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reports_active_date_turno ON reports(report_date, turno) WHERE is_active = 1;
 CREATE INDEX IF NOT EXISTS idx_audit_user       ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created    ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_schedules_date   ON loading_schedules(schedule_date);
@@ -274,7 +277,8 @@ CREATE TABLE IF NOT EXISTS massa_launch_dispatches (
   launch_id       INTEGER PRIMARY KEY REFERENCES massa_launches(id) ON DELETE CASCADE,
   user_id         INTEGER NOT NULL REFERENCES users(id),
   claimed_at      TEXT NOT NULL,
-  expires_at      TEXT NOT NULL
+  expires_at      TEXT NOT NULL,
+  attempt_id      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at);
 
@@ -284,7 +288,9 @@ CREATE TABLE IF NOT EXISTS salida_movement_dispatches (
   movement_id     INTEGER PRIMARY KEY REFERENCES salida_movements(id) ON DELETE CASCADE,
   user_id         INTEGER NOT NULL REFERENCES users(id),
   claimed_at      TEXT NOT NULL,
-  expires_at      TEXT NOT NULL
+  expires_at      TEXT NOT NULL,
+  attempt_id      TEXT,
+  item_ids        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_salida_movement_dispatches_expires ON salida_movement_dispatches(expires_at);
 -- One launch per seat, many launches without one: the same seat imported twice is a duplicate.
@@ -306,9 +312,59 @@ CREATE TABLE IF NOT EXISTS aero_movements (
   operator_name   TEXT NOT NULL,
   movement_type   TEXT NOT NULL CHECK (movement_type IN ('E', 'S')),
   synced_at       TEXT NOT NULL,
+  first_snapshot_id INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  last_snapshot_id  INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
   UNIQUE(movement_date, ent_lan, product_code)
 );
 CREATE INDEX IF NOT EXISTS idx_aero_movements_date ON aero_movements(movement_date);
+CREATE INDEX IF NOT EXISTS idx_aero_movements_last_snapshot ON aero_movements(last_snapshot_id);
+
+-- Revision 20: procedencia verificable del espejo. Legacy queda first/last NULL.
+CREATE TABLE IF NOT EXISTS aero_movement_snapshots (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_kind   TEXT NOT NULL CHECK (source_kind IN ('bridge_ticket','android_read_attempt')),
+  attempt_id    TEXT NOT NULL UNIQUE,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  ticket_id     INTEGER REFERENCES aero_bridge_tickets(id) ON DELETE SET NULL,
+  movement_date TEXT NOT NULL,
+  sides         TEXT NOT NULL,
+  saved_count   INTEGER NOT NULL,
+  skipped_count INTEGER NOT NULL,
+  raw_hash      TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_snapshots_date ON aero_movement_snapshots(movement_date);
+
+-- Revision 25: identidad y motivo de cada asiento que el parser descarta del espejo.
+CREATE TABLE IF NOT EXISTS aero_movement_skipped_seats (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  snapshot_id   INTEGER NOT NULL REFERENCES aero_movement_snapshots(id) ON DELETE CASCADE,
+  side          TEXT CHECK (side IN ('E','S')),
+  reason        TEXT NOT NULL,
+  ent_lan       INTEGER,
+  product_code  TEXT,
+  product_desc  TEXT,
+  quantity      REAL,
+  entry_date    TEXT,
+  operator_name TEXT,
+  movement_type TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_skipped_seats_snapshot ON aero_movement_skipped_seats(snapshot_id);
+
+CREATE TABLE IF NOT EXISTS aero_movement_read_attempts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id    TEXT NOT NULL UNIQUE,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  movement_date TEXT NOT NULL,
+  sides         TEXT NOT NULL,
+  expires_at    TEXT NOT NULL,
+  used_at       TEXT,
+  snapshot_id   INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  raw_hash      TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aero_movement_read_attempts_expires ON aero_movement_read_attempts(expires_at);
 
 -- Revision 10: the ERP vault and the one-use tickets the iOS shortcut redeems for the envelope.
 -- The vault keeps the erp password encrypted (AES-256-GCM): ciphertext, iv and tag live here, the key
@@ -324,6 +380,7 @@ CREATE TABLE IF NOT EXISTS aero_integration_settings (
   password_iv         TEXT    NOT NULL,
   password_tag        TEXT    NOT NULL,
   key_version         INTEGER NOT NULL DEFAULT 1,
+  vault_version       INTEGER NOT NULL DEFAULT 1 CHECK (vault_version >= 1),
   created_at          TEXT    NOT NULL,
   updated_at          TEXT    NOT NULL
 );
@@ -346,8 +403,16 @@ CREATE TABLE IF NOT EXISTS aero_bridge_tickets (
   used_at      TEXT,
   created_at   TEXT    NOT NULL,
   result       TEXT NULL,
-  result_at    TEXT NULL
+  result_at    TEXT NULL,
+  attempt_id   TEXT,
+  vault_version INTEGER,
+  movement_date TEXT,
+  movement_sides TEXT,
+  launch_groups TEXT,
+  movement_id  INTEGER,
+  item_ids     TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aero_bridge_tickets_attempt ON aero_bridge_tickets(attempt_id) WHERE attempt_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_aero_bridge_tickets_user ON aero_bridge_tickets(user_id);
 CREATE INDEX IF NOT EXISTS idx_aero_bridge_tickets_expires ON aero_bridge_tickets(expires_at);
 
@@ -389,3 +454,75 @@ CREATE TABLE IF NOT EXISTS salida_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_salida_photos_movement ON salida_photos(movement_id);
 
+
+-- Revision 21: idempotencia de servidor de las creaciones críticas (Fase 3). Una fila por
+-- intención ya creada: clave del cliente, hash del payload y respuesta de éxito guardada,
+-- para que el reintento con la misma Idempotency-Key la repita sin duplicar el registro.
+-- Retención de 7 días (expires_at); la limpieza vive en idempotency.service.ts.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  action          TEXT    NOT NULL,
+  idempotency_key TEXT    NOT NULL,
+  payload_hash    TEXT    NOT NULL,
+  response_status INTEGER NOT NULL,
+  response_body   TEXT    NOT NULL,
+  created_at      TEXT    NOT NULL,
+  expires_at      TEXT    NOT NULL,
+  UNIQUE(user_id, action, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
+
+-- Revision 23: unidades de despacho ERP durables (anti-duplicado por timeout).
+-- Una fila por cuerpo ERP (grupo de Masas o item de Salida) con la identidad
+-- exacta del asiento que pudo grabarse y su desenlace: armada al emitir el
+-- ticket, incierta al canjearlo o al reclamar desde Android, y resuelta solo
+-- por un resultado cierto o por una lectura posterior que concilia o verifica
+-- la ausencia. Sobrevive al vencimiento del claim y a la purga del ticket.
+CREATE TABLE IF NOT EXISTS aero_dispatch_units (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id           TEXT    NOT NULL,
+  unit_index           INTEGER NOT NULL,
+  kind                 TEXT    NOT NULL CHECK(kind IN ('massas','salida')),
+  source               TEXT    NOT NULL CHECK(source IN ('bridge_ticket','android_claim','backfill')),
+  user_id              INTEGER NOT NULL REFERENCES users(id),
+  movement_date        TEXT    NOT NULL,
+  side                 TEXT    NOT NULL CHECK(side IN ('E','S')),
+  launch_ids           TEXT    NOT NULL DEFAULT '[]',
+  movement_id          INTEGER REFERENCES salida_movements(id) ON DELETE CASCADE,
+  item_ids             TEXT    NOT NULL DEFAULT '[]',
+  product_code         TEXT    NOT NULL,
+  quantity             REAL    NOT NULL,
+  operator_names       TEXT    NOT NULL DEFAULT '[]',
+  status               TEXT    NOT NULL CHECK(status IN ('armed','uncertain','confirmed','failed','reconciled','verified_absent')),
+  armed_at             TEXT    NOT NULL,
+  uncertain_since      TEXT,
+  resolved_at          TEXT,
+  resolved_snapshot_id INTEGER REFERENCES aero_movement_snapshots(id) ON DELETE SET NULL,
+  resolved_ent_lan     INTEGER,
+  read_attempt_id      TEXT,
+  created_at           TEXT    NOT NULL,
+  updated_at           TEXT    NOT NULL,
+  UNIQUE(attempt_id, unit_index)
+);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_status_date_side ON aero_dispatch_units(status, movement_date, side);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_movement ON aero_dispatch_units(movement_id);
+CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_attempt ON aero_dispatch_units(attempt_id);
+
+-- Revision 24: el buzón de avisos por usuario (notificaciones MVP, Vía 1). Una fila por aviso
+-- generado desde las unidades de despacho y el estado de la cuenta; `source_key` UNIQUE es la
+-- clave determinista de deduplicación del barrido que los genera (intento+tipo, usuario+día).
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  type         TEXT    NOT NULL,
+  severity     TEXT    NOT NULL CHECK(severity IN ('alert','silent','center')),
+  title        TEXT    NOT NULL,
+  body         TEXT    NOT NULL,
+  payload_json TEXT,
+  source_key   TEXT    NOT NULL UNIQUE,
+  created_at   TEXT    NOT NULL,
+  read_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read ON user_notifications(user_id, read_at);

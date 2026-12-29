@@ -6,9 +6,12 @@ import type { MassaIndividualLaunch } from '../../lib/massas';
 import { useTranslation } from 'react-i18next';
 import { CloudUpload, Loader2, Search, UserPlus } from 'lucide-react';
 import { MassasBalanceBar } from './MassasBalanceBar';
+import { erpLockMessageKey, massasLockIsAbsolute, type ErpLockState } from '../../lib/erp-lock';
+import { Lock } from 'lucide-react';
 import {
   canCreateOperatorRow,
   canManagePendingRow,
+  canSendPendingRow,
   seatNeedsReactivation,
   seatOwnerStatus,
   canImportRow,
@@ -60,6 +63,13 @@ interface MassasUnifiedTableProps {
   importingEntLan?: number | null;
   onCreateOperator?: (row: MassasUnifiedRow) => void;
   creatingOperatorEntLan?: number | null;
+  /**
+   * Fase 3 (8A): launches the ERP already holds — reconciled, or inside the trip
+   * already claimed by the queue. A locked launch is not offered for edit/delete
+   * to a non-admin; an admin still gets the buttons, and the page routes them
+   * through the audited override confirmation before anything is sent.
+   */
+  lockedLaunchIds?: ReadonlyMap<number, ErpLockState>;
 }
 
 const STATE_LABEL: Record<MassasRowState, string> = {
@@ -109,6 +119,7 @@ export function MassasUnifiedTable({
   importingEntLan = null,
   onCreateOperator,
   creatingOperatorEntLan = null,
+  lockedLaunchIds,
 }: MassasUnifiedTableProps) {
   const { t } = useTranslation();
   const balance = massasBalance(rows);
@@ -155,8 +166,8 @@ export function MassasUnifiedTable({
                   <div className="min-w-0 w-full sm:w-auto sm:flex-1">
                     <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900">
                       <span className="truncate">{row.operatorName}</span>
-                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATE_CLASS[row.state]}`}>
-                        {t(STATE_LABEL[row.state])}
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${STATE_CLASS[row.state]}`}>
+                        {t(row.erpDispatchState === 'uncertain' ? 'massas.unified.stateUncertain' : STATE_LABEL[row.state])}
                       </span>
                     </p>
                     <p className="mt-0.5 truncate text-sm text-gray-600">{row.productName}</p>
@@ -165,8 +176,18 @@ export function MassasUnifiedTable({
                     </p>
                     {/* The number alone could read as closed boxes; the note says the last one is open, and
                         only when there is a remainder to explain. */}
+                    {row.erpDispatchState === 'uncertain' && (
+                      <p className="mt-0.5 text-xs font-medium text-amber-700" data-testid={`massas-uncertain-${row.key}`}>
+                        {t('massas.unified.uncertain')}
+                      </p>
+                    )}
+                    {row.erpDispatchState === 'confirmed' && (
+                      <p className="mt-0.5 text-xs font-medium text-amber-700" data-testid={`massas-confirmed-${row.key}`}>
+                        {t('massas.unified.confirmed')}
+                      </p>
+                    )}
                     {row.openBoxUnits > 0 && (
-                      <p className="mt-0.5 text-[11px] text-amber-700" data-testid={`massas-open-box-${row.key}`}>
+                      <p className="mt-0.5 text-xs text-amber-700" data-testid={`massas-open-box-${row.key}`}>
                         {t('massas.unified.openBox')}
                       </p>
                     )}
@@ -220,7 +241,7 @@ export function MassasUnifiedTable({
                         exists, so the fix is reactivating the account, not creating it again. */}
                     {row.state === 'erpOnly' && seatNeedsReactivation(row) && (
                       <span
-                        className="w-full text-left text-[11px] text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right"
+                        className="w-full text-left text-xs text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right"
                         data-testid={`massas-reactivate-${row.entLans[0]}`}
                       >
                         {t('massas.unified.operatorInactive', 'Operador inativo: reative em Admin › Operários')}
@@ -230,21 +251,21 @@ export function MassasUnifiedTable({
                       !isAdmin &&
                       row.importable &&
                       seatOwnerStatus(row) === 'missing' && (
-                        <span className="w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
+                        <span className="w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
                           {t('massas.unified.operatorNotLinked', 'Operador não vinculado')}
                         </span>
                       )}
                     {/* The seat itself says why it cannot come in, whoever is reading: the reason is the
                         ERP's boxes, not the viewer's role. */}
                     {row.state === 'erpOnly' && !row.importable && (
-                      <span className="w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
+                      <span className="w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right">
                         {t('massas.unified.notWholeBoxes', 'Não fecha caixas inteiras')}
                       </span>
                     )}
 
                     {row.state === 'pendingErp' && canManagePendingRow(row, { userId: currentUserId, isAdmin }) && (
                       <>
-                        {onVerifyErp && (
+                        {onVerifyErp && row.erpDispatchState !== 'reconciled' && (
                           <button
                             type="button"
                             onClick={() => onVerifyErp(row)}
@@ -256,7 +277,7 @@ export function MassasUnifiedTable({
                             {t('massas.unified.verify', 'Verificar no ERP')}
                           </button>
                         )}
-                        {onSendToErp && (
+                        {onSendToErp && canSendPendingRow(row, { userId: currentUserId, isAdmin }) && (
                           <button
                             type="button"
                             onClick={() => onSendToErp(row)}
@@ -276,7 +297,13 @@ export function MassasUnifiedTable({
                       <div className="mt-2 space-y-2">
                         {children.map((launch) => {
                           const reconciled = row.state === 'reconciled';
-                          const canManage = (currentUserId === launch.user_id || isAdmin) && !reconciled;
+                          const lockState = lockedLaunchIds?.get(launch.id) ?? (reconciled ? 'reconciled' : null);
+                          const ownerOrAdmin = currentUserId === launch.user_id || isAdmin;
+                          // Locked: only an admin may proceed, and only through the page's override
+                          // confirmation. A non-admin sees why, with no dead button to tap.
+                          // Absolute lock (seat already in the ERP): nobody proceeds, admin
+                          // included -- the row shows only «Bloqueado pelo ERP».
+                          const canManage = ownerOrAdmin && (!lockState || (isAdmin && !massasLockIsAbsolute(lockState)));
                           const isEditing = editingLaunchId === launch.id;
                           return (
                             <div key={launch.id} data-testid={`massas-launch-detail-${launch.id}`} className="border-t border-gray-100 pt-2">
@@ -297,15 +324,27 @@ export function MassasUnifiedTable({
                                 ) : (
                                   <>
                                     {children.length > 1 && <div className="text-sm font-bold">{launch.boxes} cx · {launch.units} un
-                                      {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-[11px] text-amber-700">{t('massas.unified.openBox')}</p>}
+                                      {row.unitsPerBox > 0 && launch.units % row.unitsPerBox > 0 && <p className="text-xs text-amber-700">{t('massas.unified.openBox')}</p>}
                                     </div>}
                                     {!readOnly && (canManage ? (
-                                      <div className="flex gap-1">
-                                        <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
-                                        <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
+                                      <div className={lockState ? 'flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end' : 'flex flex-wrap items-center justify-end gap-1'}>
+                                        {lockState && (
+                                          <span data-testid={`massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5" />{t('erpLock.lockedLabel')}</span>
+                                        )}
+                                        {lockState ? (
+                                          <>
+                                            <Button size="sm" variant="outline" onClick={() => onStartEdit?.(launch)} className="min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:w-auto" data-testid={`massas-override-edit-${launch.id}`}><span className="min-w-0 break-words">{t('erpLock.overrideEdit')}</span></Button>
+                                            <Button size="sm" variant="outline" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:w-auto" data-testid={`massas-override-delete-${launch.id}`}><span className="min-w-0 break-words">{t('erpLock.overrideDelete')}</span></Button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Button size="sm" variant="ghost" onClick={() => onStartEdit?.(launch)} className="h-11 w-11 p-0" title={t('massas.edit')}><Edit2 className="h-4 w-4" /></Button>
+                                            <Button size="sm" variant="ghost" onClick={() => onDelete?.(launch.id)} disabled={deletingId === launch.id} className="h-11 w-11 p-0" title={t('massas.delete')}><Trash2 className="h-4 w-4" /></Button>
+                                          </>
+                                        )}
                                       </div>
-                                    ) : reconciled ? (
-                                      <span data-testid={`massas-settled-${launch.id}`} title={t('massas.unified.settled')} className="inline-flex items-center gap-1 text-xs text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" />{t('massas.unified.stateReconciled')}</span>
+                                    ) : lockState ? (
+                                      <span data-testid={reconciled ? `massas-settled-${launch.id}` : `massas-locked-${launch.id}`} title={t(erpLockMessageKey(lockState))} className="inline-flex max-w-full items-center gap-1 text-xs text-amber-700"><Lock className="h-3.5 w-3.5 shrink-0" /><span>{t(erpLockMessageKey(lockState))}</span></span>
                                     ) : (
                                       <span title={t('massas.unified.otherOperator')} className="inline-flex items-center gap-1 text-xs text-gray-500"><ShieldAlert className="h-3.5 w-3.5" />{launch.username}</span>
                                     ))}

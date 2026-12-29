@@ -9,6 +9,7 @@ import { clearAeroAutoRead } from './aero-auto-read';
 import { repairErpText } from './aero-text';
 import { aeroTestVerdictFromToken, type AeroTestVerdict } from './aero-test';
 import { api } from '../api/client';
+import { userScopedStorage } from './user-storage';
 
 export const AERO_SETTINGS_STORAGE_KEY = 'trindade.aero.integration.v1';
 export const AERO_PENDING_SYNC_STORAGE_KEY = 'trindade.aero.pending-sync.v1';
@@ -152,7 +153,7 @@ export function loadAeroSettings(
   storage?: Pick<Storage, 'getItem'> | StorageLike | null,
 ): AeroSettings {
   purgeLegacyAeroPassword();
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (!target) return { ...DEFAULT_AERO_SETTINGS };
 
   try {
@@ -204,7 +205,7 @@ export function saveAeroSettings(
     lastSyncAt: settings.lastSyncAt,
   };
 
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     try {
       target.setItem(AERO_SETTINGS_STORAGE_KEY, JSON.stringify(persisted));
@@ -226,7 +227,7 @@ export function clearAeroSettings(
   session?: StorageLike | null,
 ): void {
   purgeLegacyAeroPassword(session);
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     try {
       target.removeItem(AERO_SETTINGS_STORAGE_KEY);
@@ -247,14 +248,24 @@ export function clearAeroSettings(
  * already saved gives up the configuration for lost, and saying only «no configurado» hides the one thing the
  * person has to do.
  */
+export type AeroMissingSetupField = 'url' | 'username' | 'password';
+
+/** The exact field that still blocks the ERP trip, so the sentence can name the work left to do. */
+export function aeroMissingSetupField(
+  settings: Pick<AeroSettings, 'wsUrl' | 'username' | 'hasPassword'> | null | undefined,
+): AeroMissingSetupField | null {
+  if (!settings || !normalizeAeroWsUrl(settings.wsUrl ?? '')) return 'url';
+  if (!settings.username || !settings.username.trim()) return 'username';
+  if (!settings.hasPassword) return 'password';
+  return null;
+}
+
 export function aeroMissingSetup(
   settings: Pick<AeroSettings, 'wsUrl' | 'username' | 'hasPassword'> | null | undefined,
 ): 'setup' | 'password' | null {
-  if (!settings) return 'setup';
-  if (!normalizeAeroWsUrl(settings.wsUrl ?? '')) return 'setup';
-  if (!settings.username || !settings.username.trim()) return 'setup';
-  if (!settings.hasPassword) return 'password';
-  return null;
+  const missing = aeroMissingSetupField(settings);
+  if (!missing) return null;
+  return missing === 'password' ? 'password' : 'setup';
 }
 
 /**
@@ -304,6 +315,24 @@ export function aeroEndpoint(wsUrl: string, path: string): string {
   const cleanBase = wsUrl.replace(/\/+$/, '');
   const cleanPath = path.replace(/^\/+/, '');
   return `${cleanBase}/${cleanPath}`;
+}
+
+/**
+ * The destination an operator may read: scheme, host, port and path only.
+ *
+ * Credentials, query strings and fragments never belong in a dialog. The bridge may return this same
+ * label for the endpoint it actually called; the page uses it when it only knows the configured base.
+ */
+export function aeroSafeEndpointLabel(rawUrl: string | null | undefined, endpoint?: string): string | null {
+  const raw = endpoint ? aeroEndpoint(rawUrl ?? '', endpoint) : (rawUrl ?? '');
+  if (!raw.trim()) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -383,6 +412,13 @@ export function readAeroTestResult(
   return { ok: false, message: 'Missing success indicator in response' };
 }
 
+/**
+ * Certified ERP payload shapes, kept as documentation/fixtures only.
+ *
+ * Fase 2: the web never sends these as authority. It declares launch/item ids and the server
+ * builds the bodies from local rows; a page that rebuilt a payload here would be inventing
+ * product, quantity, operator or date the server must not trust.
+ */
 export interface AeroEntryPayload {
   PRO_COD: string;
   PRO_DES: string;
@@ -462,14 +498,20 @@ export function formatAeroProductCode(code: string | number | null | undefined):
  * Which controls of the integration screen a given operator may actually edit.
  *
  * The split is deliberate: the address decides where every launch of the shift goes, so it stays with the
- * account that owns the integration; the credentials belong to whoever is holding the phone and are typed by
- * them, on that phone, for that person only.
+ * account that owns the integration. Fase 3: changing the ERP credential is an administrator action with
+ * reauth (`current_password` in the vault PUT); a worker may use the integration and test it, but the
+ * credential fields are read-only for them and the stored secret is never shown to anyone.
  */
 export function aeroSettingsEditable(
   user: { username: string; role?: string } | null | undefined,
 ): { wsUrl: boolean; credentials: boolean } {
   const username = String(user?.username ?? '').trim().toLowerCase();
-  return { wsUrl: username === AERO_WS_URL_OWNER, credentials: Boolean(username) };
+  return {
+    // Host de planta fijado: nadie lo mueve desde la pantalla.
+    wsUrl: false,
+    // Cada trabajador configura su propio usuario/senha Aero32.
+    credentials: Boolean(username) && (user?.role === 'Administrador' || user?.role === 'Trabalhador'),
+  };
 }
 
 /** The account allowed to move the plant address. Nothing else about him is special here. */
@@ -703,7 +745,18 @@ export type SeatOwnerStatus = 'active' | 'inactive' | 'missing';
  */
 export type AeroMovementsReadResult =
   | { status: 'ok'; movements: AeroErpMovementItem[]; skipped: number }
-  | { status: 'error'; message: string | null };
+  | {
+      status: 'error';
+      message: string | null;
+      /** Stable bridge/ERP code when the answer carried one; absent on a legacy answer. */
+      code?: string;
+      httpStatus?: number;
+      /** Which side of the day failed, when the bridge could tell (`E` entries or `S` exits). */
+      side?: 'E' | 'S';
+      endpoint?: string;
+      /** Safe, truncated non-JSON detail. Never credentials or headers. */
+      detail?: string;
+    };
 
 function aeroMovementText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -762,17 +815,36 @@ function readAeroMovementSeat(raw: unknown): AeroErpMovementItem | null {
  * but a list whose seats are partly unreadable is still the day -- those seats are counted in `skipped`.
  */
 export function readAeroMovements(data: unknown): AeroMovementsReadResult {
+  if (typeof data === 'string') {
+    const detail = data.trim().slice(0, 240);
+    return detail
+      ? { status: 'error', message: null, code: 'movements_unreadable', detail }
+      : { status: 'error', message: null };
+  }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return { status: 'error', message: null };
   }
   const record = data as Record<string, unknown>;
   const message = aeroBridgeMessage(record);
+  const structured = {
+    ...(typeof record.code === 'string' && record.code.trim() ? { code: record.code.trim() } : {}),
+    ...(typeof record.httpStatus === 'number' && Number.isInteger(record.httpStatus)
+      ? { httpStatus: record.httpStatus }
+      : {}),
+    ...(record.side === 'E' || record.side === 'S' ? { side: record.side as 'E' | 'S' } : {}),
+    ...(typeof record.endpoint === 'string' && aeroSafeEndpointLabel(record.endpoint)
+      ? { endpoint: aeroSafeEndpointLabel(record.endpoint)! }
+      : {}),
+    ...(typeof record.detail === 'string' && record.detail.trim()
+      ? { detail: record.detail.trim().slice(0, 240) }
+      : {}),
+  };
 
   if (record.success !== true) {
-    return { status: 'error', message };
+    return { status: 'error', message, ...structured };
   }
   if (!Array.isArray(record.data)) {
-    return { status: 'error', message };
+    return { status: 'error', message, ...structured };
   }
 
   // Un viaje que pidió los dos lados del día puede devolver dos listas: se leen como una sola, en el orden
@@ -785,7 +857,12 @@ export function readAeroMovements(data: unknown): AeroMovementsReadResult {
   }
 
   const movements: AeroErpMovementItem[] = [];
-  let skipped = 0;
+  // The bridge sums the unreadable seats of both sides at the top level; dropping that number made a
+  // partial read look complete.
+  let skipped =
+    typeof record.skipped === 'number' && Number.isInteger(record.skipped) && record.skipped > 0
+      ? record.skipped
+      : 0;
   for (const raw of rows) {
     const seat = readAeroMovementSeat(raw);
     if (seat) movements.push(seat);
@@ -793,38 +870,6 @@ export function readAeroMovements(data: unknown): AeroMovementsReadResult {
   }
 
   return { status: 'ok', movements, skipped };
-}
-
-/** The snapshot body the backend stores for one day, in the names its route validates. */
-export interface AeroMovementsSnapshot {
-  date: string;
-  movements: Array<{
-    ent_lan: number;
-    product_code: string;
-    product_desc: string;
-    quantity: number;
-    entry_date: string;
-    operator_name: string;
-    movement_type: 'E' | 'S';
-  }>;
-}
-
-export function buildAeroMovementsSnapshot(
-  date: string,
-  movements: readonly AeroErpMovementItem[],
-): AeroMovementsSnapshot {
-  return {
-    date: aeroDateOnly(date),
-    movements: movements.map((movement) => ({
-      ent_lan: movement.entLan,
-      product_code: movement.productCode,
-      product_desc: movement.productDesc,
-      quantity: movement.quantity,
-      entry_date: movement.entryDate,
-      operator_name: movement.operatorName,
-      movement_type: movement.movementType,
-    })),
-  };
 }
 
 /** The parts of a Trindade launch the mirror compares, so the page can pass its own rows. */
@@ -1059,19 +1104,30 @@ function aeroBasePath(raw: string | undefined): string {
  */
 export function aeroBridgeCallbackPath(args: {
   action: AeroBridgeAction;
-  /** Router route to come back to, such as `/reports/67`. Only a same-origin path is honoured. */
+  /** Router route to come back to, such as `/reports/67`. Only whitelist routes are honoured. */
   path?: string;
-  /** The deploy base, injected by callers that know it; by default it is the one the app was built with. */
+  /** Legacy deploy base; the backend whitelist is root routes, so a base is never prepended. */
   basePath?: string;
 }): string {
-  const base = aeroBasePath(args.basePath ?? import.meta.env?.BASE_URL);
+  void args.basePath;
   const route = aeroInternalRoute(args.path);
-  const target = route ? `${base}${route.path}` : `${base}/massas-launch`;
-  // A route may carry a query of its own -- the admin panel comes back to its integration tab -- and it has
-  // to sit before the two parameters the shortcut appends, not replace them.
+  const target = route ? route.path : '/massas-launch';
+  // Only whitelist query keys survive (date/tab/saida_attempt/movimentos_attempt). The server
+  // appends aero_attempt/aero_action/aero_data itself, in that order; sending them from here
+  // with a guessed attempt would be refused, so they are stripped, not forwarded.
   const own = route?.query ? `${route.query}&` : '';
   return `${target}?${own}aero_action=${args.action}&aero_data=`;
 }
+
+const AERO_CALLBACK_PATHS = new Set([
+  '/massas-launch',
+  '/massas-history',
+  '/salida',
+  '/salida-history',
+  '/reports',
+  '/estoque',
+  '/admin',
+]);
 
 /**
  * A route this app can come back to, or nothing.
@@ -1084,12 +1140,28 @@ export function aeroBridgeCallbackPath(args: {
 function aeroInternalRoute(path: string | undefined): { path: string; query: string } | null {
   if (!path) return null;
   const [route, query = ''] = path.split('?', 2);
-  if (!/^\/[A-Za-z0-9\-_/]*$/.test(route)) return null;
-  if (route.startsWith('//')) return null;
-  // The query is the page's own tab, so it is held to the same standard as the path: letters, digits and the
-  // separators a tab needs. `#`, a second `?` and a scheme all fall back to the launch page.
-  if (query && !/^[A-Za-z0-9\-_=&]*$/.test(query)) return null;
-  return { path: route, query };
+  if (!AERO_CALLBACK_PATHS.has(route) && !/^\/reports\/\d+(?:\/edit)?$/.test(route)) return null;
+  if (!query) return { path: route, query: '' };
+  const params = new URLSearchParams(query);
+  const kept = new URLSearchParams();
+  const seen = new Set<string>();
+  for (const [key, value] of params.entries()) {
+    if (seen.has(key)) return null;
+    seen.add(key);
+    if (key === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    } else if (key === 'tab') {
+      if (value !== 'integration') return null;
+    } else if (key === 'saida_attempt' || key === 'movimentos_attempt') {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) return null;
+    } else {
+      // aero_action/aero_data/aero_attempt/aero_bridge and anything else: the server owns
+      // those keys, so a caller-supplied copy is dropped instead of forwarded.
+      continue;
+    }
+    kept.set(key, value);
+  }
+  return { path: route, query: kept.toString() };
 }
 
 /**
@@ -1109,11 +1181,45 @@ export function aeroBridgeCallbackFor(action: AeroBridgeAction, path?: string): 
  * `bridge` is the unified one; `test` and `sync` are the two the split design produced and are still read so a
  * phone that has not rebuilt its bridge keeps working for a while.
  */
+export interface AeroBridgeErrorDetail {
+  action?: AeroBridgeAction;
+  attemptId?: string;
+  bridgeVersion?: string;
+  endpoint?: string;
+  httpStatus?: number;
+  bodyIndex?: number;
+  side?: 'E' | 'S';
+  /** A write may have reached the ERP even though no readable answer came back. */
+  uncertain?: boolean;
+}
+
 export type AeroCallbackResult =
-  | { kind: 'bridge'; action: AeroBridgeAction; data?: unknown; raw: string; resultRef?: 'stored' }
-  | { kind: 'test'; verdict: AeroTestVerdict; raw: string; resultRef?: 'stored' }
-  | { kind: 'sync'; status: 'ok' | 'error'; message: string | null }
-  | { kind: 'error'; code: string; message: string | null };
+  | {
+      kind: 'bridge';
+      action: AeroBridgeAction;
+      data?: unknown;
+      raw: string;
+      resultRef?: 'stored';
+      attemptId?: string;
+      bridgeVersion?: string;
+    }
+  | {
+      kind: 'test';
+      verdict: AeroTestVerdict;
+      raw: string;
+      resultRef?: 'stored';
+      attemptId?: string;
+      bridgeVersion?: string;
+    }
+  | { kind: 'sync'; status: 'ok' | 'error'; message: string | null; bridgeVersion?: string }
+  | ({ kind: 'error'; code: string; message: string | null } & AeroBridgeErrorDetail);
+
+/** Current Scriptable bridge; absence in a callback means the installed copy predates it. */
+export const AERO_BRIDGE_CURRENT_VERSION = '2.3.0';
+
+export function aeroBridgeIsCurrent(callback: { bridgeVersion?: string } | null | undefined): boolean {
+  return callback?.bridgeVersion === AERO_BRIDGE_CURRENT_VERSION;
+}
 
 /** The words the bridge understands, and the only ones a callback may carry. */
 const AERO_BRIDGE_ACTIONS: readonly AeroBridgeAction[] = [
@@ -1160,12 +1266,38 @@ export function parseAeroCallback(search: string): AeroCallbackResult | null {
   const queryString = search.startsWith('?') ? search.slice(1) : search;
   if (!queryString) return null;
   const params = new URLSearchParams(queryString);
+  const rawAttempt = params.get('aero_attempt');
+  const attemptId =
+    rawAttempt !== null && /^[A-Za-z0-9_-]{1,128}$/.test(rawAttempt) ? rawAttempt : undefined;
+  const rawBridge = params.get('aero_bridge');
+  const bridgeVersion =
+    rawBridge !== null && /^\d+\.\d+\.\d+$/.test(rawBridge) ? rawBridge : undefined;
+  const identity = {
+    ...(attemptId ? { attemptId } : {}),
+    ...(bridgeVersion ? { bridgeVersion } : {}),
+  };
 
   const error = params.get('aero_error');
   if (error) {
     // `URLSearchParams` already percent-decoded both values; the script encodes the text once, so decoding
     // again here would eat a legitimate `%` in a Portuguese message.
-    return { kind: 'error', code: error, message: params.get('aero_msg') || null };
+    const action = params.get('aero_action');
+    const endpoint = aeroSafeEndpointLabel(params.get('aero_endpoint'));
+    const httpStatus = Number(params.get('aero_http_status'));
+    const bodyIndex = Number(params.get('aero_body_index'));
+    const side = params.get('aero_side');
+    return {
+      kind: 'error',
+      code: error,
+      message: params.get('aero_msg') || null,
+      ...(action !== null && isAeroBridgeAction(action) ? { action } : {}),
+      ...(endpoint ? { endpoint } : {}),
+      ...(Number.isInteger(httpStatus) && httpStatus > 0 ? { httpStatus } : {}),
+      ...(Number.isInteger(bodyIndex) && bodyIndex >= 0 && params.has('aero_body_index') ? { bodyIndex } : {}),
+      ...(side === 'E' || side === 'S' ? { side } : {}),
+      ...(params.get('aero_uncertain') === '1' ? { uncertain: true } : {}),
+      ...identity,
+    };
   }
 
   const action = params.get('aero_action');
@@ -1177,20 +1309,21 @@ export function parseAeroCallback(search: string): AeroCallbackResult | null {
         action,
         resultRef: 'stored',
         raw: '',
+        ...identity,
       };
     }
 
     const raw = params.get('aero_data') ?? '';
     const data = readAeroBridgeData(raw);
     if (action === 'test') {
-      return { kind: 'test', verdict: readAeroTestResult(data).ok ? 'ok' : 'error', raw };
+      return { kind: 'test', verdict: readAeroTestResult(data).ok ? 'ok' : 'error', raw, ...identity };
     }
-    return { kind: 'bridge', action, data, raw };
+    return { kind: 'bridge', action, data, raw, ...identity };
   }
 
   const testToken = params.get('aero_test');
   if (testToken !== null) {
-    return { kind: 'test', verdict: aeroTestVerdictFromToken(testToken), raw: testToken };
+    return { kind: 'test', verdict: aeroTestVerdictFromToken(testToken), raw: testToken, ...identity };
   }
 
   const status = params.get('aero_sync');
@@ -1201,33 +1334,84 @@ export function parseAeroCallback(search: string): AeroCallbackResult | null {
     kind: 'sync',
     status,
     message: params.get('aero_msg'),
+    ...(bridgeVersion ? { bridgeVersion } : {}),
   };
 }
 
 /**
  * Resolves query parameters returning from the iOS shortcut callback.
  *
- * Parses the query, and when `resultRef === 'stored'` fetches the answer stored on the server via
- * GET /integration/aero/bridge-tickets/last-result?action=<action> and returns the completed shape
- * with `data` filled. A 404 or network failure yields the existing unreadable outcome, never a crash.
+ * Fase 2: a stored result is read by exact action+attemptId, never as "the last result".
+ * The attempt comes from the callback's aero_attempt, validated against the attempt the page
+ * saved before leaving when the caller provides it; a mismatch is another trip's answer and
+ * is refused instead of applied. A callback without aero_attempt (a bridge copy from before
+ * the server stamped it) may still be read with the saved attempt, which is the same exact
+ * trip the page armed. Inline answers are returned as parsed; callers validate attemptId
+ * against their pending attempt before applying them.
  */
 export async function resolveAeroCallback(
   rawOrSearch: string,
   client: { get: <T>(path: string) => Promise<T> } = api,
+  options: { expectedAttemptId?: string | null } = {},
 ): Promise<AeroCallbackResult | null> {
   const parsed = parseAeroCallback(rawOrSearch);
   if (!parsed) return null;
+
+  const expected = options.expectedAttemptId ?? null;
+  const callbackAttempt =
+    parsed.kind === 'bridge' || parsed.kind === 'test' || parsed.kind === 'error'
+      ? parsed.attemptId
+      : undefined;
+  const action =
+    parsed.kind === 'bridge' ? parsed.action : parsed.kind === 'error' ? parsed.action : undefined;
+  if (expected && callbackAttempt && callbackAttempt !== expected) {
+    return {
+      kind: 'error',
+      ...(action ? { action } : {}),
+      attemptId: callbackAttempt,
+      ...('bridgeVersion' in parsed && parsed.bridgeVersion
+        ? { bridgeVersion: parsed.bridgeVersion }
+        : {}),
+      code: 'bridge_attempt_mismatch',
+      message: null,
+      uncertain: action !== undefined && action !== 'movimentos' && action !== 'test',
+    };
+  }
 
   if (parsed.kind !== 'bridge' || parsed.resultRef !== 'stored') {
     return parsed;
   }
 
-  const { action } = parsed;
+  const attemptId = parsed.attemptId ?? expected ?? undefined;
+  if (!attemptId) {
+    return {
+      kind: 'error',
+      action: parsed.action,
+      ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+      code: 'result_not_found',
+      message: null,
+      uncertain: parsed.action !== 'movimentos' && parsed.action !== 'test',
+    };
+  }
 
   try {
-    const res = await client.get<{ data: unknown }>(
-      `/integration/aero/bridge-tickets/last-result?action=${encodeURIComponent(action)}`,
+    const res = await client.get<{ data: unknown; attemptId?: unknown; action?: unknown }>(
+      `/integration/aero/bridge-tickets/last-result?action=${encodeURIComponent(parsed.action)}&attemptId=${encodeURIComponent(attemptId)}`,
     );
+    if (
+      (typeof res?.attemptId === 'string' && res.attemptId !== attemptId) ||
+      (typeof res?.action === 'string' && res.action !== parsed.action)
+    ) {
+      return {
+        kind: 'error',
+        action: parsed.action,
+        attemptId,
+        ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+        code: 'bridge_attempt_mismatch',
+        message: null,
+        uncertain: parsed.action !== 'movimentos' && parsed.action !== 'test',
+      };
+    }
     let data: unknown = res?.data;
     let raw = '';
     if (typeof data === 'string') {
@@ -1240,33 +1424,45 @@ export async function resolveAeroCallback(
       raw = JSON.stringify(data);
     }
 
-    if (action === 'test') {
+    const identity = {
+      attemptId,
+      ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+    };
+    if (parsed.action === 'test') {
       return {
         kind: 'test',
         verdict: readAeroTestResult(data).ok ? 'ok' : 'error',
         raw,
+        ...identity,
       };
     }
 
     return {
       kind: 'bridge',
-      action,
+      action: parsed.action,
       data,
       raw,
+      ...identity,
     };
-  } catch {
-    if (action === 'test') {
-      return {
-        kind: 'test',
-        verdict: 'error',
-        raw: '',
-      };
-    }
+  } catch (error) {
+    // The bridge said it stored a result, but Trindade could not read it back. That is not the same
+    // fact as an unreadable ERP answer: the write/read may already have happened on the plant LAN.
+    const status =
+      typeof error === 'object' && error !== null && 'status' in error
+        ? Number((error as { status?: unknown }).status)
+        : NaN;
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
     return {
-      kind: 'bridge',
-      action,
-      data: null,
-      raw: '',
+      kind: 'error',
+      action: parsed.action,
+      attemptId,
+      ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+      code: status === 404 || code === 'AERO_TICKET_RESULT_NOT_FOUND' ? 'result_not_found' : 'result_read_failed',
+      message: error instanceof Error ? error.message : null,
+      uncertain: parsed.action !== 'movimentos' && parsed.action !== 'test',
     };
   }
 }
@@ -1277,15 +1473,44 @@ export async function resolveAeroCallback(
  * A confirmation is only a confirmation when the ERP said `success: true`: an unreadable body, a missing field
  * or a message that is not text all leave the launch exactly where it was, instead of marking it synced.
  */
-export function readAeroBridgeResult(data: unknown): { status: 'ok' | 'error'; message: string | null } {
+export interface AeroBridgeResult {
+  status: 'ok' | 'error';
+  message: string | null;
+  code?: string;
+  httpStatus?: number;
+  endpoint?: string;
+  detail?: string;
+  uncertain?: boolean;
+}
+
+export function readAeroBridgeResult(data: unknown): AeroBridgeResult {
+  if (typeof data === 'string') {
+    const detail = data.trim().slice(0, 240);
+    return detail
+      ? { status: 'error', message: null, code: 'bridge_unreadable', detail }
+      : { status: 'error', message: null };
+  }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return { status: 'error', message: null };
   }
   const record = data as Record<string, unknown>;
+  const structured = {
+    ...(typeof record.code === 'string' && record.code.trim() ? { code: record.code.trim() } : {}),
+    ...(typeof record.httpStatus === 'number' && Number.isInteger(record.httpStatus)
+      ? { httpStatus: record.httpStatus }
+      : {}),
+    ...(typeof record.endpoint === 'string' && aeroSafeEndpointLabel(record.endpoint)
+      ? { endpoint: aeroSafeEndpointLabel(record.endpoint)! }
+      : {}),
+    ...(typeof record.detail === 'string' && record.detail.trim()
+      ? { detail: record.detail.trim().slice(0, 240) }
+      : {}),
+    ...(record.uncertain === true ? { uncertain: true } : {}),
+  };
   if (record.success !== true) {
-    return { status: 'error', message: aeroBridgeMessage(record) };
+    return { status: 'error', message: aeroBridgeMessage(record), ...structured };
   }
-  return { status: 'ok', message: aeroBridgeMessage(record) };
+  return { status: 'ok', message: aeroBridgeMessage(record), ...structured };
 }
 
 function aeroBridgeMessage(record: Record<string, unknown>): string | null {
@@ -1306,7 +1531,7 @@ export function saveAeroPendingSync(
   pending: AeroPendingSync,
   storage?: StorageLike | Pick<Storage, 'setItem'> | null,
 ): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.setItem(AERO_PENDING_SYNC_STORAGE_KEY, JSON.stringify(pending));
   }
@@ -1318,7 +1543,7 @@ export function saveAeroPendingSync(
 export function loadAeroPendingSync(
   storage?: StorageLike | Pick<Storage, 'getItem'> | null,
 ): AeroPendingSync | null {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (!target) return null;
   const raw = target.getItem(AERO_PENDING_SYNC_STORAGE_KEY);
   if (!raw) return null;
@@ -1351,7 +1576,7 @@ export function loadAeroPendingSync(
 export function clearAeroPendingSync(
   storage?: StorageLike | Pick<Storage, 'removeItem'> | null,
 ): void {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const target = storage ?? userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
   if (target) {
     target.removeItem(AERO_PENDING_SYNC_STORAGE_KEY);
   }

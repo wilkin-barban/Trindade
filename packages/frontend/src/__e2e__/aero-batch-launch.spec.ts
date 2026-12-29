@@ -47,7 +47,9 @@ async function openLaunchPage(page: Page) {
   // app had just written when the flow moved to another screen.
   await page.addInitScript(
     ({ key, value }) => {
-      if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);
+      const uid = JSON.parse(window.localStorage.getItem('auth_user') || '{}').id;
+      const scoped = typeof uid === 'number' ? `trindade.user.${uid}.${key}` : key;
+      if (!window.localStorage.getItem(scoped)) window.localStorage.setItem(scoped, value);
     },
     { key: AERO_SETTINGS_KEY, value: SETTINGS },
   );
@@ -84,7 +86,8 @@ async function launchProducts(page: Page, count: number, boxes = '2', startAt = 
 
 async function readQueue(page: Page): Promise<{ items: unknown[]; inFlight: unknown[] } | null> {
   return page.evaluate((key) => {
-    const raw = window.localStorage.getItem(key);
+    const uid = JSON.parse(window.localStorage.getItem('auth_user') || '{}').id;
+    const raw = window.localStorage.getItem(typeof uid === 'number' ? `trindade.user.${uid}.${key}` : key);
     return raw ? (JSON.parse(raw) as { items: unknown[]; inFlight: unknown[] }) : null;
   }, AERO_QUEUE_KEY);
 }
@@ -225,11 +228,15 @@ test.describe('a launch of many products leaves once', () => {
     const result = page.locator('[data-testid="massa-result-modal"]');
     await expect(result).toBeVisible({ timeout: 28_000 });
     await expect(result).toContainText('Sincronizado com o ERP');
+    // One return, one message: the auto-read folds into this dialog; no
+    // second success dialog waits behind it.
+    await expect(page.locator('[data-testid="aero-sync-result-modal"]')).toHaveCount(0);
 
     // Close the verdict dialog: it must NOT navigate to scriptable:///run/... (no second trip)
     const close = result.locator('[data-testid="massa-result-close"]');
     await close.click();
     await expect(result).toHaveCount(0);
+    await expect(page.locator('[data-testid="aero-sync-result-modal"]')).toHaveCount(0);
 
     // Remains on massas-history without launching another bridge trip
     expect(page.url()).toContain('/massas-history');

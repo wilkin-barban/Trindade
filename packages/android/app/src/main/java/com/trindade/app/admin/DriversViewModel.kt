@@ -42,9 +42,10 @@ class DriversViewModel @Inject constructor(
         val phoneEnabled: Boolean get() = !saving && driverType != CASA
         val displayedPhone: String get() = if (driverType == CASA) "" else phone
         val isAdmin: Boolean get() = role == ADMIN
-        fun canEdit(driver: AdminDriverResponseDriver): Boolean = isAdmin ||
-            (role == WORKER && driver.driverType == AdminDriverResponseDriver.DriverType.fletero &&
-                currentUserId != null && driver.createdByUserId == currentUserId)
+
+        /** Solo lectura real para el trabajador en el Panel Admin (D1): ver [TasksViewModel.UiState.canCreate]. */
+        val canCreate: Boolean get() = isAdmin
+        fun canEdit(driver: AdminDriverResponseDriver): Boolean = isAdmin
         fun canToggle(driver: AdminDriverResponseDriver): Boolean = isAdmin
     }
 
@@ -97,7 +98,7 @@ class DriversViewModel @Inject constructor(
 
     fun save() {
         val current = _state.value
-        if (current.loading || current.saving || (current.role != ADMIN && current.role != WORKER)) return
+        if (current.loading || current.saving || !current.canCreate) return
         val name = current.name.trim().takeIf(String::isNotEmpty) ?: return validation(NAME)
         val type = if (current.isAdmin) current.driverType else FLETERO
         if (type != CASA && type != FLETERO) return validation(DRIVER_TYPE)

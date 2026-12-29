@@ -10,13 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.trindade.app.ui.components.ModuleHistoryButton
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * Los nombres de los bloques, como los lee la planta.
@@ -98,6 +100,7 @@ internal fun SalidaLaunchBar(
     totalUnits: Int,
     submitting: Boolean,
     erpWaitSeconds: Int? = null,
+    tripProgress: SalidaTripProgress? = null,
     onCancelErpWait: () -> Unit = {},
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +114,7 @@ internal fun SalidaLaunchBar(
     onConfigureErp: () -> Unit = {},
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().navigationBarsPadding(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
       Column {
@@ -122,9 +125,22 @@ internal fun SalidaLaunchBar(
         ) {
             Column {
                 Text(
-                    text = stringResource(R.string.salida_products_count, products),
+                    text = androidx.compose.ui.res.pluralStringResource(R.plurals.salida_products_count_plural, products, products),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (submitting && tripProgress != null && tripProgress.tripCount > 1) {
+                    Text(
+                        text = stringResource(
+                            R.string.salida_trip_progress,
+                            tripProgress.tripIndex,
+                            tripProgress.tripCount,
+                            tripProgress.sentItems,
+                            tripProgress.totalItems,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("salida-trip-progress"),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.salida_units_format, totalUnits),
                     style = MaterialTheme.typography.titleMedium,
@@ -134,7 +150,11 @@ internal fun SalidaLaunchBar(
             Button(
                 onClick = onLaunch,
                 enabled = products > 0 && !submitting && aeroReady,
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag(SALIDA_LAUNCH_BAR_TAG),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(SALIDA_LAUNCH_BAR_TAG),
+                colors = ButtonDefaults.buttonColors(
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 Text(
                     when {
@@ -157,7 +177,7 @@ internal fun SalidaLaunchBar(
                 )
                 OutlinedButton(
                     onClick = onCancelErpWait,
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(stringResource(R.string.salida_erp_cancel_wait))
                 }
@@ -185,6 +205,15 @@ internal fun SalidaLaunchBar(
                     Text(stringResource(R.string.erp_configure_access), style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+        if (products == 0 && !submitting) {
+            Text(
+                text = stringResource(R.string.launch_disabled_reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
+                    .testTag("salida-launch-disabled-reason"),
+            )
         }
       }
     }
@@ -291,6 +320,7 @@ fun SalidaLaunchScreen(
             totalUnits = state.selection.totalUnits,
             submitting = state.submitting,
             erpWaitSeconds = state.erpWaitSeconds,
+            tripProgress = state.tripProgress,
             onCancelErpWait = viewModel::cancelErpWait,
             onLaunch = viewModel::requestLaunch,
             aeroReady = state.erpConfigured,
@@ -314,7 +344,7 @@ fun SalidaLaunchScreen(
 
     if (state.confirmOpen) {
         val selection = state.selection
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { viewModel.dismissConfirmation() },
             title = { Text(stringResource(R.string.salida_confirm_title)) },
             text = {

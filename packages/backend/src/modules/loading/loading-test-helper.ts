@@ -61,5 +61,31 @@ export async function buildLoadingTestApp(): Promise<{
   await app.register(authRoutes, { prefix: '/api/auth', jwtSecret: fixtures.jwtSecret });
   await app.register(loadingRoutes, { prefix: '/api/loading' });
   await app.ready();
+
+  // Fase 3: crear un schedule exige `Idempotency-Key`; este helper simula el
+  // cliente nuevo con un UUID por intención, como el helper general.
+  const originalInject = app.inject.bind(app);
+  (app as { inject: unknown }).inject = (options: {
+    method?: string;
+    url?: string;
+    headers?: Record<string, string>;
+    [key: string]: unknown;
+  }) => {
+    if (
+      typeof options === 'object' &&
+      options !== null &&
+      String(options.method ?? 'GET').toUpperCase() === 'POST' &&
+      typeof options.url === 'string' &&
+      /^\/api\/loading\/schedules(\?|$)/.test(options.url) &&
+      !(options.headers && Object.keys(options.headers).some((name) => name.toLowerCase() === 'idempotency-key'))
+    ) {
+      options = {
+        ...options,
+        headers: { ...(options.headers ?? {}), 'idempotency-key': randomUUID() },
+      };
+    }
+    return (originalInject as (opts: unknown) => unknown)(options);
+  };
+
   return { app, db, fixtures };
 }

@@ -103,7 +103,7 @@
     <string name="export_load">Gerar texto do WhatsApp</string>
     <string name="export_copy">Copiar texto</string>
     <string name="export_share_text">Compartilhar texto</string>
-    <string name="export_send_to_fletero">Enviar direto para o fletero</string>
+    <string name="export_send_to_fletero">Enviar direto para o motorista terceirizado</string>
     <string name="export_share_pdf">Exportar PDF</string>
 
     <!-- The history of the reports this surface produces. Its own door is on the generator rather than
@@ -192,6 +192,11 @@
     <!-- The two group headings of the navigation drawer, as the web sidebar writes them. -->
     <string name="nav_section_operations">OPERAÇÕES</string>
     <string name="nav_section_administration">ADMINISTRAÇÃO</string>
+    <string name="nav_section_histories">HISTÓRICOS</string>
+    <string name="nav_massas_short">Massas</string>
+    <string name="nav_salida_short">Saída</string>
+    <string name="launch_disabled_reason">Informe uma quantidade para habilitar o lançamento.</string>
+    <string name="share_disabled_reason">Sem dados para compartilhar ainda.</string>
     <string name="nav_tasks">Tarefas</string>
     <string name="nav_drivers">Motoristas</string>
     <string name="nav_categories">Categorias</string>
@@ -266,6 +271,10 @@
     <string name="mandatory_update_title">Atualização Obrigatória</string>
     <string name="mandatory_update_message">Uma nova versão do aplicativo Trindade está disponível. É obrigatório atualizar para continuar utilizando o aplicativo.</string>
     <string name="mandatory_update_action">Ir para Atualização</string>
+    <string name="optional_update_title">Atualização disponível</string>
+    <string name="optional_update_message">Há uma atualização disponível para o aplicativo Trindade. Você pode atualizar agora ou continuar usando o aplicativo.</string>
+    <string name="optional_update_action">Ver atualização</string>
+    <string name="optional_update_dismiss">Agora não</string>
     <string name="mandatory_update_banner">Atualização obrigatória pendente. Baixe e instale a nova versão para desbloquear os demais módulos.</string>
     <string name="loading_retry">Tentar de novo</string>
     <string name="loading_title">Cronograma de carregamento</string>
@@ -273,7 +282,7 @@
          happened, and one sentence says why nothing on this day can be added until it is reactivated. -->
     <string name="loading_batch_deactivated">O lote deste dia está desativado. Reative-o no histórico para carregar de novo.</string>
     <string name="loading_closed_day">Este dia já passou. Apenas consulta.</string>
-    <string name="loading_fleteros">%1$d/%2$d fleteros</string>
+    <string name="loading_fleteros">%1$d/%2$d motoristas terceirizados na hora</string>
     <string name="loading_add_entry">Adicionar</string>
     <string name="loading_pick_driver">Motorista</string>
     <string name="loading_pick_vehicle">Veículo</string>
@@ -284,7 +293,7 @@
          and a company driver's row carries the plate it has to be given. -->
     <string name="loading_picker_title">Motoristas do horário %1$s</string>
     <string name="loading_picker_hint">Selecione um ou mais motoristas para este horário.</string>
-    <string name="loading_picker_tab_fleteros">Fleteros</string>
+    <string name="loading_picker_tab_fleteros">Terceirizados</string>
     <string name="loading_picker_tab_casa">Motoristas da casa</string>
     <string name="loading_picker_plate">Chapa</string>
     <string name="loading_batch_refused">Algumas linhas não entraram.</string>
@@ -295,7 +304,7 @@
     <string name="loading_picker_plate_missing">Escolha a chapa de %1$s para continuar.</string>
     <string name="loading_picker_accept">Aceitar</string>
     <string name="loading_picker_empty">Nenhum motorista disponível.</string>
-    <string name="loading_picker_save_fletero">Salvar fletero</string>
+    <string name="loading_picker_save_fletero">Salvar motorista terceirizado</string>
     <!-- The loading edit surface, the web's own `LoadingEditPage`, which is a screen of its own rather
          than a mode inside the grid: it carries its own heading and names its own save. Both are the
          page's own `pt-BR` text out of the locale's `loading` block, as the strings above are:
@@ -326,10 +335,10 @@
     <string name="tasks_name_es_value">Nome (ES): %1$s</string>
     <string name="tasks_category_value">Categoria: %1$s</string>
     <string name="tasks_type_value">Tipo: %1$s</string>
-    <string name="tasks_type_check">Check</string>
+    <string name="tasks_type_check">Verificação</string>
     <string name="tasks_type_temperature">Temperatura</string>
-    <string name="tasks_type_check_assai">Check Assaí</string>
-    <string name="tasks_type_check_normal">Check Normal</string>
+    <string name="tasks_type_check_assai">Verificação Assaí</string>
+    <string name="tasks_type_check_normal">Verificação Normal</string>
     <string name="tasks_status_active">Status: Ativo</string>
     <string name="tasks_status_inactive">Status: Inativo</string>
     <string name="tasks_temperature_readings">Leituras de temperatura</string>
@@ -355,7 +364,7 @@
     <string name="drivers_type">Tipo</string>
     <string name="drivers_type_value">Tipo: %1$s</string>
     <string name="drivers_type_casa">Próprio (Casa)</string>
-    <string name="drivers_type_fletero">Terceirizado (Fletero)</string>
+    <string name="drivers_type_fletero">Terceirizado</string>
     <string name="drivers_status_active">Status: Ativo</string>
     <string name="drivers_status_inactive">Status: Inativo</string>
     <string name="drivers_edit">Editar</string>
@@ -395,10 +404,10 @@
     <string name="categories_name_es_value">Nome (ES): %1$s</string>
     <string name="categories_type_label">Tipo</string>
     <string name="categories_type_value">Tipo: %1$s</string>
-    <string name="categories_type_check">Check</string>
+    <string name="categories_type_check">Verificação</string>
     <string name="categories_type_temperature">Temperatura</string>
-    <string name="categories_type_check_assai">Check Assaí</string>
-    <string name="categories_type_check_normal">Check Normal</string>
+    <string name="categories_type_check_assai">Verificação Assaí</string>
+    <string name="categories_type_check_normal">Verificação Normal</string>
     <string name="categories_order">Ordem</string>
     <string name="categories_order_value">Ordem: %1$d</string>
     <string name="categories_status_active">Status: Ativo</string>
@@ -509,15 +518,47 @@
     <string name="nav_share">Compartilhar App</string>
     <string name="nav_salida">Saída / Baixa</string>
     <string name="nav_salida_history">Histórico de Saídas</string>
-    <string name="dashboard_stock_counter">Conte e some as caixas do dia</string>
+    <string name="dashboard_stock_counter">Em preparação, só para administradores: ainda não vale como contagem oficial.</string>
     <string name="dashboard_share_app">Envie o aplicativo e os acessos para o próximo celular.</string>
     <string name="dashboard_stock_history">Os dias já contados, só com o que foi contado</string>
     <string name="dashboard_assai">Monte o pedido de compra em caixas inteiras</string>
-    <string name="guest_readonly_title">Modo Somente Leitura</string>
-    <!-- O corpo do aviso: o que a sessão de convidado é, em uma linha. -->
-    <string name="guest_readonly_intro">Você está no acesso de convidado: dá para ver tudo, mas não para alterar.</string>
-    <string name="guest_readonly_dismiss">Entendi</string>
-    <string name="guest_readonly_go_to_login">Ir para Login</string>
+    <string name="must_change_title">Troque sua senha</string>
+    <string name="must_change_intro">Você entrou com uma senha temporária. Defina uma senha nova para continuar; depois você entra de novo com ela.</string>
+    <string name="must_change_current">Senha temporária atual</string>
+    <string name="must_change_new">Nova senha</string>
+    <string name="must_change_confirm">Confirmar nova senha</string>
+    <string name="must_change_submit">Trocar senha</string>
+    <string name="must_change_logout">Sair</string>
+    <string name="must_change_same_as_current">A nova senha não pode ser igual à temporária.</string>
+    <string name="must_change_mismatch">A confirmação não confere com a nova senha.</string>
+    <string name="must_change_unreachable">Sem conexão com o servidor. Tente de novo.</string>
+    <string name="must_change_done_notice">Senha alterada. Entre de novo com a sua nova senha.</string>
+    <string name="session_check_title">Verificando sua sessão</string>
+    <string name="session_check_intro">Precisamos confirmar sua conta com o servidor antes de entrar.</string>
+    <string name="session_check_failed">Não foi possível confirmar sua sessão. Verifique a conexão e tente de novo.</string>
+    <string name="session_check_retry">Tentar de novo</string>
+    <string name="temporary_password_title">Senha temporária</string>
+    <string name="temporary_password_body">Usuário: %1$s\nSenha temporária: %2$s\n\nAnote ou copie agora: ela não será mostrada de novo. No primeiro acesso, a pessoa deverá trocar esta senha.</string>
+    <string name="temporary_password_copy">Copiar</string>
+    <string name="temporary_password_copied">Senha temporária copiada.</string>
+    <string name="temporary_password_close">Fechar</string>
+    <string name="admin_users_must_change_badge">Troca de senha pendente</string>
+    <string name="admin_users_reset_password">Redefinir senha</string>
+    <string name="admin_users_reset_confirm_title">Redefinir a senha?</string>
+    <string name="admin_users_reset_confirm_body">A senha atual de %1$s deixa de valer e o servidor gera uma temporária, que você verá uma única vez. No próximo acesso, a pessoa deverá trocá-la.</string>
+    <string name="admin_users_password_reset">Senha redefinida com sucesso.</string>
+    <string name="admin_users_temporary_hint">O servidor gera uma senha temporária ao criar; você a verá uma única vez para entregar à pessoa.</string>
+    <string name="share_temporary_password_hint">A senha temporária é gerada pelo servidor ao cadastrar o operário; antes disso, a mensagem não promete nenhuma senha.</string>
+    <string name="share_reset_password_button">Redefinir senha e gerar temporária</string>
+    <string name="share_reset_confirm_title">Redefinir a senha?</string>
+    <string name="share_reset_confirm_body">A senha atual deixa de valer e o servidor gera uma temporária para compartilhar. No próximo acesso, a pessoa deverá trocá-la.</string>
+    <string name="share_reset_required">Redefina a senha para gerar a temporária antes de compartilhar as credenciais.</string>
+    <string name="share_reset_success">Senha temporária gerada. Agora você pode compartilhar.</string>
+    <string name="share_reset_refused">Não foi possível redefinir a senha.</string>
+    <string name="share_create_already_exists">Esse login já existe. Selecione o usuário existente e redefina a senha para gerar uma temporária.</string>
+    <string name="massas_operator_temporary_body">Operário %1$s criado.\nUsuário: %2$s\nSenha temporária: %3$s\n\nAnote ou copie agora: ela não será mostrada de novo. No primeiro acesso, a pessoa deverá trocar esta senha.</string>
+    <string name="stock_not_operational_title">Módulo não operativo</string>
+    <string name="stock_not_operational_body">O Estoque ainda não está em operação na empresa. Esta tela é só para administradores e os dados daqui não devem ser usados como contagem oficial.</string>
     <string name="dashboard_view_schedule">Ver cronograma</string>
     <string name="dashboard_create_schedule">Criar cronograma</string>
     <string name="dashboard_share_schedule">Enviar pelo WhatsApp</string>
@@ -591,7 +632,7 @@
     <string name="massas_aero_batch_partial">%1$d de %2$d massas sincronizadas; %3$d continuam pendentes.</string>
     <string name="massas_aero_dispatch_local_only">Lançamentos salvos neste aparelho. A integração com o ERP não está configurada, então eles não foram para a fábrica: envie pela tabela depois de configurá-la.</string>
     <string name="massas_aero_pending_hint">%1$d pendente(s): envie pela tabela quando a rede da fábrica voltar.</string>
-    <string name="massas_aero_not_configured">Configure a integração com o ERP em Administração antes de sincronizar.</string>
+    <string name="massas_aero_not_configured">Configure seu próprio usuário e senha do ERP em Administração antes de sincronizar.</string>
     <string name="massas_aero_sync_done">Movimentos do ERP sincronizados: %1$d registro(s).</string>
     <string name="massas_success">Lançamento registrado com sucesso!</string>
     <string name="massas_collective_summary">Resumo Coletivo do Dia</string>
@@ -630,14 +671,14 @@
     <string name="help_massas_history_desc">Consulte lançamentos de dias anteriores, verifique totais consolidados e operadores que registraram produção.</string>
 
     <string name="help_dashboard_title">Visão Geral do Painel</string>
-    <string name="help_dashboard_desc">Acesso rápido a todos os módulos operacionais da fábrica Trindade. Navegue pelos cards para lançamentos, cronogramas, estoque e relatórios.</string>
+    <string name="help_dashboard_desc">Acesso rápido aos módulos operacionais da fábrica Trindade. Navegue pelos cards para lançamentos, cronogramas e relatórios.</string>
 
     <string name="help_stock_title">Calculadora de Estoque</string>
-    <string name="help_stock_desc">Controle de estoque e sobras diárias por produto terceirizado e massas. Consulta por operadores e fechamento por administradores.</string>
+    <string name="help_stock_desc">Módulo ainda não operativo, visível só para administradores. Controle de estoque e sobras diárias por produto terceirizado e massas, em preparação.</string>
     <string name="help_stock_counting_title">Contagem por Caixas</string>
     <string name="help_stock_counting_desc">Insira as caixas contadas em cada produto. As unidades são calculadas automaticamente conforme o padrão de embalagem.</string>
     <string name="help_stock_permissions_title">Fechamento e Permissões</string>
-    <string name="help_stock_permissions_desc">Operadores podem consultar o estoque e compartilhar o resumo por WhatsApp ou e-mail. Apenas administradores podem registrar contagens e realizar o fechamento oficial.</string>
+    <string name="help_stock_permissions_desc">O Estoque ainda não está em operação: só administradores veem este módulo, e nada daqui vale como contagem oficial enquanto ele não entrar em operação.</string>
 
     <string name="help_stock_history_title">Histórico de Estoque</string>
     <string name="help_stock_history_desc">Consulte as contagens de estoque registradas em datas anteriores para fechamento de fábrica e conferência de sobras.</string>
@@ -646,7 +687,7 @@
     <string name="help_assai_desc">Calcule as quantidades recomendadas de caixas por produto conforme a regra de dia de entrega (Segunda ou Quarta/Sexta).</string>
 
     <string name="help_loading_title">Cronograma de Carga</string>
-    <string name="help_loading_desc">Planeje as viagens, motoristas, veículos e horários de carregamento para a frota e fleteros com visualização por dia.</string>
+    <string name="help_loading_desc">Planeje as viagens, motoristas, veículos e horários de carregamento para a frota e motoristas terceirizados com visualização por dia.</string>
 
     <string name="history_help_title">Sobre o Histórico de Relatórios</string>
     <string name="history_help_desc">Os relatórios salvos aparecem do mais recente ao mais antigo, com data, turno e operador.</string>
@@ -661,7 +702,7 @@
     <string name="loading_history_help_filters_title">Filtrar por dia ou mês</string>
     <string name="loading_history_help_filters_desc">Escolha um dia ou um mês para reduzir a lista. O botão Limpar volta a mostrar o histórico completo.</string>
     <string name="loading_history_help_open_title">Abrir um dia</string>
-    <string name="loading_history_help_open_desc">O toque abre a mensagem do dia, com o compartilhar por WhatsApp, o PDF e os fleteros com telefone para enviar um a um. No dia de hoje, quem pode corrigir vê também Editar, que abre a grade do dia.</string>
+    <string name="loading_history_help_open_desc">O toque abre a mensagem do dia, com o compartilhar por WhatsApp, o PDF e os motoristas terceirizados com telefone para enviar um a um. No dia de hoje, quem pode corrigir vê também Editar, que abre a grade do dia.</string>
     <string name="loading_history_help_lifecycle_title">Desativar e excluir</string>
     <string name="loading_history_help_lifecycle_desc">Desativar bloqueia novos lançamentos naquele dia sem apagar o que já existe, e Reativar o devolve. Excluir apaga o dia. Cada ação aparece apenas quando o servidor a permite.</string>
     <string name="stock_history_help_title">Sobre o Histórico de Contagem</string>
@@ -718,6 +759,13 @@
     <string name="erp_sync_report_loading">O relatório ainda está carregando. Tente de novo.</string>
     <string name="salida_sync_up_to_date">Espelho do dia em dia: nenhuma baixa pendente de envio.</string>
     <string name="salida_status_pending">Pendente</string>
+    <string name="salida_status_failed">Falha no envio</string>
+    <string name="salida_failed_title">Falha no envio ao ERP</string>
+    <string name="salida_partial_title">Envio parcial ao ERP</string>
+    <string name="salida_failed_reason">Motivo: %1$s</string>
+    <string name="salida_failed_no_reason">O ERP não informou o motivo.</string>
+    <string name="salida_last_attempt">Última tentativa: %1$s</string>
+    <string name="salida_failed_verify_hint">Verifique no ERP antes de enviar de novo para não duplicar.</string>
     <string name="salida_photos_count">Fotos (%1$d)</string>
     <string name="salida_photo_delete">Excluir foto</string>
     <string name="salida_photo_add">Adicionar foto</string>
@@ -771,17 +819,17 @@
     <string name="help_massas_history_section2_desc">Cada cartão exibe a soma de caixas e unidades produzidas na fábrica naquele dia.</string>
 
     <string name="help_dashboard_section1_title">Módulos Operacionais</string>
-    <string name="help_dashboard_section1_desc">Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas, Estoque e Calculadoras.</string>
+    <string name="help_dashboard_section1_desc">Navegue diretamente pelos cartões ou use o menu lateral para acessar Relatórios, Cronogramas, Massas e Calculadoras.</string>
     <string name="help_dashboard_section2_title">Lançamento de Massas</string>
     <string name="help_dashboard_section2_desc">Acesse a 3ª posição do painel para lançar as caixas produzidas do dia ou consultar o histórico de produção.</string>
 
-    <string name="help_reports_section1_title">Checklist e Turnos</string>
+    <string name="help_reports_section1_title">Verificação e Turnos</string>
     <string name="help_reports_section1_desc">Preencha as tarefas operacionais de início ou fim de turno e selecione o turno correspondente.</string>
     <string name="help_reports_section2_title">Temperaturas e Câmaras</string>
     <string name="help_reports_section2_desc">Registre as medições de temperatura das câmaras frias para garantir o padrão de qualidade e auditoria.</string>
 
     <string name="help_reports_history_section1_title">Consulta de Relatórios</string>
-    <string name="help_reports_history_section1_desc">Revise os relatórios finalizados com dados de temperatura, checklist e operadores responsáveis.</string>
+    <string name="help_reports_history_section1_desc">Revise os relatórios finalizados com dados de temperatura, verificação e operadores responsáveis.</string>
 
     <string name="help_loading_history_section1_title">Consulta de Cronogramas</string>
     <string name="help_loading_history_section1_desc">Consulte os cronogramas de carregamento salvos e verifique as saídas de viagens de cada dia.</string>
@@ -789,7 +837,7 @@
     <string name="help_stock_history_section1_title">Histórico de Fechamento</string>
     <string name="help_stock_history_section1_desc">Consulte as contagens de estoque registradas em datas anteriores para fechamento de fábrica e conferência de sobras.</string>
 
-    <string name="loading_whatsapp_unavailable">Não foi possível abrir o WhatsApp. Verifique o número do fletero.</string>
+    <string name="loading_whatsapp_unavailable">Não foi possível abrir o WhatsApp. Verifique o número do motorista terceirizado.</string>
     <string name="loading_save">Salvar Horário</string>
 
     <!-- Additional Screen Labels & Common Actions -->
@@ -897,7 +945,7 @@
     <string name="share_create_required">Cadastre o operário antes de compartilhar.</string>
     <string name="share_select_user">Selecionar usuário</string>
     <string name="share_select_user_placeholder">Selecione um usuário</string>
-    <string name="share_initial_password">Senha inicial</string>
+    <string name="share_initial_password">Senha temporária</string>
     <string name="share_target_whatsapp">WhatsApp de destino</string>
     <string name="share_preview_label">Pré-visualização da Mensagem</string>
     <string name="share_send_whatsapp">Enviar WhatsApp</string>
@@ -910,7 +958,7 @@
          escolhida. As frases são as de `share.qrWithPhone`, `share.qrWithoutPhone`, `share.qrCodeAlt` e
          `share.qrError`, para as duas telas dizerem o mesmo. -->
     <string name="share_qr_code_title">Escanear Código QR</string>
-    <string name="share_qr_with_phone">Aponte a câmera do celular para abrir a conversa com mensagem preenchida.</string>
+    <string name="share_qr_with_phone">Aponte a câmera para acessar o link de download ou aplicativo web. O código nunca leva credenciais.</string>
     <string name="share_qr_without_phone">Aponte a câmera para acessar o link de download ou aplicativo web.</string>
     <string name="share_qr_code_alt">Código QR de Acesso</string>
     <string name="share_qr_code_error">Não foi possível gerar o código QR.</string>
@@ -922,12 +970,12 @@
     <string name="drivers_new_driver">Novo motorista</string>
     <string name="drivers_type_label">Tipo do motorista</string>
     <string name="drivers_casa">Casa</string>
-    <string name="drivers_fletero">Fletero</string>
+    <string name="drivers_fletero">Terceirizado</string>
     <string name="drivers_save">Salvar</string>
     <string name="drivers_saving">Salvando…</string>
     <string name="drivers_chip_active">Ativo</string>
     <string name="drivers_chip_inactive">Inativo</string>
-    <string name="loading_new_fletero">Novo fletero</string>
+    <string name="loading_new_fletero">Novo motorista terceirizado</string>
     <string name="loading_fletero_name">Nome</string>
     <string name="loading_fletero_plate">Placa</string>
     <string name="admin_loading">Carregando…</string>
@@ -1003,10 +1051,10 @@
     <string name="admin_language_spanish">Español</string>
     <string name="admin_language_portuguese">Português</string>
     <string name="admin_field_type">Tipo</string>
-    <string name="admin_type_check">Check</string>
+    <string name="admin_type_check">Verificação</string>
     <string name="admin_type_temperature">Temperatura</string>
-    <string name="admin_type_check_assai">Check Assaí</string>
-    <string name="admin_type_check_normal">Check Normal</string>
+    <string name="admin_type_check_assai">Verificação Assaí</string>
+    <string name="admin_type_check_normal">Verificação Normal</string>
     <string name="admin_field_order">Ordem</string>
     <string name="admin_category_order">Ordem: %1$d</string>
     <string name="admin_tasks_title">Tarefas</string>
@@ -1070,6 +1118,15 @@
     <string name="massas_aero_erp_timeout">O ERP não respondeu a tempo. O lançamento ficou registrado e pendente na tabela.</string>
     <string name="salida_erp_timeout">O ERP não respondeu a tempo. A saída ficou registrada na Trindade e pendente para reenvio.</string>
     <string name="salida_erp_result_outside_today">Este movimento é de outro dia: o resultado do ERP não foi registrado. Confira a data do movimento; não reenvie.</string>
+    <string name="salida_erp_result_record_failed">O ERP respondeu, mas a Trindade não conseguiu registrar o resultado de %1$s. Verifique no ERP antes de reenviar.</string>
+    <string name="salida_erp_auto_reconciled">Saída conciliada no ERP: %1$s · %2$s · %3$s. Lançamento(s) %4$s.</string>
+    <string name="salida_erp_auto_partial">O ERP aceitou a saída e a leitura automática conciliou parte dela: %1$s. Faltou: %2$s · %3$s · %4$s.</string>
+    <string name="salida_erp_auto_not_found">O ERP aceitou a saída, mas a leitura automática não encontrou lançamento coincidente para %1$s · %2$s · %3$s. Use Verificar no ERP.</string>
+    <string name="salida_erp_auto_failed">O ERP aceitou a saída %1$s · %2$s · %3$s, mas a leitura automática falhou. Use Verificar no ERP.</string>
+    <string name="salida_verify_reconciled">Verificado no ERP: %1$s · %2$s · %3$s conciliado. Lançamento(s) %4$s.</string>
+    <string name="salida_verify_partial">Verificado no ERP: parte de %1$s conciliou. Faltou: %2$s · %3$s · %4$s.</string>
+    <string name="salida_verify_not_found">Não apareceu lançamento coincidente no ERP para %1$s · %2$s · %3$s. Você pode reenviá-la.</string>
+    <string name="salida_delete_done_detail">Movimento excluído: %1$s · %2$s · %3$s.</string>
     <string name="massas_error_offline">Sem conexão com o servidor. Tente de novo.</string>
     <string name="massas_notice_updated">Lançamento alterado com sucesso!</string>
     <string name="massas_notice_deleted">Lançamento excluído com sucesso!</string>
@@ -1111,7 +1168,7 @@
     <string name="report_erp_sync_success">Movimentações do ERP sincronizadas.</string>
     <string name="report_erp_sync_failed">Falha ao sincronizar com ERP: %1$s</string>
     <string name="report_salida_read_error">Não foi possível ler as saídas do ERP.</string>
-    <string name="report_erp_not_configured">Configure a integração com o ERP em Administração antes de sincronizar.</string>
+    <string name="report_erp_not_configured">Configure seu próprio usuário e senha do ERP em Administração antes de sincronizar.</string>
     <!-- Unified massas table: the three states one day can have. -->
     <string name="massas_empty_day">Nenhum lançamento neste dia.</string>
     <string name="massas_unified_title">Produção do dia</string>
@@ -1147,12 +1204,12 @@
     <string name="admin_integration_password">Senha do ERP</string>
     <string name="admin_integration_test">Testar conexão</string>
     <string name="admin_integration_save">Salvar</string>
-    <string name="admin_integration_locked">Só o proprietário altera o endereço.</string>
+    <string name="admin_integration_locked">Endereço da fábrica fixo; não pode ser alterado.</string>
     <string name="admin_integration_saving">Salvando…</string>
     <string name="admin_integration_saved">Configuração salva neste aparelho.</string>
     <string name="admin_integration_save_failed">Não foi possível salvar a configuração neste aparelho. Tente de novo.</string>
     <string name="admin_integration_incomplete">Preencha o endereço, o usuário e a senha.</string>
-    <string name="aero_failure_not_configured">Configure a integração com o ERP em Administração.</string>
+    <string name="aero_failure_not_configured">Configure seu próprio usuário e senha do ERP em Administração.</string>
     <string name="aero_failure_different_network">O celular não está no Wi-Fi da fábrica. Conecte-se a ele e tente de novo.</string>
     <string name="aero_failure_host_unreachable">A rede da fábrica está aí, mas o ERP não respondeu no endereço configurado.</string>
     <string name="aero_failure_cleartext_blocked">O endereço do ERP usa HTTP e este APK não permite conexão sem HTTPS para esse host. Ajuste o endereço ou a política de rede.</string>
@@ -1160,6 +1217,7 @@
     <string name="aero_failure_no_route">Não há caminho até o endereço do ERP. Confira a rede da fábrica.</string>
     <string name="aero_failure_refused_connection">O endereço do ERP recusou a conexão.</string>
     <string name="aero_failure_no_answer">Sem resposta do ERP. Verifique a rede e tente de novo.</string>
+    <string name="aero_failure_claim_unknown">O servidor não confirmou o envio; nada foi escrito no ERP. Tente de novo.</string>
     <string name="aero_failure_erp_refused">O ERP recusou: %1$s</string>
     <string name="aero_failure_snapshot_refused">O ERP respondeu, mas o servidor não guardou o dia. Tente de novo.</string>
     <string name="aero_failure_snapshot_backend_unreachable">O ERP respondeu, mas não conseguimos chegar ao servidor para guardar o dia. Verifique a conexão e tente de novo.</string>
@@ -1223,10 +1281,149 @@
     <string name="massas_all_products">Todos os produtos</string>
     <string name="erp_verify">Verificar no ERP</string>
     <string name="erp_verifying">Verificando no ERP…</string>
-    <string name="erp_verify_missing">O ERP não registrou esta saída.</string>
+    <string name="erp_verify_missing">Não apareceu lançamento coincidente no ERP para esta saída.</string>
     <string name="erp_launch_needs_configuration">Falta configurar o acesso ao ERP.</string>
     <string name="erp_configure_access">Configurar acesso</string>
     <string name="erp_verify_unavailable">Não foi possível verificar este lançamento.</string>
     <string name="massas_erp_verify_found">O ERP já registrou este lançamento.</string>
     <string name="massas_erp_verify_missing">O ERP não registrou este lançamento.</string>
+    <string name="erp_locked_title">Bloqueado pelo ERP</string>
+    <string name="erp_locked_body">Este registro já está em envio, enviado, parcial ou conciliado no ERP e não pode ser alterado nem excluído.</string>
+    <string name="erp_locked_override_title">Desbloqueio administrativo</string>
+    <string name="erp_locked_override_body">Somente o Administrador pode forçar esta alteração. Informe o motivo; ele fica registrado.</string>
+    <string name="erp_locked_override_reason">Motivo do desbloqueio</string>
+    <string name="erp_locked_override_confirm">Forçar com motivo</string>
+    <string name="erp_uncertain_verify_first">O ERP pode ter recebido este envio e não respondeu. Verifique no ERP antes de reenviar; não reenvie às cegas.</string>
+    <string name="erp_deadlock_verify">O servidor do ERP respondeu e recusou a gravação por deadlock (conflito de trava no banco, SQLSTATE -913). Não foi o host inacessível: verifique no ERP; se a leitura não encontrar o lançamento, ele pode ser relançado sem esperar.</string>
+    <string name="salida_trip_progress">Viagem %1$d de %2$d · %3$d de %4$d itens confirmados</string>
+    <string name="salida_launch_empty">Adicione pelo menos um produto com quantidade.</string>
+    <string name="salida_launch_failed">Não foi possível registrar a saída. Tente de novo.</string>
+    <string name="salida_launch_stored_sending">Saída registrada. Enviando ao ERP…</string>
+    <string name="salida_erp_timeout_verify">O ERP não respondeu a tempo. A saída está registrada na Trindade; verifique no ERP antes de reenviar.</string>
+    <string name="salida_wait_cancelled">Espera cancelada. A saída está registrada; verifique no ERP antes de reenviar o que faltar.</string>
+    <string name="salida_resend_not_owner">Somente quem lançou a saída pode reenviá-la ao ERP.</string>
+    <string name="salida_resend_done">Reenvio concluído.</string>
+    <string name="salida_resend_failed">Reenvio com falhas. Verifique no ERP antes de tentar de novo.</string>
+    <string name="salida_share_photos_missing">Não foi compartilhado: faltam fotos. Tente de novo quando a rede da fábrica as entregar.</string>
+    <string name="salida_erp_complete">Saída registrada e enviada ao ERP (%1$d produtos).</string>
+    <string name="salida_erp_partial">Saída registrada. O ERP recebeu %1$d e recusou %2$d.</string>
+    <string name="salida_erp_failed_pending">Saída registrada na Trindade. O ERP não a recebeu: fica pendente.</string>
+    <string name="salida_erp_not_configured">Saída registrada na Trindade. Configure seu próprio usuário e senha do ERP em Administração para enviá-la.</string>
+    <string name="salida_erp_stored">Saída registrada na Trindade.</string>
+    <string name="salida_erp_in_flight">Saída registrada na Trindade. Outra conta a está enviando ao ERP: aguarde a resposta antes de tentar de novo.</string>
+    <string name="salida_delete_failed">Não foi possível excluir o movimento.</string>
+    <string name="admin_integration_reauth_password">Sua senha da Trindade</string>
+    <string name="admin_integration_reauth_required">Para salvar ou apagar sua credencial do ERP, confirme sua senha da Trindade. Testar usa o usuário/senha escritos ou os já guardados, sem mostrar a senha.</string>
+    <string name="admin_integration_reauth_failed">Senha da Trindade não confirmada. A credencial do ERP não foi alterada.</string>
+    <string name="admin_integration_admin_only">Configure seu próprio usuário e senha do ERP Aero32.</string>
+    <string name="admin_integration_password_stored">Senha já guardada neste aparelho (não é exibida). Digite uma nova para alterá-la.</string>
+    <string name="admin_integration_own_credential">Cada trabalhador tem seu próprio usuário e senha do ERP Aero32. Ninguém mais os vê.</string>
+    <string name="admin_integration_delete">Apagar minha credencial ERP</string>
+    <string name="admin_integration_deleted">Sua credencial ERP foi apagada deste aparelho.</string>
+    <string name="admin_integration_test_rate_limited">Muitos testes seguidos. Aguarde alguns minutos e tente de novo.</string>
+    <string name="admin_users_erp_configured">ERP configurado</string>
+    <string name="admin_users_erp_not_configured">ERP não configurado</string>
+    <string name="salida_uncertain_title">Envio não confirmado</string>
+    <string name="salida_uncertain_body">O ERP pode já ter gravado esta saída. Verifique no ERP antes de enviar de novo para não duplicar.</string>
+    <string name="salida_verified_absent_title">Não está no ERP</string>
+    <string name="salida_verified_absent_body">A verificação completa não encontrou esta saída. Você já pode enviar este mesmo movimento.</string>
+    <string name="salida_send_erp">Enviar ao ERP</string>
+    <string name="salida_verify_incomplete">A leitura do ERP ficou incompleta (%2$d lançamento(s) ilegível(is)) e não prova que %1$s não entrou. Verifique de novo antes de enviar.</string>
+
+    <!-- D4: credito, turno, busca admin, progresso do relatorio e chaves de auditoria traduzidas. -->
+    <string name="developer_credit">Desenvolvido por Wilkin Barban Rosabal</string>
+    <string name="developer_credit_email">E-mail: wilkin.barban@gmail.com</string>
+    <string name="report_shift">Turno</string>
+    <string name="admin_search_label">Buscar</string>
+    <string name="admin_search_no_results">Nenhum resultado para \"%1$s\".</string>
+    <string name="report_progress_sections">Seções concluídas: %1$d de %2$d</string>
+    <string name="report_progress_tasks">Tarefas concluídas: %1$d de %2$d</string>
+    <string name="report_temperatures_required_section_one">Falta colocar as temperaturas de %1$d seção do relatório.</string>
+    <string name="report_temperatures_required_section_other">Falta colocar as temperaturas de %1$d seções do relatório.</string>
+    <string name="admin_audit_key_schedule_date">Data do carregamento</string>
+    <string name="admin_audit_key_time_slot">Horário</string>
+    <string name="admin_audit_key_driver">Motorista</string>
+    <string name="admin_audit_key_vehicle">Veículo</string>
+    <string name="admin_audit_key_report">Relatório</string>
+    <string name="admin_audit_key_category">Categoria</string>
+    <string name="admin_audit_key_task">Tarefa</string>
+    <string name="admin_audit_key_user">Usuário</string>
+    <string name="admin_audit_key_username">Nome de usuário</string>
+    <string name="admin_audit_key_display_name">Nome exibido</string>
+    <string name="admin_audit_key_name">Nome</string>
+    <string name="admin_audit_key_name_pt">Nome em português</string>
+    <string name="admin_audit_key_name_es">Nome em espanhol</string>
+    <string name="admin_audit_key_phone">Telefone</string>
+    <string name="admin_audit_key_driver_type">Tipo de motorista</string>
+    <string name="admin_audit_key_license_plate">Placa</string>
+    <string name="admin_audit_key_description">Descrição</string>
+    <string name="admin_audit_key_sort_order">Ordem</string>
+    <string name="admin_audit_key_active">Ativo</string>
+    <string name="admin_audit_key_shift">Turno</string>
+    <string name="admin_audit_key_date">Data</string>
+    <string name="admin_audit_key_notes">Observações</string>
+    <string name="admin_audit_key_temperature">Temperatura</string>
+    <string name="admin_audit_key_readings">Leituras</string>
+    <string name="admin_audit_key_product">Produto</string>
+    <string name="admin_audit_key_quantity">Quantidade</string>
+    <string name="admin_audit_key_boxes">Caixas</string>
+    <string name="admin_audit_key_units">Unidades</string>
+    <string name="admin_audit_key_status">Estado</string>
+    <string name="admin_audit_key_role">Função</string>
+    <string name="admin_audit_key_file">Arquivo</string>
+    <string name="admin_audit_key_size">Tamanho</string>
+    <string name="admin_audit_key_type">Tipo</string>
+    <plurals name="history_pagination_records">
+        <item quantity="one">Página %1$d de %2$d (%3$d registro)</item>
+        <item quantity="other">Página %1$d de %2$d (%3$d registros)</item>
+    </plurals>
+    <plurals name="loading_picker_selected_count">
+        <item quantity="one">%1$d selecionado</item>
+        <item quantity="other">%1$d selecionados</item>
+    </plurals>
+    <plurals name="salida_products_count_plural">
+        <item quantity="one">%1$d produto</item>
+        <item quantity="other">%1$d produtos</item>
+    </plurals>
+    <plurals name="admin_task_readings_plural">
+        <item quantity="one">%1$d leitura</item>
+        <item quantity="other">%1$d leituras</item>
+    </plurals>
+    <plurals name="dashboard_goods_count">
+        <item quantity="one">%1$d mercadoria</item>
+        <item quantity="other">%1$d mercadorias</item>
+    </plurals>
+    <plurals name="dashboard_higiene_tasks">
+        <item quantity="one">Hig. &amp; Org. -&gt; %1$d Tarefa</item>
+        <item quantity="other">Hig. &amp; Org. -&gt; %1$d Tarefas</item>
+    </plurals>
+    <plurals name="dashboard_recepcion_goods">
+        <item quantity="one">Recepção -&gt; %1$d Mercadoria</item>
+        <item quantity="other">Recepção -&gt; %1$d Mercadorias</item>
+    </plurals>
+
+    <string name="notif_title">Avisos</string>
+    <string name="notif_back">Voltar</string>
+    <string name="notif_refresh">Atualizar</string>
+    <string name="notif_empty">Nenhum aviso por aqui.</string>
+    <string name="notif_unreachable">Não foi possível carregar os avisos. Verifique a conexão e tente de novo.</string>
+    <string name="notif_unread_count">%1$d não lidos</string>
+    <string name="notif_mark_all_read">Marcar todos como lidos</string>
+    <string name="notif_load_more">Carregar mais</string>
+    <string name="notif_state_unread">Não lido</string>
+    <string name="notif_state_read">Lido</string>
+    <string name="notif_open">Avisos</string>
+    <string name="notif_channel_alerts">Erros e pendências do ERP</string>
+    <string name="notif_channel_alerts_desc">Falhas, envios sem confirmação e possíveis duplicidades dos seus lançamentos no ERP.</string>
+    <string name="notif_channel_confirmations">Confirmações</string>
+    <string name="notif_channel_confirmations_desc">Confirmações e lembretes sem som: credencial do ERP, atualizações e envios confirmados.</string>
+    <string name="notif_permission_title">Ativar avisos do ERP?</string>
+    <string name="notif_permission_message">Com os avisos ativados, o celular te avisa se um envio ao ERP falhar, ficar sem confirmação ou for confirmado depois — mesmo com o app fechado. Sem ativar, você só vê os avisos abrindo o app.</string>
+    <string name="notif_permission_allow">Ativar</string>
+    <string name="notif_permission_later">Agora não</string>
+    <string name="notif_permission_off_banner">Os avisos do celular estão desativados. O centro de avisos continua funcionando aqui dentro do app.</string>
+    <string name="notif_permission_enable">Ativar avisos</string>
+    <string name="notif_reminder_uncertain_title">Envio ainda sem confirmação no ERP</string>
+    <string name="notif_update_available_title">Atualização do app disponível</string>
+    <string name="notif_update_available_body">A versão %1$s do Trindade já está disponível. Abra o app para atualizar.</string>
 </resources>

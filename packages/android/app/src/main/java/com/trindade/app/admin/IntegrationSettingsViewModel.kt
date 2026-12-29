@@ -22,7 +22,12 @@ import com.trindade.app.aero.failure
 import com.trindade.app.aero.toFailure
 import com.trindade.app.R
 import com.trindade.app.ui.UiText
+import com.trindade.app.auth.AeroCredentialSyncer
 import com.trindade.app.auth.AuthRepository
+import com.trindade.app.contract.models.AeroVaultSettingsDeleteRequest
+import com.trindade.app.contract.models.AeroVaultSettingsRequest
+import com.trindade.app.network.AeroVaultApi
+import com.trindade.app.network.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +57,8 @@ class IntegrationSettingsViewModel @Inject constructor(
      * true.
      */
     private val audit: AeroMirrorPort,
+    private val aeroCredentialSyncer: AeroCredentialSyncer = AeroCredentialSyncer { },
+    private val aeroVaultApi: AeroVaultApi? = null,
 ) : ViewModel() {
 
     data class UiState(
@@ -60,6 +67,11 @@ class IntegrationSettingsViewModel @Inject constructor(
         val password: String = "",
         val userCode: String = "",
         val currentUser: String = "",
+        val isAdmin: Boolean = false,
+        /** Hay credencial guardada; su valor nunca entra al estado ni se muestra. */
+        val hasStoredPassword: Boolean = false,
+        /** Contraseña de Trindade para reautenticar el cambio; se borra al guardar. */
+        val reauthPassword: String = "",
         val isConfigured: Boolean = false,
         val isSaving: Boolean = false,
         /**
@@ -73,8 +85,9 @@ class IntegrationSettingsViewModel @Inject constructor(
         /** True while a probe is in flight, so the button can say so. */
         val isTesting: Boolean = false,
     ) {
-        /** Both fields the ERP needs, plus the address: the three the client actually uses. */
-        val ready: Boolean get() = AeroSettings(wsUrl, username, password, userCode).ready
+        /** Listo para guardar/probar: clave nueva escrita o una ya guardada que se conserva. */
+        val ready: Boolean
+            get() = AeroSettings(wsUrl, username, password.ifBlank { if (hasStoredPassword) "stored" else "" }, userCode).ready
 
         val permissions: AeroSettingsPermissions get() = aeroSettingsEditable(currentUser)
     }
@@ -93,16 +106,34 @@ class IntegrationSettingsViewModel @Inject constructor(
         _state.value = _state.value.copy(
             wsUrl = stored.wsUrl,
             username = stored.username,
-            password = stored.password,
+            // La credencial guardada no se revela: el campo arranca vacío y vacío significa conservar.
+            password = "",
+            hasStoredPassword = stored.password.isNotEmpty(),
+            reauthPassword = "",
+            isAdmin = authRepository.sessionRole() == com.trindade.app.auth.RolePolicy.ADMIN,
             userCode = stored.userCode,
             isConfigured = store.isConfigured(),
         )
         viewModelScope.launch {
+            // Sync: si el admin colocó/cambió/borró la credencial, el teléfono la toma.
+            runCatchingCancellable { aeroCredentialSyncer.sync() }
+            val synced = store.load()
+            _state.update {
+                it.copy(
+                    wsUrl = synced.wsUrl,
+                    username = synced.username,
+                    password = "",
+                    hasStoredPassword = synced.password.isNotEmpty(),
+                    userCode = synced.userCode,
+                    isConfigured = store.isConfigured() && synced.password.isNotEmpty(),
+                )
+            }
             val profile = authRepository.profile()
             val name = profile?.username.orEmpty()
             _state.update {
                 it.copy(
                     currentUser = name,
+                    isAdmin = profile?.role == com.trindade.app.auth.RolePolicy.ADMIN || it.isAdmin,
                     // The operator's own ERP login is pre-filled with their name once and only while the
                     // field is still empty: overwriting a saved one would sign the plant's books for them.
                     username = if (it.username.isBlank()) name.uppercase() else it.username,
@@ -116,6 +147,8 @@ class IntegrationSettingsViewModel @Inject constructor(
     fun setUsername(value: String) = _state.update { it.copy(username = value) }
 
     fun setPassword(value: String) = _state.update { it.copy(password = value) }
+
+    fun setReauthPassword(value: String) = _state.update { it.copy(reauthPassword = value) }
 
     fun clearMessage() = _state.update { it.copy(message = null, messageIsError = false) }
 
@@ -133,16 +166,15 @@ class IntegrationSettingsViewModel @Inject constructor(
     fun save() {
         val current = _state.value
         if (current.isSaving) return
+        // Cada trabajador cambia solo su propia credencial ERP, con reauth Trindade.
         val stored = store.load()
         val target = AeroSettings(
             wsUrl = if (current.permissions.canEditWsUrl) current.wsUrl else stored.wsUrl,
             username = current.username.trim(),
-            password = current.password,
+            // Vacío conserva la guardada sin haberla mostrado nunca; escrito la reemplaza.
+            password = current.password.ifBlank { stored.password },
             userCode = current.userCode.trim(),
         )
-
-        // The button is disabled without the three fields, so this is the belt to that suspender: a stale
-        // composition can still reach the press, and a half-filled integration is worse than none.
         if (!target.ready) {
             _state.value = current.copy(
                 message = UiText.of(R.string.admin_integration_incomplete),
@@ -150,16 +182,56 @@ class IntegrationSettingsViewModel @Inject constructor(
             )
             return
         }
-
+        if (current.reauthPassword.isEmpty()) {
+            _state.value = current.copy(
+                message = UiText.of(R.string.admin_integration_reauth_required),
+                messageIsError = true,
+            )
+            return
+        }
         _state.value = current.copy(isSaving = true, message = null, messageIsError = false)
         viewModelScope.launch {
-            // `AeroSettingsStore` writes through `SharedPreferences.apply()`, which is what makes this cheap:
-            // the operator's answer is the sentence, not a progress bar over a call that returns immediately.
-            val failure = runCatching { store.save(target) }.exceptionOrNull()
+            // Reautenticación antes de guardar en el almacén cifrado; sin confirmación no se escribe.
+            val confirmed = authRepository.reauth(current.reauthPassword)
+            if (!confirmed) {
+                _state.value = _state.value.copy(
+                    isSaving = false,
+                    reauthPassword = "",
+                    message = UiText.of(R.string.admin_integration_reauth_failed),
+                    messageIsError = true,
+                )
+                return@launch
+            }
+            val server = aeroVaultApi?.let { api ->
+                runCatchingCancellable {
+                    api.save(
+                        AeroVaultSettingsRequest(
+                            wsUrl = target.wsUrl,
+                            username = target.username,
+                            currentPassword = current.reauthPassword,
+                            password = current.password.ifBlank { null },
+                        ),
+                    )
+                }.getOrNull()
+            }
+            val serverOk = aeroVaultApi == null || (server?.isSuccessful == true)
+            val savedTarget = if (serverOk) {
+                target.copy(vaultVersion = server?.body()?.vaultVersion ?: target.vaultVersion)
+            } else {
+                target
+            }
+            val failure = if (!serverOk) {
+                IllegalStateException("vault save refused")
+            } else {
+                runCatching { store.save(savedTarget) }.exceptionOrNull()
+            }
             _state.value = _state.value.copy(
-                wsUrl = target.wsUrl,
-                username = target.username,
-                userCode = target.userCode,
+                wsUrl = savedTarget.wsUrl,
+                username = savedTarget.username,
+                password = "",
+                hasStoredPassword = failure == null && savedTarget.password.isNotEmpty(),
+                reauthPassword = "",
+                userCode = savedTarget.userCode,
                 isConfigured = failure == null,
                 isSaving = false,
                 message = if (failure == null) {
@@ -172,25 +244,88 @@ class IntegrationSettingsViewModel @Inject constructor(
         }
     }
 
+    /** Borra solo la credencial propia de este dispositivo, tras reauth. */
+    fun deleteCredential() {
+        val current = _state.value
+        if (current.isSaving) return
+        if (current.reauthPassword.isEmpty()) {
+            _state.value = current.copy(
+                message = UiText.of(R.string.admin_integration_reauth_required),
+                messageIsError = true,
+            )
+            return
+        }
+        _state.value = current.copy(isSaving = true, message = null, messageIsError = false)
+        viewModelScope.launch {
+            val confirmed = authRepository.reauth(current.reauthPassword)
+            if (!confirmed) {
+                _state.value = _state.value.copy(
+                    isSaving = false,
+                    reauthPassword = "",
+                    message = UiText.of(R.string.admin_integration_reauth_failed),
+                    messageIsError = true,
+                )
+                return@launch
+            }
+            val server = aeroVaultApi?.let { api ->
+                runCatchingCancellable {
+                    api.delete(AeroVaultSettingsDeleteRequest(currentPassword = current.reauthPassword))
+                }.getOrNull()
+            }
+            val serverOk = aeroVaultApi == null || (server?.isSuccessful == true)
+            val failure = if (!serverOk) {
+                IllegalStateException("vault delete refused")
+            } else {
+                runCatching { store.clearCredential() }.exceptionOrNull()
+            }
+            _state.value = _state.value.copy(
+                username = if (failure == null) "" else _state.value.username,
+                password = "",
+                userCode = if (failure == null) "" else _state.value.userCode,
+                hasStoredPassword = failure != null && _state.value.hasStoredPassword,
+                reauthPassword = "",
+                isConfigured = failure != null && _state.value.isConfigured,
+                isSaving = false,
+                message = UiText.of(
+                    if (failure == null) R.string.admin_integration_deleted
+                    else R.string.admin_integration_save_failed,
+                ),
+                messageIsError = failure != null,
+            )
+        }
+    }
+
     /**
      * Probes the plant with what the form holds, not with what is stored.
      *
      * Otherwise the operator would have to save an address they are still unsure about before finding out
      * whether it is right, and would then have to remember to undo it.
      */
+    private val testAttempts = mutableListOf<Long>()
+
     fun test() {
         val current = _state.value
         if (current.isTesting) return
+        val now = System.currentTimeMillis()
+        testAttempts.removeAll { now - it > TEST_WINDOW_MS }
+        if (testAttempts.size >= TEST_LIMIT) {
+            _state.value = current.copy(
+                message = UiText.of(R.string.admin_integration_test_rate_limited),
+                messageIsError = true,
+            )
+            return
+        }
+        testAttempts += now
         val settings = AeroSettings(
             wsUrl = current.wsUrl,
             username = current.username.trim(),
-            password = current.password,
+            password = current.password.ifBlank { store.load().password },
             userCode = current.userCode.trim(),
         )
+        _state.value = current.copy(isTesting = true, message = null, messageIsError = false)
         val normalized = settings.normalizedWsUrl
 
         viewModelScope.launch {
-            _state.value = _state.value.copy(isTesting = true, message = null, messageIsError = false)
             val attempt = normalized?.let { address ->
                 AeroAuditAttempt(event = AeroAudit.Event.TEST, destinationUrl = aeroEndpoint(address, "usuarios"))
             }
@@ -295,3 +430,6 @@ private fun describe(
 private inline fun <T> MutableStateFlow<T>.update(transform: (T) -> T) {
     value = transform(value)
 }
+
+private const val TEST_LIMIT = 10
+private const val TEST_WINDOW_MS = 15 * 60_000L

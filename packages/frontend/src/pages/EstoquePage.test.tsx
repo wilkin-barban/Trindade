@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userScopedKey } from '../lib/user-storage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../i18n/config';
@@ -110,7 +111,10 @@ describe('EstoquePage', () => {
       hasPassword: true,
     });
     audit.mockResolvedValue({ ok: true, status: 200, code: null });
-    triggerSync.mockResolvedValue(true);
+    triggerSync.mockImplementation(async (_settings: unknown, options: { onAttempt?: (id: string) => void }) => {
+      options.onAttempt?.('attempt-estoque-1');
+      return true;
+    });
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) {
         return stockDay;
@@ -143,6 +147,27 @@ describe('EstoquePage', () => {
       expect(screen.getByTestId('dashboard-page')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('estoque-sync-erp')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('estoque-card-1001')).not.toBeInTheDocument();
+  });
+
+  it('shows the non-operational banner while loading and when the day is empty', async () => {
+    // Loading: the stock request never answers, and the banner is already there.
+    get.mockImplementation(() => new Promise(() => undefined));
+    const loadingView = renderComponent();
+    const banner = screen.getByTestId('estoque-non-operational');
+    expect(banner).toHaveAttribute('role', 'note');
+    expect(banner.textContent).toMatch(/não está operacional|no está operativo/i);
+    loadingView.unmount();
+
+    // Empty: no products, same banner.
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/stock')) return { date: '2026-11-13', products: [], totalBoxes: 0, totalUnits: 0 };
+      return null;
+    });
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByTestId('estoque-non-operational')).toBeInTheDocument();
+    });
     expect(screen.queryByTestId('estoque-card-1001')).not.toBeInTheDocument();
   });
 
@@ -210,7 +235,7 @@ describe('EstoquePage', () => {
     // Return ERP mirror snapshot
     // Product 1001: Físico = 50 un. ERP = 30 un ('E'). Delta = +20 (Físico > ERP -> amber badge, Entrada action)
     // Product 1002: Físico = 20 un. ERP = 40 un ('E'). Delta = -20 (Físico < ERP -> red badge, Saída action)
-    // Product 1003: Físico = 0 un. ERP = 0 un. Delta = 0 (green badge, no correction action)
+    // Product 1003: Físico = 0 un. ERP = 0 un. Delta = 0 (badge neutro D3: el módulo no es operativo y el verde sugeriría dato válido)
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) {
         return stockDay;
@@ -296,7 +321,8 @@ describe('EstoquePage', () => {
     const card3 = screen.getByTestId('estoque-card-1003');
     const badge3 = within(card3).getByTestId('delta-badge-1003');
     expect(badge3).toHaveTextContent(/0/);
-    expect(badge3.className).toMatch(/emerald|green/);
+    expect(badge3.className).not.toMatch(/emerald|green/);
+    expect(badge3.className).toMatch(/gray/);
     expect(within(card3).queryByRole('button', { name: /entrada|sa[ií]da/i })).toBeNull();
   });
 
@@ -408,26 +434,20 @@ describe('EstoquePage', () => {
       }
       return null;
     });
-    post.mockResolvedValue({ ok: true });
+    post.mockResolvedValue({
+      saved: 1, skipped: 0, massas: 1, insumos: 0, snapshotId: 1,
+      sourceKind: 'bridge_ticket', attemptId: 'attempt-estoque-1', date: '2026-11-13', sides: ['E'],
+    });
+    localStorage.setItem(userScopedKey('trindade.aero.estoque-movimentos-attempt.v1', 1),
+      JSON.stringify({ action: 'movimentos', attemptId: 'attempt-estoque-1', startedAt: 1, date: '2026-11-13' }),
+    );
 
-    renderComponent('/estoque?aero_action=movimentos&aero_result=stored');
+    renderComponent('/estoque?aero_attempt=attempt-estoque-1&aero_action=movimentos&aero_data=&aero_result=stored&aero_bridge=2.3.0');
 
     await waitFor(() => {
-      expect(post).toHaveBeenCalledWith(
-        '/integration/aero/movements',
-        expect.objectContaining({
-          date: '2026-11-13',
-          movements: expect.arrayContaining([
-            expect.objectContaining({
-              ent_lan: 10,
-              product_code: '001001',
-              quantity: 30,
-              movement_type: 'E',
-            }),
-          ]),
-        }),
-        expect.anything(),
-      );
+      expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', {
+        attemptId: 'attempt-estoque-1',
+      });
     });
 
     await waitFor(() => {

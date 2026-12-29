@@ -30,7 +30,11 @@ class SalidaOptimisticDeleteTest {
             matchedItemIds = emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     private fun day(date: String, movements: List<SalidaCreateResponseMovement>) =
         SalidaHistoryResponseDaysInner(date = date, totalUnits = 1, movements = movements)

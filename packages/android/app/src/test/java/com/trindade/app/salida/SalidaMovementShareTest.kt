@@ -90,29 +90,42 @@ class SalidaMovementShareTest {
         override fun load(): SalidaOutbox? = stored
         override fun clear() { stored = null }
         override fun advance(outbox: SalidaOutbox): SalidaOutbox? {
-            val next = outbox.copy(done = outbox.done + 1)
+            val next = outbox.copy(itemIds = outbox.itemIds.drop(8))
             return if (next.isComplete) { clear(); null } else { save(next); next }
         }
     }
 
     /** The reads this screen does on open answer nothing; what is asserted here is the share, not the day. */
     private class QuietSalidaApi : SalidaApi {
+        var uploads = 0
+        var photoDeletes = 0
         override suspend fun catalog(): Response<SalidaCatalogResponse> = Response.success(null)
         override suspend fun create(body: SalidaCreateRequest): Response<SalidaCreateResponse> = Response.success(null)
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
         override suspend fun history(): Response<SalidaHistoryResponse> = Response.success(null)
-        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
-        Response.success(com.trindade.app.contract.models.SalidaDispatchClaim(movementId = id, claimedAt = "2026-12-10T12:00:00Z", expiresAt = "2026-12-10T12:10:00Z"))
+        override suspend fun claimDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+            Response.success(salidaTestPlan(id, "2026-11-20", body.itemIds))
 
-    override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
+    override suspend fun releaseDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
         Response.success(com.trindade.app.contract.models.SalidaDispatchRelease(movementId = id, released = true))
         override suspend fun recordErpResult(id: Int, body: SalidaErpResultRequest): Response<SalidaErpResultResponse> =
             Response.success(null)
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
-        override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
-            Response.success(null)
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
-        override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> {
+            uploads++
+            return Response.success(null)
+        }
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
+        override suspend fun deletePhoto(photoId: Int): Response<Unit> {
+            photoDeletes++
+            return Response.success(Unit)
+        }
     }
 
     private class FixedSettings(private val current: AeroSettings) : AeroSettingsPort {
@@ -124,17 +137,17 @@ class SalidaMovementShareTest {
     }
 
     private object NoopMirror : AeroMirrorPort {
-        override suspend fun saveMovements(
-            date: String,
-            movements: List<com.trindade.app.aero.AeroErpMovement>,
+        override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
         ): com.trindade.app.aero.AeroSnapshotSave =
             com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
         override suspend fun log(request: AeroAuditLogRequest) = Unit
     }
 
-    private fun repository() = SalidaRepository(
-        api = QuietSalidaApi(),
+    private fun repository(api: QuietSalidaApi = QuietSalidaApi()) = SalidaRepository(
+        api = api,
         erpClient = AeroErpClient(NetworkModule.provideJson()),
         settings = FixedSettings(AeroSettings(wsUrl = "http://127.0.0.1:9/api", username = "w", password = "p")),
         outbox = InMemoryOutbox(),
@@ -152,7 +165,10 @@ class SalidaMovementShareTest {
         publicUrl = url ?: "https://host/api/salida/photos/$id.jpg",
     )
 
-    private fun movement(photos: List<SalidaMovementPhotosInner>) = SalidaCreateResponseMovement(
+    private fun movement(
+        photos: List<SalidaMovementPhotosInner>,
+        reconciled: Boolean = false,
+    ) = SalidaCreateResponseMovement(
         id = 77,
         movementDate = "2026-11-20",
         userId = 1,
@@ -163,12 +179,20 @@ class SalidaMovementShareTest {
         photos = photos,
         totalUnits = 3,
         reconciliation = SalidaMovementReconciliation(
-            status = SalidaMovementReconciliation.Status.pending,
-            entLans = emptyList(),
-            matchedItemIds = emptyList(),
+            status = if (reconciled) {
+                SalidaMovementReconciliation.Status.reconciled
+            } else {
+                SalidaMovementReconciliation.Status.pending
+            },
+            entLans = if (reconciled) listOf(4242) else emptyList(),
+            matchedItemIds = if (reconciled) listOf(10) else emptyList(),
         ),
         erp = null,
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     /** Cada view model que este test construyó, para apagar su scope antes de resetear el dispatcher. */
     private val created = mutableListOf<SalidaViewModel>()
@@ -192,8 +216,9 @@ class SalidaMovementShareTest {
     private fun viewModel(
         share: ShareManager? = null,
         photos: ReportPhotoFiles? = null,
+        api: QuietSalidaApi = QuietSalidaApi(),
     ): SalidaViewModel = SalidaViewModel(
-        repository(),
+        repository(api),
         shareManager = share,
         photoFiles = photos,
     ).also { created += it }
@@ -218,6 +243,29 @@ class SalidaMovementShareTest {
     }
 
     @Test
+    fun `a reconciled movement attaches removes and shares its visual photo`() = runTest {
+        val share = RecordingShareManager()
+        val photos = RecordingPhotoFiles()
+        val api = QuietSalidaApi()
+        val viewModel = viewModel(share = share, photos = photos, api = api)
+        val reconciled = movement(listOf(photo(1)), reconciled = true)
+
+        // La foto visual no es edición ERP: anexar y quitar no piden override.
+        viewModel.attachPhoto(reconciled.id, byteArrayOf(1, 2, 3))
+        repeat(50) { if (api.uploads == 0) Thread.sleep(20) }
+        assertEquals(1, api.uploads)
+        viewModel.deletePhoto(1)
+        repeat(50) { if (api.photoDeletes == 0) Thread.sleep(20) }
+        assertEquals(1, api.photoDeletes)
+
+        val handled = viewModel.shareMovementWithPhotos(reconciled)
+        advanceUntilIdle()
+        assertTrue(handled)
+        assertEquals(1, share.photos.size)
+        assertTrue(share.text.orEmpty().contains("WILKIN"))
+    }
+
+    @Test
     fun `a movement without photos shares only the text`() = runTest {
         val share = RecordingShareManager()
         val photos = RecordingPhotoFiles()
@@ -233,16 +281,30 @@ class SalidaMovementShareTest {
     }
 
     @Test
-    fun `if the photos cannot be downloaded the message still goes out alone`() = runTest {
+    fun `if the expected photos cannot be downloaded nothing is shared`() = runTest {
         val share = RecordingShareManager()
         val viewModel = viewModel(share = share, photos = RecordingPhotoFiles(deliver = false))
 
         val handled = viewModel.shareMovementWithPhotos(movement(listOf(photo(1))))
         advanceUntilIdle()
 
+        // La baja tenía foto y no llegó: no hay hoja, ni WhatsApp, ni texto parcial. Se avisa y se reintenta.
         assertTrue(handled)
         assertTrue(share.photos.isEmpty())
-        assertTrue(share.text.orEmpty().contains("WILKIN"))
+        assertTrue("no se manda el mensaje sin la evidencia", share.text.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a movement that legitimately has no photos still shares its message`() = runTest {
+        val share = RecordingShareManager()
+        val viewModel = viewModel(share = share, photos = RecordingPhotoFiles(deliver = false))
+
+        val handled = viewModel.shareMovementWithPhotos(movement(emptyList()))
+        advanceUntilIdle()
+
+        assertTrue(handled)
+        assertTrue(share.photos.isEmpty())
+        assertTrue("sin fotos esperadas el mensaje sale", share.text.orEmpty().contains("WILKIN"))
     }
 
     @Test

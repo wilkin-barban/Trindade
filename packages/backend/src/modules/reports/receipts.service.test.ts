@@ -23,6 +23,11 @@ function movement(overrides: Partial<AeroMovement>): AeroMovement {
     synced_at: '2026-10-29T18:00:00.000Z',
     owner_user_id: null,
     owner_status: 'missing',
+    first_snapshot_id: null,
+    last_snapshot_id: null,
+    source_kind: null,
+    source_attempt_id: null,
+    source_at: null,
     ...overrides,
   };
 }

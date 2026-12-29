@@ -24,21 +24,26 @@ class UsersRepository @Inject constructor(private val api: AdminApi) {
     suspend fun create(body: CreateAdminUserRequest): UserWriteResult = write {
         // The generated numeric enum encodes as a string, but the backend schema requires a JSON number.
         val fields = Json.encodeToJsonElement(CreateAdminUserRequest.serializer(), body).jsonObject.toMutableMap()
+        // La contraseña la genera el servidor: este cliente no propone ninguna, y quitar la clave
+        // acá hace que ningún llamador pueda colar una elegida en el alta.
+        fields.remove("password")
         fields["role_id"] = JsonPrimitive(body.roleId.value)
         api.createUser(JsonObject(fields))
     }
 
     suspend fun update(id: Int, body: UpdateAdminUserRequest): UserWriteResult = write {
         // The generated numeric enum encodes as a string, but the backend schema requires a JSON number.
-        // An unchanged password must be completely omitted from the PATCH body.
+        // La contraseña nunca viaja en el PATCH: en el servidor su sola presencia significa
+        // «restablecer», y restablecer es el endpoint propio, con su confirmación y su temporal.
         val fields = Json.encodeToJsonElement(UpdateAdminUserRequest.serializer(), body).jsonObject.toMutableMap()
-        if (body.password.isNullOrEmpty()) {
-            fields.remove("password")
-        }
+        fields.remove("password")
         body.roleId?.let { fields["role_id"] = JsonPrimitive(it.value) }
         body.isActive?.let { fields["is_active"] = JsonPrimitive(it.value) }
         api.updateUser(id, JsonObject(fields))
     }
+
+    /** Restablece la contraseña de otro usuario: la temporal vuelve en [UserWriteResult.Saved]. */
+    suspend fun resetUserPassword(id: Int): UserWriteResult = write { api.resetUserPassword(id) }
 
     suspend fun delete(id: Int): UserWriteResult {
         val response = runCatchingCancellable { api.deleteUser(id) }.getOrNull()
@@ -50,12 +55,21 @@ class UsersRepository @Inject constructor(private val api: AdminApi) {
         val response = runCatchingCancellable { call() }.getOrNull()
             ?: return UserWriteResult.Unreachable
         if (!response.isSuccessful) return UserWriteResult.Refused(response.code())
-        return response.body()?.user?.let { UserWriteResult.Saved(it) } ?: UserWriteResult.Unreachable
+        val body = response.body() ?: return UserWriteResult.Unreachable
+        return UserWriteResult.Saved(user = body.user, temporaryPassword = body.temporaryPassword)
     }
 }
 
 sealed interface UserWriteResult {
-    data class Saved(val user: AdminUserResponseUser? = null) : UserWriteResult
+    /**
+     * La escritura se hizo. [temporaryPassword] solo viene en el alta y en el restablecimiento, y
+     * es de un solo uso: el servidor no la vuelve a mostrar, así que quien la recibe la entrega o
+     * la pierde.
+     */
+    data class Saved(
+        val user: AdminUserResponseUser? = null,
+        val temporaryPassword: String? = null,
+    ) : UserWriteResult
     data class Refused(val status: Int) : UserWriteResult
     data object Unreachable : UserWriteResult
 }

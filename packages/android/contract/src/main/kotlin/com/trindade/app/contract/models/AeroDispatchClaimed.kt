@@ -31,17 +31,75 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
+ * @param attemptId 
  * @param claimed 
+ * @param renewed 
+ * @param expiresAt 
+ * @param endpoint 
+ * @param payloadBodies 
+ * @param date 
+ * @param readAttemptId 
+ * @param readEndpoint 
+ * @param readBody 
+ * @param readExpiresAt 
  */
 @Serializable
 
 data class AeroDispatchClaimed (
 
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String,
+
     @SerialName(value = "claimed")
-    val claimed: kotlin.collections.List<kotlin.Int>
+    val claimed: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "renewed")
+    val renewed: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "expiresAt")
+    val expiresAt: kotlin.String,
+
+    @SerialName(value = "endpoint")
+    val endpoint: AeroDispatchClaimed.Endpoint,
+
+    @SerialName(value = "payloadBodies")
+    val payloadBodies: kotlin.collections.List<kotlin.String>,
+
+    @SerialName(value = "date")
+    val date: kotlin.String,
+
+    @SerialName(value = "readAttemptId")
+    val readAttemptId: kotlin.String,
+
+    @SerialName(value = "readEndpoint")
+    val readEndpoint: AeroDispatchClaimed.ReadEndpoint,
+
+    @SerialName(value = "readBody")
+    val readBody: kotlin.String,
+
+    @SerialName(value = "readExpiresAt")
+    val readExpiresAt: kotlin.String
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: entradasitem
+     */
+    @Serializable
+    enum class Endpoint(val value: kotlin.String) {
+        @SerialName(value = "entradasitem") entradasitem("entradasitem");
+    }
+    /**
+     * 
+     *
+     * Values: movimentoitemQuestion_Mark_methodEqualPATCH
+     */
+    @Serializable
+    enum class ReadEndpoint(val value: kotlin.String) {
+        @SerialName(value = "movimentoitem?_method=PATCH") movimentoitemQuestion_Mark_methodEqualPATCH("movimentoitem?_method=PATCH");
+    }
 
 }
 

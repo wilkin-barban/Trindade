@@ -58,6 +58,26 @@ export const changePasswordSchema = z.object({
 
 export type ChangePasswordBody = z.infer<typeof changePasswordSchema>;
 
+/**
+ * Reautenticación de Administrador (Fase 3): la contraseña de cuenta actual,
+ * nada más. La respuesta no lleva tokens nuevos: solo confirma, en el momento,
+ * que quien pide el cambio de credencial ERP es el Administrador de la sesión.
+ */
+export const reauthSchema = z
+  .object({
+    password: z.string().min(1, 'Password is required').max(256),
+  })
+  .strict();
+
+export type ReauthBody = z.infer<typeof reauthSchema>;
+
+export const ReauthResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    role: z.string(),
+  })
+  .strict();
+
 export const updateProfileSchema = z
   .object({
     display_name: z.string().min(1, 'Display name is required').optional(),
@@ -136,6 +156,7 @@ export const AuthUserSchema = z
     id: z.number().int(),
     username: z.string(),
     role: z.string(),
+    must_change_password: z.boolean(),
   })
   .strict();
 
@@ -145,6 +166,7 @@ export const AuthProfileSchema = z
     username: z.string(),
     display_name: z.string(),
     role: z.string(),
+    must_change_password: z.boolean(),
   })
   .strict();
 
@@ -164,6 +186,7 @@ export const RefreshResponseSchema = z
     /** Rotated session token for native clients; the web receives the rotated cookie instead. */
     refreshToken: z.string().optional(),
     expiresIn: z.number().int().positive(),
+    must_change_password: z.boolean(),
   })
   .strict();
 

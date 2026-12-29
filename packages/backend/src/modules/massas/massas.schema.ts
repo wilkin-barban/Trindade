@@ -32,6 +32,13 @@ export const MassaIndividualLaunchSchema = z
     // Con default, el contrato no rompe a los clientes que ya construían el tipo sin este campo.
     created_at: z.string(),
     updated_at: z.string(),
+    /**
+     * Estado durable del último despacho ERP de esta fila: `uncertain` exige
+     * verificar el espejo antes de reenviar (pudo grabar pese al timeout),
+     * `confirmed` ya lo aceptó el ERP sin asiento espejado todavía y
+     * `reconciled` ya tiene asiento. Null: nada bloquea el envío.
+     */
+    erp_dispatch_state: z.enum(['uncertain', 'confirmed', 'reconciled']).nullable(),
   })
   .strict();
 
@@ -47,8 +54,9 @@ export const MassasLaunchDayViewSchema = z
 
 export const MassasLaunchCreateItemSchema = z
   .object({
-    product_code: z.string().min(1),
-    boxes: z.number().int().min(1),
+    // Con ent_lan pueden omitirse: se derivan del asiento exacto del espejo y, si vienen, deben coincidir.
+    product_code: z.string().min(1).optional(),
+    boxes: z.number().int().min(1).optional(),
     /** The ERP seat this line came from, when the launch is an import rather than a typed one. */
     ent_lan: z.number().int().positive().optional(),
     operator_name: z.string().min(1).optional(),
@@ -69,7 +77,19 @@ export const MassasLaunchCreateBodySchema = z
     ent_lan: z.number().int().positive().optional(),
     operator_name: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (body) =>
+      (body.items ?? []).every(
+        (item) =>
+          item.ent_lan !== undefined ||
+          (item.product_code !== undefined && item.boxes !== undefined) ||
+          // Importación identidad: el ent_lan superior nombra el asiento del único item;
+          // producto puede venir como guarda y cajas/operador se derivan del espejo.
+          (body.ent_lan !== undefined && (body.items ?? []).length === 1),
+      ),
+    { message: 'product_code and boxes are required without ent_lan' },
+  );
 
 export const MassasLaunchUpdateBodySchema = z
   .object({

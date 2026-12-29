@@ -1,4 +1,5 @@
 package com.trindade.app.ui.components
+import com.trindade.app.ui.theme.TrindadeElevation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ fun HistoryRecordCard(
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = TrindadeElevation.card),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Row(

@@ -798,10 +798,10 @@ class ReportGeneratorScreenTest {
         }
 
         displayed("Turno")
-        displayed("🌅 Tarde")
-        displayed("🌙 Noite")
+        displayed("Tarde")
+        displayed("Noite")
 
-        composeRule.onNodeWithText("🌙 Noite").performClick()
+        composeRule.onNodeWithText("Noite").performClick()
         assertEquals("noite", selectedTurno)
     }
 
@@ -814,7 +814,7 @@ class ReportGeneratorScreenTest {
                 ReportGeneratorRoute(
                     onCreated = {},
                     onOpenHistory = {},
-                    viewModel = viewModel,
+                    providedViewModel = viewModel,
                 )
             }
         }

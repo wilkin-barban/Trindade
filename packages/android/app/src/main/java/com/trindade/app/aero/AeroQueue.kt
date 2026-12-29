@@ -36,6 +36,15 @@ data class AeroQueueItem(
      * cola de una tablet compartida despachaba la producción de otro operario al abrir el día.
      */
     @SerialName("owner_user_id") val ownerUserId: Int? = null,
+    /** Attempt del plan del servidor que intentó este item; null si nunca reclamó. */
+    @SerialName("attempt_id") val attemptId: String? = null,
+    /** Read-attempt de auto-lectura de ese plan, para correlacionar el espejo. */
+    @SerialName("read_attempt_id") val readAttemptId: String? = null,
+    /**
+     * Incertidumbre de escritura: el ERP pudo recibirlo y no contestó. No se reenvía a ciegas:
+     * primero se verifica contra el espejo; solo lo verificado ausente vuelve a viajar.
+     */
+    val uncertain: Boolean = false,
 )
 
 /**

@@ -15,6 +15,7 @@ import com.trindade.app.aero.AeroQueueRejection
 import com.trindade.app.aero.AeroDispatchOutcome
 import com.trindade.app.aero.AeroFailure
 import com.trindade.app.aero.AeroFailureCode
+import com.trindade.app.aero.AeroAutoReadOutcome
 import com.trindade.app.aero.AeroDispatchRequest
 import com.trindade.app.aero.AeroDispatcher
 import com.trindade.app.aero.AeroErpMovement
@@ -32,9 +33,10 @@ import com.trindade.app.contract.models.CreateAdminUserRequest
 import com.trindade.app.contract.models.ProfileResponseUser
 import com.trindade.app.network.CreateMassasLaunchItem
 import com.trindade.app.network.MassaIndividualLaunch
+import com.trindade.app.network.ErpLockOverride
 import com.trindade.app.network.MassasLaunchDayView
+import com.trindade.app.network.isErpLocked
 import com.trindade.app.share.deriveUsername
-import com.trindade.app.share.quickWorkerPassword
 import com.trindade.app.ui.UiText
 import com.trindade.app.ui.filterPhoneDigits
 import com.trindade.app.ui.whatsAppShareLink
@@ -142,6 +144,16 @@ class MassasLaunchViewModel @Inject constructor(
         val dispatchedLaunchIds: Set<Int> = emptySet(),
         val verifyingLaunchIds: Set<Int> = emptySet(),
         val verifiedMissingLaunchIds: Set<Int> = emptySet(),
+        /**
+         * La temporal del operario recién creado desde un asiento, para mostrarla una sola vez en
+         * su diálogo. Al cerrarlo se limpia: el servidor no la vuelve a entregar.
+         */
+        val operatorTemporaryPassword: String? = null,
+        val operatorTemporaryUsername: String? = null,
+        val operatorTemporaryDisplayName: String? = null,
+        /** Edición/borrado bloqueado por el ERP a la espera de override admin con motivo. */
+        val lockedOverrideLaunchId: Int? = null,
+        val lockedOverrideBoxes: Int? = null,
     ) {
         /** True when a launch can be sent to the plant without asking the operator anything else. */
         val aeroReady: Boolean get() = aeroSettings.ready
@@ -433,6 +445,7 @@ class MassasLaunchViewModel @Inject constructor(
         "MASSAS_ALREADY_IMPORTED" -> UiText.of(R.string.massas_error_already_imported)
         "MASSAS_NOT_FOUND" -> UiText.of(R.string.massas_error_not_found)
         "MASSAS_RECONCILED" -> UiText.of(R.string.massas_error_reconciled)
+        ErpLockOverride.LOCKED_CODE -> UiText.of(R.string.erp_locked_body)
         "MASSAS_INVALID_BOXES" -> UiText.of(R.string.massas_error_invalid_boxes)
         "MASSAS_FUTURE_DATE" -> UiText.of(R.string.massas_error_future_date)
         "MASSAS_OPERATOR_NOT_LINKED" -> UiText.of(R.string.massas_error_operator_not_linked)
@@ -509,19 +522,19 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun confirmLaunch() {
-        if (state.value.isReadOnly) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
         val items = _state.value.confirmItems
         if (items.isEmpty()) return
         val apiItems = items.map { CreateMassasLaunchItem(it.productCode, it.boxes) }
-
-        viewModelScope.launch {
-            _state.value = _state.value.copy(
-                isSubmitting = true,
-                showConfirmLaunchDialog = false,
-                confirmItems = emptyList(),
-                errorMessage = null,
-                noticeMessage = null,
-            )
+        // Guarda síncrona: el segundo toque no espera a que la corrutina marque isSubmitting.
+        _state.value = _state.value.copy(
+            isSubmitting = true,
+            showConfirmLaunchDialog = false,
+            confirmItems = emptyList(),
+            errorMessage = null,
+            noticeMessage = null,
+        )
+        val job = viewModelScope.launch {
             try {
             when (val result = repository.createLaunch(state.value.date, apiItems)) {
                 is MassasWriteResult.Saved -> {
@@ -549,7 +562,6 @@ class MassasLaunchViewModel @Inject constructor(
                             }
                         }
                     }
-                    erpTripJob = clock
                     try {
                         erpDispatchMutex.withLock {
                             when (withErpTimeout(erpBatchTimeoutMs(result.created.size)) { dispatchToErp(result.created, items) }) {
@@ -557,7 +569,7 @@ class MassasLaunchViewModel @Inject constructor(
                                 com.trindade.app.aero.ErpTrip.TimedOut -> {
                                     refreshQueuedCount()
                                     _state.value = _state.value.copy(
-                                        resultDialogMessage = UiText.of(R.string.massas_aero_erp_timeout),
+                                        resultDialogMessage = UiText.of(R.string.erp_uncertain_verify_first),
                                         resultDialogIsSuccess = false,
                                     )
                                 }
@@ -582,8 +594,7 @@ class MassasLaunchViewModel @Inject constructor(
                         // contando después del viaje. Además de la fuga, dejaba esperando a cualquier test del
                         // ViewModel, porque una corrutina infinita en `viewModelScope` no termina nunca.
                         clock.cancel()
-                        erpTripJob = null
-                        _state.value = _state.value.copy(isSubmitting = false, erpWaitSeconds = null)
+                        _state.value = _state.value.copy(erpWaitSeconds = null)
                     }
                 }
                 is MassasWriteResult.Refused -> {
@@ -609,9 +620,11 @@ class MassasLaunchViewModel @Inject constructor(
                     resultDialogIsSuccess = false,
                 )
             } finally {
+                erpTripJob = null
                 _state.value = _state.value.copy(isSubmitting = false)
             }
         }
+        erpTripJob = job
     }
 
     /**
@@ -622,6 +635,22 @@ class MassasLaunchViewModel @Inject constructor(
      * the table. The dialog is already on screen for the save, so this replaces its sentence with the one the
      * whole batch earned rather than opening a second window over it.
      */
+    /** Marca inciertos los items encolados de estos lanzamientos: verificar antes de reenviar. */
+    private fun markQueueUncertain(launchIds: Collection<Int>) {
+        val queue = aeroQueueStore.read() ?: return
+        aeroQueueStore.write(
+            queue.copy(
+                items = queue.items.map { item ->
+                    if (item.launchIds.any { it in launchIds }) item.copy(uncertain = true) else item
+                },
+            ),
+        )
+        refreshQueuedCount()
+    }
+
+    private fun queueUncertain(launchIds: Collection<Int>): Boolean =
+        aeroQueueStore.read()?.items?.any { it.uncertain && it.launchIds.any { id -> id in launchIds } } == true
+
     private suspend fun dispatchToErp(created: List<MassaIndividualLaunch>, items: List<MassaConfirmItem>) {
         val settings = freshAeroSettings()
         if (created.isEmpty()) return
@@ -663,6 +692,7 @@ class MassasLaunchViewModel @Inject constructor(
                 // created. Without this the whole batch leaves as the phone's configured user, and the plant
                 // credits one person for everybody's work.
                 operatorName = launch.displayName.ifBlank { launch.username },
+                ownerUserId = launch.userId,
             )
         }
         // Persist the entire batch before starting HTTP calls so any timeout or crash keeps unsent rows queued.
@@ -672,25 +702,54 @@ class MassasLaunchViewModel @Inject constructor(
         aeroQueueStore.write(queueSnapshot)
         refreshQueuedCount()
 
+        // Un solo viaje agrupado: launchGroups por producto/fecha/dueño, viajes de hasta 8 grupos
+        // con previousAttemptId encadenado y payloads del servidor verbatim. Sin plan no se escribe.
+        readInFlight = true
+        val batch = try {
+            aeroDispatcher.dispatchBatch(settings, requests) { sentIds, refusedIds ->
+                queueSnapshot = queueSnapshot.settle(sentIds + refusedIds)
+                aeroQueueStore.write(queueSnapshot)
+            }
+        } catch (cancelled: CancellationException) {
+            // Timeout/cancelación con viaje en vuelo: lo no liquidado queda incierto, no reenviable a ciegas.
+            markQueueUncertain(requests.map { it.launchId })
+            throw cancelled
+        } finally {
+            readInFlight = false
+        }
         for (request in requests) {
-            when (val outcome = aeroDispatcher.dispatch(settings, request)) {
+            when (val outcome = batch.results[request.launchId]) {
                 is AeroDispatchOutcome.Sent -> {
                     sent++
                     dispatchedLaunchIds += request.launchId
-                    _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
                     queueSnapshot = queueSnapshot.settle(listOf(request.launchId))
-                    aeroQueueStore.write(queueSnapshot)
                 }
                 is AeroDispatchOutcome.Failed -> {
                     if (firstFailure == null) firstFailure = outcome.failure
                     if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
                         queueSnapshot = queueSnapshot.settle(listOf(request.launchId))
-                        aeroQueueStore.write(queueSnapshot)
+                    } else {
+                        // El pendiente recuerda el attempt/read-attempt del plan que lo intentó.
+                        queueSnapshot = queueSnapshot.copy(
+                            items = queueSnapshot.items.map { item ->
+                                if (request.launchId in item.launchIds) {
+                                    item.copy(
+                                        attemptId = outcome.attemptId ?: item.attemptId,
+                                        readAttemptId = outcome.readAttemptId ?: item.readAttemptId,
+                                        uncertain = outcome.uncertain || item.uncertain,
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                        )
                     }
-                    if (outcome.failure.code != AeroFailureCode.ERP_REFUSED) break
                 }
+                null -> Unit
             }
         }
+        _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
+        aeroQueueStore.write(queueSnapshot)
         // Lo que quedó en la cola después del lote es lo que el botón de reintento tiene para ofrecer.
         refreshQueuedCount()
 
@@ -714,11 +773,18 @@ class MassasLaunchViewModel @Inject constructor(
         val refreshed = repository.day(state.value.date)
         if (refreshed != null) _state.value = _state.value.copy(dayView = refreshed)
 
-        // El envío ya está contestado: una sola lectura del día deja el asiento conciliado sin otro toque.
-        // Un fallo de lectura no cambia el veredicto; se dice aparte y la fila queda pendiente con su motivo.
-        if (sent > 0) {
-            val failure = readAeroDayAfterLaunch(state.value.date)
-            if (failure != null) _state.value = _state.value.copy(noticeMessage = failure.describe())
+        // La auto-lectura ya viajó con el read-attempt del plan; no hay segunda lectura. Un fallo
+        // de lectura no cambia el veredicto de escritura: se dice aparte y queda Verificar.
+        when (val autoRead = batch.autoRead) {
+            is AeroAutoReadOutcome.Done -> {
+                aeroSettingsStore.markSynced(state.value.date, nowLabel())
+                refreshMirror(state.value.date)
+                val day = repository.day(state.value.date)
+                if (day != null) _state.value = _state.value.copy(dayView = day)
+            }
+            is AeroAutoReadOutcome.Failed ->
+                _state.value = _state.value.copy(noticeMessage = autoRead.failure.describe())
+            AeroAutoReadOutcome.NotAttempted -> Unit
         }
     }
 
@@ -747,29 +813,6 @@ class MassasLaunchViewModel @Inject constructor(
             outcome
         } finally {
             readInFlight = false
-        }
-    }
-
-    /**
-     * The one read after a launch, for the day on screen and only when it is today.
-     *
-     * Never writes the verdict: the batch already answered, and a second sentence over it would leave the
-     * operator reading whichever arrived last. Returns the failure so each caller says it in its own place.
-     */
-    private suspend fun readAeroDayAfterLaunch(date: String): AeroFailure? {
-        if (date != saopauloToday() || state.value.date != date) return null
-        return when (val outcome = readAeroDay(date)) {
-            is AeroSyncOutcome.Synced -> {
-                // El espejo cambió: el día se relee para que la tabla tenga las dos mitades frescas.
-                val refreshed = repository.day(date)
-                if (refreshed != null && state.value.date == date) {
-                    _state.value = _state.value.copy(dayView = refreshed)
-                }
-                null
-            }
-            is AeroSyncOutcome.Failed -> outcome.failure
-            // Otra lectura está en vuelo: esa va a dejar el espejo al día y no hay error que mostrar.
-            null -> null
         }
     }
 
@@ -870,12 +913,18 @@ class MassasLaunchViewModel @Inject constructor(
                             )
                         } else if (state.value.date == current.date) {
                             _state.value = state.value.copy(dayView = day, aeroMirror = mirror.movements.map { it.toLogic() })
-                            if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
+                            if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP && it.erpDispatchState == null }) {
                                 _state.value = state.value.copy(
                                     verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id,
                                     resultDialogMessage = UiText.of(R.string.massas_erp_verify_missing),
                                     resultDialogIsSuccess = false,
                                 )
+                            } else if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
+                                // Hay un envío en curso para este lanzamiento (despacho ya reclamado): no se puede dar
+                                // por ausente -- eso habilitaría un reenvío a ciegas -- ni por registrado. La verificación
+                                // contesta que hay un envío en curso, la misma respuesta de la guarda de lectura en
+                                // vuelo, y no lo marca verificado-ausente.
+                                _state.value = state.value.copy(noticeMessage = UiText.of(R.string.erp_sync_in_progress))
                             } else {
                                 _state.value = state.value.copy(
                                     resultDialogMessage = UiText.of(R.string.massas_erp_verify_found),
@@ -950,6 +999,13 @@ class MassasLaunchViewModel @Inject constructor(
 
         // El permiso se pregunta después de la verdad local: una fila ya conciliada contesta eso, no quién mira.
         if (!mayManagePending(row)) return
+        if ((row.erpDispatchState != null || queueUncertain(row.launchIds)) && row.launchIds.none { it in state.value.verifiedMissingLaunchIds }) {
+            _state.value = _state.value.copy(
+                resultDialogMessage = UiText.of(R.string.erp_uncertain_verify_first),
+                resultDialogIsSuccess = false,
+            )
+            return
+        }
 
         synchronized(rowSendLock) {
             if (state.value.isReadOnly || state.value.date != saopauloToday() || row.launchIds.any { it in state.value.verifyingLaunchIds || it in state.value.sendingLaunchIds || (it in state.value.dispatchedLaunchIds && it !in state.value.verifiedMissingLaunchIds) }) return
@@ -1007,14 +1063,28 @@ class MassasLaunchViewModel @Inject constructor(
         queue = queue.enqueue(queueItemFor(request))
         aeroQueueStore.write(queue)
 
-        when (val outcome = aeroDispatcher.dispatch(settings, request)) {
+        readInFlight = true
+        val outcome = try {
+            aeroDispatcher.dispatch(settings, request)
+        } catch (cancelled: CancellationException) {
+            markQueueUncertain(listOf(request.launchId))
+            throw cancelled
+        } finally {
+            readInFlight = false
+        }
+        when (outcome) {
             is AeroDispatchOutcome.Sent -> {
                 dispatchedLaunchIds += request.launchId
                 _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet(), verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds - request.launchId)
                 aeroQueueStore.write(queue.settle(listOf(request.launchId)))
-                // El asiento recién enviado se busca en el mismo viaje que el lote: una lectura, y la
-                // fila deja de estar pendiente sin que el operario toque «Sincronizar con ERP».
-                val failure = readAeroDayAfterLaunch(state.value.date)
+                // La auto-lectura del plan ya buscó el asiento; sin segunda lectura.
+                val failure = (outcome.autoRead as? AeroAutoReadOutcome.Failed)?.failure
+                if (outcome.autoRead is AeroAutoReadOutcome.Done) {
+                    aeroSettingsStore.markSynced(state.value.date, nowLabel())
+                    refreshMirror(state.value.date)
+                    val day = repository.day(state.value.date)
+                    if (day != null) _state.value = _state.value.copy(dayView = day)
+                }
                 _state.value = _state.value.copy(
                     resultDialogMessage = failure?.describe() ?: UiText.of(R.string.massas_aero_sent),
                     resultDialogIsSuccess = failure == null,
@@ -1023,6 +1093,22 @@ class MassasLaunchViewModel @Inject constructor(
             is AeroDispatchOutcome.Failed -> {
                 if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
                     aeroQueueStore.write(queue.settle(listOf(request.launchId)))
+                } else {
+                    aeroQueueStore.write(
+                        queue.copy(
+                            items = queue.items.map { item ->
+                                if (request.launchId in item.launchIds) {
+                                    item.copy(
+                                        attemptId = outcome.attemptId ?: item.attemptId,
+                                        readAttemptId = outcome.readAttemptId ?: item.readAttemptId,
+                                        uncertain = outcome.uncertain || item.uncertain,
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                        ),
+                    )
                 }
                 _state.value = _state.value.copy(
                     resultDialogMessage = if (outcome.failure.detail == "not-owner" && outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED)
@@ -1063,6 +1149,7 @@ class MassasLaunchViewModel @Inject constructor(
      * espejo muestra el asiento conciliado. Una entrada guardada de menos es una caja que la fábrica nunca ve.
      */
     private fun queueItemFor(request: AeroDispatchRequest): AeroQueueItem = AeroQueueItem(
+        uncertain = false,
         productCode = request.productCode,
         productName = request.productName,
         quantity = request.units,
@@ -1145,48 +1232,78 @@ class MassasLaunchViewModel @Inject constructor(
         }
 
         var sent = 0
-        // Toda la cola, en tandas de ocho. Antes se mandaba una sola tanda y el resto esperaba a la próxima
-        // apertura: veinte cajas pendientes eran tres turnos para lo que la planta hace en un minuto. Se corta
-        // en el primer fallo porque los siguientes viajarían al mismo ERP que acaba de no contestar.
-        for (batch in queue.drainBatches()) {
-            var failed = false
-            for (item in batch) {
-                // La cola no pasa por la pantalla: acá se repite el permiso. Un item de otra cuenta se queda
-                // esperando a su dueño en vez de despacharse solo, y uno sin dueño tampoco viaja.
-                if (!mayDrain(item)) continue
-                val request = AeroDispatchRequest(
-                    launchId = item.launchIds.first(),
+        // Toda la cola elegible en un batch agrupado: el dispatcher corta viajes de hasta 8 grupos
+        // con previousAttemptId y se detiene ante incertidumbre. Un item de otra cuenta se queda
+        // esperando a su dueño en vez de despacharse solo.
+        val eligible = queue.items.filter {
+            mayDrain(it) && (!it.uncertain || it.launchIds.any { id -> id in state.value.verifiedMissingLaunchIds })
+        }
+        val requests = eligible.flatMap { item ->
+            item.launchIds.map { launchId ->
+                AeroDispatchRequest(
+                    launchId = launchId,
                     productCode = item.productCode,
                     productName = item.productName,
                     units = item.quantity,
                     date = item.date,
                     operatorName = item.operatorName,
+                    ownerUserId = item.ownerUserId,
                 )
-                when (val outcome = aeroDispatcher.dispatch(settings, request)) {
-                    is AeroDispatchOutcome.Sent -> {
-                        sent++
+            }
+        }
+        readInFlight = true
+        val batch = try {
+            if (requests.isEmpty()) null else aeroDispatcher.dispatchBatch(settings, requests)
+        } catch (cancelled: CancellationException) {
+            markQueueUncertain(requests.map { it.launchId })
+            throw cancelled
+        } finally {
+            readInFlight = false
+        }
+        if (batch != null) {
+            for (item in eligible) {
+                val outcomes = item.launchIds.mapNotNull { batch.results[it] }
+                when {
+                    outcomes.isNotEmpty() && outcomes.all { it is AeroDispatchOutcome.Sent } -> {
+                        sent += item.launchIds.size
                         dispatchedLaunchIds += item.launchIds
-                        _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
                         queue = queue.settle(item.launchIds)
                     }
-                    is AeroDispatchOutcome.Failed -> {
-                        if (outcome.failure.code == AeroFailureCode.DISPATCH_REFUSED) {
-                            queue = queue.settle(item.launchIds)
-                        } else {
-                            failed = true
+                    outcomes.any {
+                        it is AeroDispatchOutcome.Failed &&
+                            it.failure.code == AeroFailureCode.DISPATCH_REFUSED
+                    } -> queue = queue.settle(item.launchIds)
+                    else -> {
+                        val failed = outcomes.filterIsInstance<AeroDispatchOutcome.Failed>().firstOrNull()
+                        if (failed != null) {
+                            queue = queue.copy(
+                                items = queue.items.map { queued ->
+                                    if (queued.launchIds == item.launchIds) {
+                                        queued.copy(
+                                            attemptId = failed.attemptId ?: queued.attemptId,
+                                            readAttemptId = failed.readAttemptId ?: queued.readAttemptId,
+                                            uncertain = failed.uncertain || queued.uncertain,
+                                        )
+                                    } else {
+                                        queued
+                                    }
+                                },
+                            )
                         }
                     }
                 }
-                if (failed) break
             }
-            if (failed) break
+            _state.value = _state.value.copy(dispatchedLaunchIds = dispatchedLaunchIds.toSet())
         }
         aeroQueueStore.write(queue)
 
-        if (sent > 0) {
-            // Una lectura de confirmación después de la tanda: el asiento puede haberse publicado mientras
-            // viajaba. Lo que la planta ya tiene se saca de la cola aquí, no en la próxima apertura.
-            val failure = readAeroDayAfterLaunch(today)
+        if (sent > 0 && batch != null) {
+            // La auto-lectura del plan ya confirmó el espejo; sin segunda lectura.
+            val failure = (batch.autoRead as? AeroAutoReadOutcome.Failed)?.failure
+            if (batch.autoRead is AeroAutoReadOutcome.Done) {
+                aeroSettingsStore.markSynced(today, nowLabel())
+                refreshMirror(today)
+            }
             val settled = queue.settle(settledLaunchIds())
             if (settled.isEmpty) aeroQueueStore.clear() else aeroQueueStore.write(settled)
             _state.value = _state.value.copy(
@@ -1237,8 +1354,8 @@ class MassasLaunchViewModel @Inject constructor(
      */
     fun retryPendingLaunches() {
         if (state.value.isSubmitting) return
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
             // Sin la integración, el drenado cortaba en silencio y el toque parecía ignorado: que conteste con
             // el mismo diálogo que el resto de los caminos dice cuando no hay acceso al ERP.
             if (!freshAeroSettings().ready) {
@@ -1249,11 +1366,14 @@ class MassasLaunchViewModel @Inject constructor(
                 )
                 return@launch
             }
-            flushPendingQueue()
-            val refreshed = repository.day(state.value.date)
-            if (refreshed != null) _state.value = _state.value.copy(dayView = refreshed)
-            _state.value = _state.value.copy(isSubmitting = false)
-            refreshQueuedCount()
+            try {
+                flushPendingQueue()
+                val refreshed = repository.day(state.value.date)
+                if (refreshed != null) _state.value = _state.value.copy(dayView = refreshed)
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
+                refreshQueuedCount()
+            }
         }
     }
 
@@ -1264,20 +1384,19 @@ class MassasLaunchViewModel @Inject constructor(
      * catalogue's box size, and the row would not have offered the action.
      */
     fun importErpSeat(row: MassasUnifiedRow) {
-        if (state.value.isReadOnly) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
         val known = state.value.unifiedRows.firstOrNull { it.key == row.key } ?: return
         val seat = state.value.aeroMirror.firstOrNull { it.entLan in known.entLans } ?: return
         val plan = aeroImportPlanFor(row) ?: return
 
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
+            // Solo identidad del asiento: el servidor deriva producto/cajas/operador del espejo
+            // con procedencia y rechaza cualquier dato que lo contradiga.
             val result = repository.createLaunch(
                 date = state.value.date,
-                items = listOf(CreateMassasLaunchItem(plan.productCode, plan.boxes)),
-                // El asiento y el operario de la tableta viajan con las cajas: sin ellos el lanzamiento queda
-                // a nombre de quien apretó el botón y sólo se puede emparejar por nombre.
+                items = emptyList(),
                 entLan = seat.entLan,
-                operatorName = seat.operatorName,
             )
             // The seat and the boxes travel to the log with the same values the request carried: an import
             // that failed is the row an operator will retry, and without the line nobody knows it was tried.
@@ -1341,22 +1460,23 @@ class MassasLaunchViewModel @Inject constructor(
     /**
      * Creates an operator account from an unlinked ERP seat in 1 click (S16-S19).
      *
-     * Derives login without dots, display name and deterministic password, assigns role 2 (Trabalhador),
-     * and refreshes the mirror immediately so the row transforms into [ Importar ].
+     * Derives the login without dots and the display name, assigns role 2 (Trabalhador), and sends
+     * no password: the server generates the temporary one and returns it once, which the screen
+     * shows in a single-use dialog so it can be handed to the operator. It refreshes the mirror
+     * immediately so the row transforms into [ Importar ].
      */
     fun createOperatorFromSeat(row: MassasUnifiedRow) {
+        if (state.value.isSubmitting) return
         val usersRepo = usersRepository ?: return
         val rawName = row.operatorName
         val username = deriveUsername(rawName)
         val displayName = deriveDisplayName(rawName)
-        val password = quickWorkerPassword(username)
 
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
             val result = usersRepo.create(
                 CreateAdminUserRequest(
                     username = username,
-                    password = password,
                     displayName = displayName,
                     roleId = CreateAdminUserRequest.RoleId._2,
                 ),
@@ -1366,6 +1486,9 @@ class MassasLaunchViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         isSubmitting = false,
                         noticeMessage = UiText.of(R.string.massas_operator_created, displayName),
+                        operatorTemporaryPassword = result.temporaryPassword,
+                        operatorTemporaryUsername = result.user?.username ?: username,
+                        operatorTemporaryDisplayName = displayName,
                     )
                     silentRefresh()
                     refreshMirror(state.value.date)
@@ -1394,6 +1517,15 @@ class MassasLaunchViewModel @Inject constructor(
         }
     }
 
+    /** Cerrar el diálogo de la temporal la borra del estado: era de un solo uso. */
+    fun dismissOperatorTemporaryPassword() {
+        _state.value = _state.value.copy(
+            operatorTemporaryPassword = null,
+            operatorTemporaryUsername = null,
+            operatorTemporaryDisplayName = null,
+        )
+    }
+
     /** The universal filter: an operator key, or empty for the whole plant. */
     fun setOperatorFilter(operatorKey: String) {
         _state.value = _state.value.copy(operatorFilter = operatorKey)
@@ -1415,6 +1547,9 @@ class MassasLaunchViewModel @Inject constructor(
             resultDialogMessage = null,
             resultDialogIsSuccess = false,
             launchJustStored = false,
+            operatorTemporaryPassword = null,
+            operatorTemporaryUsername = null,
+            operatorTemporaryDisplayName = null,
         )
     }
 
@@ -1432,12 +1567,13 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun submitLaunch() {
+        if (state.value.isSubmitting || state.value.isReadOnly) return
         val items = confirmItems(_state.value.quantities)
         if (items.isEmpty()) return
         val body = items.map { CreateMassasLaunchItem(productCode = it.productCode, boxes = it.boxes) }
-
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
+            try {
             when (val result = repository.createLaunch(state.value.date, body)) {
                 is MassasWriteResult.Saved -> {
                     _state.value = _state.value.copy(
@@ -1461,6 +1597,9 @@ class MassasLaunchViewModel @Inject constructor(
                     )
                 }
             }
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
+            }
         }
     }
 
@@ -1481,9 +1620,18 @@ class MassasLaunchViewModel @Inject constructor(
         }
     }
 
+    private fun isAdmin(): Boolean = state.value.currentUser?.role == "Administrador"
+
     fun canEdit(launch: MassaIndividualLaunch): Boolean {
         if (state.value.isReadOnly) return false
         val user = state.value.currentUser ?: return false
+        if (launch.id in state.value.sendingLaunchIds) return false
+        if (launch.erpDispatchState != null) return false
+        // Nacido de un asiento importado: el asiento ya está en el ERP y el
+        // bloqueo es absoluto; ni el camino normal ni el desbloqueo lo tocan.
+        if (launch.entLan != null) return false
+        // Bloqueado/conciliado no se edita ni se borra por el camino normal, ni siendo
+        // Administrador: el override es una acción explícita aparte, con motivo.
         return canEditOrDeleteLaunch(
             launchUserId = launch.userId,
             currentUserId = user.id,
@@ -1493,10 +1641,8 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun startEdit(launch: MassaIndividualLaunch) {
-        if (state.value.isReadOnly) return
-        // La pantalla ya no dibuja el botón, pero el camino sigue cerrado acá: un lanzamiento conciliado está
-        // en el ERP y moverle las cajas dejaría los dos registros del día en desacuerdo.
-        if (launch.id in settledLaunchIds()) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
+        if (!canEdit(launch)) return
         _state.value = _state.value.copy(
             editingLaunchId = launch.id,
             editingBoxes = launch.boxes.toString(),
@@ -1517,43 +1663,58 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun saveEdit() {
-        if (state.value.isReadOnly) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
         val launchId = _state.value.editingLaunchId ?: return
-        if (launchId in settledLaunchIds()) return
         val boxes = _state.value.editingBoxes.toIntOrNull() ?: return
         if (boxes <= 0) return
-
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
-            when (val result = repository.updateLaunch(launchId, boxes, state.value.date)) {
-                is MassasWriteResult.Saved -> {
+            try {
+                applyEditResult(launchId, boxes, repository.updateLaunch(launchId, boxes, state.value.date))
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
+            }
+        }
+    }
+
+    private fun applyEditResult(launchId: Int, boxes: Int, result: MassasWriteResult) {
+        when (result) {
+            is MassasWriteResult.Saved -> {
+                _state.value = _state.value.copy(
+                    dayView = result.view,
+                    editingLaunchId = null,
+                    editingBoxes = "",
+                    lockedOverrideLaunchId = null,
+                    lockedOverrideBoxes = null,
+                    noticeMessage = UiText.of(R.string.massas_notice_updated),
+                )
+            }
+            is MassasWriteResult.Refused -> {
+                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin() && !isSettledInErp(launchId)) {
                     _state.value = _state.value.copy(
-                        isSubmitting = false,
-                        dayView = result.view,
                         editingLaunchId = null,
-                        editingBoxes = "",
-                        noticeMessage = UiText.of(R.string.massas_notice_updated),
+                        lockedOverrideLaunchId = launchId,
+                        lockedOverrideBoxes = boxes,
                     )
-                }
-                is MassasWriteResult.Refused -> {
+                } else {
                     _state.value = _state.value.copy(
-                        isSubmitting = false,
                         errorMessage = refusalMessage(result, R.string.massas_error_update),
                     )
                 }
-                is MassasWriteResult.Unreachable -> {
-                    _state.value = _state.value.copy(
-                        isSubmitting = false,
-                        errorMessage = UiText.of(R.string.massas_error_offline),
-                    )
-                }
+            }
+            is MassasWriteResult.Unreachable -> {
+                _state.value = _state.value.copy(
+                    errorMessage = UiText.of(R.string.massas_error_offline),
+                )
             }
         }
     }
 
     fun promptDelete(launchId: Int) {
-        if (state.value.isReadOnly) return
-        if (launchId in settledLaunchIds()) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
+        val launch = state.value.dayView?.launches?.firstOrNull { it.id == launchId }
+        if (launch != null && !canEdit(launch)) return
+        if (launch == null && launchId in settledLaunchIds()) return
         _state.value = _state.value.copy(deleteConfirmLaunchId = launchId)
     }
 
@@ -1562,41 +1723,110 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun deleteLaunch() {
-        if (state.value.isReadOnly) return
+        if (state.value.isReadOnly || state.value.isSubmitting) return
         val launchId = _state.value.deleteConfirmLaunchId ?: return
-        if (launchId in settledLaunchIds()) return
+        _state.value = _state.value.copy(
+            isSubmitting = true,
+            deleteConfirmLaunchId = null,
+            errorMessage = null,
+            noticeMessage = null,
+        )
         viewModelScope.launch {
-            _state.value = _state.value.copy(
-                isSubmitting = true,
-                deleteConfirmLaunchId = null,
-                errorMessage = null,
-                noticeMessage = null,
-            )
-            when (val result = repository.deleteLaunch(launchId, state.value.date)) {
-                is MassasWriteResult.Saved -> {
+            try {
+                applyDeleteResult(launchId, repository.deleteLaunch(launchId, state.value.date))
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
+            }
+        }
+    }
+
+    private fun applyDeleteResult(launchId: Int, result: MassasWriteResult) {
+        when (result) {
+            is MassasWriteResult.Saved -> {
+                _state.value = _state.value.copy(
+                    dayView = result.view,
+                    lockedOverrideLaunchId = null,
+                    lockedOverrideBoxes = null,
+                    resultDialogMessage = UiText.of(R.string.massas_notice_deleted),
+                    resultDialogIsSuccess = true,
+                )
+            }
+            is MassasWriteResult.Refused -> {
+                if (isErpLocked(result.statusCode, result.errorCode) && isAdmin() && !isSettledInErp(launchId)) {
                     _state.value = _state.value.copy(
-                        isSubmitting = false,
-                        dayView = result.view,
-                        resultDialogMessage = UiText.of(R.string.massas_notice_deleted),
-                        resultDialogIsSuccess = true,
+                        lockedOverrideLaunchId = launchId,
+                        lockedOverrideBoxes = null,
                     )
-                }
-                is MassasWriteResult.Refused -> {
+                } else {
                     _state.value = _state.value.copy(
-                        isSubmitting = false,
                         resultDialogMessage = refusalMessage(result, R.string.massas_error_delete),
                         resultDialogIsSuccess = false,
                     )
                 }
-                is MassasWriteResult.Unreachable -> {
-                    _state.value = _state.value.copy(
-                        isSubmitting = false,
-                        resultDialogMessage = UiText.of(R.string.massas_error_offline),
-                        resultDialogIsSuccess = false,
-                    )
-                }
+            }
+            is MassasWriteResult.Unreachable -> {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_error_offline),
+                    resultDialogIsSuccess = false,
+                )
             }
         }
+    }
+
+    /**
+     * ¿El lanzamiento ya tiene asiento en el ERP? Conciliado en la tabla del
+     * día, con unidad de despacho confirmada/conciliada, o nacido de un
+     * asiento importado (`entLan`: el asiento es el propio lanzamiento,
+     * ampliación de Wilkin del 21/12/2026). Con asiento, el bloqueo es
+     * absoluto: ningún camino de esta pantalla abre el desbloqueo, y el
+     * servidor lo rechaza igual.
+     */
+    private fun isSettledInErp(launch: MassaIndividualLaunch): Boolean =
+        launch.entLan != null ||
+            launch.erpDispatchState == "confirmed" ||
+            launch.erpDispatchState == "reconciled" ||
+            launch.id in reconciledLaunchIds(state.value.unifiedRows)
+
+    private fun isSettledInErp(launchId: Int): Boolean {
+        val launch = state.value.dayView?.launches?.firstOrNull { it.id == launchId }
+        return (launch != null && isSettledInErp(launch)) ||
+            launchId in reconciledLaunchIds(state.value.unifiedRows)
+    }
+
+    /** Entrada explícita al override de un lanzamiento bloqueado: solo Administrador. */
+    fun requestLockedOverride(launch: MassaIndividualLaunch) {
+        if (!isAdmin() || state.value.isSubmitting) return
+        if (isSettledInErp(launch)) return
+        _state.value = _state.value.copy(
+            lockedOverrideLaunchId = launch.id,
+            lockedOverrideBoxes = launch.boxes,
+        )
+    }
+
+    fun isCurrentUserAdmin(): Boolean = isAdmin()
+
+    /** Override admin con motivo: reintenta la edición (boxes != null) o el borrado bloqueado. */
+    fun confirmLockedOverride(reason: String, boxesOverride: Int? = null, delete: Boolean = false) {
+        val launchId = _state.value.lockedOverrideLaunchId ?: return
+        val boxes = if (delete) null else (boxesOverride ?: _state.value.lockedOverrideBoxes)
+        val override = ErpLockOverride.of(reason) ?: return
+        if (!isAdmin() || state.value.isSubmitting) return
+        _state.value = _state.value.copy(isSubmitting = true, errorMessage = null, noticeMessage = null)
+        viewModelScope.launch {
+            try {
+                if (boxes != null) {
+                    applyEditResult(launchId, boxes, repository.updateLaunch(launchId, boxes, state.value.date, override))
+                } else {
+                    applyDeleteResult(launchId, repository.deleteLaunch(launchId, state.value.date, override))
+                }
+            } finally {
+                _state.value = _state.value.copy(isSubmitting = false)
+            }
+        }
+    }
+
+    fun dismissLockedOverride() {
+        _state.value = _state.value.copy(lockedOverrideLaunchId = null, lockedOverrideBoxes = null)
     }
 
     fun onPhoneChange(phone: String) {

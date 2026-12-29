@@ -1,6 +1,7 @@
 package com.trindade.app.aero
 
 import kotlinx.serialization.json.JsonElement
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Header
@@ -10,8 +11,10 @@ import retrofit2.http.Url
 /**
  * The company's WebService, as this app calls it.
  *
- * Every method takes an absolute `@Url` because the base address is a per-install setting, not a build
- * constant: one operator with the owner account can move it, and Retrofit resolves `@Url` without a base.
+ * Every method takes an absolute `@Url` because the base address is the pinned plant base, validated
+ * before the call, and Retrofit resolves `@Url` without a base. The write/read body is the exact
+ * string the Trindade server built (`payloadBodies`/`readBody`): it travels as a raw [RequestBody]
+ * so no serializer on this device can reorder, drop or invent a field.
  *
  * The `Authorization` header is a parameter rather than an interceptor, and that is the security property
  * of this interface: these credentials are the factory's, they are not the app's session, and there is no
@@ -26,30 +29,11 @@ interface AeroErpApi {
         @Header("Authorization") authorization: String,
     ): Response<JsonElement>
 
-    /** `POST /entradasitem`: one stock entry. The ERP's answer decides whether the launch is reconciled. */
+    /** One server-built body, verbatim, to the endpoint the server declared. */
     @POST
-    suspend fun postEntry(
+    suspend fun postVerbatim(
         @Url url: String,
         @Header("Authorization") authorization: String,
-        @Body body: AeroEntryPayload,
-    ): Response<JsonElement>
-
-    /**
-     * `POST /saidasitem`: one stock exit. The same envelope as an entry, with the series the plant uses and the
-     * quantity in hundredths; the ERP accepts at most eight documents per trip.
-     */
-    @POST
-    suspend fun postExit(
-        @Url url: String,
-        @Header("Authorization") authorization: String,
-        @Body body: com.trindade.app.salida.SaidaItemPayload,
-    ): Response<JsonElement>
-
-    /** `POST /movimentoitem?_method=PATCH`: the day as the ERP recorded it. */
-    @POST
-    suspend fun postMovements(
-        @Url url: String,
-        @Header("Authorization") authorization: String,
-        @Body body: AeroMovimentoPayload,
+        @Body body: RequestBody,
     ): Response<JsonElement>
 }

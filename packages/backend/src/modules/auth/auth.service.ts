@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { log as auditLog } from '../audit/audit.service.js';
 import { normalizeUsername } from './auth.rate-limiter.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 
 export interface RegisterWorkerParams {
   username: string;
@@ -24,9 +23,7 @@ export type RegisterWorkerResult =
  * so that initial administrator setup cannot be preempted.
  */
 export function isBootstrapRequired(db: Database.Database): boolean {
-  // El invitado no cuenta como usuario del sistema: si contara, la instalación parecería
-  // inicializada y el registro del primer Administrador quedaría trabado.
-  return (db.prepare('SELECT COUNT(*) FROM users WHERE username != ?').pluck().get(GUEST_USERNAME) as number) === 0;
+  return (db.prepare('SELECT COUNT(*) FROM users').pluck().get() as number) === 0;
 }
 
 /**
@@ -95,6 +92,9 @@ export function registerWorkerUser(
   const insertWorkerTx = db.transaction(() => {
     if (isBootstrapRequired(db)) {
       return { outcome: 'bootstrap_required' as const };
+    }
+    if (normalizeUsername(params.username) === 'invitado') {
+      return { outcome: 'duplicate' as const };
     }
 
     // Detected before the INSERT and inside this same write lock: an operator account stored with

@@ -11,6 +11,8 @@
  * one instead of pairing the answer with the wrong request.
  */
 
+import { getUserItem, removeUserItem, setUserItem, userScopedStorage } from './user-storage';
+
 export const AERO_PENDING_ATTEMPT_STORAGE_KEY = 'trindade.aero.pending-attempt.v1';
 export const SALIDA_PENDING_ATTEMPT_STORAGE_KEY = 'trindade.aero.saida-pending-attempt.v1';
 
@@ -29,7 +31,13 @@ export type AeroPendingAction = 'movimentos' | 'entrada' | 'entrada_lote' | 'sai
 
 export interface AeroPendingAttempt {
   action: AeroPendingAction;
+  /** The server attemptId minted with the ticket; the callback's aero_attempt must equal it. */
   attemptId: string;
+  /**
+   * Local reservation marker carried in the callbackPath (saida_attempt/movimentos_attempt)
+   * before the server attempt existed. It distinguishes trips; it is never sent as authority.
+   */
+  clientAttemptId?: string;
   startedAt: number;
   /**
    * The day the trip was armed for.
@@ -57,7 +65,8 @@ export function aeroAttemptDate(
 
 function storageOf(storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null) {
   if (storage !== undefined) return storage;
-  return typeof localStorage !== 'undefined' ? localStorage : null;
+  // Fase 3 (9A): el intento pendiente es del usuario que lo armó.
+  return userScopedStorage(typeof localStorage !== 'undefined' ? localStorage : null);
 }
 
 /** Writes the attempt down before the page leaves for the shortcut. */
@@ -89,7 +98,7 @@ export function loadAeroPendingAttempt(
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> | null;
     if (!parsed || typeof parsed !== 'object') return null;
-    const { action: storedAction, attemptId, startedAt, date } = parsed;
+    const { action: storedAction, attemptId, clientAttemptId, startedAt, date } = parsed;
     if (
       storedAction !== 'movimentos' &&
       storedAction !== 'entrada' &&
@@ -98,11 +107,23 @@ export function loadAeroPendingAttempt(
     ) {
       return null;
     }
-    if (typeof attemptId !== 'string' || attemptId.length === 0) return null;
+    if (typeof attemptId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(attemptId)) return null;
+    if (
+      clientAttemptId !== undefined &&
+      (typeof clientAttemptId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(clientAttemptId))
+    ) {
+      return null;
+    }
     if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
     if (action !== undefined && storedAction !== action) return null;
-    if (date !== undefined && typeof date !== 'string') return null;
-    return { action: storedAction, attemptId, startedAt, ...(date ? { date } : {}) };
+    if (date !== undefined && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) return null;
+    return {
+      action: storedAction,
+      attemptId,
+      ...(typeof clientAttemptId === 'string' ? { clientAttemptId } : {}),
+      startedAt,
+      ...(date ? { date } : {}),
+    };
   } catch {
     return null;
   }
@@ -132,4 +153,30 @@ export function clearAeroPendingAttempt(
   if (target) {
     target.removeItem(attemptKey(action));
   }
+}
+
+/**
+ * Reports/Receipts movements pending attempt.
+ *
+ * The report page arms the sync and ReceiptsSection consumes the callback, so both share one
+ * storage slot that cannot cross with Massas/Salida/Estoque attempts.
+ */
+export const AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.reports-movimentos-attempt.v1';
+
+const reportsMovementsStorage = {
+  getItem: () => getUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY),
+  setItem: (_key: string, value: string) => setUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY, value),
+  removeItem: () => removeUserItem(AERO_REPORTS_MOVEMENTS_ATTEMPT_KEY),
+};
+
+export function saveAeroReportsMovementsAttempt(attempt: AeroPendingAttempt): void {
+  saveAeroPendingAttempt(attempt, reportsMovementsStorage);
+}
+
+export function loadAeroReportsMovementsAttempt(): AeroPendingAttempt | null {
+  return loadAeroPendingAttempt('movimentos', reportsMovementsStorage);
+}
+
+export function clearAeroReportsMovementsAttempt(): void {
+  clearAeroPendingAttempt(reportsMovementsStorage, 'movimentos');
 }

@@ -1,6 +1,8 @@
 package com.trindade.app.aero
 
 import android.content.Context
+import com.trindade.app.auth.TokenStore
+import com.trindade.app.auth.UserLocalState
 import com.trindade.app.network.AeroAuditLogRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -63,7 +65,10 @@ class InMemoryAeroAuditOutbox : AeroAuditOutboxPort {
 @Singleton
 class AeroAuditOutbox @Inject constructor(
     @ApplicationContext context: Context,
+    private val tokenStore: TokenStore,
 ) : AeroAuditOutboxPort {
+
+    private fun queueKey(): String? = UserLocalState.key(tokenStore.userId(), KEY_QUEUE)
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json {
@@ -98,18 +103,22 @@ class AeroAuditOutbox @Inject constructor(
     }
 
     private fun read(): List<QueuedAeroAudit> {
-        val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
+        // Legacy sin namespace no se hereda: la auditoría de otro no se reemite con esta sesión.
+        if (prefs.contains(KEY_QUEUE)) prefs.edit().remove(KEY_QUEUE).apply()
+        val key = queueKey() ?: return emptyList()
+        val raw = prefs.getString(key, null) ?: return emptyList()
         return runCatching {
             json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(QueuedAeroAudit.serializer()), raw)
         }.getOrDefault(emptyList())
     }
 
     private fun write(items: List<QueuedAeroAudit>) {
+        val key = queueKey() ?: return
         if (items.isEmpty()) {
-            prefs.edit().remove(KEY_QUEUE).apply()
+            prefs.edit().remove(key).apply()
         } else {
             prefs.edit().putString(
-                KEY_QUEUE,
+                key,
                 json.encodeToString(kotlinx.serialization.builtins.ListSerializer(QueuedAeroAudit.serializer()), items),
             ).apply()
         }

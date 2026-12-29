@@ -1,9 +1,16 @@
 package com.trindade.app.ui.components
 
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.trindade.app.R
 import com.trindade.app.ui.UiText
@@ -38,7 +45,7 @@ fun AdminConfirmDialog(
 ) {
     if (confirmation == null) return
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text(confirmation.title) },
@@ -73,7 +80,6 @@ fun AdminResultDialog(
 ) {
     if (outcome == null) return
 
-    val symbol = if (outcome.isSuccess) "✅" else "❌"
     val titleRes = if (outcome.isSuccess) R.string.admin_dialog_success else R.string.admin_dialog_error
     val body = if (outcome.isSuccess) {
         outcome.message.resolve()
@@ -81,10 +87,29 @@ fun AdminResultDialog(
         stringResource(R.string.admin_dialog_failed, outcome.message.resolve())
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onClose,
         modifier = modifier,
-        title = { Text("$symbol ${stringResource(titleRes)}") },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (outcome.isSuccess) R.drawable.ic_check_circle else R.drawable.ic_error_circle,
+                    ),
+                    contentDescription = null,
+                    tint = if (outcome.isSuccess) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(stringResource(titleRes))
+            }
+        },
         text = { Text(body) },
         confirmButton = {
             AdminPrimaryButton(

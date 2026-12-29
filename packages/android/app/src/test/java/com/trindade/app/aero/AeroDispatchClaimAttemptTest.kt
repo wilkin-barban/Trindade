@@ -13,6 +13,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
@@ -60,12 +61,20 @@ class AeroDispatchClaimAttemptTest {
 
     @Test
     fun `the claim sends the attempt that is in course in X-Trindade-Attempt`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"claimed":[42]}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(201).setBody(
+                """{"attemptId":"attempt-1","claimed":[42],"renewed":[],"expiresAt":"2026-10-30T12:00:00Z",""" +
+                    """"endpoint":"entradasitem","payloadBodies":["{\"PRO_COD\":\"001192\"}"],""" +
+                    """"date":"2026-10-30","readAttemptId":"read-1",""" +
+                    """"readEndpoint":"movimentoitem?_method=PATCH","readBody":"{\"_method\":\"PATCH\"}",""" +
+                    """"readExpiresAt":"2026-10-30T12:00:00Z"}""",
+            ),
+        )
         val logs = mutableListOf<AeroAuditLogRequest>()
         val repository = MassasRepository(claimApi())
 
         val outcome = dispatcher(repository, logs).dispatch(settings, request)
-        assertEquals(AeroDispatchOutcome.Sent, outcome)
+        assertTrue(outcome is AeroDispatchOutcome.Sent)
 
         val claimed = server.takeRequest()
         assertEquals("POST", claimed.method)
@@ -92,16 +101,28 @@ class AeroDispatchClaimAttemptTest {
         logs: MutableList<AeroAuditLogRequest>,
     ): AeroDispatcher = AeroDispatcher(
         erp = object : AeroErpPort {
-            override suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult =
-                AeroWriteResult.Ok(null)
+            override suspend fun postVerbatim(
+                settings: AeroSettings,
+                endpoint: String,
+                body: String,
+            ): AeroWriteResult = AeroWriteResult.Ok(null)
 
-            override suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult =
-                AeroMovementsResult.Ok(emptyList(), skipped = 0)
+            override suspend fun readVerbatim(
+                settings: AeroSettings,
+                endpoint: String,
+                body: String,
+            ): AeroRawMovementsResult = AeroRawMovementsResult.Ok(
+                raw = kotlinx.serialization.json.buildJsonObject {
+                    put("success", kotlinx.serialization.json.JsonPrimitive(true))
+                },
+                movements = emptyList(),
+                skipped = 0,
+            )
         },
         mirror = object : AeroMirrorPort {
-            override suspend fun saveMovements(
-                date: String,
-                movements: List<AeroErpMovement>,
+            override suspend fun saveRawMovements(
+                attemptId: String,
+                rawResult: kotlinx.serialization.json.JsonElement,
             ): AeroSnapshotSave = AeroSnapshotSave.Saved(AeroMovementsSaved())
 
             override suspend fun log(request: AeroAuditLogRequest) {
@@ -113,7 +134,14 @@ class AeroDispatchClaimAttemptTest {
                 AeroDiagnosis(wifiConnected = true, hostReachable = true)
         },
         claims = object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): DispatchClaim = repository.claimDispatch(launchIds)
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): DispatchClaim = repository.claimDispatch(launchGroups, previousAttemptId)
+
+            override suspend fun release(launchIds: List<Int>, attemptId: String) =
+                repository.releaseDispatchClaim(launchIds, attemptId)
         },
     )
 }

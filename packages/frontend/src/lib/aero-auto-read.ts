@@ -11,6 +11,7 @@
  * leftover after the shift, and a launch on another day replaces it instead of inheriting it.
  */
 import type { StorageLike } from './aero-integration';
+import { userScopedStorage } from './user-storage';
 
 export const AERO_AUTO_READ_KEY = 'trindade.aero.auto-read.v1';
 
@@ -26,7 +27,9 @@ interface AutoReadMark {
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }

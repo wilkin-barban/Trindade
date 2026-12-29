@@ -1,17 +1,21 @@
 package com.trindade.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.trindade.app.network.GuestReadonlyNotice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -44,10 +49,11 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -67,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import com.trindade.app.admin.AdminPanelRoute
 import com.trindade.app.auth.AuthRepository
 import com.trindade.app.auth.LoginRoute
+import com.trindade.app.auth.MustChangePasswordRoute
+import com.trindade.app.auth.SessionCheckScreen
 import com.trindade.app.auth.ProfileRoute
 import com.trindade.app.auth.RegisterRoute
 import com.trindade.app.auth.RolePolicy
@@ -86,6 +94,7 @@ import com.trindade.app.share.ShareAppScreen
 import com.trindade.app.stock.StockCalculatorScreen
 import com.trindade.app.stock.StockHistoryScreen
 import com.trindade.app.ui.components.DeveloperCredit
+import com.trindade.app.ui.components.AppAlertDialog
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -146,6 +155,8 @@ class MainActivity : ComponentActivity() {
         @StringRes val label: Int,
         @DrawableRes val icon: Int,
         val target: NavTarget,
+        /** Insignia visible junto al destino (p. ej. Estoque «não operativo», D2 solo exposición). */
+        @StringRes val badge: Int? = null,
     )
 
     /** A drawer row: either a destination or the heading of the group under it. */
@@ -196,34 +207,17 @@ class MainActivity : ComponentActivity() {
          * below. The histories and the two catalog surfaces are deliberately absent: they hang off the module
          * that owns them, so a row of eight stays readable on a phone.
          */
+        /**
+         * D2: navegación diaria directa. La fila desplazable de 11 pestañas (recortada, sin indicio
+         * de scroll y duplicada con el cajón) pasa a una barra inferior fija con los cinco módulos
+         * de planta; el resto vive agrupado en el cajón. Rutas/roles no cambian.
+         */
         val TAB_DESTINATIONS = listOf(
             Destination(RolePolicy.EntryPoint.DASHBOARD, R.string.nav_dashboard, R.drawable.ic_dashboard, NavTarget(Tab.DASHBOARD)),
             Destination(RolePolicy.EntryPoint.REPORTS, R.string.nav_reports, R.drawable.ic_reports, NavTarget(Tab.REPORTS)),
             Destination(RolePolicy.EntryPoint.LOADING, R.string.nav_loading, R.drawable.ic_truck, NavTarget(Tab.LOADING)),
-            Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.massas_title, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH)),
-            // El archivo de Masas, junto al lanzamiento: la web los tiene en ese orden y el histórico es una
-            // pantalla de uso diario, no una entrada escondida en el cajón. Comparte pestaña con el lanzamiento,
-            // así que la fila se resuelve por pestaña **y** overlay, como Salida y su historial.
-            Destination(
-                RolePolicy.EntryPoint.MASSAS_HISTORY,
-                R.string.massas_history_title,
-                R.drawable.ic_history,
-                NavTarget(Tab.MASSAS_LAUNCH, Overlay.MASSAS_HISTORY),
-            ),
-            // Salida y su historial viven en la barra: la web los tiene en el mismo orden, y una pantalla que sólo
-            // existe en el cajón es una pantalla que la mitad de la planta no encuentra. Comparten pestaña, así que
-            // la fila se resuelve por pestaña **y** overlay.
-            Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA)),
-            Destination(
-                RolePolicy.EntryPoint.SALIDA_HISTORY,
-                R.string.nav_salida_history,
-                R.drawable.ic_history,
-                NavTarget(Tab.SALIDA, Overlay.SALIDA_HISTORY),
-            ),
-            Destination(RolePolicy.EntryPoint.ASSAI_ORDER, R.string.nav_assai, R.drawable.ic_calculator, NavTarget(Tab.ASSAI)),
-            Destination(RolePolicy.EntryPoint.STOCK_COUNTER, R.string.nav_stock_counter, R.drawable.ic_boxes, NavTarget(Tab.STOCK_COUNTER)),
-            Destination(RolePolicy.EntryPoint.ADMIN_PANEL, R.string.admin_panel_title, R.drawable.ic_admin, NavTarget(Tab.ADMIN)),
-            Destination(RolePolicy.EntryPoint.SHARE_APP, R.string.nav_share, R.drawable.ic_share, NavTarget(Tab.SHARE)),
+            Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.nav_massas_short, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH)),
+            Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida_short, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA)),
         )
 
         /**
@@ -242,12 +236,12 @@ class MainActivity : ComponentActivity() {
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.MASSAS_LAUNCH, R.string.massas_title, R.drawable.ic_layers, NavTarget(Tab.MASSAS_LAUNCH))),
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.SALIDA, R.string.nav_salida, R.drawable.ic_package_minus, NavTarget(Tab.SALIDA))),
             DrawerEntry.Link(Destination(RolePolicy.EntryPoint.ASSAI_ORDER, R.string.nav_assai, R.drawable.ic_calculator, NavTarget(Tab.ASSAI))),
-            DrawerEntry.Link(Destination(RolePolicy.EntryPoint.STOCK_COUNTER, R.string.nav_stock_counter, R.drawable.ic_boxes, NavTarget(Tab.STOCK_COUNTER))),
+            DrawerEntry.Section(R.string.nav_section_histories),
             DrawerEntry.Link(
                 Destination(
                     RolePolicy.EntryPoint.MASSAS_HISTORY,
                     R.string.massas_history_title,
-                    R.drawable.ic_calendar,
+                    R.drawable.ic_history,
                     NavTarget(Tab.MASSAS_LAUNCH, Overlay.MASSAS_HISTORY),
                 ),
             ),
@@ -261,17 +255,9 @@ class MainActivity : ComponentActivity() {
             ),
             DrawerEntry.Link(
                 Destination(
-                    RolePolicy.EntryPoint.STOCK_HISTORY,
-                    R.string.nav_stock_history,
-                    R.drawable.ic_archive,
-                    NavTarget(Tab.STOCK_COUNTER, Overlay.STOCK_HISTORY),
-                ),
-            ),
-            DrawerEntry.Link(
-                Destination(
                     RolePolicy.EntryPoint.REPORTS,
                     R.string.history_title,
-                    R.drawable.ic_file_clock,
+                    R.drawable.ic_history,
                     NavTarget(Tab.REPORTS, Overlay.REPORTS_HISTORY),
                 ),
             ),
@@ -294,6 +280,25 @@ class MainActivity : ComponentActivity() {
                     NavTarget(Tab.ADMIN, Overlay.ADMIN_AUDIT),
                 ),
             ),
+            // Estoque: solo administrador (RolePolicy) y rotulado no operativo; fuera de Operaciones.
+            DrawerEntry.Link(
+                Destination(
+                    RolePolicy.EntryPoint.STOCK_COUNTER,
+                    R.string.nav_stock_counter,
+                    R.drawable.ic_boxes,
+                    NavTarget(Tab.STOCK_COUNTER),
+                    badge = R.string.stock_not_operational_title,
+                ),
+            ),
+            DrawerEntry.Link(
+                Destination(
+                    RolePolicy.EntryPoint.STOCK_HISTORY,
+                    R.string.nav_stock_history,
+                    R.drawable.ic_archive,
+                    NavTarget(Tab.STOCK_COUNTER, Overlay.STOCK_HISTORY),
+                    badge = R.string.stock_not_operational_title,
+                ),
+            ),
         )
     }
 
@@ -302,6 +307,27 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var updateRepository: com.trindade.app.update.UpdateRepository
+
+    @Inject
+    lateinit var notificationsRepository: com.trindade.app.notifications.NotificationsRepository
+
+    @Inject
+    lateinit var notificationStore: com.trindade.app.notifications.NotificationStore
+
+    @Inject
+    lateinit var notificationPublisher: com.trindade.app.notifications.NotificationPublisher
+
+    /** Aviso tocado en la cortina del sistema, si la actividad llegó por ahí. */
+    var notificationTapId by mutableStateOf<Int?>(null)
+        private set
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationTapId = intent.getIntExtra(
+            com.trindade.app.notifications.NotificationPublisher.EXTRA_NOTIFICATION_ID, -1,
+        ).takeIf { it > 0 }
+    }
 
     @Inject
     @com.trindade.app.di.NetworkModule.BackendClient
@@ -313,7 +339,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app forces its light theme, so the system bars must not follow the system's dark mode:
+        // the default edge-to-edge style turned the status-bar icons white over the light background
+        // and the clock/battery vanished (D1). Light bars keep dark icons in both system modes.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
+        notificationTapId = intent?.getIntExtra(
+            com.trindade.app.notifications.NotificationPublisher.EXTRA_NOTIFICATION_ID, -1,
+        )?.takeIf { it > 0 }
         setContent {
             TrindadeTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -329,7 +370,12 @@ class MainActivity : ComponentActivity() {
                     AppRoot {
                     var signedIn by rememberSaveable { mutableStateOf(authRepository.hasSession()) }
                     var updateAvailable by rememberSaveable { mutableStateOf(false) }
+                    // Solo la evidencia comparable bloquea (D1): sin buildNumber comparable el aviso es
+                    // descartable y la app sigue usable, con el punto en el perfil como recordatorio.
+                    var mandatoryUpdate by rememberSaveable { mutableStateOf(false) }
                     var showMandatoryUpdateDialog by rememberSaveable { mutableStateOf(false) }
+                    var showOptionalUpdateDialog by rememberSaveable { mutableStateOf(false) }
+                    var optionalUpdateDismissed by rememberSaveable { mutableStateOf(false) }
                     var openReportTarget by remember { mutableStateOf<OpenReportTarget?>(null) }
                     var registerOpen by rememberSaveable { mutableStateOf(false) }
                     var editingReportId by remember { mutableStateOf<Int?>(null) }
@@ -343,6 +389,12 @@ class MainActivity : ComponentActivity() {
                     // El día que se acaba de cerrar se comparte con Editar; el que viene del histórico, no.
                     var loadingShareSaved by rememberSaveable { mutableStateOf(false) }
                     var massasHistoryOpen by rememberSaveable { mutableStateOf(false) }
+                    var notificationsOpen by rememberSaveable { mutableStateOf(false) }
+                    var showNotifPermissionDialog by rememberSaveable { mutableStateOf(false) }
+                    val notifPermissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { /* El resultado no cambia la pantalla: el centro funciona igual. */ }
+                    val notifUnread by notificationsRepository.unreadCount.collectAsState()
                     var salidaHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var stockHistoryOpen by rememberSaveable { mutableStateOf(false) }
                     var massasLaunchDay by remember { mutableStateOf<String?>(null) }
@@ -362,13 +414,45 @@ class MainActivity : ComponentActivity() {
                     // no sabe qué bajas son de esta cuenta y esconde «Reenviar» en las propias. Se completa una
                     // vez contra el servidor y se vuelve a leer lo que quedó guardado.
                     var identityVersion by rememberSaveable { mutableStateOf(0) }
-                    LaunchedEffect(signedIn) {
-                        if (signedIn && authRepository.hydrateSessionIdentity()) identityVersion += 1
+                    // La puerta del primer acceso: true entra a cambiar la temporal, false entra a la
+                    // app y null es la sesión legacy que todavía no lo sabe. Null no entra: se le
+                    // pregunta al servidor antes de mostrar nada, y sin respuesta queda la pantalla
+                    // de verificación con reintento y salida (fail-closed).
+                    var passwordChangedNotice by rememberSaveable { mutableStateOf(false) }
+                    var gateRetry by rememberSaveable { mutableStateOf(0) }
+                    var gateChecking by rememberSaveable { mutableStateOf(false) }
+                    var gateFailed by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(signedIn, gateRetry) {
+                        if (!signedIn) return@LaunchedEffect
+                        if (authRepository.sessionMustChangePassword() == null) {
+                            gateChecking = true
+                            gateFailed = false
+                            val hydrated = authRepository.hydrateSessionIdentity()
+                            gateChecking = false
+                            gateFailed = !hydrated
+                            if (hydrated) identityVersion += 1
+                        } else if (authRepository.hydrateSessionIdentity()) {
+                            identityVersion += 1
+                        }
                     }
                     val role = remember(signedIn, identityVersion) { authRepository.sessionRole() }
+                    val mustChangePassword = remember(signedIn, identityVersion) {
+                        if (signedIn) authRepository.sessionMustChangePassword() else null
+                    }
+                    // Una pestaña restaurada no manda sobre el rol: si la sesión que volvió es de
+                    // trabajador y la pestaña guardada era Estoque (solo administrador), se cae al
+                    // tablero en vez de dibujar el módulo que el menú ya no ofrece.
+                    LaunchedEffect(signedIn, role, tab) {
+                        if (signedIn && tab == Tab.STOCK_COUNTER &&
+                            RolePolicy.EntryPoint.STOCK_COUNTER !in RolePolicy.visibleEntryPoints(role)
+                        ) {
+                            stockHistoryOpen = false
+                            tab = Tab.DASHBOARD
+                        }
+                    }
                     // El nombre viaja al ERP en cada documento: se guarda con la sesión, como el rol.
                     val sessionUsername = remember(signedIn, identityVersion) { authRepository.sessionUsername() }
-                    val sessionKey = remember(signedIn) { authRepository.sessionGeneration.toString() }
+                    val sessionKey = remember(signedIn, identityVersion) { "${authRepository.sessionGeneration}-${authRepository.sessionUserId() ?: 0}" }
                     val sessionScope = rememberCoroutineScope()
                     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -384,8 +468,15 @@ class MainActivity : ComponentActivity() {
                                     currentBuildNumber = com.trindade.app.BuildConfig.APP_VERSION_CODE,
                                 )
                                 updateAvailable = availability.isUpdateAvailable
+                                mandatoryUpdate = availability.isMandatory
                                 if (availability.isUpdateAvailable) {
+                                    // I4: aviso silencioso, uno por versión (lo decide el store).
+                                    notificationsRepository.notifyUpdateAvailableOnce(release.version)
+                                }
+                                if (availability.isMandatory) {
                                     showMandatoryUpdateDialog = true
+                                } else if (availability.isUpdateAvailable && !optionalUpdateDismissed) {
+                                    showOptionalUpdateDialog = true
                                 }
                             }
                         }
@@ -395,9 +486,27 @@ class MainActivity : ComponentActivity() {
                         checkAppUpdate()
                     }
 
+                    // Sondeo inmediato al abrir la app / tras login, y explicación del permiso
+                    // de notificaciones la primera vez (una sola vez por usuario; si se deniega,
+                    // no se insiste en cada arranque y el centro sigue funcionando).
+                    LaunchedEffect(signedIn, mustChangePassword) {
+                        if (signedIn && mustChangePassword == false) {
+                            notificationsRepository.poll()
+                            if (!notificationPublisher.hasPermission() &&
+                                !notificationStore.permissionPromptShown()
+                            ) {
+                                showNotifPermissionDialog = true
+                            }
+                        }
+                    }
+
                     DisposableEffect(lifecycleOwner, signedIn) {
                         val observer = LifecycleEventObserver { _, event ->
                             if (event == Lifecycle.Event.ON_RESUME && signedIn) {
+                                // Volver a primer plano relee la sesión guardada: un refresh o un
+                                // perfil pudieron registrar que la contraseña fue restablecida, y
+                                // la puerta tiene que enterarse sin esperar a reabrir la app.
+                                identityVersion += 1
                                 sessionScope.launch {
                                     checkAppUpdate()
                                 }
@@ -424,6 +533,8 @@ class MainActivity : ComponentActivity() {
                         loadingShareDay = null
                         loadingShareSaved = false
                         massasHistoryOpen = false
+                        notificationsOpen = false
+                        showNotifPermissionDialog = false
                         salidaHistoryOpen = false
                         stockHistoryOpen = false
                         massasLaunchDay = null
@@ -433,9 +544,14 @@ class MainActivity : ComponentActivity() {
                         loadingDayFromHistory = false
                         adminRequestedSection = null
                         tab = Tab.DASHBOARD
+                        gateChecking = false
+                        gateFailed = false
                         signedIn = false
                         updateAvailable = false
+                        mandatoryUpdate = false
                         showMandatoryUpdateDialog = false
+                        showOptionalUpdateDialog = false
+                        optionalUpdateDismissed = false
                     }
 
                     val onBackReportEdit = { editingReportId = null }
@@ -534,6 +650,9 @@ class MainActivity : ComponentActivity() {
                     val onBackAdminTab = { tab = Tab.DASHBOARD }
                     val onBackRegister = { registerOpen = false }
 
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.trindade.app.ui.LocalSessionKey provides sessionKey,
+                    ) {
                     when {
                         !signedIn && registerOpen -> {
                             BackHandler(onBack = onBackRegister)
@@ -542,10 +661,33 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         !signedIn -> LoginRoute(
-                            onSignedIn = { signedIn = true },
+                            onSignedIn = {
+                                passwordChangedNotice = false
+                                signedIn = true
+                            },
                             onNavigateToRegister = { registerOpen = true },
+                            noticeRes = if (passwordChangedNotice) {
+                                R.string.must_change_done_notice
+                            } else {
+                                null
+                            },
                         )
-                        updateAvailable -> {
+                        mustChangePassword == true -> MustChangePasswordRoute(
+                            onPasswordChanged = {
+                                endSession()
+                                passwordChangedNotice = true
+                            },
+                            onSignedOut = { endSession() },
+                        )
+                        mustChangePassword == null -> SessionCheckScreen(
+                            checking = gateChecking || !gateFailed,
+                            onRetry = { gateRetry += 1 },
+                            onLogout = {
+                                endSession()
+                                sessionScope.launch { authRepository.logout() }
+                            },
+                        )
+                        mandatoryUpdate -> {
                             BackHandler(enabled = true) {
                                 showMandatoryUpdateDialog = true
                             }
@@ -620,6 +762,70 @@ class MainActivity : ComponentActivity() {
                                 onEdit = { openLoadingEditor(loadingShareDay!!) },
                             )
                         }
+                        notificationTapId != null && signedIn -> {
+                            // Tocar un aviso del sistema: marcarlo leído y llevar a su registro;
+                            // si no se encuentra en el buzón, abrir el centro.
+                            val tapId = notificationTapId!!
+                            LaunchedEffect(tapId) {
+                                val page = notificationsRepository.loadCenter(beforeId = null)
+                                val tapped = page?.firstOrNull { it.id == tapId }
+                                    ?: notificationsRepository.findCached(tapId)
+                                notificationTapId = null
+                                if (tapped != null) {
+                                    notificationsRepository.markRead(tapId)
+                                    when (tapped.payload.side) {
+                                        "E" -> {
+                                            tab = Tab.MASSAS_LAUNCH
+                                            val date = tapped.payload.movementDate
+                                            if (date != null) {
+                                                massasLaunchDay = date
+                                                massasDayFromList = true
+                                                massasDayFromHistory =
+                                                    date != com.trindade.app.massas.MassasLaunchViewModel.saopauloToday()
+                                            } else {
+                                                openMassasHistory()
+                                            }
+                                        }
+                                        "S" -> {
+                                            tab = Tab.SALIDA
+                                            salidaHistoryOpen = true
+                                        }
+                                        else -> notificationsOpen = true
+                                    }
+                                } else {
+                                    notificationsOpen = true
+                                }
+                            }
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
+                        notificationsOpen -> {
+                            BackHandler(onBack = { notificationsOpen = false })
+                            com.trindade.app.notifications.NotificationsRoute(
+                                onBack = { notificationsOpen = false },
+                                onNavigateToItem = { item ->
+                                    notificationsOpen = false
+                                    when (item.payload.side) {
+                                        "E" -> {
+                                            tab = Tab.MASSAS_LAUNCH
+                                            val date = item.payload.movementDate
+                                            if (date != null) {
+                                                massasLaunchDay = date
+                                                massasDayFromList = true
+                                                massasDayFromHistory =
+                                                    date != com.trindade.app.massas.MassasLaunchViewModel.saopauloToday()
+                                            } else {
+                                                openMassasHistory()
+                                            }
+                                        }
+                                        "S" -> {
+                                            tab = Tab.SALIDA
+                                            salidaHistoryOpen = true
+                                        }
+                                        else -> Unit
+                                    }
+                                },
+                            )
+                        }
                         profileOpen -> {
                             BackHandler(onBack = onBackProfile)
                             ProfileRoute(
@@ -649,7 +855,7 @@ class MainActivity : ComponentActivity() {
                             // es la barra superior, porque el «Voltar» duplicado se retiró.
                             val onBackMassasHistory = { massasHistoryOpen = false }
                             BackHandler(onBack = onBackMassasHistory)
-                            val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel = hiltViewModel()
+                            val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel = hiltViewModel(key = sessionKey + "-massas-history")
                             com.trindade.app.massas.MassasHistoryScreen(
                                 viewModel = historyViewModel,
                                 // Volver al lanzamiento es cerrar el archivo y quedar en el día de hoy: venir de
@@ -707,13 +913,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectTab = { tab = it },
                             onOpenProfile = { profileOpen = true },
-                            onGoToLogin = {
-                                // El aviso manda al login y la sesión se cierra de verdad: endSession limpia
-                                // el estado de la pantalla y el repositorio borra el token del dispositivo, que
-                                // es lo que el botón promete.
-                                endSession()
-                                sessionScope.launch { authRepository.logout() }
-                            },
+                            notificationsUnread = notifUnread,
+                            onOpenNotifications = { notificationsOpen = true },
                             updateAvailable = updateAvailable,
                             tabDestinations = TAB_DESTINATIONS,
                             drawerEntries = DRAWER_ENTRIES,
@@ -733,7 +934,7 @@ class MainActivity : ComponentActivity() {
                                     BackHandler(enabled = !drawerState.isOpen) {
                                         if (salidaHistoryOpen) salidaHistoryOpen = false else tab = Tab.DASHBOARD
                                     }
-                                    val salidaViewModel: com.trindade.app.salida.SalidaViewModel = hiltViewModel()
+                                    val salidaViewModel: com.trindade.app.salida.SalidaViewModel = hiltViewModel(key = sessionKey + "-salida")
                                     if (salidaHistoryOpen) {
                                         com.trindade.app.salida.SalidaHistoryScreen(
                                             viewModel = salidaViewModel,
@@ -764,14 +965,14 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Tab.MASSAS_LAUNCH -> {
                                     BackHandler(enabled = !drawerState.isOpen, onBack = onBackMassasLaunchTab)
-                                    val massasViewModel: com.trindade.app.massas.MassasLaunchViewModel = hiltViewModel()
+                                    val massasViewModel: com.trindade.app.massas.MassasLaunchViewModel = hiltViewModel(key = sessionKey + "-massas")
                                     // Las fechas rápidas del día abierto del historial salen del archivo del
                                     // servidor -- `/massas-launch/history` -- y no de un calendario local, igual que
                                     // en la web. La vista de día comparte el ViewModel del historial, así que la
                                     // lectura es la misma que la lista reusa al volver: una sola, no dos.
                                     val massasHistoryDates: List<String> = if (massasDayFromList) {
                                         val historyViewModel: com.trindade.app.massas.MassasHistoryViewModel =
-                                            hiltViewModel()
+                                            hiltViewModel(key = sessionKey + "-massas-history")
                                         val historyState by historyViewModel.state.collectAsState()
                                         historyState.days.map { it.date }
                                     } else {
@@ -829,6 +1030,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Tab.DASHBOARD -> DashboardRoute(
                                     sessionKey = sessionKey,
+                                    role = role,
                                     onOpenReport = { openReportTarget = OpenReportTarget(it, mode = null) },
                                     // La tarjeta abre la tarjeta de compartir del último reporte; Editar lleva al
                                     // editor, y el permiso ya lo decidió el servidor en el resumen.
@@ -917,8 +1119,52 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (updateAvailable && showMandatoryUpdateDialog) {
-                        AlertDialog(
+                    }
+                    if (showNotifPermissionDialog) {
+                        AppAlertDialog(
+                            onDismissRequest = {
+                                notificationStore.savePermissionPromptShown(true)
+                                showNotifPermissionDialog = false
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.notif_permission_title),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.notif_permission_message),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        notificationStore.savePermissionPromptShown(true)
+                                        showNotifPermissionDialog = false
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.notif_permission_allow))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        notificationStore.savePermissionPromptShown(true)
+                                        showNotifPermissionDialog = false
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.notif_permission_later))
+                                }
+                            },
+                        )
+                    }
+                    if (mandatoryUpdate && showMandatoryUpdateDialog) {
+                        AppAlertDialog(
                             onDismissRequest = { /* Bloqueo obligatorio: tocar fuera no descarta */ },
                             title = {
                                 Text(
@@ -940,6 +1186,46 @@ class MainActivity : ComponentActivity() {
                                         text = stringResource(R.string.mandatory_update_action),
                                         fontWeight = FontWeight.Bold,
                                     )
+                                }
+                            },
+                        )
+                    }
+                    if (!mandatoryUpdate && updateAvailable && showOptionalUpdateDialog) {
+                        AppAlertDialog(
+                            onDismissRequest = {
+                                optionalUpdateDismissed = true
+                                showOptionalUpdateDialog = false
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.optional_update_title),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.optional_update_message),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showOptionalUpdateDialog = false
+                                        profileOpen = true
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.optional_update_action))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        optionalUpdateDismissed = true
+                                        showOptionalUpdateDialog = false
+                                    },
+                                ) {
+                                    Text(text = stringResource(R.string.optional_update_dismiss))
                                 }
                             },
                         )
@@ -987,7 +1273,7 @@ fun AppRoot(
  * activity or dependency container.
  *
  * The shell keeps the branded header with the menu and profile actions at the top, followed by an active
- * Material3 [PrimaryScrollableTabRow] showing the destinations permitted for [role] by [RolePolicy] and a
+ * Material3 bottom NavigationBar showing the destinations permitted for [role] by [RolePolicy] and a
  * drawer listing every surface the role may open, and renders [content] in the remaining body space.
  */
 @Composable
@@ -1004,9 +1290,8 @@ fun MainAppShell(
      */
     onSelectDestination: (MainActivity.Destination) -> Unit = { onSelectTab(it.target.tab) },
     onOpenProfile: () -> Unit,
-    // El aviso del invitado ofrece ir al login, y el login vive en MainActivity, no acá: el callback
-    // entra por parámetro. Con default para que las pruebas del armazón no tengan que saber de sesiones.
-    onGoToLogin: () -> Unit = {},
+    notificationsUnread: Int = 0,
+    onOpenNotifications: () -> Unit = {},
     updateAvailable: Boolean = false,
     modifier: Modifier = Modifier,
     // La superposición que ocupa la pantalla, si hay una: sin esto el cajón marcaría como elegido el
@@ -1021,76 +1306,6 @@ fun MainAppShell(
     drawerState: DrawerState = rememberDrawerState(initialValue = DrawerValue.Closed),
     content: @Composable () -> Unit,
 ) {
-    // El aviso del invitado, en un solo lugar: puede intentar una mutación desde cualquier pantalla,
-    // así que el rechazo no puede depender de que cada pantalla se acuerde de mostrarlo. Se atienden
-    // los dos momentos -- el aviso que llega en vivo y el que esperó a que esto se montara -- porque
-    // un rechazo ocurrido durante el arranque no puede perderse en silencio.
-    var guestReadonlyNotice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        guestReadonlyNotice = GuestReadonlyNotice.takePending()
-        GuestReadonlyNotice.messages.collect { guestReadonlyNotice = it }
-    }
-    guestReadonlyNotice?.let { message ->
-        AlertDialog(
-            onDismissRequest = { guestReadonlyNotice = null },
-            // El candado en el color primario: el aviso se lee de un vistazo, sin depender del texto.
-            icon = {
-                Icon(
-                    // painterResource y no Icons.Filled.Lock: el proyecto no depende de
-                    // material-icons, y sumar una librería entera por un candado sería pagar para
-                    // siempre por un adorno. El vector vive en res/drawable/ic_lock.xml.
-                    painter = painterResource(R.drawable.ic_lock),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.guest_readonly_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.guest_readonly_intro),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    // El mensaje es el del servidor, sin traducir: es el literal de la directiva y una
-                    // sola cadena para los dos lados. Va en su propio contenedor suave, como en la web.
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.medium,
-                    ) {
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { guestReadonlyNotice = null }) {
-                    Text(stringResource(R.string.guest_readonly_dismiss))
-                }
-            },
-            // El secundario lleva al login: limpia el aviso antes de salir, si no reaparecería al llegar.
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        guestReadonlyNotice = null
-                        onGoToLogin()
-                    },
-                ) {
-                    Text(stringResource(R.string.guest_readonly_go_to_login))
-                }
-            },
-        )
-    }
-
     val visibleTabs = remember(role, tabDestinations) {
         val allowed = RolePolicy.visibleEntryPoints(role)
         tabDestinations.filter { it.entryPoint in allowed }
@@ -1115,7 +1330,6 @@ fun MainAppShell(
         }
         shown
     }
-    val selectedIndex = MainActivity.selectedTabIndex(visibleTabs, currentTab, currentOverlay)
     val activeTarget = MainActivity.NavTarget(currentTab, currentOverlay)
     val scope = rememberCoroutineScope()
 
@@ -1124,6 +1338,10 @@ fun MainAppShell(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.widthIn(min = 320.dp, max = 320.dp),
+                // D4: la paleta calida de la app; el default de Material es un lavanda
+                // que no existe en ningun otro sitio de Trindade.
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                drawerContentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 if (drawerState.isOpen || drawerState.isAnimationRunning) {
                     Column(
@@ -1163,7 +1381,30 @@ fun MainAppShell(
                                                 modifier = Modifier.size(24.dp),
                                             )
                                         },
+                                        badge = destination.badge?.let { badgeRes ->
+                                            {
+                                                Text(
+                                                    text = stringResource(badgeRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier
+                                                        .background(
+                                                            MaterialTheme.colorScheme.secondaryContainer,
+                                                            MaterialTheme.shapes.small,
+                                                        )
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        },
                                         selected = destination.target == activeTarget,
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            unselectedContainerColor = MaterialTheme.colorScheme.surface,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
                                         onClick = {
                                             onSelectDrawerEntry(destination)
                                             scope.launch { drawerState.close() }
@@ -1223,6 +1464,35 @@ fun MainAppShell(
                                 .padding(horizontal = 8.dp),
                         )
                         IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier
+                                .testTag("header_notifications_button")
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Box {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_bell),
+                                    contentDescription = stringResource(R.string.notif_open),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                if (notificationsUnread > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(16.dp)
+                                            .background(MaterialTheme.colorScheme.error, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (notificationsUnread > 99) "99" else notificationsUnread.toString(),
+                                            color = MaterialTheme.colorScheme.onError,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        IconButton(
                             onClick = onOpenProfile,
                             modifier = Modifier
                                 .testTag("header_profile_button")
@@ -1248,41 +1518,6 @@ fun MainAppShell(
                         }
                     }
 
-                    if (visibleTabs.isNotEmpty()) {
-                        PrimaryScrollableTabRow(
-                            selectedTabIndex = selectedIndex ?: 0,
-                            modifier = Modifier.fillMaxWidth(),
-                            edgePadding = 0.dp,
-                            minTabWidth = 120.dp,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ) {
-                            visibleTabs.forEach { destination ->
-                                val isActive = destination.target == activeTarget
-                                Tab(
-                                    selected = isActive,
-                                    onClick = { onSelectDestination(destination) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    text = {
-                                        Text(
-                                            text = stringResource(destination.label),
-                                            maxLines = 1,
-                                            style = if (isActive) {
-                                                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                                            } else {
-                                                MaterialTheme.typography.labelLarge
-                                            },
-                                            color = if (isActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -1292,6 +1527,37 @@ fun MainAppShell(
                     .weight(1f),
             ) {
                 content()
+            }
+
+            if (visibleTabs.isNotEmpty()) {
+                NavigationBar(
+                    modifier = Modifier.fillMaxWidth().testTag("daily_bottom_nav"),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    visibleTabs.forEach { destination ->
+                        val isActive = destination.target == activeTarget
+                        NavigationBarItem(
+                            selected = isActive,
+                            onClick = { onSelectDestination(destination) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            icon = {
+                                Icon(
+                                    painter = painterResource(destination.icon),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(destination.label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
     }

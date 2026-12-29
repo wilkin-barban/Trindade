@@ -3,15 +3,14 @@ package com.trindade.app.admin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,11 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -45,6 +44,7 @@ import com.trindade.app.ui.components.AdminResultDialog
 import com.trindade.app.ui.components.AdminSecondaryButton
 import com.trindade.app.ui.components.NavigationActionButton
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * Renders the user management administration UI driven strictly by [UsersViewModel.UiState].
@@ -55,11 +55,9 @@ import com.trindade.app.ui.resolve
 @Composable
 fun UsersScreen(
     state: UsersViewModel.UiState,
-    password: String = "",
-    onBack: () -> Unit,
+        onBack: () -> Unit,
     onUsernameChange: (String) -> Unit = {},
     onDisplayNameChange: (String) -> Unit = {},
-    onPasswordChange: (String) -> Unit = {},
     onRoleIdChange: (Int) -> Unit = {},
     onIsActiveChange: (Int) -> Unit = {},
     onSave: () -> Unit = {},
@@ -70,10 +68,15 @@ fun UsersScreen(
     onConfirmDelete: () -> Unit = {},
     onDismissDelete: () -> Unit = {},
     onDismissOutcome: () -> Unit = {},
+    onRequestResetPassword: (AdminUserResponseUser) -> Unit = {},
+    onConfirmResetPassword: () -> Unit = {},
+    onDismissResetPassword: () -> Unit = {},
+    onDismissTemporaryPassword: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var localDeleteTarget by remember { mutableStateOf<AdminUserResponseUser?>(null) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
 
@@ -111,7 +114,11 @@ fun UsersScreen(
         }
 
 
-        state.users.forEach { user ->
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleUsers = state.users.filter { user ->
+            matchesSearchQuery(searchQuery, user.username, user.displayName, user.roleName)
+        }
+        visibleUsers.forEach { user ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -130,10 +137,24 @@ fun UsersScreen(
                     }
                     Text(roleText)
                     Text(if (user.isActive == 1) stringResource(R.string.admin_status_active) else stringResource(R.string.admin_status_inactive))
+                    Text(
+                        text = stringResource(
+                            if (user.erpCredentialConfigured) R.string.admin_users_erp_configured
+                            else R.string.admin_users_erp_not_configured,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (user.mustChangePassword) {
+                        Text(
+                            text = stringResource(R.string.admin_users_must_change_badge),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
 
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (state.canEdit(user)) {
                             AdminSecondaryButton(onClick = { onEdit(user) }, text = stringResource(R.string.admin_action_edit))
@@ -160,6 +181,12 @@ fun UsersScreen(
                                 text = if (user.isActive == 1) stringResource(R.string.admin_action_deactivate) else stringResource(R.string.admin_action_activate),
                             )
                         }
+                        if (state.canResetPassword(user)) {
+                            AdminSecondaryButton(
+                                onClick = { onRequestResetPassword(user) },
+                                text = stringResource(R.string.admin_users_reset_password),
+                            )
+                        }
                         if (state.canDelete(user)) {
                             AdminDestructiveButton(
                                 onClick = {
@@ -177,6 +204,9 @@ fun UsersScreen(
 
         if (!state.loading && state.users.isEmpty()) {
             Text(stringResource(R.string.admin_no_users))
+        }
+        if (!state.loading && state.users.isNotEmpty() && visibleUsers.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
         }
     }
 
@@ -239,21 +269,11 @@ fun UsersScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
-                value = password,
-                onValueChange = onPasswordChange,
-                label = { Text(stringResource(R.string.admin_field_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                enabled = !state.saving,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (state.hasPasswordWarning) {
+            if (isCreate) {
                 Text(
-                    text = UsersViewModel.PASSWORD_WARNING.resolve(),
-                    color = MaterialTheme.colorScheme.error,
+                    text = stringResource(R.string.admin_users_temporary_hint),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -347,6 +367,66 @@ fun UsersScreen(
         },
     )
 
+    val resetConfirmation = state.resetTarget?.takeIf { state.canResetPassword(it) }?.let { user ->
+        val name = user.username.ifBlank { user.displayName }
+        AdminConfirmation(
+            title = stringResource(R.string.admin_users_reset_confirm_title),
+            message = stringResource(R.string.admin_users_reset_confirm_body, name),
+            confirmLabel = stringResource(R.string.admin_users_reset_password),
+            isDestructive = true,
+            onConfirm = onConfirmResetPassword,
+        )
+    }
+    AdminConfirmDialog(
+        confirmation = resetConfirmation,
+        onDismiss = onDismissResetPassword,
+    )
+
+    // La temporal, una sola vez: copiarla o anotarla acá, porque al cerrar se borra del estado.
+    state.temporaryPassword?.let { notice ->
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        var copied by remember(notice) { mutableStateOf(false) }
+        AppAlertDialog(
+            onDismissRequest = onDismissTemporaryPassword,
+            title = { Text(stringResource(R.string.temporary_password_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.temporary_password_body,
+                            notice.username,
+                            notice.password,
+                        ),
+                    )
+                    if (copied) {
+                        Text(
+                            text = stringResource(R.string.temporary_password_copied),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboard.setText(
+                            androidx.compose.ui.text.AnnotatedString(notice.password),
+                        )
+                        copied = true
+                    },
+                ) {
+                    Text(stringResource(R.string.temporary_password_copy))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onDismissTemporaryPassword) {
+                    Text(stringResource(R.string.temporary_password_close))
+                }
+            },
+        )
+    }
+
     AdminResultDialog(
         outcome = state.outcome,
         onClose = onDismissOutcome,
@@ -368,7 +448,6 @@ fun UsersRoute(
         onBack = onBack,
         onUsernameChange = viewModel::onUsernameChange,
         onDisplayNameChange = viewModel::onDisplayNameChange,
-        onPasswordChange = viewModel::onPasswordChange,
         onRoleIdChange = viewModel::onRoleIdChange,
         onIsActiveChange = viewModel::onIsActiveChange,
         onSave = viewModel::save,
@@ -379,6 +458,10 @@ fun UsersRoute(
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::cancelDelete,
         onDismissOutcome = viewModel::dismissOutcome,
+        onRequestResetPassword = viewModel::requestResetPassword,
+        onConfirmResetPassword = viewModel::confirmResetPassword,
+        onDismissResetPassword = viewModel::cancelResetPassword,
+        onDismissTemporaryPassword = viewModel::dismissTemporaryPassword,
         modifier = modifier,
     )
 }

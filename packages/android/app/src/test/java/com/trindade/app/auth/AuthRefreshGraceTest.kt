@@ -39,7 +39,7 @@ class AuthRefreshGraceTest {
     @Test
     fun `a refresh inside the grace window keeps the session and rotates only the access token`() = runBlocking {
         val store = FakeTokenStore(access = "old-access", refresh = "refresh-1")
-        val api = RefreshApi(Response.success(RefreshResponse(token = "new-access", expiresIn = 900)))
+        val api = RefreshApi(Response.success(RefreshResponse(token = "new-access", expiresIn = 900, mustChangePassword = false)))
         val repository = AuthRepository(api, store, json)
 
         assertTrue(repository.refresh())
@@ -54,7 +54,7 @@ class AuthRefreshGraceTest {
     fun `a rotated pair is stored whole`() = runBlocking {
         val store = FakeTokenStore(access = "old-access", refresh = "refresh-1")
         val api = RefreshApi(
-            Response.success(RefreshResponse(token = "new-access", expiresIn = 900, refreshToken = "refresh-2")),
+            Response.success(RefreshResponse(token = "new-access", expiresIn = 900, refreshToken = "refresh-2", mustChangePassword = false)),
         )
         val repository = AuthRepository(api, store, json)
 
@@ -82,7 +82,7 @@ class AuthRefreshGraceTest {
         val store = FakeTokenStore(access = "old-access", refresh = null)
         // Sin refresh token el repositorio ni llama a la API: la respuesta nunca se usa.
         val repository = AuthRepository(
-            RefreshApi(Response.success(RefreshResponse(token = "unused", expiresIn = 0))),
+            RefreshApi(Response.success(RefreshResponse(token = "unused", expiresIn = 0, mustChangePassword = false))),
             store,
             json,
         )
@@ -93,6 +93,7 @@ class AuthRefreshGraceTest {
 
     private class RefreshApi(private val answer: Response<RefreshResponse>) : AuthApi {
         override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> = answer
+        override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
         override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("unused")
         override suspend fun login(body: LoginRequest): Response<LoginResponse> = error("unused")
         override suspend fun logout(body: LogoutRequest): Response<Unit> = error("unused")

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readApkVersionCode } from './app.apk-version.js';
 
@@ -64,6 +64,28 @@ describe('readApkVersionCode', () => {
     const apk = readFileSync(path.join(APK_DIR, 'trindade-0.8.14.apk'));
 
     assert.strictEqual(readApkVersionCode(apk), 8029);
+  });
+
+  it('keeps the pilot pin of a public tag at or below the build the channel serves', () => {
+    // El pin (`trindade-<versión>.build`) describe el binario que se publica con el tag público; el APK del
+    // repositorio es el que el canal interno sirve. Son dos artefactos distintos y por eso el pin no tiene que
+    // coincidir con el APK: lo que no puede pasar es que el tag publique un build **más nuevo** que el canal, ni que
+    // el pin pertenezca a otra versión. El workflow compara el binario commiteado con el pin y falla cerrado, así que
+    // este test avisa antes de que alguien empuje el tag.
+    const version = '0.8.14';
+    const pinPath = join(APK_DIR, `trindade-${version}.build`);
+    if (!existsSync(pinPath)) return;
+
+    const pin = Number(readFileSync(pinPath, 'utf8').trim());
+    assert.ok(Number.isInteger(pin) && pin > 0, 'el pin debe ser un entero positivo');
+
+    const apk = readFileSync(path.join(APK_DIR, `trindade-${version}.apk`));
+    const channelBuild = readApkVersionCode(apk);
+    assert.ok(channelBuild !== null);
+    assert.ok(
+      pin <= channelBuild,
+      `el tag público no puede publicar ${pin} cuando el canal ya sirve ${channelBuild}`,
+    );
   });
 
   it('answers null for bytes that are not a ZIP at all', () => {

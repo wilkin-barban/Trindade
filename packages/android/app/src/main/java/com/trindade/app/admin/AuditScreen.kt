@@ -96,6 +96,8 @@ fun AuditScreen(
     var actionMenuExpanded by remember { mutableStateOf(false) }
     var entityMenuExpanded by remember { mutableStateOf(false) }
     val expandedLogIds = remember { mutableStateMapOf<Int, Boolean>() }
+    val auditKeyLabels = auditDetailKeyLabels()
+    val auditKeyLabel: (String) -> String = { key -> auditKeyLabels[key] ?: humanizeAuditKey(key) }
     val actionOptions = auditActionOptions()
     val entityOptions = auditEntityOptions()
 
@@ -339,8 +341,8 @@ fun AuditScreen(
                             }
 
                             val isExpanded = expandedLogIds[log.id] ?: false
-                            val detailsSummary = summarizeAuditDetails(log.details)
-                            val isTruncated = isAuditDetailsTruncated(log.details)
+                            val detailsSummary = summarizeAuditDetails(log.details, auditKeyLabel)
+                            val isTruncated = isAuditDetailsTruncated(log.details, auditKeyLabel)
 
                             Text(
                                 text = stringResource(R.string.admin_audit_details, detailsSummary),
@@ -349,7 +351,7 @@ fun AuditScreen(
                             )
 
                             if (isExpanded) {
-                                val fullDetails = formatAuditFullDetails(log.details)
+                                val fullDetails = formatAuditFullDetails(log.details, auditKeyLabel)
                                 if (fullDetails.isNotBlank()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
@@ -381,8 +383,8 @@ fun AuditScreen(
                 }
             }
 
-            // Pagination
-            Column(
+            // Pagination (D4: sin registros no se dibuja; el vacio ya lo dijo)
+            if (state.total > 0) Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
@@ -398,7 +400,7 @@ fun AuditScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
+                if (state.totalPages > 1) Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -478,7 +480,73 @@ internal fun auditEntityLabel(entityType: String): String = when (entityType.low
     else -> entityType
 }
 
-internal fun summarizeAuditDetails(details: String?): String {
+/**
+ * Las claves de detalle de auditoría en el idioma de la app (D4).
+ *
+ * El servidor guarda el detalle como JSON con claves en inglés (`scheduleDate`,
+ * `timeSlot`) y la tarjeta las mostraba tal cual. Las conocidas se traducen; una
+ * desconocida se humaniza (camelCase/snake_case a palabras) en vez de filtrar la
+ * clave cruda, que es lo que un lector no técnico no puede interpretar.
+ */
+@Composable
+internal fun auditDetailKeyLabels(): Map<String, String> = mapOf(
+    "scheduleDate" to stringResource(R.string.admin_audit_key_schedule_date),
+    "timeSlot" to stringResource(R.string.admin_audit_key_time_slot),
+    "driverId" to stringResource(R.string.admin_audit_key_driver),
+    "vehicleId" to stringResource(R.string.admin_audit_key_vehicle),
+    "reportId" to stringResource(R.string.admin_audit_key_report),
+    "categoryId" to stringResource(R.string.admin_audit_key_category),
+    "taskId" to stringResource(R.string.admin_audit_key_task),
+    "userId" to stringResource(R.string.admin_audit_key_user),
+    "username" to stringResource(R.string.admin_audit_key_username),
+    "displayName" to stringResource(R.string.admin_audit_key_display_name),
+    "name" to stringResource(R.string.admin_audit_key_name),
+    "namePt" to stringResource(R.string.admin_audit_key_name_pt),
+    "nameEs" to stringResource(R.string.admin_audit_key_name_es),
+    "phone" to stringResource(R.string.admin_audit_key_phone),
+    "driverType" to stringResource(R.string.admin_audit_key_driver_type),
+    "licensePlate" to stringResource(R.string.admin_audit_key_license_plate),
+    "description" to stringResource(R.string.admin_audit_key_description),
+    "sortOrder" to stringResource(R.string.admin_audit_key_sort_order),
+    "isActive" to stringResource(R.string.admin_audit_key_active),
+    "active" to stringResource(R.string.admin_audit_key_active),
+    "turno" to stringResource(R.string.admin_audit_key_shift),
+    "shift" to stringResource(R.string.admin_audit_key_shift),
+    "date" to stringResource(R.string.admin_audit_key_date),
+    "reportDate" to stringResource(R.string.admin_audit_key_date),
+    "notes" to stringResource(R.string.admin_audit_key_notes),
+    "temperature" to stringResource(R.string.admin_audit_key_temperature),
+    "temperatureReadings" to stringResource(R.string.admin_audit_key_readings),
+    "readings" to stringResource(R.string.admin_audit_key_readings),
+    "productCode" to stringResource(R.string.admin_audit_key_product),
+    "product" to stringResource(R.string.admin_audit_key_product),
+    "quantity" to stringResource(R.string.admin_audit_key_quantity),
+    "boxes" to stringResource(R.string.admin_audit_key_boxes),
+    "units" to stringResource(R.string.admin_audit_key_units),
+    "status" to stringResource(R.string.admin_audit_key_status),
+    "role" to stringResource(R.string.admin_audit_key_role),
+    "roleId" to stringResource(R.string.admin_audit_key_role),
+    "filename" to stringResource(R.string.admin_audit_key_file),
+    "fileName" to stringResource(R.string.admin_audit_key_file),
+    "size" to stringResource(R.string.admin_audit_key_size),
+    "mimeType" to stringResource(R.string.admin_audit_key_type),
+    "type" to stringResource(R.string.admin_audit_key_type),
+    "categoryType" to stringResource(R.string.admin_audit_key_type),
+    "taskType" to stringResource(R.string.admin_audit_key_type),
+)
+
+/** Una clave desconocida como palabras legibles, nunca la clave cruda. */
+internal fun humanizeAuditKey(key: String): String {
+    val words = key
+        .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .trim()
+        .lowercase()
+    return words.replaceFirstChar { it.uppercase() }
+}
+
+internal fun summarizeAuditDetails(details: String?, labelFor: (String) -> String = { it }): String {
     if (details.isNullOrBlank()) return "—"
     val trimmed = details.trim()
     return runCatching {
@@ -489,7 +557,7 @@ internal fun summarizeAuditDetails(details: String?): String {
             } else {
                 val preview = element.entries.take(2).joinToString(", ") { (k, v) ->
                     val valueStr = if (v is JsonPrimitive && v.isString) v.content else v.toString()
-                    "$k: $valueStr"
+                    "${labelFor(k)}: $valueStr"
                 }
                 if (preview.length > 60) preview.take(57) + "..." else preview
             }
@@ -501,7 +569,7 @@ internal fun summarizeAuditDetails(details: String?): String {
     }
 }
 
-internal fun isAuditDetailsTruncated(details: String?): Boolean {
+internal fun isAuditDetailsTruncated(details: String?, labelFor: (String) -> String = { it }): Boolean {
     if (details.isNullOrBlank()) return false
     val trimmed = details.trim()
     return runCatching {
@@ -511,7 +579,7 @@ internal fun isAuditDetailsTruncated(details: String?): Boolean {
             if (element.size > 2) return@runCatching true
             val preview = element.entries.take(2).joinToString(", ") { (k, v) ->
                 val valueStr = if (v is JsonPrimitive && v.isString) v.content else v.toString()
-                "$k: $valueStr"
+                "${labelFor(k)}: $valueStr"
             }
             preview.length > 60
         } else {
@@ -522,7 +590,7 @@ internal fun isAuditDetailsTruncated(details: String?): Boolean {
     }
 }
 
-internal fun formatAuditFullDetails(details: String?): String {
+internal fun formatAuditFullDetails(details: String?, labelFor: (String) -> String = { it }): String {
     if (details.isNullOrBlank()) return ""
     val trimmed = details.trim()
     return runCatching {
@@ -533,7 +601,7 @@ internal fun formatAuditFullDetails(details: String?): String {
             } else {
                 element.entries.joinToString("\n") { (k, v) ->
                     val valueStr = if (v is JsonPrimitive && v.isString) v.content else v.toString()
-                    "$k: $valueStr"
+                    "${labelFor(k)}: $valueStr"
                 }
             }
         } else {

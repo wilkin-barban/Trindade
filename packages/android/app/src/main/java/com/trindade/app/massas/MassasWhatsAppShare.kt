@@ -122,6 +122,13 @@ fun MassasWhatsAppShare(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
             }
+            if (shareText.isBlank() || whatsappLink == null) {
+                Text(
+                    text = stringResource(R.string.share_disabled_reason),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 

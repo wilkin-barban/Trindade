@@ -157,8 +157,14 @@ describe('readAeroBatchResult', () => {
 
     assert.equal(outcome.state, 'legacy');
     assert.equal(outcome.ok, 1);
-    // Un lote degradado no abre modal de lote: la página sigue drenando producto por producto.
-    assert.equal(batchSyncFeedback(outcome), null);
+    assert.equal(outcome.total, 3);
+    assert.equal(outcome.failed, 2);
+    assert.deepEqual(outcome.failedIndexes, [1, 2]);
+    assert.equal(outcome.legacyIncomplete, true);
+    assert.equal(outcome.items[0].answered, true);
+    assert.equal(outcome.items[1].answered, false);
+    // Esperados tres y respondido uno: es parcial, nunca completo.
+    assert.equal(batchSyncFeedback(outcome)?.messageKey, 'massas.erp.batchPartial');
   });
 });
 

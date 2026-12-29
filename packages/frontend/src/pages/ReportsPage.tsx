@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, useCallback, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LucideImage, LucideTrash2, LucideUpload, RefreshCw } from 'lucide-react';
+import { LucideImage, LucideTrash2, LucideUpload, Moon, RefreshCw, Sunset } from 'lucide-react';
 import { api, ApiClientError } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -22,12 +22,15 @@ import { ReceiptsSection } from '../components/reports/ReceiptsSection';
 import { hasTemperatureTasks } from '../lib/report-sections';
 import { MassasReportSection } from '../components/reports/MassasReportSection';
 import { SalidaReportSection } from '../components/reports/SalidaReportSection';
+import { ReportProgress } from '../components/reports/ReportProgress';
 import { ERP_RECEIPT_CATEGORY_ID, usesErpReceipts } from '../lib/receipts';
 import { saoPauloToday } from '../lib/date';
 import { aeroEndpoint, aeroSettingsReady, loadAeroSettings } from '../lib/aero-integration';
 import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import { triggerAeroMovementsSync } from '../lib/aero-mirror';
 import { aeroSyncRefusedEvent, postAeroAuditEvent } from '../lib/aero-audit';
+import { saveAeroReportsMovementsAttempt } from '../lib/aero-pending-attempt';
+import { useIdempotencyIntent, useKeyedIdempotencyIntents, useSyncGuard } from '../lib/use-submission-guard';
 
 
 interface PendingPhoto {
@@ -67,6 +70,9 @@ export function ReportsPage() {
   const [photoError, setPhotoError] = useState('');
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
   const [createdReportId, setCreatedReportId] = useState<number | null>(null);
+  const submitGuard = useSyncGuard();
+  const reportIntent = useIdempotencyIntent();
+  const photoIntents = useKeyedIdempotencyIntents();
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
   // Company access is a device setting, read once: without it the button refreshes the day it already read
   // instead of promising a sync it cannot start. The password is not part of it any more -- the server keeps
@@ -117,6 +123,13 @@ export function ReportsPage() {
         callbackPath: location.pathname,
         // The report states the whole day, exits included; every other caller keeps the entries-only default.
         includeExits: true,
+        onAttempt: (attemptId) =>
+          saveAeroReportsMovementsAttempt({
+            action: 'movimentos',
+            attemptId,
+            startedAt: Date.now(),
+            date: reportDate,
+          }),
       });
       if (fired) return;
       // A device without company access refreshes what it already read, and says so in the log: the
@@ -273,13 +286,21 @@ export function ReportsPage() {
     for (const pendingPhoto of pendingPhotos) {
       const formData = new FormData();
       formData.append('file', pendingPhoto.file);
-      await api.upload(`/reports/${reportId}/photos`, formData);
+      const intent = photoIntents(`report-photo:${pendingPhoto.id}`);
+      await api.upload(`/reports/${reportId}/photos`, formData, false, intent.headersFor({
+        reportId,
+        name: pendingPhoto.file.name,
+        size: pendingPhoto.file.size,
+        lastModified: pendingPhoto.file.lastModified,
+      }));
+      intent.succeed();
     }
   }
 
   // ---- Submit ----
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!submitGuard.tryAcquire()) return;
     setError('');
     setSubmitting(true);
 
@@ -298,6 +319,7 @@ export function ReportsPage() {
       setActionTitle(t('reports.actionSaveFailedReport'));
       setActionMessage(t('reports.temperaturesRequired'));
       setSubmitting(false);
+      submitGuard.release();
       return;
     }
 
@@ -317,12 +339,16 @@ export function ReportsPage() {
     try {
       let reportId = createdReportId;
       if (!reportId) {
-        const data = await api.post<{ report: { id: number } }>('/reports', {
+        const reportBody = {
           turno,
           notes: notes.trim() || undefined,
           items,
           temperatures,
+        };
+        const data = await api.post<{ report: { id: number } }>('/reports', reportBody, {
+          headers: reportIntent.headersFor(reportBody),
         });
+        reportIntent.succeed();
         reportId = data.report.id;
         setCreatedReportId(reportId);
       }
@@ -347,6 +373,7 @@ export function ReportsPage() {
       }
     } finally {
       setSubmitting(false);
+      submitGuard.release();
     }
   }
 
@@ -475,7 +502,7 @@ export function ReportsPage() {
         testId="report-action-message"
       />
 
-      <form onSubmit={handleSubmit} data-testid="report-builder-form" className="pb-28 sm:pb-0">
+      <form onSubmit={handleSubmit} data-testid="report-builder-form" className="pb-[var(--save-bar-clearance)] sm:pb-0">
         {/* Sincronizar com ERP: la primera opción visible, antes del turno. */}
         {erpSyncAction}
 
@@ -496,7 +523,7 @@ export function ReportsPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-tarde"
                 />
-                <span className="text-sm text-gray-700">🌅 {t('reports.turnoTarde')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Sunset className="h-4 w-4 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -508,11 +535,19 @@ export function ReportsPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-noite"
                 />
-                <span className="text-sm text-gray-700">🌙 {t('reports.turnoNoite')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Moon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{t('reports.turnoNoite')}</span>
               </label>
             </div>
           </CardContent>
         </Card>
+
+        <ReportProgress
+          categories={categories}
+          form={form}
+          excludeRootIds={categories
+            .filter((cat) => cat.id === ERP_RECEIPT_CATEGORY_ID && usesErpReceipts(reportDate) && !categories.some((child) => child.parent_category_id === cat.id))
+            .map((cat) => cat.id)}
+        />
 
         {/* Dynamic category sections. A produção do dia entra logo abaixo de Temperaturas: é a última coisa
             que o operador lê antes de contar quanto saiu, e separá-las obrigava a subir e descer a página
@@ -639,7 +674,7 @@ export function ReportsPage() {
         {/* Submit: fijo al pie en el teléfono, como la barra de Salida y la de Masas. Un reporte son treinta
             casillas y cinco temperaturas; el botón que lo cierra no puede estar al final de la lista. */}
         <div
-          className="fixed inset-x-0 bottom-0 z-10 flex justify-end border-t border-gray-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] backdrop-blur sm:static sm:mt-4 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
+          className="fixed inset-x-0 bottom-[var(--daily-nav-height)] z-10 flex justify-end border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mt-4 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
           data-testid="report-save-bar"
         >
           <Button type="submit" disabled={submitting} size="lg" data-testid="submit-report-btn">

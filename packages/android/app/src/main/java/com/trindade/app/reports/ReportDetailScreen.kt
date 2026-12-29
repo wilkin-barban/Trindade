@@ -49,6 +49,7 @@ import com.trindade.app.ui.components.NavigationActionButton
 import com.trindade.app.ui.components.ShareCard
 import com.trindade.app.ui.components.ShareCardMode
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.displayDate
 import java.io.File
 
 /**
@@ -143,7 +144,7 @@ fun ReportDetailScreen(
         state.report?.let { report ->
             item {
                 Text(
-                    text = "${report.turno.value} • ${report.reportDate}",
+                    text = "${report.turno.value} • ${displayDate(report.reportDate)}",
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(text = report.user.displayName, style = MaterialTheme.typography.bodyMedium)
@@ -325,8 +326,9 @@ fun ReportDetailRoute(
     mode: ShareCardMode? = null,
     onEdit: () -> Unit,
     onBack: () -> Unit,
-    viewModel: ReportDetailViewModel = hiltViewModel(),
+    providedViewModel: ReportDetailViewModel? = null,
 ) {
+    val viewModel: ReportDetailViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-detail")
     val state by viewModel.state.collectAsState()
 
     // The day this report is about keeps moving while the report sits open or parked: the ERP is read by other

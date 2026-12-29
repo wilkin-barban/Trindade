@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, ApiClientError } from '../api/client';
+import { resolveApiErrorKey } from '../lib/api-error-normalizer';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { MessageDialog } from '../components/ui/message-dialog';
@@ -10,15 +11,14 @@ import { Dialog } from '../components/ui/dialog';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
 import { DaySessionHeader } from '../components/DaySessionHeader';
 import { MassasLaunchGrid } from './massas/MassasLaunchGrid';
-import { saoPauloToday } from '../lib/date';
+import { formatDateLabel, saoPauloToday } from '../lib/date';
 import { isClosedDay } from '../lib/massas-day';
 import {
   aeroBridgeCallbackFor,
-  aeroMissingSetup,
+  aeroSafeEndpointLabel,
   aeroSettingsReady,
   aeroEndpoint,
   buildAeroBridgeTriggerUrl,
-  buildEntradaItemPayload,
   isAeroAllowed,
   loadAeroSettings,
   parseAeroCallback,
@@ -26,8 +26,9 @@ import {
   saveAeroSettings,
   type AeroSettings,
 } from '../lib/aero-integration';
-import { fetchAeroVaultSettings, requestAeroBridgeTicket } from '../lib/aero-vault';
-import { newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
+import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroMassasClaim, requestAeroBridgeTicket } from '../lib/aero-vault';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage } from '../lib/aero-truthful-feedback';
+import { postAeroAuditEvent } from '../lib/aero-audit';
 import {
   clearAeroBridgePending,
   markAeroBridgePending,
@@ -56,6 +57,7 @@ import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
 import { useDevice } from '../contexts/DeviceContext';
 import { canControlAero } from '../lib/device-detection';
 import type { MassasLaunchDayView, MassaIndividualLaunch } from '../lib/massas';
+import { useIdempotencyIntent, useSyncGuard } from '../lib/use-submission-guard';
 
 /**
  * What to say when an action needed the ERP and could not reach it.
@@ -67,9 +69,7 @@ function erpNotReadyMessage(
   t: (key: string, options?: Record<string, unknown>) => string,
   settings: Pick<AeroSettings, 'wsUrl' | 'username' | 'hasPassword'> | null | undefined,
 ): string {
-  return aeroMissingSetup(settings) === 'password'
-    ? t('massas.aero.passwordNeeded')
-    : t('massas.aero.syncNeedsSetup');
+  return aeroMissingSetupMessage(settings, t) ?? t('massas.aero.syncNeedsSetup');
 }
 
 /**
@@ -93,6 +93,9 @@ export function MassasLaunchPage() {
   // Grid state: quantities per product code
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  // Fase 3 (7A): guarda síncrona antes del primer await + clave por intención.
+  const launchGuard = useSyncGuard();
+  const launchIntent = useIdempotencyIntent();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [itemsToConfirm, setItemsToConfirm] = useState<
     Array<{ product_code: string; name: string; boxes: number; units: number }>
@@ -215,51 +218,56 @@ export function MassasLaunchPage() {
         return;
       }
 
-      const operatorUser = aeroSettings.username?.trim() || user?.username?.trim() || null;
-      const payloads = taken.batch.map((item) =>
-        buildEntradaItemPayload({
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          entryDate: queue.date,
-          userCode: item.operatorName ?? operatorUser,
-          launchIds: item.launchIds,
-        }),
-      );
-
-      // The callback route returns to /massas-history where the verdict dialog opens
+      // Fase 2: declare launch ids grouped by product/date/owner; the server builds bodies.
       const [trip] = buildAeroLaunchTrips({
-        payloads,
+        groups: taken.batch,
+        date: queue.date,
         singleCallbackPath: aeroBridgeCallbackFor('entrada', '/massas-history'),
         batchCallbackPath: aeroBridgeCallbackFor('entrada_lote', '/massas-history'),
       });
-      if (!trip) return;
+      if (!trip) {
+        setNotice({ type: 'error', message: t('massas.aero.syncNeedsSetup') });
+        return;
+      }
 
-      let ticket: { ticket: string; ticketUrl: string };
+      let ticket;
       try {
         ticket = await requestAeroBridgeTicket({
           action: trip.action,
-          payloads: trip.payloads,
+          launchGroups: trip.launchGroups,
           callbackPath: trip.callbackPath,
+          ...(queue.attemptId ? { previousAttemptId: queue.attemptId } : {}),
         });
-      } catch {
-        setNotice({ type: 'error', message: t('massas.aero.vaultTicketError') });
+      } catch (error) {
+        // Untrusted ticket answer: Scriptable was not opened and the ERP was not called.
+        // Release the claim the server may have taken so a retry is not blocked by it.
+        if (error instanceof AeroBridgeTicketValidationError && error.attemptId) {
+          void releaseAeroMassasClaim(trip.launchGroups.flat(), error.attemptId);
+        }
+        setNotice({
+          type: 'error',
+          message: aeroTicketErrorMessage(
+            error,
+            t,
+            taken.batch.map((item) => `${item.productName} · ${item.quantity} un`).join('; '),
+          ),
+        });
         void postAeroAuditEvent({
           event: 'launch_sync',
           phase: 'requested',
           destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'entradasitem'),
           client: 'web',
           error: 'AERO_TICKET_REFUSED',
-          note: `${payloads.length} not sent`,
+          note: `${trip.launchGroups.length} not sent`,
         });
         return;
       }
 
-      writeAeroQueue({ ...taken.rest, inFlight: taken.batch });
+      writeAeroQueue({ ...taken.rest, inFlight: taken.batch, attemptId: ticket.attemptId });
 
-      const action: AeroPendingAction = payloads.length === 1 ? 'entrada' : 'entrada_lote';
-      const attempt = newAeroAttempt();
-      saveAeroPendingAttempt({ action, ...attempt, date });
+      const action: AeroPendingAction = trip.action;
+      const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
+      saveAeroPendingAttempt({ action, ...attempt, date: queue.date });
 
       void postAeroAuditEvent({
         event: 'launch_sync',
@@ -267,32 +275,39 @@ export function MassasLaunchPage() {
         destinationUrl: aeroEndpoint(aeroSettings.wsUrl, 'entradasitem'),
         client: 'web',
         ...attempt,
-        payload: payloads.length === 1 ? payloads[0] : payloads,
+        payload: { action: trip.action, launchGroups: trip.launchGroups },
         note:
-          payloads.length === 1
+          trip.launchGroups.length === 1
             ? `${taken.rest.items.length > 0 ? `${taken.rest.items.length} pending` : 'last entry'} · via=bridge`
-            : `batch ${payloads.length}${taken.rest.items.length > 0 ? ` · ${taken.rest.items.length} pending` : ''} · via=bridge`,
+            : `batch ${trip.launchGroups.length}${taken.rest.items.length > 0 ? ` · ${taken.rest.items.length} pending` : ''} · via=bridge`,
       });
 
-      markAeroBridgePending({ action, date });
+      markAeroBridgePending({ action, date: queue.date, attemptId: ticket.attemptId });
       window.location.href = buildAeroBridgeTriggerUrl({
         ticket: ticket.ticket,
         ticketUrl: ticket.ticketUrl,
       });
     },
-    [aeroCannotReachInternet, aeroSettings, date, t, user],
+    [aeroCannotReachInternet, aeroSettings, t],
   );
 
   const handleConfirmLaunch = async () => {
-    if (!dayView || submitting || itemsToConfirm.length === 0) return;
+    if (!dayView || itemsToConfirm.length === 0) return;
     if (dayIsClosed) return;
+    if (!launchGuard.tryAcquire()) return;
     setSubmitting(true);
     setIsConfirmOpen(false);
+    const launchBody = {
+      date,
+      items: itemsToConfirm.map((i) => ({ product_code: i.product_code, boxes: i.boxes })),
+    };
     try {
-      const created = await api.post<{ created: MassaIndividualLaunch[] }>('/massas-launch', {
-        date,
-        items: itemsToConfirm.map((i) => ({ product_code: i.product_code, boxes: i.boxes })),
-      });
+      const created = await api.post<{ created: MassaIndividualLaunch[] }>(
+        '/massas-launch',
+        launchBody,
+        { headers: launchIntent.headersFor(launchBody) },
+      );
+      launchIntent.succeed();
 
       // No sync toggle: if the integration is configured (aeroSettingsReady), it always goes to the ERP.
       const syncable = aeroAllowed && aeroSettingsReady(aeroSettings);
@@ -311,9 +326,12 @@ export function MassasLaunchPage() {
       // La ventana se abre ANTES de armar el viaje: con la integración lista, la cola se despacha y la función
       // retornaba sin decir nada -- el formulario se vaciaba y el operario no sabía si su lanzamiento existía.
       // Lo que se afirma es lo único seguro: quedó registrado en Trindade.
+      const products = itemsToConfirm
+        .map((item) => `${item.name} · ${item.boxes} cx (${item.units} un)`)
+        .join('; ');
       setResultModal({
         type: 'success',
-        message: t('massas.launchSuccess', 'Lançamento registrado com sucesso!'),
+        message: t('massas.launchSuccessDetail', { products, date: formatDateLabel(date) }),
       });
 
       if (syncable) {
@@ -327,7 +345,11 @@ export function MassasLaunchPage() {
         // Guardado, pero la planta no lo recibió: se dice en la misma ventana, sin prometer que el ERP lo tiene.
         setResultModal({
           type: 'warn',
-          message: erpNotReadyMessage(t, aeroSettings),
+          message: t('massas.launchSavedErpPendingDetail', {
+            products,
+            date: formatDateLabel(date),
+            detail: erpNotReadyMessage(t, aeroSettings),
+          }),
         });
         void postAeroAuditEvent({
           event: 'launch_sync',
@@ -339,12 +361,21 @@ export function MassasLaunchPage() {
         });
       }
     } catch (err) {
+      const known =
+        err instanceof ApiClientError ? resolveApiErrorKey(err.status, err.message, err.code) : null;
       setResultModal({
         type: 'error',
-        message: err instanceof Error ? err.message : t('massas.launchError', 'Erro ao registrar lançamento.'),
+        message: t('massas.launchErrorDetail', {
+          products: itemsToConfirm
+            .map((item) => `${item.name} · ${item.boxes} cx (${item.units} un)`)
+            .join('; '),
+          date: formatDateLabel(date),
+          detail: known ? t(known) : t('massas.launchError'),
+        }),
       });
     } finally {
       setSubmitting(false);
+      launchGuard.release();
     }
   };
 
@@ -360,10 +391,15 @@ export function MassasLaunchPage() {
 
       if (parsed.kind === 'error') {
         clearAeroPendingAttempt();
+        const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
         setResultModal({
           type: 'error',
-          title: t('massas.aero.wifiRequiredTitle'),
-          message: parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError'),
+          title: unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle'),
+          message: aeroBridgeErrorMessage(parsed, t, {
+            subject: formatDateLabel(date),
+            endpoint: aeroSafeEndpointLabel(aeroSettings.wsUrl, 'entradasitem'),
+            write: parsed.action !== 'movimentos' && parsed.action !== 'test',
+          }),
         });
         return;
       }
@@ -375,11 +411,11 @@ export function MassasLaunchPage() {
         void postAeroAuditEvent(
           aeroTestResultEvent({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl }),
         );
-        setAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
-        saveAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
+        setAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl, ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}), ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}) });
+        saveAeroTestOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl, ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}), ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}) });
       }
     })();
-  }, [aeroDestination, aeroSettings.wsUrl, t]);
+  }, [aeroDestination, aeroSettings.wsUrl, date, t]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -405,7 +441,7 @@ export function MassasLaunchPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 pb-12 sm:space-y-6">
+    <div className="max-w-6xl mx-auto space-y-4 pb-[var(--launch-bar-clearance)] sm:pb-12 sm:space-y-6">
       {aeroAllowed && deviceLimited && <AeroDeviceBanner device={device} />}
 
       {/* Header and Date/Session */}
@@ -445,9 +481,7 @@ export function MassasLaunchPage() {
           data-testid="massas-erp-not-configured"
         >
           <span>
-            {aeroMissingSetup(aeroSettings) === 'password'
-              ? t('massas.aero.passwordNeeded')
-              : t('massas.aero.syncNeedsSetup')}
+            {erpNotReadyMessage(t, aeroSettings)}
           </span>
           <Link
             to="/admin?tab=integration"
@@ -544,7 +578,7 @@ export function MassasLaunchPage() {
                   ? t('massas.successTitle', 'Lançamento Concluído')
                   : t('massas.errorTitle', 'Erro no Lançamento'))}
             </h2>
-            <p className="text-sm text-gray-600" data-testid="massa-result-message">
+            <p className="whitespace-pre-line text-sm text-gray-600" data-testid="massa-result-message">
               {resultModal.message}
             </p>
             <div className="space-y-2 pt-2">

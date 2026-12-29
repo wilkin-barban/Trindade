@@ -65,7 +65,7 @@ describe('AuditPage — top of the screen', () => {
 
     const header = await screen.findByTestId('audit-header');
     // A card, not a bare heading: rounded, bordered and filled, the same surface the rest of the app uses.
-    expect(header.className).toContain('rounded-lg');
+    expect(header.className).toContain('rounded-xl');
     expect(header.className).toContain('border');
     expect(within(header).getByRole('heading', { name: 'Auditoría' })).toBeInTheDocument();
     expect(within(header).getByText(i18n.t('audit.subtitle'))).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('AuditPage — top of the screen', () => {
     renderPage();
 
     const filters = await screen.findByTestId('audit-filters');
-    expect(filters.className).toContain('rounded-lg');
+    expect(filters.className).toContain('rounded-xl');
     expect(within(filters).getByText(i18n.t('audit.filters.title'))).toBeInTheDocument();
 
     const grid = within(filters).getByTestId('audit-filters-grid');

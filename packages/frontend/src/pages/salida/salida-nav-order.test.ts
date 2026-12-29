@@ -23,16 +23,17 @@ function indexOf(href: string): number {
 
 describe('salida navigation order', () => {
   it('follows the order the plant reads: each salida item below its massas counterpart', () => {
+    // D2: menú agrupado (Operaciones, Históricos, Herramientas); salida sigue tras massas en cada grupo.
     const expected = [
       '/massas-launch',
       '/salida',
-      '/assai-calculator',
-      '/stock-calculator',
       '/massas-history',
       '/salida-history',
-      '/stock-history',
       '/loading/reports-history',
       '/loading/history',
+      '/stock-history',
+      '/assai-calculator',
+      '/stock-calculator',
       '/compartir',
     ];
     const positions = expected.map((href) => indexOf(href));

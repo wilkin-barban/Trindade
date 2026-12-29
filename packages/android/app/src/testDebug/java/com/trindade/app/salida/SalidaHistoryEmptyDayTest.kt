@@ -23,12 +23,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * El día sin salidas del Historial de Salidas: la frase, la puerta al lanzamiento y el bloque de WhatsApp.
- *
- * La web monta el estado vacío **y** `SalidaWhatsAppShare` con la prévia vacía y el envío deshabilitado, porque
- * un bloque que desaparece deja al operario sin saber si el día no tuvo salidas o si la pantalla no cargó. En
- * Android el `return@Column` del día vacío se llevaba el bloque puesto; esto fija que las dos cosas se dibujen,
- * que el envío no se pueda tocar sin texto y que el pasado siga sin la acción de lanzar.
+ * El día sin salidas del Historial de Salidas (D4): un solo estado vacío con la puerta
+ * al lanzamiento si es hoy, y sin bloque de compartir -- sin movimientos no hay texto
+ * que mandar y el bloque apagado era ruido bajo el vacío.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33], qualifiers = "w390dp-h800dp-xhdpi")
@@ -60,7 +57,7 @@ class SalidaHistoryEmptyDayTest {
     }
 
     @Test
-    fun `today states the empty day and keeps the share block with its preview and a disabled send`() {
+    fun `today states the empty day once and offers launch without a share block`() {
         var launched = 0
         composeRule.setContent {
             TrindadeTheme {
@@ -82,11 +79,9 @@ class SalidaHistoryEmptyDayTest {
         composeRule.onNodeWithText(copy(R.string.salida_history_empty_hint)).assertIsDisplayed()
         composeRule.onNodeWithTag("salida-empty-cta").assertIsDisplayed()
 
-        // El bloque de compartir está, con su nombre y la prévia vacía, como en la web.
-        composeRule.onNodeWithTag("salida-whatsapp-share-card").assertExists()
-        composeRule.onNodeWithText(copy(R.string.salida_share_title)).assertExists()
-        composeRule.onNodeWithText(copy(R.string.salida_none_this_day)).assertExists()
-        composeRule.onNodeWithTag("salida-share-day").assertIsNotEnabled()
+        // Sin movimientos no hay bloque de compartir que dibujar.
+        composeRule.onNodeWithTag("salida-whatsapp-share-card").assertDoesNotExist()
+        composeRule.onNodeWithTag("salida-share-day").assertDoesNotExist()
 
         composeRule.onNodeWithTag("salida-empty-cta").performClick()
         composeRule.waitForIdle()
@@ -94,22 +89,22 @@ class SalidaHistoryEmptyDayTest {
     }
 
     @Test
-    fun `a past empty day keeps the sentence and the block, and offers no launch`() {
+    fun `a past empty day keeps the sentence and offers neither launch nor share`() {
         render(isToday = false)
 
         composeRule.onNodeWithText(copy(R.string.salida_history_empty_past)).assertIsDisplayed()
         composeRule.onNodeWithTag("salida-history-empty").assertIsDisplayed()
         composeRule.onNodeWithText(copy(R.string.salida_history_empty_hint)).assertIsDisplayed()
         composeRule.onNodeWithTag("salida-empty-cta").assertDoesNotExist()
-        composeRule.onNodeWithTag("salida-whatsapp-share-card").assertExists()
-        composeRule.onNodeWithTag("salida-share-day").assertIsNotEnabled()
+        composeRule.onNodeWithTag("salida-whatsapp-share-card").assertDoesNotExist()
+        composeRule.onNodeWithTag("salida-share-day").assertDoesNotExist()
     }
 
     @Test
-    fun `the share block keeps the 44dp a finger needs at the plant's width`() {
+    fun `the launch action keeps the 44dp a finger needs at the plant's width`() {
         render(isToday = true)
 
-        for (tag in listOf("salida-empty-cta", "salida-share-day")) {
+        for (tag in listOf("salida-empty-cta")) {
             val node = composeRule.onNodeWithTag(tag).assertExists()
             val bounds = node.getUnclippedBoundsInRoot()
             assertTrue(

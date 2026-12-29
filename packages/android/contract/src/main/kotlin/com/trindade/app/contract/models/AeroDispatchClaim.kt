@@ -31,14 +31,18 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param launchIds 
+ * @param launchGroups 
+ * @param previousAttemptId 
  */
 @Serializable
 
 data class AeroDispatchClaim (
 
-    @SerialName(value = "launchIds")
-    val launchIds: kotlin.collections.List<kotlin.Int>
+    @SerialName(value = "launchGroups")
+    val launchGroups: kotlin.collections.List<kotlin.collections.List<kotlin.Int>>,
+
+    @SerialName(value = "previousAttemptId")
+    val previousAttemptId: kotlin.String? = null
 
 ) {
 

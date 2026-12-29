@@ -1,9 +1,13 @@
-# Calculadoras y módulos operativos
+# Calculadoras y conteo diario
 
 Trindade reúne cuatro superficies de cálculo y conteo que comparten la misma regla de negocio entre web y
 Android: **Lanzamiento de Masas**, **Calculadora de Assaí**, **Calculador de Stock** e **Historial de Stock**.
 La regla vive en módulos puros con pruebas propias; el catálogo y los totales los entrega el servidor, no una
 copia local de cada cliente.
+
+El módulo **Estoque no está operativo** y no es ninguna de estas superficies: está sin terminar, solo lo ve el
+Administrador y se dibuja degradado con su aviso. El conteo diario de cajas y su historial son una calculadora y
+una lectura, no la conciliación de inventario con el ERP.
 
 ## 1. Lanzamiento de Masas
 
@@ -95,7 +99,8 @@ Ruta web: `/stock-history`. Android: `StockHistoryScreen`.
 - Cada fila conserva el nombre y las unidades por caja **del momento en que se contó**, para que un cambio
   futuro del catálogo no reescriba una contabilidad pasada.
 - `massa_launches` guarda el lanzamiento local y su vínculo con el asiento del ERP (`ent_lan`) cuando existe.
-- El esquema vigente es la **revisión 10**. Las migraciones son explícitas y se ejecutan con la API detenida; ver
+- La revisión vigente del esquema la fija `SCHEMA_VERSION` en `packages/backend/src/db/schema-version.ts`
+  (23 en `main` al escribir esto). Las migraciones son explícitas y se ejecutan con la API detenida; ver
   [despliegue.md](despliegue.md).
 
 ## 7. Verificación en Android

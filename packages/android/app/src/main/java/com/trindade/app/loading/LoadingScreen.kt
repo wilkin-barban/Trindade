@@ -70,6 +70,8 @@ import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.components.NavigationActionButton
+import com.trindade.app.ui.theme.TrindadeElevation
+import com.trindade.app.ui.displayDate
 
 /**
  * The loading schedule for one day.
@@ -104,7 +106,7 @@ internal fun LoadingSaveBar(
             .fillMaxWidth()
             .testTag(LOADING_SAVE_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
         AdminPrimaryButton(
             onClick = onSave,
@@ -187,7 +189,7 @@ fun LoadingScreen(
         }
 
         item {
-            Text(text = state.date, style = MaterialTheme.typography.bodyMedium)
+            Text(text = displayDate(state.date), style = MaterialTheme.typography.bodyMedium)
         }
 
         if (state.readOnly) {
@@ -319,6 +321,8 @@ private fun SlotBlock(
         ) {
             Text(text = slot, style = MaterialTheme.typography.titleMedium)
 
+            // The label names the rolling hour ("na hora"): the count includes fleteros up to 59 minutes
+            // either side, so an empty slot next to an occupied one truthfully reads 1/3.
             val counter = stringResource(R.string.loading_fleteros, fleteroCount, FleteroQuota.LIMIT)
             Text(
                 text = if (exceeded) "$counter ⚠" else counter,
@@ -490,11 +494,11 @@ private fun DriverPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             // The same height every other dialog in the app is drawn at: a tonal surface plus elevation
             // level 3 rather than plain white on a warm background, which reads as a hole in the screen.
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            tonalElevation = TrindadeElevation.dialog,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) {
             Column(
@@ -594,7 +598,7 @@ private fun DriverPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.loading_picker_selected, state.pickedCount),
+                        text = androidx.compose.ui.res.pluralStringResource(R.plurals.loading_picker_selected_count, state.pickedCount, state.pickedCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -848,8 +852,9 @@ fun LoadingRoute(
     date: String? = null,
     stale: Boolean = false,
     onStaleRead: () -> Unit = {},
-    viewModel: LoadingViewModel = hiltViewModel(),
+    providedViewModel: LoadingViewModel? = null,
 ) {
+    val viewModel: LoadingViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-loading")
     val state by viewModel.state.collectAsState()
 
     /**

@@ -29,8 +29,8 @@ const queue: AeroQueue = {
   createdAt: '2026-02-10T11:55:00.000Z',
   date: '2026-02-10',
   items: [
-    { productCode: '5000', productName: 'MASSA ROLO 1KG', quantity: 20 },
-    { productCode: '1045', productName: 'CASEIRA', quantity: 8 },
+    { productCode: '5000', productName: 'MASSA ROLO 1KG', quantity: 20, launchIds: [11] },
+    { productCode: '1045', productName: 'CASEIRA', quantity: 8, launchIds: [12] },
   ],
   inFlight: [],
 };
@@ -165,6 +165,17 @@ describe('aero queue', () => {
     writeAeroQueue(stored, storage);
 
     assert.deepEqual(readAeroQueue(storage, NOW)?.items[0].operatorName, 'JAIME');
+  });
+
+  it('drops a legacy queue without launch ids instead of resending stored payloads', () => {
+    const legacy = {
+      ...queue,
+      items: [{ productCode: '5000', productName: 'MASSA ROLO 1KG', quantity: 20, payloads: [{ PRO_COD: '005000' }] }],
+      inFlight: [],
+    };
+    const storage = memoryStorage({ [AERO_QUEUE_KEY]: JSON.stringify(legacy) });
+    assert.equal(readAeroQueue(storage, NOW), null);
+    assert.equal(storage.getItem(AERO_QUEUE_KEY), null);
   });
 
   it('drops an in-flight list that is not a list of entries', () => {

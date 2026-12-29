@@ -1,11 +1,11 @@
 package com.trindade.app.massas
 
 import com.trindade.app.aero.AeroDiagnosis
-import com.trindade.app.aero.AeroEntryPayload
-import com.trindade.app.aero.AeroErpMovement
 import com.trindade.app.aero.AeroErpPort
 import com.trindade.app.aero.AeroMirrorPort
 import com.trindade.app.aero.AeroMovementsResult
+import com.trindade.app.aero.AeroRawMovementsResult
+import com.trindade.app.aero.AeroReadAttemptOutcome
 import com.trindade.app.aero.AeroQueue
 import com.trindade.app.aero.AeroQueuePort
 import com.trindade.app.aero.AeroQueueRead
@@ -19,6 +19,12 @@ import com.trindade.app.aero.encodeAeroQueue
 import com.trindade.app.aero.readAeroQueueResult
 import com.trindade.app.network.AeroAuditLogRequest
 import com.trindade.app.network.AeroMovementsSaved
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * The device-owned state of a launch screen, in memory.
@@ -91,80 +97,107 @@ class FakeAckPort(initial: Set<Int> = emptySet()) : TabletAckPort {
     }
 }
 
+/** Un cuerpo del servidor tal como viajó al ERP fake: endpoint y bytes verbatim. */
+data class RecordedBody(val endpoint: String, val body: String) {
+    /** Launch ids del plan sintético AlwaysClaimed, si el cuerpo los declara. */
+    val launchIds: List<Int>
+        get() = Regex("\"launchIds\":\\[([0-9,]+)\\]").find(body)
+            ?.groupValues?.get(1)?.split(",")?.mapNotNull { it.toIntOrNull() }
+            ?: emptyList()
+}
+
 /**
  * The plant, answering whatever the test asks and recording what it was asked.
  *
- * `postEntry` records the payloads so a test can assert units rather than the boxes the table showed, which
- * is the whole reason the dispatcher converts before it writes.
+ * Fase 2: registra cuerpos verbatim del plan, no payloads construidos por el cliente.
  */
 class FakeErpPort : AeroErpPort {
     var writeResult: AeroWriteResult = AeroWriteResult.Ok(null)
 
-    /**
-     * What the plant answers, one per call, when a test needs a batch that does not succeed as a block.
-     *
-     * Empty falls back to [writeResult]; a batch of three that answers two different ways is the only way to
-     * reach the sentence that reports a partial batch.
-     */
+    /** What the plant answers, one per call, when a test needs a batch that does not succeed as a block. */
     val writeResults = ArrayDeque<AeroWriteResult>()
     var movementsResult: AeroMovementsResult = AeroMovementsResult.Ok(emptyList(), skipped = 0)
-    val payloads = mutableListOf<AeroEntryPayload>()
+    val payloads = mutableListOf<RecordedBody>()
+    val readBodies = mutableListOf<RecordedBody>()
     var readDates = mutableListOf<String>()
 
-    /**
-     * Detiene una lectura hasta que el test la libera.
-     *
-     * Sirve para el único caso que no se puede observar con un fake instantáneo: qué pasa cuando alguien
-     * intenta una segunda lectura mientras la primera sigue en vuelo.
-     */
     var readGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-
-    /**
-     * Detiene una escritura hasta que el test la libera.
-     *
-     * Es el único modo de mirar la pantalla mientras el viaje al ERP sigue en vuelo: con un fake instantáneo
-     * no hay ventana en la que el operario pueda tocar de nuevo.
-     */
     var entryGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     /** Cuántas escrituras llegaron al ERP, incluidas las que el gate tiene detenidas. */
     val entryCalls: Int get() = payloads.size
 
-    override suspend fun postEntry(settings: AeroSettings, payload: AeroEntryPayload): AeroWriteResult {
-        payloads += payload
+    override suspend fun postVerbatim(
+        settings: AeroSettings,
+        endpoint: String,
+        body: String,
+    ): AeroWriteResult {
+        payloads += RecordedBody(endpoint, body)
         entryGate?.await()
         return writeResults.removeFirstOrNull() ?: writeResult
     }
 
-    override suspend fun readMovements(settings: AeroSettings, date: String): AeroMovementsResult {
-        readDates += date
+    override suspend fun readVerbatim(
+        settings: AeroSettings,
+        endpoint: String,
+        body: String,
+    ): AeroRawMovementsResult {
+        readBodies += RecordedBody(endpoint, body)
+        readDates += Regex("\"date\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1)
+            ?: Regex("\"ENTSAI\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1)
+            ?: ""
         readGate?.await()
-        return movementsResult
+        return when (val result = movementsResult) {
+            is AeroMovementsResult.Ok -> AeroRawMovementsResult.Ok(
+                raw = buildJsonObject {
+                    put("success", true)
+                    putJsonArray("data") {}
+                },
+                movements = result.movements,
+                skipped = result.skipped,
+            )
+            is AeroMovementsResult.Failed ->
+                AeroRawMovementsResult.Failed(result.message, result.httpStatus, result.code)
+        }
     }
 }
 
-/** The backend's side of the same conversation: the shared log and the stored snapshot. */
+/** The backend's side: read-attempts, raw ingests and the shared log. */
 class FakeMirrorPort : AeroMirrorPort {
     val logs = mutableListOf<AeroAuditLogRequest>()
-    val snapshots = mutableListOf<Pair<String, List<AeroErpMovement>>>()
+    val readAttempts = mutableListOf<Pair<String, List<String>>>()
+    val snapshots = mutableListOf<Pair<String, JsonElement>>()
     var saved: AeroMovementsSaved = AeroMovementsSaved(saved = 0, massas = 0, insumos = 0)
     var failSnapshot = false
     var refusedSnapshot: AeroSnapshotSave.Refused? = null
+    var readAttemptOutcome: AeroReadAttemptOutcome? = null
+    private var counter = 0
 
-    /**
-     * Lo que el backend habría guardado, para que el repositorio del test lo devuelva.
-     *
-     * El espejo se relee desde el backend después de guardarlo: sin este enganche el guardado del test queda
-     * sólo en este fake y la relectura ve el día vacío, que es un mundo que la aplicación real no tiene.
-     */
-    var onSave: ((String, List<AeroErpMovement>) -> Unit)? = null
+    /** Lo que el backend habría guardado, para que el repositorio del test lo devuelva. */
+    var onSave: ((String, JsonElement) -> Unit)? = null
 
-    override suspend fun saveMovements(
+    override suspend fun issueReadAttempt(
         date: String,
-        movements: List<AeroErpMovement>,
+        sides: List<String>,
+    ): AeroReadAttemptOutcome {
+        readAttempts += date to sides
+        readAttemptOutcome?.let { return it }
+        counter += 1
+        return AeroReadAttemptOutcome.Granted(
+            attemptId = "read-attempt-$counter",
+            endpoint = "movimentoitem?_method=PATCH",
+            payloadBodies = sides.map { side -> """{"date":"$date","side":"$side"}""" },
+            date = date,
+            sides = sides,
+        )
+    }
+
+    override suspend fun saveRawMovements(
+        attemptId: String,
+        rawResult: JsonElement,
     ): AeroSnapshotSave {
-        snapshots += date to movements
-        onSave?.invoke(date, movements)
+        snapshots += attemptId to rawResult
+        onSave?.invoke(attemptId, rawResult)
         return when {
             refusedSnapshot != null -> refusedSnapshot!!
             failSnapshot -> AeroSnapshotSave.Unreachable

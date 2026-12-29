@@ -41,6 +41,7 @@ function makeRevisionSixteenShape(db: Database.Database): void {
     user_id INTEGER NOT NULL,
     acked_at TEXT NOT NULL
   )`);
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 16');
 }
 
@@ -76,6 +77,7 @@ function makeRevisionSevenShape(db: Database.Database): void {
     UNIQUE(movement_date, ent_lan)
   )`);
   db.exec('CREATE INDEX idx_aero_movements_date ON aero_movements(movement_date)');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 7');
 }
 
@@ -107,6 +109,7 @@ function makeRevisionElevenPhotosShape(db: Database.Database): void {
   } finally {
     db.pragma('foreign_keys = ON');
   }
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 11');
 }
 
@@ -118,6 +121,7 @@ function makeRevisionTwelveShape(db: Database.Database): void {
   if (cols.includes('erp_status')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_status');
   if (cols.includes('erp_message')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_message');
   if (cols.includes('erp_sent_at')) db.exec('ALTER TABLE salida_movements DROP COLUMN erp_sent_at');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 12');
 }
 
@@ -128,6 +132,7 @@ function makeRevisionThirteenShape(db: Database.Database): void {
   const cols = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);
   if (cols.includes('result')) db.exec('ALTER TABLE aero_bridge_tickets DROP COLUMN result');
   if (cols.includes('result_at')) db.exec('ALTER TABLE aero_bridge_tickets DROP COLUMN result_at');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
   db.pragma('user_version = 13');
 }
 
@@ -177,6 +182,61 @@ function dropColumnIfPresent(db: Database.Database, table: string, column: strin
  */
 function withoutDriverPhone(db: Database.Database): void {
   dropColumnIfPresent(db, 'drivers', 'phone');
+  dropColumnIfPresent(db, 'users', 'must_change_password');
+}
+
+/**
+ * Build the revision 21 shape production actually had when Fase 4 first tried
+ * to deploy: the current schema minus what revisions 22 and 23 add, plus the
+ * known legacy drift — seven plain indexes `schema.sql` never declares and
+ * `massa_launch_dispatches` as revision 16 created it, without the
+ * `user_id REFERENCES users(id)` foreign key (attempt_id arrived at 20).
+ */
+function makeRevisionTwentyOneProductionShape(db: Database.Database): void {
+  db.exec('DROP TABLE aero_dispatch_units');
+  db.exec('DROP INDEX uq_reports_active_date_turno');
+  db.exec(`CREATE TABLE massa_launch_dispatches_legacy (
+    launch_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    claimed_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL, attempt_id TEXT,
+    FOREIGN KEY (launch_id) REFERENCES massa_launches(id) ON DELETE CASCADE
+  )`);
+  db.exec(`INSERT INTO massa_launch_dispatches_legacy
+    (launch_id, user_id, claimed_at, expires_at, attempt_id)
+    SELECT launch_id, user_id, claimed_at, expires_at, attempt_id FROM massa_launch_dispatches`);
+  db.exec('DROP TABLE massa_launch_dispatches');
+  db.exec('ALTER TABLE massa_launch_dispatches_legacy RENAME TO massa_launch_dispatches');
+  db.exec('CREATE INDEX idx_massa_launch_dispatches_expires ON massa_launch_dispatches(expires_at)');
+  db.exec('CREATE INDEX idx_drivers_created_by_user_id ON drivers(created_by_user_id)');
+  db.exec('CREATE INDEX idx_report_tasks_created_by_user_id ON report_tasks(created_by_user_id)');
+  db.exec('CREATE INDEX idx_reports_active ON reports(is_active)');
+  db.exec('CREATE INDEX idx_reports_history ON reports(report_date, user_id, created_at DESC)');
+  db.exec('CREATE INDEX idx_schedules_active ON loading_schedules(is_active)');
+  db.exec('CREATE INDEX idx_schedules_history ON loading_schedules(schedule_date, user_id, created_at DESC)');
+  db.exec('CREATE INDEX idx_schedules_user ON loading_schedules(user_id)');
+  db.pragma('user_version = 21');
+}
+
+const LEGACY_INDEX_NAMES = [
+  'idx_drivers_created_by_user_id',
+  'idx_report_tasks_created_by_user_id',
+  'idx_reports_active',
+  'idx_reports_history',
+  'idx_schedules_active',
+  'idx_schedules_history',
+  'idx_schedules_user',
+];
+
+function insertLaunch(db: Database.Database, userId: number, productCode: string): number {
+  return Number(
+    db
+      .prepare(
+        `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, created_at, updated_at)
+         VALUES ('2026-12-16', ?, 2, ?, '2026-12-16T10:00:00.000Z', '2026-12-16T10:00:00.000Z')`,
+      )
+      .run(productCode, userId).lastInsertRowid,
+  );
 }
 
 const migrateScript = join(import.meta.dirname, 'migrate.ts');
@@ -727,7 +787,8 @@ describe('schema migration', () => {
     const db = new Database(':memory:');
     db.exec(schema);
     db.exec(seed);
-    db.pragma('user_version = 11');
+    dropColumnIfPresent(db, 'users', 'must_change_password');
+  db.pragma('user_version = 11');
     const reportId = insertReport(db, insertUser(db, 'revision-twelve-reentry'));
     db.prepare(
       `INSERT INTO report_photos (id, report_id, file_path, file_size, mime_type, public_token, created_at)
@@ -832,8 +893,8 @@ describe('schema migration', () => {
     assert.equal(readSchemaReport(db).version, 16);
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(result.to, 18);
-    assert.equal(db.pragma('user_version', { simple: true }), 18);
+    assert.equal(result.to, SCHEMA_VERSION);
+    assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     // Las filas del día siguen ahí, con sus ítems.
     assert.deepEqual(db.prepare('SELECT movement_date, user_id FROM salida_movements').all(), [
@@ -876,7 +937,7 @@ describe('schema migration', () => {
     assert.equal(result.to, SCHEMA_VERSION);
     // La migración de la 14 se prueba desde una base 13; el build ya está por delante, así que los pasos
     // siguientes corren encima y el sello final es el de esta build.
-    assert.equal(SCHEMA_VERSION, 18);
+    assert.equal(SCHEMA_VERSION, 26);
     assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
 
     const columns = (db.prepare('PRAGMA table_info(aero_bridge_tickets)').all() as { name: string }[]).map((c) => c.name);
@@ -924,6 +985,175 @@ describe('schema migration', () => {
       assert.equal(readSchemaReport(db).verdict, 'current', `from revision ${testCase.from} did not end current`);
       db.close();
     }
+  });
+
+  // Production reached revision 21 with legacy drift Fase 4 refused on: seven
+  // plain indexes schema.sql never declares and a dispatch table without its
+  // user foreign key. Revision 22 normalizes exactly that drift, then 23
+  // lands and the database ends current with every claim row intact.
+  it('normalizes the known legacy drift of a revision 21 production database (revisions 22 and 23)', () => {
+    const path = join(fixtureRoot(), 'revision-twenty-one-production.db');
+    const build = openDatabase(path);
+    const userId = insertUser(build, 'drift-operator');
+    const launchId = insertLaunch(build, userId, '000001');
+    const secondLaunchId = insertLaunch(build, userId, '000002');
+    build
+      .prepare(
+        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+         VALUES (?, ?, '2026-12-16T10:00:00.000Z', '2026-12-16T10:10:00.000Z', 'attempt-drift-1'),
+                (?, ?, '2026-12-16T10:01:00.000Z', '2026-12-16T10:11:00.000Z', NULL)`,
+      )
+      .run(launchId, userId, secondLaunchId, userId);
+    insertReport(build, userId);
+    makeRevisionTwentyOneProductionShape(build);
+    build.close();
+
+    const db = new Database(path);
+    assert.equal(readSchemaReport(db).verdict, 'outdated');
+    const result = migrateDatabase(db);
+    if (result.outcome !== 'migrated') assert.fail(`expected migrated, got ${result.outcome}: ${result.outcome === 'refused' ? result.reason : ''}`);
+    assert.equal(result.from, 21);
+    assert.equal(result.to, SCHEMA_VERSION);
+    assert.equal(result.report.verdict, 'current');
+    assert.deepEqual(result.report.shapeIssues, []);
+    assert.equal(db.pragma('user_version', { simple: true }), SCHEMA_VERSION);
+
+    const indexNames = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").pluck().all() as string[]
+    );
+    for (const legacy of LEGACY_INDEX_NAMES) {
+      assert.ok(!indexNames.includes(legacy), `${legacy} should have been dropped`);
+    }
+    assert.ok(indexNames.includes('idx_massa_launch_dispatches_expires'));
+    assert.ok(indexNames.includes('uq_reports_active_date_turno'));
+
+    const foreignKeys = db.prepare('PRAGMA foreign_key_list(massa_launch_dispatches)').all() as Array<{
+      table: string;
+      from: string;
+      to: string;
+      on_delete: string;
+    }>;
+    assert.deepEqual(
+      foreignKeys
+        .map((fk) => `${fk.from}->${fk.table}.${fk.to}:${fk.on_delete}`)
+        .sort(),
+      ['launch_id->massa_launches.id:CASCADE', 'user_id->users.id:NO ACTION'],
+    );
+
+    const claims = db
+      .prepare('SELECT launch_id, user_id, claimed_at, expires_at, attempt_id FROM massa_launch_dispatches ORDER BY launch_id')
+      .all() as Array<Record<string, unknown>>;
+    assert.deepEqual(claims, [
+      {
+        launch_id: launchId,
+        user_id: userId,
+        claimed_at: '2026-12-16T10:00:00.000Z',
+        expires_at: '2026-12-16T10:10:00.000Z',
+        attempt_id: 'attempt-drift-1',
+      },
+      {
+        launch_id: secondLaunchId,
+        user_id: userId,
+        claimed_at: '2026-12-16T10:01:00.000Z',
+        expires_at: '2026-12-16T10:11:00.000Z',
+        attempt_id: null,
+      },
+    ]);
+
+    // The rebuilt foreign keys are enforced, not just declared: an unknown
+    // user cannot claim a launch, and deleting a launch cascades its claim.
+    db.pragma('foreign_keys = ON');
+    assert.throws(() =>
+      db
+        .prepare(
+          `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at)
+           VALUES (?, 999999, '2026-12-16T10:02:00.000Z', '2026-12-16T10:12:00.000Z')`,
+        )
+        .run(insertLaunch(db, userId, '000003')),
+    );
+    db.prepare('DELETE FROM massa_launches WHERE id = ?').run(secondLaunchId);
+    assert.equal(
+      (db.prepare('SELECT COUNT(*) AS n FROM massa_launch_dispatches').get() as { n: number }).n,
+      1,
+    );
+
+    assert.equal(migrateDatabase(db).outcome, 'already-current');
+    db.close();
+  });
+
+  // The missing user foreign key is exactly how an orphan claim could exist.
+  // Normalizing must refuse and keep the row, never delete it to fit the key.
+  it('refuses a revision 21 database whose dispatch claim references a missing user, deleting nothing', () => {
+    const path = join(fixtureRoot(), 'revision-twenty-one-orphan.db');
+    const build = openDatabase(path);
+    const userId = insertUser(build, 'orphan-operator');
+    const launchId = insertLaunch(build, userId, '000001');
+    makeRevisionTwentyOneProductionShape(build);
+    build
+      .prepare(
+        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+         VALUES (?, 999999, '2026-12-16T10:00:00.000Z', '2026-12-16T10:10:00.000Z', 'attempt-orphan')`,
+      )
+      .run(launchId);
+    build.close();
+    const before = digest(path);
+
+    const db = new Database(path);
+    const result = migrateDatabase(db);
+    if (result.outcome !== 'refused') assert.fail(`expected refused, got ${result.outcome}`);
+    assert.match(result.reason, /massa_launch_dispatches rows reference missing users/);
+    assert.match(result.reason, /999999/);
+    assert.match(result.reason, /refusing to delete them/);
+    assert.equal(db.pragma('user_version', { simple: true }), 21);
+    assert.deepEqual(
+      db.prepare('SELECT launch_id, user_id, attempt_id FROM massa_launch_dispatches').all(),
+      [{ launch_id: launchId, user_id: 999999, attempt_id: 'attempt-orphan' }],
+    );
+    const indexNames = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").pluck().all() as string[];
+    for (const legacy of LEGACY_INDEX_NAMES) {
+      assert.ok(indexNames.includes(legacy), `${legacy} must survive a refused migration`);
+    }
+    db.close();
+    assert.equal(digest(path), before, 'refusing an orphan dispatch claim modified the database');
+  });
+
+  // Only the exact known definitions are dropped. A UNIQUE index that merely
+  // shares a legacy name enforces something nobody reviewed, so it refuses
+  // instead of being dropped blind with the rest of the drift.
+  it('refuses a unique index that only shares a legacy name, dropping nothing', () => {
+    const path = join(fixtureRoot(), 'revision-twenty-one-unique-lookalike.db');
+    const build = openDatabase(path);
+    const userId = insertUser(build, 'lookalike-operator');
+    const launchId = insertLaunch(build, userId, '000001');
+    build
+      .prepare(
+        `INSERT INTO massa_launch_dispatches (launch_id, user_id, claimed_at, expires_at, attempt_id)
+         VALUES (?, ?, '2026-12-16T10:00:00.000Z', '2026-12-16T10:10:00.000Z', 'attempt-lookalike')`,
+      )
+      .run(launchId, userId);
+    makeRevisionTwentyOneProductionShape(build);
+    build.exec('DROP INDEX idx_schedules_user');
+    build.exec('CREATE UNIQUE INDEX idx_schedules_user ON loading_schedules(user_id)');
+    build.close();
+    const before = digest(path);
+
+    const db = new Database(path);
+    const result = migrateDatabase(db);
+    if (result.outcome !== 'refused') assert.fail(`expected refused, got ${result.outcome}`);
+    assert.match(result.reason, /legacy index idx_schedules_user/);
+    assert.match(result.reason, /refusing to drop it blind/);
+    assert.equal(db.pragma('user_version', { simple: true }), 21);
+    const indexNames = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").pluck().all() as string[];
+    for (const legacy of LEGACY_INDEX_NAMES) {
+      assert.ok(indexNames.includes(legacy), `${legacy} must survive a refused migration`);
+    }
+    assert.ok(!indexNames.includes('uq_reports_active_date_turno'));
+    const foreignKeys = db.prepare('PRAGMA foreign_key_list(massa_launch_dispatches)').all() as Array<{
+      from: string;
+    }>;
+    assert.deepEqual(foreignKeys.map((fk) => fk.from), ['launch_id']);
+    db.close();
+    assert.equal(digest(path), before, 'refusing a unique look-alike index modified the database');
   });
 
   it('CLI: migrates a revision 1 database and exits zero', async () => {

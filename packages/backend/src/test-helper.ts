@@ -17,13 +17,12 @@ import { adminRoutes } from './modules/admin/admin.routes.js';
 import { auditRoutes } from './modules/audit/audit.routes.js';
 import { appRoutes } from './modules/app/app.routes.js';
 import { aeroIntegrationRoutes } from './modules/integration/aero.routes.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
 import { stockRoutes } from './modules/stock/stock.routes.js';
 import { massasRoutes } from './modules/massas/massas.routes.js';
 import { salidaRoutes } from './modules/salida/salida.routes.js';
 import { getPhotoByPublicToken } from './modules/reports/reports.lifecycle.service.js';
 import { REFERENCE_DATASET, verifyReferencePrerequisites } from './db/reference-data.js';
-import { ensureGuestUser } from './db/guest-user-seed.js';
-import { GUEST_USERNAME } from './guest-user.js';
 
 /**
  * Build a Fastify instance backed by an in-memory SQLite database
@@ -105,10 +104,6 @@ export async function seedTestDatabase(db: Database.Database, fixtures: TestFixt
     identity.id = Number(result.lastInsertRowid);
   }
 
-  // El invitado entra DESPUÉS de los fixtures, no antes: sembrado sobre la tabla vacía se
-  // quedaba con el id 1, que los fixtures dan por sentado, y la regla «solo el creador edita»
-  // compara por user_id. Entra por la MISMA semilla que el arranque de producción.
-  ensureGuestUser(db);
 }
 
 export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissionLimiter'> = {}): Promise<{
@@ -163,6 +158,7 @@ export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissi
   await app.register(auditRoutes, { prefix: '/api/admin' });
   await app.register(appRoutes, { prefix: '/api/app' });
   await app.register(aeroIntegrationRoutes, { prefix: '/api/integration/aero' });
+  await app.register(notificationsRoutes, { prefix: '/api/notifications' });
   // The launch screen is what the ERP mirror is read next to, so the E2E app serves it like production does.
   await app.register(massasRoutes, { prefix: '/api/massas-launch' });
   // The baixa module is served here for the same reason the launch screen is: a screen tested against a
@@ -176,8 +172,8 @@ export async function buildTestApp(options: Pick<AuthRoutesOptions, 'authAdmissi
 // Authenticated user options for history filters
 app.get('/api/users/options', { preHandler: [app.authenticate] }, async (_request, reply) => {
   const users = app.db
-    .prepare('SELECT id, display_name FROM users WHERE is_active = 1 AND username != ? ORDER BY display_name ASC')
-    .all(GUEST_USERNAME);
+    .prepare('SELECT id, display_name FROM users WHERE is_active = 1 ORDER BY display_name ASC')
+    .all();
   return reply.send({ users });
 });
 
@@ -242,6 +238,36 @@ app.get('/api/users/options', { preHandler: [app.authenticate] }, async (_reques
   });
 
   await app.ready();
+
+  // Fase 3: las creaciones críticas exigen `Idempotency-Key`. Los tests que no
+  // prueban idempotencia simulan el cliente Fase 3: cada POST crítico sin clave
+  // recibe un UUID nuevo, como una intención nueva. Un test que quiera probar
+  // la ausencia manda la cabecera vacía (`'idempotency-key': ''`) y llega tal
+  // cual; uno que pruebe replay/conflicto manda su clave explícita.
+  const criticalCreate =
+    /^\/api\/(massas-launch|salida|reports|loading\/schedules)(\?|$)|^\/api\/(salida|reports)\/\d+\/photos(\?|$)/;
+  const originalInject = app.inject.bind(app);
+  (app as { inject: unknown }).inject = (options: {
+    method?: string;
+    url?: string;
+    headers?: Record<string, string>;
+    [key: string]: unknown;
+  }) => {
+    if (
+      typeof options === 'object' &&
+      options !== null &&
+      String(options.method ?? 'GET').toUpperCase() === 'POST' &&
+      typeof options.url === 'string' &&
+      criticalCreate.test(options.url) &&
+      !(options.headers && Object.keys(options.headers).some((name) => name.toLowerCase() === 'idempotency-key'))
+    ) {
+      options = {
+        ...options,
+        headers: { ...(options.headers ?? {}), 'idempotency-key': randomUUID() },
+      };
+    }
+    return (originalInject as (opts: unknown) => unknown)(options);
+  };
 
   return { app, db, photosDir, fixtures };
 }

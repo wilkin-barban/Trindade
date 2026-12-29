@@ -252,6 +252,34 @@ describe('shareSalida fallbacks', () => {
     },
   ));
 
+  it('refuses to send the summary when the platform cannot carry the photos it expects', withBrowser(
+    { open: () => ({}), clipboard: { writeText: async () => {} } },
+    async () => {
+      const opened: string[] = [];
+      const copied: string[] = [];
+      Object.defineProperty(globalThis.window, 'open', {
+        configurable: true,
+        value: (url: string) => {
+          opened.push(url);
+          return {};
+        },
+      });
+      Object.defineProperty(globalThis.navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => void copied.push(text) },
+      });
+      const file = new File([new Uint8Array([1])], 'salida-1.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(globalThis.navigator, 'share', { configurable: true, value: undefined });
+      Object.defineProperty(globalThis.navigator, 'canShare', { configurable: true, value: undefined });
+
+      const outcome = await shareSalida({ text: 'Hola', photos: [file] });
+
+      assert.equal(outcome, 'photos-failed');
+      assert.equal(opened.length, 0, 'sin adjuntos no se abre WhatsApp');
+      assert.deepEqual(copied, [], 'y no se copia un mensaje incompleto');
+    },
+  ));
+
   it('prefers the share sheet with the files when the platform can carry them', withBrowser(
     { share: async (data: ShareData) => { assert.equal(data.files?.length, 1); assert.equal(data.text, 'Hola'); } },
     async () => {

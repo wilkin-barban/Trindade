@@ -69,6 +69,9 @@ enum class AeroFailureCode {
     /** The ERP answered and refused; [AeroFailure.detail] carries its own sentence when it sent one. */
     ERP_REFUSED,
 
+    /** El host respondió y el ERP rechazó por deadlock (-913): verificar antes de relanzar. */
+    ERP_DEADLOCK,
+
     /** The ERP answered, but the backend would not store what was read. */
     SNAPSHOT_REFUSED,
 
@@ -114,7 +117,12 @@ data class AeroFailure(
         AeroFailureCode.TIMEOUT -> UiText.of(R.string.aero_failure_timeout)
         AeroFailureCode.NO_ROUTE -> UiText.of(R.string.aero_failure_no_route)
         AeroFailureCode.REFUSED_CONNECTION -> UiText.of(R.string.aero_failure_refused_connection)
-        AeroFailureCode.NO_ANSWER -> UiText.of(R.string.aero_failure_no_answer)
+        AeroFailureCode.NO_ANSWER ->
+            if (detail == "claim-unknown" || detail == "invalid-plan" || detail == "invalid-read-plan") {
+                UiText.of(R.string.aero_failure_claim_unknown)
+            } else {
+                UiText.of(R.string.aero_failure_no_answer)
+            }
         AeroFailureCode.SNAPSHOT_REFUSED -> UiText.of(R.string.aero_failure_snapshot_refused)
         AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE -> UiText.of(R.string.aero_failure_snapshot_backend_unreachable)
         AeroFailureCode.BACKEND_DAY_CLOSED -> UiText.of(R.string.aero_failure_day_closed)
@@ -125,9 +133,14 @@ data class AeroFailure(
         AeroFailureCode.DISPATCH_REFUSED ->
             if (detail == "already-sent") {
                 UiText.of(R.string.massas_error_already_sent)
+            } else if (detail == "not-owner") {
+                UiText.of(R.string.massas_error_not_owner)
+            } else if (detail == "uncertain") {
+                UiText.of(R.string.erp_uncertain_verify_first)
             } else {
                 UiText.of(R.string.massas_error_in_flight)
             }
+        AeroFailureCode.ERP_DEADLOCK -> UiText.of(R.string.erp_deadlock_verify)
         AeroFailureCode.ERP_REFUSED -> detail?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { UiText.of(R.string.aero_failure_erp_refused, it) }
             ?: UiText.of(R.string.aero_failure_no_answer)
@@ -149,6 +162,7 @@ data class AeroFailure(
             AeroFailureCode.CLEARTEXT_BLOCKED,
             AeroFailureCode.DISPATCH_REFUSED,
             AeroFailureCode.ERP_REFUSED,
+            AeroFailureCode.ERP_DEADLOCK,
             // The day is closed until a person reopens it: the same press would be refused again.
             AeroFailureCode.BACKEND_DAY_CLOSED,
             -> false
@@ -179,6 +193,7 @@ val AeroFailureCode.auditCode: String
         AeroFailureCode.REFUSED_CONNECTION -> "AERO_ERP_CONNECTION_REFUSED"
         AeroFailureCode.NO_ANSWER -> "AERO_ERP_UNREACHABLE"
         AeroFailureCode.ERP_REFUSED -> "AERO_ERP_REFUSED"
+        AeroFailureCode.ERP_DEADLOCK -> "AERO_ERP_DEADLOCK"
         AeroFailureCode.SNAPSHOT_REFUSED -> "AERO_SNAPSHOT_REFUSED"
         AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE -> "AERO_SNAPSHOT_BACKEND_UNREACHABLE"
         AeroFailureCode.BACKEND_DAY_CLOSED -> "AERO_BACKEND_DAY_CLOSED"
@@ -219,7 +234,8 @@ data class AeroDiagnosis(
  */
 val AeroWriteResult.Failed.failure: AeroFailure
     get() = AeroFailure(
-        code ?: if (message == null) AeroFailureCode.NO_ANSWER else AeroFailureCode.ERP_REFUSED,
+        if (deadlock) AeroFailureCode.ERP_DEADLOCK
+        else code ?: if (message == null) AeroFailureCode.NO_ANSWER else AeroFailureCode.ERP_REFUSED,
         message,
         serverStatus = httpStatus,
     )
@@ -260,3 +276,11 @@ fun AeroErpClient.ProbeFailure.toFailure(): AeroFailure = AeroFailure(
         AeroErpClient.ProbeFailure.UNKNOWN -> AeroFailureCode.NO_ANSWER
     },
 )
+
+/** The same mapping for a verbatim read: refusal sentence, or no answer at all. */
+val AeroRawMovementsResult.Failed.failure: AeroFailure
+    get() = AeroFailure(
+        code ?: if (message == null) AeroFailureCode.NO_ANSWER else AeroFailureCode.ERP_REFUSED,
+        message,
+        serverStatus = httpStatus,
+    )

@@ -1,6 +1,8 @@
 package com.trindade.app.aero
 
 import android.content.Context
+import com.trindade.app.auth.TokenStore
+import com.trindade.app.auth.UserLocalState
 import com.trindade.app.security.KeystoreCipher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -38,7 +40,10 @@ interface TabletAckPort {
 @Singleton
 class TabletAckStore @Inject constructor(
     @ApplicationContext context: Context,
+    private val tokenStore: TokenStore,
 ) : TabletAckPort {
+
+    private fun acksKey(): String? = UserLocalState.key(tokenStore.userId(), KEY_ACKS)
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cipher = KeystoreCipher(KEY_ALIAS)
@@ -46,7 +51,9 @@ class TabletAckStore @Inject constructor(
 
     /** The launch ids this device has acknowledged, already deduplicated. */
     override fun ackedIds(): Set<Int> {
-        val stored = prefs.getString(KEY_ACKS, null) ?: return emptySet()
+        if (prefs.contains(KEY_ACKS)) prefs.edit().remove(KEY_ACKS).apply()
+        val key = acksKey() ?: return emptySet()
+        val stored = prefs.getString(key, null) ?: return emptySet()
         val plain = cipher.decrypt(stored) ?: return emptySet()
         val ids = runCatching { json.decodeFromString(StoredAcks.serializer(), plain) }.getOrNull()
             ?: return emptySet()
@@ -71,12 +78,14 @@ class TabletAckStore @Inject constructor(
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_ACKS).apply()
+        if (prefs.contains(KEY_ACKS)) prefs.edit().remove(KEY_ACKS).apply()
+        acksKey()?.let { prefs.edit().remove(it).apply() }
     }
 
     private fun write(ids: Set<Int>) {
         val payload = json.encodeToString(StoredAcks.serializer(), StoredAcks(ids.sorted()))
-        prefs.edit().putString(KEY_ACKS, cipher.encrypt(payload)).apply()
+        val key = acksKey() ?: return
+        prefs.edit().putString(key, cipher.encrypt(payload)).apply()
     }
 
     @Serializable

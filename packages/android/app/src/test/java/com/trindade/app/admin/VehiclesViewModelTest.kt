@@ -502,11 +502,12 @@ private class VehicleApi(var rows: List<AdminVehicleResponseVehicle> = emptyList
     override suspend fun users(): Response<AdminUsersResponse> = error("unused")
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("unused")
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("unused")
+    override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
 }
 
 private class VehicleProfileApi(role: String) : AuthApi {
-    private val data = ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", role))
+    private val data = ProfileResponse(user = ProfileResponseUser(42, "admin", "Admin", role, false))
     var failProfile = false
     override suspend fun profile(): Response<ProfileResponse> =
         if (failProfile) Response.error(500, "".toResponseBody(null)) else Response.success(data)
@@ -517,6 +518,7 @@ private class VehicleProfileApi(role: String) : AuthApi {
     override suspend fun updateProfile(body: UpdateProfileRequest): Response<ProfileResponse> = error("unused")
     override suspend fun changePassword(body: ChangePasswordRequest): Response<Unit> = error("unused")
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error("unused")
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error("unused")
 }
 

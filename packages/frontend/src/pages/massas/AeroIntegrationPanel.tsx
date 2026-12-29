@@ -4,11 +4,13 @@ import { AlertTriangle, Loader2, Plug, RefreshCw, ShieldCheck } from 'lucide-rea
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import {
   AERO_SCRIPTABLE_CODE_PATH,
   aeroBridgeCallbackFor,
   aeroEndpoint,
-  aeroMissingSetup,
+  aeroMissingSetupField,
+  aeroSafeEndpointLabel,
   aeroSettingsReady,
   buildAeroBridgeTriggerUrl,
   clearAeroSettings,
@@ -27,8 +29,9 @@ import {
   type AeroVaultSettings,
 } from '../../lib/aero-vault';
 import { connectionVerdictTone, type AeroResultTone } from '../../lib/aero-feedback';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage, withAeroBridgeVersionWarning } from '../../lib/aero-truthful-feedback';
 import { AeroResultDialog } from './AeroResultDialog';
-import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
+import { postAeroAuditEvent } from '../../lib/aero-audit';
 import {
   aeroTestRequestedEvent,
   aeroTestResultEvent,
@@ -36,13 +39,20 @@ import {
   clearAeroTestOutcome,
   loadAeroPendingTest,
   loadAeroTestOutcome,
+  saveAeroPendingTest,
   type AeroTestOutcome,
 } from '../../lib/aero-test';
-import { clearAeroBridgePending } from '../../lib/aero-watchdog';
+import { clearAeroBridgePending, markAeroBridgePending } from '../../lib/aero-watchdog';
+import { saoPauloToday } from '../../lib/date';
 import { AeroScriptableDialog } from './AeroScriptableDialog';
 import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
+import { ConfirmDialog } from '../../components/ui/confirm-dialog';
+import { InlineMessage } from '../../components/ui/inline-message';
 import { useDevice } from '../../contexts/DeviceContext';
 import { canControlAero } from '../../lib/device-detection';
+import { ApiClientError } from '../../api/client';
+import { resolveApiErrorKey } from '../../lib/api-error-normalizer';
+import { useSyncGuard } from '../../lib/use-submission-guard';
 
 interface AeroIntegrationPanelProps {
   settings: AeroSettings;
@@ -75,6 +85,7 @@ const EMPTY_VAULT: AeroVaultSettings = {
   username: null,
   hasPassword: false,
   updatedAt: null,
+  vaultVersion: null,
 };
 
 /**
@@ -112,6 +123,8 @@ export function AeroIntegrationPanel({
   const [vault, setVault] = useState<VaultState>({ status: 'loading', settings: null });
   /** One read per mount: re-reading after a save would overwrite what the save just answered. */
   const vaultSynced = useRef(false);
+  /** Fields the operator already typed into: the vault answer must not overwrite them. */
+  const draftEdited = useRef({ wsUrl: false, username: false, password: false });
   const [draft, setDraft] = useState({
     wsUrl: settings.wsUrl,
     username: settings.username,
@@ -119,16 +132,22 @@ export function AeroIntegrationPanel({
     password: '',
   });
   const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
+  // Fase 3: reauth para cambiar la credencial. Nace vacío, nunca se precarga
+  // ni se guarda; se limpia tras cada intento de guardar.
+  const [currentPassword, setCurrentPassword] = useState('');
+  const actionGuard = useSyncGuard();
   // El veredicto del test viaja desde otra app: sin esta ventana el operario vuelve a una pantalla idéntica
   // a la que dejó y no sabe si la conexión quedó probada.
   const [testResult, setTestResult] = useState<{ tone: AeroResultTone; message: string; title?: string } | null>(
     null,
   );
   const [notice, setNotice] = useState<Notice | null>(null);
-  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
   /** Un veredicto que llegó del teléfono pide scroll: el aviso nace fuera de la pantalla. */
   const scrollToNotice = useRef(false);
   const [scriptableOpen, setScriptableOpen] = useState(false);
+  // Fase D3: limpiar la credencial propia confirma en diálogo de producto, no window.confirm.
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   /**
    * The integration as the server sees it, merged over what this phone remembers locally.
@@ -152,7 +171,7 @@ export function AeroIntegrationPanel({
   const vaultLoading = vault.status === 'loading';
   const vaultFailed = vault.status === 'error';
   const ready = vault.status === 'ready' && aeroSettingsReady(effective);
-  const missing = aeroMissingSetup(effective);
+  const missing = aeroMissingSetupField(effective);
   const hasPassword = vault.status === 'ready' && vault.settings.hasPassword;
 
   const normalizedUrl = useMemo(() => normalizeAeroWsUrl(draft.wsUrl), [draft.wsUrl]);
@@ -189,9 +208,11 @@ export function AeroIntegrationPanel({
     const stored = vault.settings;
     if (!stored.configured) return;
     setDraft((current) => ({
-      wsUrl: stored.wsUrl ?? current.wsUrl,
-      username: stored.username ?? current.username,
-      password: '',
+      wsUrl: draftEdited.current.wsUrl ? current.wsUrl : (stored.wsUrl ?? current.wsUrl),
+      username: draftEdited.current.username
+        ? current.username
+        : (stored.username ?? current.username),
+      password: draftEdited.current.password ? current.password : '',
     }));
     onSettingsSaved(
       saveAeroSettings({
@@ -204,9 +225,19 @@ export function AeroIntegrationPanel({
   }, [onSettingsSaved, settings, vault]);
 
   const handleSave = async () => {
+    if (!actionGuard.tryAcquire()) return;
+    try {
     setNotice(null);
+    if (!canEditCredentials) {
+      setNotice({ tone: 'error', text: t('massas.aero.adminOnlyCredentials') });
+      return;
+    }
     if (!normalizedUrl || !draft.username.trim()) {
       setNotice({ tone: 'error', text: t('massas.aero.invalid') });
+      return;
+    }
+    if (!currentPassword) {
+      setNotice({ tone: 'error', text: t('massas.aero.currentPasswordRequired') });
       return;
     }
 
@@ -217,6 +248,7 @@ export function AeroIntegrationPanel({
       const saved = await saveAeroVaultSettings({
         wsUrl: normalizedUrl,
         username: draft.username.trim(),
+        currentPassword,
         password: draft.password,
       });
       setVault({ status: 'ready', settings: saved });
@@ -230,10 +262,21 @@ export function AeroIntegrationPanel({
         }),
       );
       setNotice({ tone: 'ok', text: t('massas.aero.saved') });
-    } catch {
-      setNotice({ tone: 'error', text: t('massas.aero.vaultSaveError') });
+    } catch (error) {
+      const known =
+        error instanceof ApiClientError
+          ? resolveApiErrorKey(error.status, error.message, error.code)
+          : null;
+      setNotice({
+        tone: 'error',
+        text: known ? t(known) : t('massas.aero.vaultSaveError'),
+      });
     } finally {
       setBusy(null);
+      setCurrentPassword('');
+    }
+    } finally {
+      actionGuard.release();
     }
   };
 
@@ -245,6 +288,9 @@ export function AeroIntegrationPanel({
    * The attempt is written before the phone leaves, because a test that never reports is still a fact.
    */
   const handleTest = async () => {
+    if (!actionGuard.tryAcquire()) return;
+    let handedToBridge = false;
+    try {
     setNotice(null);
 
     // Sin internet el ticket no se canjea y Scriptable no llega a la fábrica: no se abre la app. La frase dice
@@ -254,28 +300,59 @@ export function AeroIntegrationPanel({
       return;
     }
 
-    if (!normalizedUrl || !draft.username.trim() || !hasPassword) {
+    const typedPassword = draft.password;
+    const usernameChanged = vault.status === 'ready' && draft.username.trim() !== (vault.settings.username ?? '');
+    const useTyped = typedPassword.trim() !== '' || usernameChanged;
+    if (!normalizedUrl || !draft.username.trim() || (!hasPassword && !typedPassword)) {
       // A `requested` line carries no error: the attempt did not fail, it never became an attempt.
       void postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: draft.wsUrl.trim(), reason: null }),
         note: 'via=ticket reason=invalid_config',
       });
-      setNotice({ tone: 'error', text: t('massas.aero.testInvalid') });
+      setNotice({
+        tone: 'error',
+        text:
+          aeroMissingSetupMessage(
+            { wsUrl: draft.wsUrl, username: draft.username, hasPassword },
+            t,
+          ) ?? t('massas.aero.testInvalid'),
+      });
       return;
     }
 
-    // One attempt id for the pair: the requested line and whatever result follows are the same action.
-    const attempt = newAeroAttempt();
+    if (useTyped && (!typedPassword || !currentPassword)) {
+      setNotice({
+        tone: 'error',
+        text: t(!typedPassword ? 'massas.aero.testTypedPasswordRequired' : 'massas.aero.currentPasswordRequired'),
+      });
+      return;
+    }
+
     setBusy('test');
 
     try {
       const ticket = await requestAeroBridgeTicket({
         action: 'test',
-        payloads: [{}],
-        // The shortcut comes back to the tab that asked, not to the launch page: the panel lives in Admin now,
-        // and a callback aimed at /massas-launch lands on a page with no panel to draw the verdict in.
         callbackPath: aeroBridgeCallbackFor('test', `${window.location.pathname}?tab=integration`),
+        ...(useTyped
+          ? {
+              testCredential: {
+                username: draft.username.trim(),
+                password: typedPassword,
+                current_password: currentPassword,
+              },
+            }
+          : {}),
       });
+      if (useTyped) setCurrentPassword('');
+      const attempt = { attemptId: ticket.attemptId, startedAt: Date.now() };
+      saveAeroPendingTest({
+        destinationUrl: destination,
+        startedAt: new Date(attempt.startedAt).toISOString(),
+        reason: 'mixed_content',
+        attemptId: ticket.attemptId,
+      });
+      markAeroBridgePending({ action: 'test', date: saoPauloToday(), attemptId: ticket.attemptId });
 
       await postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: destination, reason: null }),
@@ -284,21 +361,26 @@ export function AeroIntegrationPanel({
       });
 
       setNotice({ tone: 'warn', text: t('massas.aero.testShortcutOpening') });
+      handedToBridge = true;
       window.location.href = buildAeroBridgeTriggerUrl({
         ticket: ticket.ticket,
         ticketUrl: ticket.ticketUrl,
       });
       return;
-    } catch {
+    } catch (error) {
       // The ticket was refused: nothing left the page, and the line says which step stopped.
       await postAeroAuditEvent({
         ...aeroTestRequestedEvent({ destinationUrl: destination, reason: null }),
         note: 'via=ticket',
         error: 'AERO_TICKET_REFUSED',
-        ...attempt,
       });
-      setNotice({ tone: 'error', text: t('massas.aero.vaultTicketError') });
+      setNotice({ tone: 'error', text: aeroTicketErrorMessage(error, t, destination) });
       setBusy(null);
+    }
+    } finally {
+      // Si la página se va al puente, la guarda queda tomada: volver es otra
+      // página. En cualquier otro desenlace se libera para reintentar.
+      if (!handedToBridge) actionGuard.release();
     }
   };
 
@@ -313,7 +395,10 @@ export function AeroIntegrationPanel({
     if (callbackHandled.current) return;
     void (async () => {
       // parseAeroCallback(window.location.search) wrapped by resolveAeroCallback
-      const parsed = await resolveAeroCallback(window.location.search);
+      const pendingBefore = loadAeroPendingTest();
+      const parsed = await resolveAeroCallback(window.location.search, undefined, {
+        expectedAttemptId: pendingBefore?.attemptId ?? null,
+      });
       if (!parsed) return;
 
       // Un error de red del puente no es una credencial inválida. Se reclama una sola vez -- la consulta se
@@ -325,8 +410,15 @@ export function AeroIntegrationPanel({
         clearAeroPendingTest();
         clearAeroBridgePending();
         setBusy(null);
-        const text = parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError');
-        const title = t('massas.aero.wifiRequiredTitle');
+        const text = withAeroBridgeVersionWarning(
+          aeroBridgeErrorMessage(parsed, t, {
+            endpoint: aeroSafeEndpointLabel(destination),
+          }),
+          parsed,
+          t,
+        );
+        const unreachable = ['wifi_required', 'erp_unreachable', 'unreachable'].includes(parsed.code);
+        const title = unreachable ? t('massas.aero.wifiRequiredTitle') : t('massas.erp.syncErrorTitle');
         setNotice({ tone: 'error', text });
         setTestResult({ tone: 'error', message: text, title });
         scrollToNotice.current = true;
@@ -345,7 +437,13 @@ export function AeroIntegrationPanel({
       void postAeroAuditEvent(
         aeroTestResultEvent({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl }),
       );
-      setStoredOutcome({ verdict: parsed.verdict, raw: parsed.raw, destinationUrl });
+      setStoredOutcome({
+        verdict: parsed.verdict,
+        raw: parsed.raw,
+        destinationUrl,
+        ...(parsed.attemptId ? { attemptId: parsed.attemptId } : {}),
+        ...(parsed.bridgeVersion ? { bridgeVersion: parsed.bridgeVersion } : {}),
+      });
     })();
   }, [destination, t]);
 
@@ -359,12 +457,15 @@ export function AeroIntegrationPanel({
     const outcome = testOutcome ?? storedOutcome;
     if (!outcome) return;
     setBusy(null);
-    const text =
+    const text = withAeroBridgeVersionWarning(
       outcome.verdict === 'ok'
         ? t('massas.aero.testShortcutOk')
         : outcome.verdict === 'error'
           ? t('massas.aero.testShortcutError')
-          : t('massas.aero.testShortcutUnknown');
+          : t('massas.aero.testShortcutUnknown'),
+      outcome,
+      t,
+    );
     setNotice({
       tone: outcome.verdict === 'ok' ? 'ok' : outcome.verdict === 'error' ? 'error' : 'warn',
       text,
@@ -396,12 +497,30 @@ export function AeroIntegrationPanel({
    * A local clear that ran ahead of the server would leave the phone saying «sin configurar» while the API
    * still holds the encrypted password, which is the worst of both states.
    */
-  const handleClear = async () => {
-    if (!window.confirm(t('massas.aero.clearConfirm'))) return;
+  const handleClear = () => {
+    if (!canEditCredentials) {
+      setNotice({ tone: 'error', text: t('massas.aero.adminOnlyCredentials') });
+      return;
+    }
+    // Fase 3: borrar la credencial exige la misma reauth que guardarla; sin
+    // ella no se confirma ni se llama, y el aviso dice qué falta.
+    if (!currentPassword) {
+      setNotice({ tone: 'error', text: t('massas.aero.currentPasswordRequired') });
+      return;
+    }
+    // Fase D3: la confirmación es el diálogo de producto (foco, Escape, textos
+    // localizados), el mismo sistema que el resto de borrados; nada de window.confirm.
+    setClearConfirmOpen(true);
+  };
+
+  const confirmClear = async () => {
+    setClearConfirmOpen(false);
+    if (!actionGuard.tryAcquire()) return;
+    try {
     setBusy('clear');
     setNotice(null);
     try {
-      await deleteAeroVaultSettings();
+      await deleteAeroVaultSettings(currentPassword);
       setVault({ status: 'ready', settings: EMPTY_VAULT });
       clearAeroSettings();
       setDraft({ wsUrl: '', username: '', password: '' });
@@ -411,6 +530,10 @@ export function AeroIntegrationPanel({
       setNotice({ tone: 'error', text: t('massas.aero.vaultClearError') });
     } finally {
       setBusy(null);
+      setCurrentPassword('');
+    }
+    } finally {
+      actionGuard.release();
     }
   };
 
@@ -424,7 +547,11 @@ export function AeroIntegrationPanel({
             text:
               missing === 'password'
                 ? t('massas.aero.passwordPending')
-                : t('massas.aero.notConfigured'),
+                : missing === 'url'
+                  ? t('aeroFeedback.missingUrl')
+                  : missing === 'username'
+                    ? t('aeroFeedback.missingUsername')
+                    : t('massas.aero.notConfigured'),
             tone: 'bg-gray-100 text-gray-500',
             ready: false,
           };
@@ -446,7 +573,7 @@ export function AeroIntegrationPanel({
         </span>
         <span className="order-last flex w-full shrink-0 items-center gap-2 pl-6 sm:order-none sm:w-auto sm:pl-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.tone}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.tone}`}
             data-testid="aero-state"
             data-vault-status={vault.status}
           >
@@ -494,7 +621,7 @@ export function AeroIntegrationPanel({
         )}
 
         <div className="space-y-1.5">
-          <label htmlFor="aero-ws-url" className="block text-xs font-semibold text-gray-600">
+          <label htmlFor="aero-ws-url" className="block text-sm font-semibold text-gray-700">
             {t('massas.aero.urlLabel')}
           </label>
           <Input
@@ -506,14 +633,14 @@ export function AeroIntegrationPanel({
             spellCheck={false}
             placeholder={t('massas.aero.urlPlaceholder')}
             value={draft.wsUrl}
-            onChange={(event) => setDraft((current) => ({ ...current, wsUrl: event.target.value }))}
+            onChange={(event) => { draftEdited.current.wsUrl = true; setDraft((current) => ({ ...current, wsUrl: event.target.value })); }}
             disabled={!canEditUrl || deviceLimited}
             readOnly={!canEditUrl || deviceLimited}
             aria-describedby="aero-ws-url-note"
             className="h-11 text-base read-only:bg-gray-50 read-only:text-gray-600"
             data-testid="aero-ws-url"
           />
-          <p id="aero-ws-url-note" className="text-[11px] text-gray-500 leading-relaxed">
+          <p id="aero-ws-url-note" className="text-xs text-gray-500 leading-relaxed">
             {deviceLimited
               ? t('massas.aero.deviceLocked')
               : canEditUrl
@@ -524,7 +651,7 @@ export function AeroIntegrationPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <label htmlFor="aero-ws-user" className="block text-xs font-semibold text-gray-600">
+            <label htmlFor="aero-ws-user" className="block text-sm font-semibold text-gray-700">
               {t('massas.aero.userLabel')}
             </label>
             <Input
@@ -534,7 +661,7 @@ export function AeroIntegrationPanel({
               spellCheck={false}
               autoComplete="off"
               value={draft.username}
-              onChange={(event) => setDraft((current) => ({ ...current, username: event.target.value }))}
+              onChange={(event) => { draftEdited.current.username = true; setDraft((current) => ({ ...current, username: event.target.value })); }}
               disabled={!canEditCredentials || deviceLimited}
               readOnly={!canEditCredentials}
               className="h-11 text-base"
@@ -542,17 +669,16 @@ export function AeroIntegrationPanel({
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="aero-ws-pass" className="block text-xs font-semibold text-gray-600">
+            <label htmlFor="aero-ws-pass" className="block text-sm font-semibold text-gray-700">
               {t('massas.aero.passwordLabel')}
             </label>
-            <Input
+            <PasswordInput
               id="aero-ws-pass"
-              type="password"
               // The browser must not offer a stored password here: this input is a new secret or nothing.
               autoComplete="new-password"
               placeholder={hasPassword ? t('massas.aero.passwordKeepPlaceholder') : ''}
               value={draft.password}
-              onChange={(event) => setDraft((current) => ({ ...current, password: event.target.value }))}
+              onChange={(event) => { draftEdited.current.password = true; setDraft((current) => ({ ...current, password: event.target.value })); }}
               disabled={!canEditCredentials || deviceLimited}
               readOnly={!canEditCredentials}
               className="h-11 text-base"
@@ -565,25 +691,45 @@ export function AeroIntegrationPanel({
 
         {/* El campo nace vacío siempre: la contraseña guardada vive cifrada en el servidor y no vuelve.
             Decirlo acá evita que un campo vacío se lea como «la app la perdió». */}
-        <p className="text-[11px] text-gray-500 leading-relaxed" data-testid="aero-pass-notice">
+        <p className="text-xs text-gray-500 leading-relaxed" data-testid="aero-pass-notice">
           {hasPassword ? t('massas.aero.passwordStored') : t('massas.aero.passwordNotStored')}
         </p>
 
-        {notice && (
+        {canEditCredentials ? (
+          <div className="space-y-1.5">
+            <label htmlFor="aero-current-password" className="block text-sm font-semibold text-gray-700">
+              {t('massas.aero.currentPasswordLabel')}
+            </label>
+            <PasswordInput
+              id="aero-current-password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              disabled={deviceLimited}
+              className="h-11 text-base"
+              data-testid="aero-current-password"
+            />
+            <p className="text-xs text-gray-500 leading-relaxed">
+              {t('massas.aero.currentPasswordHint')}
+            </p>
+          </div>
+        ) : (
           <p
+            className="text-xs text-gray-500 leading-relaxed"
+            data-testid="aero-own-credentials"
+          >
+            {t('massas.aero.adminOnlyCredentials')}
+          </p>
+        )}
+
+        {notice && (
+          <InlineMessage
             ref={noticeRef}
-            data-testid="aero-notice"
-            role="status"
-            className={`text-xs sm:text-sm rounded-lg border px-3 py-2 ${
-              notice.tone === 'ok'
-                ? 'bg-green-50 border-green-200 text-green-800'
-                : notice.tone === 'warn'
-                  ? 'bg-amber-50 border-amber-200 text-amber-800'
-                  : 'bg-red-50 border-red-200 text-red-800'
-            }`}
+            testId="aero-notice"
+            tone={notice.tone === 'ok' ? 'success' : notice.tone}
           >
             {notice.text}
-          </p>
+          </InlineMessage>
         )}
 
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
@@ -601,7 +747,7 @@ export function AeroIntegrationPanel({
           <Button
             type="button"
             onClick={() => void handleSave()}
-            disabled={busy !== null || deviceLimited || vaultLoading}
+            disabled={busy !== null || deviceLimited || vaultLoading || !canEditCredentials}
             className="min-h-[44px] w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-semibold"
             data-testid="aero-save"
           >
@@ -619,8 +765,8 @@ export function AeroIntegrationPanel({
           </Button>
           <Button
             type="button"
-            onClick={() => void handleClear()}
-            disabled={busy !== null || deviceLimited}
+            onClick={handleClear}
+            disabled={busy !== null || deviceLimited || !canEditCredentials}
             variant="ghost"
             className="min-h-[44px] w-full sm:w-auto sm:ml-auto text-red-600 hover:bg-red-50 font-semibold"
           >
@@ -638,6 +784,16 @@ export function AeroIntegrationPanel({
           <p className="text-xs leading-relaxed text-gray-600">{t('massas.aero.scriptablePanelHint')}</p>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        onConfirm={() => void confirmClear()}
+        title={t('massas.aero.clearTitle')}
+        description={t('massas.aero.clearConfirm')}
+        confirmLabel={t('massas.aero.clear')}
+        panelTestId="aero-clear-confirm-dialog"
+      />
 
       <AeroResultDialog
         open={testResult !== null}

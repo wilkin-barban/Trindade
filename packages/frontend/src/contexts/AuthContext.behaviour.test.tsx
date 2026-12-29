@@ -57,6 +57,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="user">{user?.username ?? 'anon'}</span>
+      <span data-testid="must-change">{user ? String(user.mustChangePassword) : 'anon'}</span>
       <span data-testid="token">{token ?? 'no-token'}</span>
       <button onClick={() => void login('wilkin', 'secret')}>login</button>
       <button onClick={() => logout()}>logout</button>
@@ -190,6 +191,49 @@ describe('the session provider', () => {
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('anon'));
     expect(get).not.toHaveBeenCalled();
     expect(localStorage.getItem('auth_user')).toBeNull();
+  });
+
+  it('maps must_change_password on login and on the restored /auth/me', async () => {
+    post.mockResolvedValue({
+      token: 'access-1',
+      user: { id: 2, username: 'ana', role: 'Trabalhador', must_change_password: true },
+    });
+    renderProvider();
+    await act(async () => {
+      screen.getByText('login').click();
+    });
+    expect(screen.getByTestId('must-change').textContent).toBe('true');
+    expect(JSON.parse(localStorage.getItem('auth_user')!).mustChangePassword).toBe(true);
+  });
+
+  it('restores the flag from /auth/me and defaults it off when the server omits it', async () => {
+    get.mockResolvedValue({
+      user: { id: 2, username: 'ana', role: 'Trabalhador', must_change_password: true },
+    });
+    const first = renderProvider();
+    await waitFor(() => expect(screen.getByTestId('must-change').textContent).toBe('true'));
+    first.unmount();
+
+    get.mockResolvedValue({ user: { id: 1, username: 'wilkin', role: 'Administrador' } });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('wilkin'));
+    expect(screen.getByTestId('must-change').textContent).toBe('false');
+  });
+
+  it('learns the flag from a background renewal that reports it', async () => {
+    get.mockResolvedValue({ user: { id: 1, username: 'wilkin', role: 'Administrador', must_change_password: false } });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('must-change').textContent).toBe('false'));
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(AUTH_SESSION_REFRESHED_EVENT, {
+          detail: { token: 'access-2', mustChangePassword: true },
+        }),
+      );
+    });
+
+    expect(screen.getByTestId('must-change').textContent).toBe('true');
   });
 
   it('adopts the token of a renewal the client performed in the background', async () => {

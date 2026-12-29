@@ -1,16 +1,20 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
-import { api, ApiClientError } from '../../api/client';
+import { api, ApiClientError, markPasswordChangedNotice } from '../../api/client';
+import { MessageDialog } from '../../components/ui/message-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import { Dialog } from '../../components/ui/dialog';
 import { LoadingSpinner } from '../../components/ui/loading-spinner';
 import { passwordIssue, passwordIssueKey } from '../../lib/password-policy';
 import { cleanPhone, filterPhoneInput } from '../../lib/phone';
 import { ROLE_ID } from '../../lib/roles';
 import { AeroIntegrationPanel } from '../massas/AeroIntegrationPanel';
+import { AdminWorkerErpCredentialSection } from './AdminWorkerErpCredentialSection';
+import { AdminErpCredentialConfirmDialog } from './AdminErpCredentialConfirmDialog';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import {
   aeroSettingsEditable,
@@ -18,6 +22,8 @@ import {
   saveAeroSettings,
   type AeroSettings,
 } from '../../lib/aero-integration';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
+import { AlertTriangle, Search, X } from 'lucide-react';
 
 /**
  * The hint under a new-password field.
@@ -33,8 +39,9 @@ function PasswordHint({ password }: { password: string }) {
   const issue = passwordIssue(password);
   if (!issue) return null;
   return (
-    <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded p-2 mt-1">
-      ⚠️ {t(passwordIssueKey(issue))}
+    <p className="flex items-start gap-1.5 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mt-1">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{t(passwordIssueKey(issue))}</span>
     </p>
   );
 }
@@ -88,6 +95,15 @@ interface User {
   role_id: number;
   role_name?: string;
   is_active: number;
+  /** True while the server-issued temporary password is still in force for this account. */
+  must_change_password?: boolean;
+  erp_credential_configured?: boolean;
+}
+
+/** What creating or resetting an account answers: the user, and the one-time temporary password. */
+interface TemporaryPasswordResponse {
+  user: { id: number; username: string; must_change_password?: boolean };
+  temporary_password: string;
 }
 
 type TabKey = 'categories' | 'tasks' | 'drivers' | 'vehicles' | 'timeSlots' | 'workers' | 'integration' | 'profile';
@@ -249,14 +265,16 @@ function Badge({ active, activeLabel, inactiveLabel }: { active: number; activeL
 
 export function AdminDashboard() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const isSpanish = i18n.language?.startsWith('es');
 
   const isAdmin = user?.role === 'Administrador';
   const isWorker = user?.role === 'Trabalhador';
   // La integración la ve todo el mundo: el operario configura sus credenciales y el atajo desde su teléfono.
+  // Profile is for every signed-in account, administrators included: it is where a person changes
+  // their own password, and the workers tab no longer offers a password field for oneself.
   const TABS = getTabs(t).filter((tab) =>
-    isWorker ? ['tasks', 'drivers', 'integration', 'profile'].includes(tab.key) : tab.key !== 'profile'
+    isWorker ? ['tasks', 'drivers', 'integration', 'profile'].includes(tab.key) : true
   );
 
   // La pestaña puede llegar pedida por la URL: el atajo de iOS vuelve del ERP a `?tab=integration`, y si la
@@ -312,10 +330,16 @@ export function AdminDashboard() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [timeSlots, setTimeSlots] = useState<string[]>([]);
   const [workers, setWorkers] = useState<User[]>([]);
+  // Búsqueda de las listas de Admin (D4): filtra en el cliente lo ya cargado,
+  // sin acentos y sin pedir nada nuevo al servidor.
+  const [adminSearch, setAdminSearch] = useState('');
 
   // Form state
   const [showForm, setShowForm] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
+  const formGuard = useSyncGuard();
+  const actionGuards = useKeyedSyncGuards();
+  const createIntents = useKeyedIdempotencyIntents();
   const [editingId, setEditingId] = useState<number | null>(null);
   const isEditingOwnUser = activeTab === 'workers' && editingId !== null && editingId === user?.id;
 
@@ -346,7 +370,6 @@ export function AdminDashboard() {
   // Worker form
   const [workerUsername, setWorkerUsername] = useState('');
   const [workerDisplayName, setWorkerDisplayName] = useState('');
-  const [workerPassword, setWorkerPassword] = useState('');
   const [workerRoleId, setWorkerRoleId] = useState(String(ROLE_ID.worker));
   const [workerIsActive, setWorkerIsActive] = useState('1');
 
@@ -362,6 +385,17 @@ export function AdminDashboard() {
   const [deleteEntity, setDeleteEntity] = useState<'categories' | 'tasks' | 'drivers' | 'vehicles' | 'users' | ''>('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [deleteLabel, setDeleteLabel] = useState('');
+
+  // The temporary password the server just issued, shown once in its dialog and kept nowhere else.
+  const [temporaryDialog, setTemporaryDialog] = useState<{ username: string; password: string } | null>(null);
+  // Resetting another account's password asks first: it revokes that person's sessions.
+  const [resetConfirm, setResetConfirm] = useState<{ id: number; username: string } | null>(null);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  // Resetear la credencial ERP de otro pide la contraseña del admin en un diálogo propio:
+  // el prompt del navegador la mostraba en claro en el iPhone (auditoría de diseño P1).
+  const [erpResetTarget, setErpResetTarget] = useState<{ id: number; username: string } | null>(null);
+  const [erpResetBusy, setErpResetBusy] = useState(false);
+  const [erpResetError, setErpResetError] = useState('');
 
   // ---- Data Fetching ----
 
@@ -470,7 +504,6 @@ export function AdminDashboard() {
     setSlotInput('');
     setWorkerUsername('');
     setWorkerDisplayName('');
-    setWorkerPassword('');
     setWorkerRoleId('2');
     setWorkerIsActive('1');
     setProfileCurrentPassword('');
@@ -537,7 +570,6 @@ export function AdminDashboard() {
     setEditingId(w.id);
     setWorkerUsername(w.username);
     setWorkerDisplayName(w.display_name);
-    setWorkerPassword('');
     setWorkerRoleId(w.role_id.toString());
     setWorkerIsActive(w.is_active.toString());
     setShowForm(true);
@@ -552,6 +584,8 @@ export function AdminDashboard() {
 
   async function confirmDelete() {
     if (!deleteEntity || deleteId === null) return;
+    const guard = actionGuards(`admin-delete:${deleteEntity}:${deleteId}`);
+    if (!guard.tryAcquire()) return;
     setError('');
     setSuccess('');
     try {
@@ -565,6 +599,7 @@ export function AdminDashboard() {
         setError(t('ui.error'));
       }
     } finally {
+      guard.release();
       setDeleteConfirmOpen(false);
       setDeleteEntity('');
       setDeleteId(null);
@@ -573,11 +608,15 @@ export function AdminDashboard() {
   }
 
   async function toggleActive(entity: string, id: number, currentActive: number) {
+    const guard = actionGuards(`admin-toggle:${entity}:${id}`);
+    if (!guard.tryAcquire()) return;
     try {
       await api.patch(`/admin/${entity}/${id}`, { is_active: currentActive === 1 ? 0 : 1 });
       reloadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.statusError'));
+    } finally {
+      guard.release();
     }
   }
 
@@ -596,6 +635,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -617,13 +657,16 @@ export function AdminDashboard() {
       if (editingId) {
         await api.patch(`/admin/categories/${editingId}`, payload);
       } else {
-        await api.post('/admin/categories', payload);
+        const intent = createIntents('admin-create:categories');
+        await api.post('/admin/categories', payload, { headers: intent.headersFor(payload) });
+        intent.succeed();
       }
       reloadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveCategoryError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -645,6 +688,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -670,7 +714,9 @@ export function AdminDashboard() {
       if (editingId) {
         await api.patch(`/admin/tasks/${editingId}`, payload);
       } else {
-        await api.post('/admin/tasks', payload);
+        const intent = createIntents('admin-create:tasks');
+        await api.post('/admin/tasks', payload, { headers: intent.headersFor(payload) });
+        intent.succeed();
       }
       setSuccess(t(isEditing ? 'admin.taskUpdateSuccess' : 'admin.taskCreateSuccess'));
       reloadData();
@@ -678,6 +724,7 @@ export function AdminDashboard() {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveTaskError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -688,6 +735,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -702,11 +750,14 @@ export function AdminDashboard() {
           driver_type: isWorker ? 'fletero' : driverType,
         });
       } else {
-        await api.post('/admin/drivers', {
+        const driverBody = {
           name: trimmedName,
           phone: !isWorker && driverType === 'casa' ? null : cleanPhone(driverPhone) || undefined,
           driver_type: isWorker ? 'fletero' : driverType,
-        });
+        };
+        const intent = createIntents('admin-create:drivers');
+        await api.post('/admin/drivers', driverBody, { headers: intent.headersFor(driverBody) });
+        intent.succeed();
       }
       setSuccess(t(isEditing ? 'admin.driverUpdateSuccess' : 'admin.driverCreateSuccess'));
       reloadData();
@@ -714,6 +765,7 @@ export function AdminDashboard() {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveDriverError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -725,6 +777,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -735,16 +788,20 @@ export function AdminDashboard() {
           license_plate: trimmedPlate,
         });
       } else {
-        await api.post('/admin/vehicles', {
+        const vehicleBody = {
           description: trimmedDesc,
           license_plate: trimmedPlate,
-        });
+        };
+        const intent = createIntents('admin-create:vehicles');
+        await api.post('/admin/vehicles', vehicleBody, { headers: intent.headersFor(vehicleBody) });
+        intent.succeed();
       }
       reloadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t('admin.saveVehicleError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -752,7 +809,7 @@ export function AdminDashboard() {
     e.preventDefault();
     const trimmedUsername = workerUsername.trim();
     const trimmedDisplayName = workerDisplayName.trim();
-    if (!editingId && (!trimmedUsername || !trimmedDisplayName || !workerPassword)) {
+    if (!editingId && (!trimmedUsername || !trimmedDisplayName)) {
       setError(t('api.invalidInput'));
       return;
     }
@@ -760,6 +817,7 @@ export function AdminDashboard() {
       setError(t('api.invalidInput'));
       return;
     }
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     setError('');
     setSuccess('');
@@ -776,20 +834,31 @@ export function AdminDashboard() {
           const isActive = parseInt(workerIsActive, 10);
           payload.is_active = isNaN(isActive) ? 1 : isActive;
         }
-        if (workerPassword) {
-          payload.password = workerPassword;
-        }
         await api.patch(`/admin/users/${editingId}`, payload);
+        reloadData();
       } else {
         const roleId = parseInt(workerRoleId, 10);
-        await api.post('/admin/users', {
+        // No password is chosen here: the server issues the temporary and returns it once.
+        const userBody = {
           username: trimmedUsername,
           display_name: trimmedDisplayName,
-          password: workerPassword,
           role_id: isNaN(roleId) ? ROLE_ID.worker : roleId,
+        };
+        const intent = createIntents('admin-create:users');
+        const created = await api.post<TemporaryPasswordResponse>('/admin/users', userBody, {
+          headers: intent.headersFor(userBody),
         });
+        intent.succeed();
+        reloadData();
+        if (created?.temporary_password) {
+          setTemporaryDialog({
+            username: created.user?.username || trimmedUsername,
+            password: created.temporary_password,
+          });
+        } else {
+          setError(t('admin.workers.temporaryMissing'));
+        }
       }
-      reloadData();
     } catch (err: any) {
       if (err instanceof ApiClientError) {
         if (
@@ -810,19 +879,103 @@ export function AdminDashboard() {
       }
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
 
-  async function handleProfileSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormLoading(true);
+  /**
+   * Resets another account's password after confirmation.
+   *
+   * The server issues the temporary, flags the account and revokes its sessions; the password comes
+   * back once and is shown in its dialog. One's own account is never reset from here -- the endpoint
+   * refuses it, and Profile is where a person changes their own password.
+   */
+  async function confirmResetPassword() {
+    if (!resetConfirm) return;
+    const guard = actionGuards(`admin-reset:${resetConfirm.id}`);
+    if (!guard.tryAcquire()) return;
+    setResettingPassword(true);
     setError('');
     setSuccess('');
     try {
-      const displayNameChanged = profileDisplayName.trim() !== profileOriginalDisplayName.trim();
-      const passwordChanged = Boolean(profileCurrentPassword || profileNewPassword);
+      const reset = await api.post<TemporaryPasswordResponse>(
+        `/admin/users/${resetConfirm.id}/reset-password`,
+      );
+      const username = reset?.user?.username || resetConfirm.username;
+      setResetConfirm(null);
+      reloadData();
+      if (reset?.temporary_password) {
+        setTemporaryDialog({ username, password: reset.temporary_password });
+      } else {
+        setError(t('admin.workers.temporaryMissing'));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('admin.workers.resetPasswordError'));
+    } finally {
+      setResettingPassword(false);
+      guard.release();
+    }
+  }
 
+  function openErpReset(worker: User) {
+    setErpResetError('');
+    setErpResetTarget({ id: worker.id, username: worker.username });
+  }
+
+  /**
+   * Borra la credencial ERP guardada de un trabajador, reautenticando al admin.
+   *
+   * La contraseña llega del diálogo propio, enmascarada; un rechazo se lee inline en
+   * ese mismo diálogo, que queda abierto para corregirla, y solo el éxito lo cierra.
+   */
+  async function confirmErpReset(password: string) {
+    if (!erpResetTarget || erpResetBusy) return;
+    const guard = actionGuards(`admin-erp-reset:${erpResetTarget.id}`);
+    if (!guard.tryAcquire()) return;
+    setErpResetBusy(true);
+    setErpResetError('');
+    try {
+      await api.del(`/integration/aero/settings/users/${erpResetTarget.id}`, {
+        body: JSON.stringify({ current_password: password }),
+      });
+      const targetId = erpResetTarget.id;
+      setWorkers((current) => current.map((w) => w.id === targetId ? { ...w, erp_credential_configured: false } : w));
+      setErpResetTarget(null);
+      setError('');
+      setSuccess(t('admin.workers.erpResetDone'));
+    } catch {
+      setErpResetError(t('admin.workers.erpResetError'));
+    } finally {
+      setErpResetBusy(false);
+      guard.release();
+    }
+  }
+
+  async function handleProfileSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    const displayNameChanged = profileDisplayName.trim() !== profileOriginalDisplayName.trim();
+    const passwordChanged = Boolean(profileCurrentPassword || profileNewPassword);
+    if (passwordChanged) {
+      if (!profileCurrentPassword || !profileNewPassword) {
+        setError(t('auth.changePasswordError'));
+        return;
+      }
+      if (profileNewPassword === profileCurrentPassword) {
+        setError(t('auth.passwordMustDiffer'));
+        return;
+      }
+      const issue = passwordIssue(profileNewPassword);
+      if (issue) {
+        setError(t(passwordIssueKey(issue)));
+        return;
+      }
+    }
+    if (!formGuard.tryAcquire()) return;
+    setFormLoading(true);
+    try {
       if (displayNameChanged) {
         await api.patch('/auth/profile', {
           display_name: profileDisplayName,
@@ -849,11 +1002,18 @@ export function AdminDashboard() {
       setProfileOriginalDisplayName(profileDisplayName);
       setProfileCurrentPassword('');
       setProfileNewPassword('');
+      if (passwordChanged) {
+        // The change revoked every session, this one included: sign out and let the login explain.
+        markPasswordChangedNotice();
+        logout();
+        return;
+      }
       setReloadCount((c) => c + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.profile.saveError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
 
@@ -861,6 +1021,7 @@ export function AdminDashboard() {
     e.preventDefault();
     if (!slotInput.trim()) return;
     const updated = [...timeSlots, slotInput.trim()].sort();
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     try {
       await api.put('/admin/time-slots', { time_slots: updated });
@@ -869,12 +1030,14 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.updateTimeSlotsError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
       setSlotInput('');
     }
   }
 
   async function handleRemoveTimeSlot(slot: string) {
     const updated = timeSlots.filter((s) => s !== slot);
+    if (!formGuard.tryAcquire()) return;
     setFormLoading(true);
     try {
       await api.put('/admin/time-slots', { time_slots: updated });
@@ -883,8 +1046,24 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : t('admin.removeTimeSlotError'));
     } finally {
       setFormLoading(false);
+      formGuard.release();
     }
   }
+
+  const searchNeedle = adminSearch.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const matchesSearch = (...values: (string | number | null | undefined)[]) =>
+    searchNeedle === '' ||
+    values.some((value) =>
+      String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(searchNeedle),
+    );
+  const visibleCategories = categories.filter((cat) => matchesSearch(cat.name_pt, cat.name_es, cat.id));
+  const visibleTasks = tasks.filter((task) => matchesSearch(task.name_pt, task.name_es, task.category_name, task.id));
+  const visibleDrivers = drivers.filter((d) => matchesSearch(d.name, d.phone, d.license_plate, d.id));
+  const visibleVehicles = vehicles.filter((v) => matchesSearch(v.description, v.license_plate, v.id));
+  const visibleTimeSlots = timeSlots.filter((slot) => matchesSearch(slot));
+  const visibleWorkers = workers.filter((w) => matchesSearch(w.display_name, w.username, w.role_name, w.id));
+  const searchEmptyText = (emptyKey: string) =>
+    searchNeedle === '' ? t(emptyKey) : t('admin.searchNoResults', { query: adminSearch.trim() });
 
   // ---- Render ----
 
@@ -913,9 +1092,10 @@ export function AdminDashboard() {
                 window.history.replaceState({}, '', window.location.pathname);
               }
               handleCancel();
+              setAdminSearch('');
             }}
             data-testid={`admin-tab-${tab.key}`}
-            className={`px-3 py-1.5 text-sm rounded-md transition-colors shrink-0 ${
+            className={`min-h-[44px] px-3 py-1.5 text-sm rounded-md transition-colors shrink-0 ${
               activeTab === tab.key
                 ? 'bg-blue-100 text-blue-700 font-medium'
                 : 'text-gray-600 hover:bg-gray-100'
@@ -940,7 +1120,36 @@ export function AdminDashboard() {
       {/* Add button: only the tabs that have something to create. Integração ERP is configuration, and the
           button there promised a form that does not exist. It always opens the dialog: cancelar vive adentro. */}
       {!['profile', 'integration'].includes(activeTab) && (
-      <div className="flex justify-end mb-3">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 flex-1 sm:max-w-sm">
+          <label htmlFor="admin-list-search" className="mb-1 block text-sm font-medium text-gray-700">
+            {t('admin.searchLabel')}
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
+            <Input
+              id="admin-list-search"
+              type="search"
+              value={adminSearch}
+              onChange={(event) => setAdminSearch(event.target.value)}
+              placeholder={t('admin.searchPlaceholder')}
+              className="min-h-[44px] pl-9 pr-11"
+              data-testid="admin-list-search"
+            />
+            {adminSearch !== '' && (
+              <button
+                type="button"
+                onClick={() => setAdminSearch('')}
+                aria-label={t('admin.searchClear')}
+                title={t('admin.searchClear')}
+                data-testid="admin-list-search-clear"
+                className="absolute right-0 top-0 inline-flex h-full min-h-[44px] w-11 items-center justify-center rounded-r-lg text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
         <Button
           size="sm"
           onClick={() => {
@@ -1179,19 +1388,42 @@ export function AdminDashboard() {
               required
             />
           </div>
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-gray-600">
-              {t('admin.workers.form.password')}
-            </label>
-            <Input
-              type="password"
-              value={workerPassword}
-              onChange={(e) => setWorkerPassword(e.target.value)}
-              required={!editingId}
-              placeholder={editingId ? '••••••••' : ''}
+          {!editingId && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+              {t('admin.workers.temporaryOnCreate')}
+            </p>
+          )}
+          {editingId && isEditingOwnUser && (
+            <p className="rounded-md border border-gray-200 bg-gray-50 p-2 text-xs text-gray-600">
+              {t('admin.workers.ownPasswordInProfile')}
+            </p>
+          )}
+          {editingId && !isEditingOwnUser && (
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-[44px] w-full sm:min-h-0"
+                data-testid="admin-workers-reset-password"
+                onClick={() => setResetConfirm({ id: editingId, username: workerUsername })}
+              >
+                {t('admin.workers.resetPassword')}
+              </Button>
+              <p className="text-xs text-gray-500">{t('admin.workers.resetPasswordHint')}</p>
+            </div>
+          )}
+          {editingId && !isEditingOwnUser && isAdmin && (
+            <AdminWorkerErpCredentialSection
+              userId={editingId}
+              initialConfigured={workers.find((w) => w.id === editingId)?.erp_credential_configured ?? false}
+              onConfiguredChange={(configured) =>
+                setWorkers((current) =>
+                  current.map((w) => (w.id === editingId ? { ...w, erp_credential_configured: configured } : w)),
+                )
+              }
             />
-            <PasswordHint password={workerPassword} />
-          </div>
+          )}
           {!isEditingOwnUser && (
             <div className="space-y-1">
               <label className="block text-xs font-medium text-gray-600">{t('admin.workers.form.role')}</label>
@@ -1258,11 +1490,11 @@ export function AdminDashboard() {
           </div>
           <div className="space-y-1">
             <label className="block text-xs font-medium text-gray-600">{t('auth.currentPassword')}</label>
-            <Input type="password" value={profileCurrentPassword} onChange={(e) => setProfileCurrentPassword(e.target.value)} />
+            <PasswordInput value={profileCurrentPassword} onChange={(e) => setProfileCurrentPassword(e.target.value)} />
           </div>
           <div className="space-y-1">
             <label className="block text-xs font-medium text-gray-600">{t('auth.newPassword')}</label>
-            <Input type="password" value={profileNewPassword} onChange={(e) => setProfileNewPassword(e.target.value)} />
+            <PasswordInput value={profileNewPassword} onChange={(e) => setProfileNewPassword(e.target.value)} />
             <PasswordHint password={profileNewPassword} />
           </div>
           <Button type="submit" size="sm" disabled={formLoading}>{formLoading ? t('admin.saving') : t('ui.save')}</Button>
@@ -1291,7 +1523,7 @@ export function AdminDashboard() {
           {/* Categories */}
           {activeTab === 'categories' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[650px]">
+              <table className="responsive-card-table w-full text-sm min-w-[650px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.namePtBr')}</th>
@@ -1303,7 +1535,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {categories.map((cat) => (
+                  {visibleCategories.map((cat) => (
                     <tr key={cat.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{cat.name_pt}</td>
                       <td className="py-2 pr-2">{cat.name_es}</td>
@@ -1321,7 +1553,7 @@ export function AdminDashboard() {
                         <Badge active={cat.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -1339,6 +1571,7 @@ export function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="destructive"
+                            className="admin-card-action-destructive"
                             onClick={() => triggerDelete('categories', cat.id, isSpanish && cat.name_es ? cat.name_es : cat.name_pt)}
                           >
                             {t('ui.delete')}
@@ -1347,8 +1580,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {categories.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.categories')}</td></tr>
+                  {visibleCategories.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.categories')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1358,7 +1591,7 @@ export function AdminDashboard() {
           {/* Tasks */}
           {activeTab === 'tasks' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.category')}</th>
@@ -1372,7 +1605,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {tasks.map((task) => {
+                  {visibleTasks.map((task) => {
                     const taskName = isSpanish && task.name_es ? task.name_es : task.name_pt;
                     const cat = categories.find((c) => c.id === task.category_id);
                     const categoryName = cat
@@ -1397,7 +1630,7 @@ export function AdminDashboard() {
                           <Badge active={task.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                         </td>
                         <td className="py-2">
-                          <div className="flex items-center gap-2">
+                          <div className="admin-card-actions flex items-center gap-2">
                             {canEditTask(task) ? (
                               <Button
                                 size="sm"
@@ -1421,6 +1654,7 @@ export function AdminDashboard() {
                                 <Button
                                   size="sm"
                                   variant="destructive"
+                                  className="admin-card-action-destructive"
                                   onClick={() => triggerDelete('tasks', task.id, taskName)}
                                 >
                                   {t('ui.delete')}
@@ -1432,8 +1666,8 @@ export function AdminDashboard() {
                       </tr>
                     );
                   })}
-                  {tasks.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.tasks')}</td></tr>
+                  {visibleTasks.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.tasks')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1443,7 +1677,7 @@ export function AdminDashboard() {
           {/* Drivers */}
           {activeTab === 'drivers' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1455,7 +1689,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {drivers.map((d) => (
+                  {visibleDrivers.map((d) => (
                     <tr key={d.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{d.id}</td>
                       <td className="py-2 pr-2">{d.name}</td>
@@ -1471,7 +1705,7 @@ export function AdminDashboard() {
                         <Badge active={d.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           {canEditDriver(d) ? (
                             <Button
                               size="sm"
@@ -1496,8 +1730,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {drivers.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{t('admin.empty.drivers')}</td></tr>
+                  {visibleDrivers.length === 0 && (
+                    <tr><td colSpan={6} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.drivers')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1507,7 +1741,7 @@ export function AdminDashboard() {
           {/* Vehicles */}
           {activeTab === 'vehicles' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1518,7 +1752,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {vehicles.map((v) => (
+                  {visibleVehicles.map((v) => (
                     <tr key={v.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{v.id}</td>
                       <td className="py-2 pr-2">{v.description}</td>
@@ -1527,7 +1761,7 @@ export function AdminDashboard() {
                         <Badge active={v.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="admin-card-actions flex items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -1545,6 +1779,7 @@ export function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="destructive"
+                            className="admin-card-action-destructive"
                             onClick={() => triggerDelete('vehicles', v.id, v.description)}
                           >
                             {t('ui.delete')}
@@ -1553,8 +1788,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {vehicles.length === 0 && (
-                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{t('admin.empty.vehicles')}</td></tr>
+                  {visibleVehicles.length === 0 && (
+                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{searchEmptyText('admin.empty.vehicles')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1564,11 +1799,11 @@ export function AdminDashboard() {
           {/* Time Slots */}
           {activeTab === 'timeSlots' && (
             <div>
-              {timeSlots.length === 0 ? (
-                <p className="text-center text-gray-400 py-4">{t('admin.empty.timeSlots')}</p>
+              {visibleTimeSlots.length === 0 ? (
+                <p className="text-center text-gray-400 py-4">{searchEmptyText('admin.empty.timeSlots')}</p>
               ) : (
                 <ul className="space-y-1">
-                  {timeSlots.map((slot) => (
+                  {visibleTimeSlots.map((slot) => (
                     <li key={slot} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded">
                       <span className="text-sm font-mono">{slot}</span>
                       <Button
@@ -1588,7 +1823,7 @@ export function AdminDashboard() {
           {/* Workers */}
           {activeTab === 'workers' && (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.workers.table.username')}</th>
@@ -1599,7 +1834,7 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {workers.map((w) => (
+                  {visibleWorkers.map((w) => (
                     <tr key={w.id} className="border-b last:border-0 hover:bg-gray-50">
                       <td className="py-2 pr-2">{w.username}</td>
                       <td className="py-2 pr-2">{w.display_name}</td>
@@ -1607,10 +1842,28 @@ export function AdminDashboard() {
                         {w.role_id === ROLE_ID.admin ? t('admin.workers.form.roleAdmin') : t('admin.workers.form.roleWorker')}
                       </td>
                       <td className="py-2 pr-2">
-                        <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
+                          <span
+                            data-testid={`admin-worker-erp-${w.id}`}
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${w.erp_credential_configured ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}
+                          >
+                            {w.erp_credential_configured ? t('admin.workers.erpConfigured') : t('admin.workers.erpNotConfigured')}
+                          </span>
+                          {w.must_change_password && (
+                            <span
+                              data-testid={`admin-worker-must-change-${w.id}`}
+                              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800"
+                            >
+                              {t('admin.workers.mustChangePassword')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2">
-                        <div className="flex items-center gap-2">
+                        {/* En el teléfono estas acciones van en rejilla (index.css): en una fila
+                            flex las etiquetas se pisaban. En escritorio sigue siendo la fila. */}
+                        <div className="admin-card-actions flex items-center gap-2">
                           {(() => {
                             const isCurrentUser = w.id === user.id;
                             return (
@@ -1631,9 +1884,21 @@ export function AdminDashboard() {
                                     >
                                       {w.is_active ? t('admin.deactivate') : t('admin.activate')}
                                     </Button>
+                                    {w.erp_credential_configured && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="admin-card-action-wide"
+                                        data-testid={`admin-worker-erp-reset-${w.id}`}
+                                        onClick={() => openErpReset(w)}
+                                      >
+                                        {t('admin.workers.erpReset')}
+                                      </Button>
+                                    )}
                                     <Button
                                       size="sm"
                                       variant="destructive"
+                                      className="admin-card-action-destructive"
                                       onClick={() => triggerDelete('users', w.id, w.username)}
                                     >
                                       {t('ui.delete')}
@@ -1647,8 +1912,8 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ))}
-                  {workers.length === 0 && (
-                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{t('admin.workers.empty')}</td></tr>
+                  {visibleWorkers.length === 0 && (
+                    <tr><td colSpan={5} className="py-4 text-center text-gray-400">{searchEmptyText('admin.workers.empty')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1656,6 +1921,74 @@ export function AdminDashboard() {
           )}
         </CardContent>
       </Card>
+
+      {/* The one-time temporary password, from a create or a reset. Closing it forgets it here. */}
+      <MessageDialog
+        open={temporaryDialog !== null}
+        tone="success"
+        title={t('admin.workers.temporaryTitle')}
+        message={temporaryDialog ? t('admin.workers.temporaryBody', {
+          username: temporaryDialog.username,
+          password: temporaryDialog.password,
+        }) : ''}
+        onClose={() => setTemporaryDialog(null)}
+        testId="admin-temporary-password"
+      />
+
+      {/* Reset confirmation: it revokes the other person's sessions, so it is never one stray click. */}
+      {resetConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl border" data-testid="admin-reset-password-confirm">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              {t('admin.workers.resetPasswordTitle', { username: resetConfirm.username })}
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              {t('admin.workers.resetPasswordConfirm')}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={resettingPassword}
+                onClick={() => setResetConfirm(null)}
+              >
+                {t('ui.cancel')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={resettingPassword}
+                data-testid="admin-reset-password-accept"
+                onClick={() => void confirmResetPassword()}
+              >
+                {resettingPassword ? t('admin.saving') : t('admin.workers.resetPassword')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset de credencial ERP: diálogo propio con la contraseña enmascarada y error inline. */}
+      {erpResetTarget && (
+        <AdminErpCredentialConfirmDialog
+          title={t('admin.workers.erpResetTitle', { username: erpResetTarget.username })}
+          description={t('admin.workers.erpResetConfirm')}
+          confirmLabel={t('admin.workers.erpReset')}
+          busyLabel={t('admin.saving')}
+          busy={erpResetBusy}
+          error={erpResetError}
+          passwordLabel={t('admin.workers.erpResetPasswordLabel')}
+          passwordRequired={t('admin.workers.erpCredential.currentRequired')}
+          testId="admin-erp-reset-dialog"
+          onCancel={() => {
+            if (erpResetBusy) return;
+            setErpResetTarget(null);
+            setErpResetError('');
+          }}
+          onConfirm={(password) => void confirmErpReset(password)}
+        />
+      )}
 
       {/* Delete confirmation modal */}
       {deleteConfirmOpen && (

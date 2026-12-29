@@ -43,6 +43,7 @@ import kotlinx.serialization.Contextual
  * @param entLan 
  * @param createdAt 
  * @param updatedAt 
+ * @param erpDispatchState 
  */
 @Serializable
 
@@ -82,10 +83,24 @@ data class MassaIndividualLaunch (
     val createdAt: kotlin.String,
 
     @SerialName(value = "updated_at")
-    val updatedAt: kotlin.String
+    val updatedAt: kotlin.String,
+
+    @SerialName(value = "erp_dispatch_state")
+    val erpDispatchState: MassaIndividualLaunch.ErpDispatchState?
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: uncertain,confirmed,reconciled
+     */
+    @Serializable
+    enum class ErpDispatchState(val value: kotlin.String) {
+        @SerialName(value = "uncertain") uncertain("uncertain"),
+        @SerialName(value = "confirmed") confirmed("confirmed"),
+        @SerialName(value = "reconciled") reconciled("reconciled");
+    }
 
 }
 

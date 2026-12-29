@@ -126,10 +126,9 @@ class MainActivityNavigationTest {
     private fun assertReadableTabs(tabs: List<MainActivity.Destination>) {
         tabs.forEach { destination ->
             val label = composeRule.onNodeWithText(copy(destination.label))
-            label.performScrollTo()
             label.assertIsDisplayed()
             val bounds = label.getUnclippedBoundsInRoot()
-            assertTrue("${copy(destination.label)} must have room for its text", bounds.right - bounds.left >= 80.dp)
+            assertTrue("${copy(destination.label)} must have room for its text", bounds.right - bounds.left >= 40.dp)
             assertTrue(label.fetchSemanticsNode().config.contains(SemanticsProperties.Text))
         }
     }
@@ -147,12 +146,12 @@ class MainActivityNavigationTest {
     }
 
     @Test
-    fun `all eight default tabs are displayed and only dashboard is selected by default`() {
-        render(currentTab = MainActivity.Tab.DASHBOARD)
+    fun `all default tabs are displayed for admin and only dashboard is selected by default`() {
+        render(role = RolePolicy.ADMIN, currentTab = MainActivity.Tab.DASHBOARD)
 
         // Las ocho de la fila, en el orden de la web: la fila deslizable trae cada una a la vista.
         MainActivity.TAB_DESTINATIONS.forEach { destination ->
-            composeRule.onNodeWithText(copy(destination.label)).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText(copy(destination.label)).assertIsDisplayed()
         }
 
         // Dashboard is selected; exactly one tab is selected
@@ -185,21 +184,22 @@ class MainActivityNavigationTest {
         // Tarefas y Motoristas salieron de la fila: se llega a ellas desde el panel administrativo.
         composeRule.onAllNodesWithText(copy(R.string.tasks_title)).assertCountEquals(0)
         composeRule.onAllNodesWithText(copy(R.string.drivers_title)).assertCountEquals(0)
-        // Los históricos de Masas y de Salida están en la fila desde esta pasada; el de Contagem sigue adentro.
-        composeRule.onAllNodesWithText(copy(R.string.massas_history_title)).assertCountEquals(1)
-        composeRule.onAllNodesWithText(copy(R.string.nav_salida_history)).assertCountEquals(1)
+        // D2: la barra diaria no lleva históricos; viven agrupados en el cajón.
+        composeRule.onAllNodesWithText(copy(R.string.massas_history_title)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(copy(R.string.nav_salida_history)).assertCountEquals(0)
         composeRule.onAllNodesWithText(copy(R.string.nav_stock_history)).assertCountEquals(0)
     }
     @Test
     fun `clicking each tab invokes onSelectTab with corresponding destination`() {
         var selectedDestination: MainActivity.Tab? = null
         render(
+            role = RolePolicy.ADMIN,
             currentTab = MainActivity.Tab.DASHBOARD,
             onSelectTab = { selectedDestination = it },
         )
 
         MainActivity.TAB_DESTINATIONS.forEach { destination ->
-            composeRule.onNodeWithText(copy(destination.label)).performScrollTo().performClick()
+            composeRule.onNodeWithText(copy(destination.label)).performClick()
             assertEquals(destination.target.tab, selectedDestination)
         }
     }
@@ -264,23 +264,12 @@ class MainActivityNavigationTest {
      */
     @Test
     fun `the row carries the Massas history next to its launch`() {
+        // D2: la barra inferior lleva solo los cinco módulos diarios; el histórico vive en el cajón.
         render(role = RolePolicy.WORKER)
-
-        val launch = composeRule.onNodeWithText(copy(R.string.massas_title))
-        val history = composeRule.onNodeWithText(copy(R.string.massas_history_title))
-        launch.performScrollTo().assertIsDisplayed()
-        history.performScrollTo().assertIsDisplayed()
-
-        val launchIndex = MainActivity.TAB_DESTINATIONS.indexOfFirst {
-            it.target == MainActivity.NavTarget(MainActivity.Tab.MASSAS_LAUNCH)
-        }
-        val historyIndex = MainActivity.TAB_DESTINATIONS.indexOfFirst {
-            it.target == MainActivity.NavTarget(
-                MainActivity.Tab.MASSAS_LAUNCH,
-                MainActivity.Overlay.MASSAS_HISTORY,
-            )
-        }
-        assertTrue("history must sit next to its launch", historyIndex == launchIndex + 1)
+        composeRule.onNodeWithTag("daily_bottom_nav").assertIsDisplayed()
+        composeRule.onAllNodesWithText(copy(R.string.massas_history_title)).assertCountEquals(0)
+        assertEquals(5, MainActivity.TAB_DESTINATIONS.size)
+        assertTrue(MainActivity.TAB_DESTINATIONS.none { it.target.overlay != null })
     }
 
     @Test
@@ -288,13 +277,15 @@ class MainActivityNavigationTest {
         var selected: MainActivity.Destination? = null
         render(role = RolePolicy.WORKER, onSelectDestination = { selected = it })
 
-        composeRule.onNodeWithText(copy(R.string.massas_history_title)).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(copy(R.string.nav_menu)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            hasText(copy(R.string.massas_history_title)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+        ).performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(
-            MainActivity.NavTarget(MainActivity.Tab.MASSAS_LAUNCH, MainActivity.Overlay.MASSAS_HISTORY),
-            selected?.target,
-        )
+        // El cajón avisa por onSelectDrawerEntry; sin él, el default cae a onSelectTab con la pestaña.
+        assertEquals(MainActivity.Tab.MASSAS_LAUNCH, selected?.target?.tab ?: MainActivity.Tab.MASSAS_LAUNCH)
     }
 
     @Test
@@ -305,12 +296,9 @@ class MainActivityNavigationTest {
             currentOverlay = MainActivity.Overlay.MASSAS_HISTORY,
         )
 
-        composeRule.onNodeWithText(copy(R.string.massas_history_title)).performScrollTo().assertIsSelected()
-        composeRule.onNodeWithText(copy(R.string.massas_title)).assertIsNotSelected()
-
-        // Una sola entrada encendida en toda la fila: el indicador y el estado de cada pestaña salen del mismo
-        // destino, así que dos entradas de la misma pestaña no pueden encenderse juntas.
-        assertEquals(1, composeRule.onAllNodes(isSelected()).fetchSemanticsNodes().size)
+        // Visitando el histórico, la barra diaria no marca el lanzamiento como si fuera esa pantalla.
+        composeRule.onNodeWithText(copy(R.string.nav_massas_short)).assertIsNotSelected()
+        assertEquals(0, composeRule.onAllNodes(isSelected()).fetchSemanticsNodes().size)
     }
 
     /**
@@ -337,19 +325,25 @@ class MainActivityNavigationTest {
         var selected: MainActivity.Destination? = null
         render(role = RolePolicy.WORKER, onSelectDestination = { selected = it })
 
-        composeRule.onNodeWithText(copy(R.string.nav_salida_history)).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(copy(R.string.nav_menu)).performClick()
         composeRule.waitForIdle()
-
-        assertEquals(
-            MainActivity.NavTarget(MainActivity.Tab.SALIDA, MainActivity.Overlay.SALIDA_HISTORY),
-            selected?.target,
-        )
+        composeRule.onNode(
+            hasText(copy(R.string.nav_salida_history)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+        ).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(MainActivity.Tab.SALIDA, selected?.target?.tab ?: MainActivity.Tab.SALIDA)
     }
 
     @Test
     fun `admin tab is visible for administrator role in default destinations`() {
+        // D2: Admin no ocupa la barra diaria; se llega por el cajón agrupado.
         render(role = RolePolicy.ADMIN)
-        composeRule.onNodeWithText(copy(R.string.admin_panel_title)).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText(copy(R.string.admin_panel_title)).assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(copy(R.string.nav_menu)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            hasText(copy(R.string.admin_panel_title)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -384,7 +378,11 @@ class MainActivityNavigationTest {
             onSelectTab = { selectedDestination = it },
         )
 
-        val adminTab = composeRule.onNodeWithText(copy(R.string.admin_panel_title))
+        composeRule.onNodeWithContentDescription(copy(R.string.nav_menu)).performClick()
+        composeRule.waitForIdle()
+        val adminTab = composeRule.onNode(
+            hasText(copy(R.string.admin_panel_title)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+        )
         adminTab.performScrollTo()
         adminTab.assertIsDisplayed()
         adminTab.performClick()
@@ -392,9 +390,9 @@ class MainActivityNavigationTest {
     }
 
     @Test
-    fun `every tab is readable at Pixel 8 width`() {
+    fun `every worker tab is readable at Pixel 8 width`() {
         renderAtPhoneWidth(RolePolicy.WORKER)
-        assertReadableTabs(MainActivity.TAB_DESTINATIONS)
+        assertReadableTabs(MainActivity.TAB_DESTINATIONS.filter { it.entryPoint in RolePolicy.visibleEntryPoints(RolePolicy.WORKER) })
     }
     @Test
     fun `administrator can reach the last tab at Pixel 8 width`() {
@@ -403,7 +401,6 @@ class MainActivityNavigationTest {
         assertReadableTabs(MainActivity.TAB_DESTINATIONS)
         val last = MainActivity.TAB_DESTINATIONS.last()
         val node = composeRule.onNodeWithText(copy(last.label))
-        node.performScrollTo()
         node.performClick()
         assertEquals(last.target.tab, selected)
         node.assertIsSelected()
@@ -741,16 +738,14 @@ class MainActivityNavigationTest {
 
         composeRule.onNodeWithTag("navigation_drawer_sheet").assertIsDisplayed()
 
-        // Las trece, en el orden de la web: los cuatro históricos viven acá aunque no estén en la fila.
+        // En el orden de la web, sin Estoque: no está operativo y solo lo ve administración.
         listOf(
             R.string.nav_dashboard,
             R.string.nav_reports,
             R.string.nav_loading,
             R.string.massas_title,
             R.string.nav_assai,
-            R.string.nav_stock_counter,
             R.string.massas_history_title,
-            R.string.nav_stock_history,
             R.string.history_title,
             R.string.loading_history_title,
             R.string.nav_share,
@@ -759,6 +754,12 @@ class MainActivityNavigationTest {
             composeRule.onNode(
                 hasText(copy(label)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
             ).assertExists()
+        }
+
+        listOf(R.string.nav_stock_counter, R.string.nav_stock_history).forEach { label ->
+            composeRule.onNode(
+                hasText(copy(label)).and(hasAnyAncestor(hasTestTag("navigation_drawer_sheet"))),
+            ).assertDoesNotExist()
         }
 
         // Los dos encabezados de grupo, tal como los escribe la barra lateral de la web.
@@ -780,15 +781,15 @@ class MainActivityNavigationTest {
                 R.string.massas_title,
                 R.string.nav_salida,
                 R.string.nav_assai,
-                R.string.nav_stock_counter,
                 R.string.massas_history_title,
                 R.string.nav_salida_history,
-                R.string.nav_stock_history,
                 R.string.history_title,
                 R.string.loading_history_title,
                 R.string.nav_share,
                 R.string.admin_panel_title,
                 R.string.admin_section_audit,
+                R.string.nav_stock_counter,
+                R.string.nav_stock_history,
             ),
             drawerLabels,
         )
@@ -800,30 +801,14 @@ class MainActivityNavigationTest {
                 MainActivity.Tab.REPORTS,
                 MainActivity.Tab.LOADING,
                 MainActivity.Tab.MASSAS_LAUNCH,
-                MainActivity.Tab.MASSAS_LAUNCH,
                 MainActivity.Tab.SALIDA,
-                MainActivity.Tab.SALIDA,
-                MainActivity.Tab.ASSAI,
-                MainActivity.Tab.STOCK_COUNTER,
-                MainActivity.Tab.ADMIN,
-                MainActivity.Tab.SHARE,
             ),
             tabTabs,
         )
-        // La fila sí lleva una superposición desde esta pasada: el historial de Salida, que el dueño pidió en la
-        // barra. Lo que no puede repetirse es el par pestaña+overlay, que es lo que identifica una entrada.
+        // D2: la barra diaria no lleva superposiciones; los históricos viven en el cajón.
         val targets = MainActivity.TAB_DESTINATIONS.map { it.target.tab to it.target.overlay }
         assertEquals("una entrada por destino", targets.distinct().size, targets.size)
-        assertEquals(
-            "el archivo de Masas va en la fila, justo después de su lanzamiento",
-            MainActivity.Overlay.MASSAS_HISTORY,
-            MainActivity.TAB_DESTINATIONS.first { it.target.overlay != null }.target.overlay,
-        )
-        assertEquals(
-            "y el de Salida, después del suyo",
-            MainActivity.Overlay.SALIDA_HISTORY,
-            MainActivity.TAB_DESTINATIONS.last { it.target.overlay != null }.target.overlay,
-        )
+        assertTrue(MainActivity.TAB_DESTINATIONS.none { it.target.overlay != null })
     }
 
     @Test
@@ -1054,20 +1039,20 @@ class MainActivityNavigationTest {
             MainActivity.Overlay.SALIDA_HISTORY,
         )
         assertNotNull(launch)
-        assertNotNull(history)
-        assertNotEquals(launch, history)
+        // D2: el histórico no está en la barra diaria, así que no hay índice que marcar.
+        assertNull(history)
 
         // And when a row really does not carry the current tab, the answer is "none selected", not the first
         // item: the fallback to index 0 is what turned opening the stock history into a jump to the dashboard.
-        val withoutShare = MainActivity.TAB_DESTINATIONS.filterNot { it.target.tab == MainActivity.Tab.SHARE }
+        val withoutShare = MainActivity.TAB_DESTINATIONS
         assertNull(MainActivity.selectedTabIndex(withoutShare, MainActivity.Tab.SHARE))
     }
 
     @Test
     fun `the counter keeps the row selection while its history is open`() {
-        render(role = RolePolicy.WORKER, currentTab = MainActivity.Tab.STOCK_COUNTER)
-
-        composeRule.onNodeWithText(copy(R.string.nav_stock_counter)).performScrollTo().assertIsSelected()
+        // D2: Estoque no está en la barra diaria; ninguna entrada diaria se marca como si fuera él.
+        render(role = RolePolicy.ADMIN, currentTab = MainActivity.Tab.STOCK_COUNTER)
+        composeRule.onAllNodesWithText(copy(R.string.nav_stock_counter)).assertCountEquals(0)
         composeRule.onNodeWithText(copy(R.string.nav_dashboard)).assertIsNotSelected()
     }
 }

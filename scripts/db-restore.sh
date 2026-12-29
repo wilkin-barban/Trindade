@@ -4,14 +4,18 @@ set -euo pipefail
 # scripts/db-restore.sh
 # Restores a verified recovery set into the Trindade database and assets directory.
 #
-# Rollback guarantees:
-#   1. Checksums of snapshot.db and all assets are verified against manifest.json BEFORE
-#      any destination file is touched.
-#   2. Stale SQLite WAL and SHM sidecars (-wal, -shm) are deleted to prevent corrupted
-#      WAL replay on the restored database.
-#   3. Destination assets directory is cleanly synchronized with the recovery set assets.
-#   4. Restored database integrity is verified with PRAGMA integrity_check before release.
-#   5. Requires explicit --confirm flag to prevent accidental invocation.
+# Rollback guarantees (Fase 4):
+#   1. The set is verified in place BEFORE any destination file is touched:
+#      manifest paths cannot escape the set, the asset inventory is exact,
+#      checksums match, and the snapshot passes integrity + foreign keys.
+#   2. The restored database and assets are staged beside their targets and
+#      verified; the current destination is backed up to
+#      pre-restore-<timestamp>-<set> beside the database (named as
+#      preRestoreBackupPath in the restore proof) and verified.
+#   3. The swap is by rename, stale WAL/SHM sidecars are moved aside, and the
+#      originals are kept until the restored destination verifies; on any
+#      failure the originals are rolled back and the destination is intact.
+#   4. Requires explicit --confirm flag to prevent accidental invocation.
 #
 # Usage:
 #   ./scripts/db-restore.sh <recovery-set-dir> [--confirm]

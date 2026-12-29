@@ -72,6 +72,7 @@ class AdminPanelScreenTest {
         override suspend fun changePassword(body: ChangePasswordRequest) = Response.success(Unit)
         override suspend fun setupStatus() = Response.error<SetupStatusResponse>(500, "".toResponseBody())
         override suspend fun register(body: RegisterRequest) = Response.error<RegisterResponse>(500, "".toResponseBody())
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     }
 
     private fun createAuthRepository(role: String): AuthRepository {

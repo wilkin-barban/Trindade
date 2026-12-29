@@ -27,13 +27,19 @@ describe('operator creation from ERP seat (S16-S19)', () => {
     assert.ok(table.includes('creatingOperatorEntLan === row.entLans[0]'));
   });
 
-  it('wires creation in MassasHistoryPage with username, display name, deterministic password and role 2', () => {
+  it('wires creation in MassasHistoryPage with username, display name and role 2, and no client password', () => {
     assert.ok(page.includes('handleCreateOperator'));
     assert.ok(page.includes('deriveUsername'));
     assert.ok(page.includes('deriveDisplayName'));
-    assert.ok(page.includes('quickWorkerPassword'));
+    assert.equal(page.includes('quickWorkerPassword'), false, 'no password is derived in the browser');
     assert.ok(page.includes('QUICK_WORKER_ROLE_ID'));
-    assert.ok(page.includes("api.post('/admin/users'"));
+    assert.ok(page.includes("api.post<"));
+    assert.ok(page.includes("'/admin/users'"));
+    // The temporary comes back from the server and is shown once, in the success dialog.
+    assert.ok(page.includes('temporary_password'));
+    assert.ok(page.includes('massas.unified.operatorCreatedTemporaryDetail'));
+    // A 409 guides to resetting the existing account instead of retrying the create.
+    assert.ok(page.includes('massas.unified.operatorAlreadyExistsReset'));
   });
 
   it('never offers creation on a deactivated operator, and says what to do instead (S19)', () => {
@@ -72,8 +78,8 @@ describe('operator creation from ERP seat (S16-S19)', () => {
   });
 
   it('lets the explanatory notes read fluidly on mobile and keeps the narrow column on desktop', () => {
-    assert.ok(table.includes("className=\"w-full text-left text-[11px] text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right\""));
-    const fluidNotes = table.split('w-full text-left text-[11px] text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right').length - 1;
+    assert.ok(table.includes("className=\"w-full text-left text-xs text-amber-600 sm:max-w-[9rem] sm:w-auto sm:text-right\""));
+    const fluidNotes = table.split('w-full text-left text-xs text-gray-500 sm:max-w-[9rem] sm:w-auto sm:text-right').length - 1;
     assert.equal(fluidNotes, 2, 'both gray notes drop the fixed width on mobile');
   });
 });

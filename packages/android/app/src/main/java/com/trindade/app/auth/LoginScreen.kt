@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.ui.components.PasswordField
 
 /**
  * The login form, stateless.
@@ -82,6 +83,8 @@ fun LoginScreen(
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onRegisterClick: () -> Unit = {},
+    /** El aviso de vuelta tras el cambio obligatorio: la contraseña ya es la nueva, falta entrar. */
+    noticeRes: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     // The scroll container is the column's own `verticalScroll`: that modifier is what clips and
@@ -137,6 +140,23 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(32.dp))
 
+            if (noticeRes != null) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(noticeRes),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
             OutlinedTextField(
                 value = state.username,
                 onValueChange = onUsernameChange,
@@ -147,31 +167,11 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(12.dp))
 
-            var passwordVisible by rememberSaveable { mutableStateOf(false) }
-
-            OutlinedTextField(
+            PasswordField(
                 value = state.password,
                 onValueChange = onPasswordChange,
-                label = { Text(stringResource(R.string.login_password)) },
-                singleLine = true,
+                label = stringResource(R.string.login_password),
                 enabled = !state.submitting,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    TextButton(
-                        onClick = { passwordVisible = !passwordVisible },
-                        enabled = !state.submitting,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (passwordVisible) R.string.login_password_hide else R.string.login_password_show
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
             )
 
             // Failures remain split by origin. Only the server's exact known credential refusal is
@@ -284,6 +284,7 @@ fun LoginScreen(
 fun LoginRoute(
     onSignedIn: () -> Unit,
     onNavigateToRegister: () -> Unit = {},
+    noticeRes: Int? = null,
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -303,6 +304,7 @@ fun LoginRoute(
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
         onRegisterClick = onNavigateToRegister,
+        noticeRes = noticeRes,
     )
 }
 

@@ -425,7 +425,7 @@ class ReportDetailScreenTest {
                     mode = com.trindade.app.ui.components.ShareCardMode.FROM_HISTORY,
                     onEdit = {},
                     onBack = { backed++ },
-                    viewModel = vm,
+                    providedViewModel = vm,
                 )
             }
         }
@@ -457,7 +457,7 @@ class ReportDetailScreenTest {
                     mode = com.trindade.app.ui.components.ShareCardMode.SAVED,
                     onEdit = { edited++ },
                     onBack = { closed++ },
-                    viewModel = vm,
+                    providedViewModel = vm,
                 )
             }
         }

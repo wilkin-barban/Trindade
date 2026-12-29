@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userScopedKey } from '../../lib/user-storage';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n/config';
@@ -45,9 +46,14 @@ vi.mock('../../api/client', () => ({
   ApiClientError: class ApiClientError extends Error {},
 }));
 
-vi.mock('../../lib/aero-vault', () => ({
-  requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
-}));
+vi.mock('../../lib/aero-vault', async () => {
+  const actual = await vi.importActual<typeof import('../../lib/aero-vault')>('../../lib/aero-vault');
+  return {
+    ...actual,
+    requestAeroBridgeTicket: (...args: unknown[]) => ticket(...args),
+    releaseAeroSalidaClaim: async () => undefined,
+  };
+});
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -255,7 +261,7 @@ describe('SalidaLaunchPage', () => {
   });
 
   it('sends saida trip with callbackPath targeting /salida-history (S2)', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
@@ -278,7 +284,7 @@ describe('SalidaLaunchPage', () => {
     await renderReady();
     const historyBtn = screen.getByTestId('salida-nav-history');
     expect(historyBtn).toBeInTheDocument();
-    expect(historyBtn.textContent).toMatch(/Histórico de Saídas|Histórico de Salidas/);
+    expect(historyBtn.textContent).toMatch(/Histórico de Saídas|Historial de salidas/);
     expect(historyBtn.className).toContain('min-h-[44px]');
   });
 
@@ -306,7 +312,7 @@ describe('SalidaLaunchPage', () => {
     await waitFor(() => expect(screen.getByTestId('salida-erp-answer')).toBeInTheDocument());
 
     expect(order).toEqual(['post:/salida', 'ticket']);
-    expect(post).toHaveBeenCalledWith('/salida', { items: [{ code: '1357', quantity: 20 }] });
+    expect(post).toHaveBeenCalledWith('/salida', { items: [{ code: '1357', quantity: 20 }] }, { headers: { 'Idempotency-Key': expect.any(String) } });
     expect(ticket.mock.calls[0]?.[0]).toMatchObject({ action: 'saida' });
 
     // The movement is not lost: the dialog says the ERP has not answered and the outbox offers a resend.
@@ -338,12 +344,12 @@ describe('SalidaLaunchPage', () => {
     expect(String(refused.note ?? '')).toMatch(/not sent/);
     expect(refused.destinationUrl).toBe(SALIDA_AUDIT_DESTINATION);
     // Nothing was armed: no attempt survives to be paired with a callback that will never come.
-    expect(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1))).toBeNull();
     expectNoCredential(audit);
   });
 
   it('stores the attempt it logs, so the answer can be paired with the request', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
@@ -353,7 +359,7 @@ describe('SalidaLaunchPage', () => {
     await waitFor(() => expect(audit.length).toBeGreaterThan(0));
 
     const requested = lineOf('requested');
-    const stored = JSON.parse(localStorage.getItem(SALIDA_PENDING_ATTEMPT_STORAGE_KEY) ?? 'null') as {
+    const stored = JSON.parse(localStorage.getItem(userScopedKey(SALIDA_PENDING_ATTEMPT_STORAGE_KEY, 1)) ?? 'null') as {
       action: string;
       attemptId: string;
       date?: string;
@@ -365,11 +371,7 @@ describe('SalidaLaunchPage', () => {
     // The trip names its batch, so a launch of more than eight products reads as more than one line.
     expect(String(requested.note ?? '')).toMatch(/trip 1\/1/);
     expect(String(requested.note ?? '')).toMatch(/batch 2/);
-    // The payload that was armed is the ERP payload, PRODUCTO by PRODUCTO.
-    expect(requested.payload).toEqual([
-      expect.objectContaining({ PRO_COD: '001357', PRO_QTD: 2000, PED_USU: 'WILKIN', PED_SER: 'APL' }),
-      expect.objectContaining({ PRO_COD: '001673', PRO_QTD: 500, PED_USU: 'WILKIN', PED_SER: 'APL' }),
-    ]);
+    expect(requested.payload).toEqual({ action: 'saida', movementId: 12, itemIds: [1, 2] });
     expect(requested.attemptId).toBe(stored?.attemptId);
     expect(stored?.action).toBe('saida');
     expect(stored?.date).toBe(saoPauloToday());
@@ -392,7 +394,9 @@ describe('SalidaLaunchPage', () => {
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
     confirmLaunch();
     const dialog = await screen.findByRole('dialog', { name: i18n.t('ui.actionFailed') });
-    expect(dialog).toHaveTextContent('Save refused');
+    expect(dialog).toHaveTextContent(/No se pudo registrar en Trindade: EMBALAG\. DISCO 200g/);
+    expect(dialog).toHaveTextContent(/nada se envió al ERP/);
+    expect(dialog).not.toHaveTextContent('Save refused');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(ticket).not.toHaveBeenCalled();
   });
@@ -468,20 +472,20 @@ describe('SalidaLaunchPage — iPhone header', () => {
   });
 
   it('Confirmar is what writes the movement and arms the trip', async () => {
-    ticket.mockImplementation(async () => ({ ticket: 't-1', ticketUrl: 'https://app.example/t/1', expiresAt: '' }));
+    ticket.mockImplementation(async () => ({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-1' }));
 
     await renderReady();
     fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
     confirmLaunch();
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida', expect.anything()));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/salida', expect.anything(), { headers: { 'Idempotency-Key': expect.any(String) } }));
     await waitFor(() => expect(ticket).toHaveBeenCalledTimes(1));
   });
 
 
   it('confirms the local save but does not claim ERP acceptance when the bridge opens', async () => {
     post.mockResolvedValue({ movement: MOVEMENT });
-    ticket.mockResolvedValue({ ticket: 't-1', ticketUrl: 'https://example.test/ticket' });
+    ticket.mockResolvedValue({ ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-launch-2' });
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
 
     await renderReady();
@@ -492,7 +496,8 @@ describe('SalidaLaunchPage — iPhone header', () => {
     expect(dialog).toBeInTheDocument();
     expect(ticket).toHaveBeenCalledTimes(1);
     const answer = within(dialog).getByTestId('salida-erp-answer');
-    expect(answer).toHaveTextContent(i18n.t('salida.erpNoAnswer'));
+    expect(answer.textContent).toContain('Registrado en Trindade: EMBALAG. DISCO 200g');
+    expect(answer.textContent).toContain('Todavía no hay respuesta del ERP');
     expect(answer).not.toHaveTextContent(i18n.t('salida.erpAccepted'));
     expect(within(dialog).getByTestId('salida-success-total').textContent).toContain('25');
     // Y el formulario quedó vacío: no se puede enviar dos veces.
@@ -507,8 +512,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
    */
   it('hides and clears an outbox whose movement the day does not have', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 404,
         date: saoPauloToday(),
@@ -525,7 +529,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
     await renderReady();
 
     await waitFor(() => expect(screen.queryByTestId('salida-outbox')).toBeNull());
-    await waitFor(() => expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBeNull());
   });
 
   /** Si el día no se puede leer, tampoco se inventa un pendiente. */
@@ -537,7 +541,7 @@ describe('SalidaLaunchPage — iPhone header', () => {
       trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357', PRO_QTD: 2000 }] }],
       startedAt: new Date().toISOString(),
     });
-    localStorage.setItem(SALIDA_OUTBOX_KEY, saved);
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1), saved);
     const movement: SalidaMovement = {
       ...MOVEMENT,
       erp: { status: scenario === 'partial' ? 'partial' : 'sent', message: null, sentAt: new Date().toISOString() },
@@ -550,13 +554,12 @@ describe('SalidaLaunchPage — iPhone header', () => {
     await renderReady();
     await waitFor(() => expect(get).toHaveBeenCalledWith(`/salida?date=${saoPauloToday()}`));
     expect(screen.queryByTestId('salida-outbox')).not.toBeInTheDocument();
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).toBe(saved);
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).toBe(saved);
   });
 
   it('does not invent a pending outbox when the day cannot be read', async () => {
     const { SALIDA_OUTBOX_KEY } = await import('../../lib/salida');
-    localStorage.setItem(
-      SALIDA_OUTBOX_KEY,
+    localStorage.setItem(userScopedKey(SALIDA_OUTBOX_KEY, 1),
       JSON.stringify({
         movementId: 12,
         date: saoPauloToday(),
@@ -574,6 +577,6 @@ describe('SalidaLaunchPage — iPhone header', () => {
 
     await waitFor(() => expect(screen.queryByTestId('salida-outbox')).toBeNull());
     // La cola no se destruye por una lectura fallida: sólo se deja de mostrar.
-    expect(localStorage.getItem(SALIDA_OUTBOX_KEY)).not.toBeNull();
+    expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).not.toBeNull();
   });
 });

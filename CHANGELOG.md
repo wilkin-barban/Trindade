@@ -5,10 +5,153 @@ Todos los cambios relevantes del proyecto se documentan en este archivo. El form
 [SemVer](https://semver.org/lang/es/).
 
 Las versiones **0.6.x** se distribuyeron por `GET /api/app/download-apk` y no tienen tag propio en GitHub.
-Las releases **v0.7.0**, **v0.7.1** y **v0.7.2** se publicaron en GitHub Releases. El detalle de builds, hashes y
+Las entradas **v0.7.0** a **v0.7.3** son del repositorio anterior: en este repositorio
+(`wilkin-barban/Trindade`) no existen esos tags ni releases, y la más antigua es `v0.7.4`. Se conservan como
+historia del producto, no como descargas disponibles aquí. El detalle de builds, hashes y
 verificaciones está en [docs/release-android-historial.md](docs/release-android-historial.md).
 
 ---
+
+## [Sin publicar]
+
+### Web: los botones de desbloqueo se ven como botones y nunca desbordan
+
+- Pedido de Wilkin (22/12/2026) con capturas de su iPhone: en Salida, «Desbloqueio
+  administrativo» era más ancho que su caja y el texto se salía por ambos lados; en Massas,
+  «Editar com desbloqueio» y «Excluir com desbloqueio» se veían como texto rojo suelto, sin
+  caja, al lado del botón con borde de «Verificar no ERP».
+- Causa: la base de `Button` impone `whitespace-nowrap` y la etiqueta de Salida vivía en una
+  celda de media fila sin el patrón de envoltura que ya usaban Verificar/Reenviar en la misma
+  tarjeta; en Massas las dos acciones eran `variant="ghost"`, sin borde ni fondo.
+- Corrección, solo presentación (la lógica de bloqueo/desbloqueo no cambia): los tres botones
+  comparten el patrón de peligro —borde rojo claro, fondo rojo suave, texto rojo seminegrita
+  que envuelve dentro de un `span`, 48 px de altura mínima— a ancho completo en el teléfono.
+  En Salida el desbloqueo ocupa la fila entera como Verificar/Reenviar; en Massas la fila de
+  acciones de un lanzamiento bloqueado se apila a ancho completo en el teléfono y vuelve a
+  una fila en escritorio. El botón normal de excluir de Salida gana la misma envoltura segura.
+- Verificación: spec e2e nuevo `erp-override-buttons-geometry.spec.ts` que mide la caja real
+  del texto contra la caja del botón a 390 px en portugués y español (antes: el texto salía
+  ~6 px por la derecha en Salida y los «botones» de Massas medían ~150 px, el ancho de su
+  texto; después: texto dentro, borde visible y ancho de tarjeta). Suite del frontend en
+  verde (858 node + 407 unit) y build con tipos en verde. Sin verificar: Safari real.
+
+### Backend y clientes: conciliado en el ERP sin desbloqueo posible
+
+- Regla de Wilkin (21/12/2026): un lanzamiento de Masas o un movimiento de Salida con asiento
+  presente en el ERP no se desbloquea, no se edita y no se borra — de ningún producto y sin
+  excepción, tampoco con el override de Administrador. El bloqueo pasa a ser absoluto para las
+  causas `reconciled`/`reconciled-partial` (el espejo trae el asiento) y `erp-confirmed`
+  (unidad de despacho confirmada por el ERP, con su asiento grabado aunque el espejo aún no
+  lo muestre).
+- Ampliación de la misma regla (Wilkin, 21/12/2026): también son absolutos `erp-sent` y
+  `erp-partial`. El lanzamiento importado de Masas es el propio asiento (`ent_lan`) aunque el
+  espejo ya no lo traiga, y el veredicto `sent`/`partial` de Salida es la aceptación registrada
+  del ERP de todo o parte del movimiento, aunque ninguna unidad ni el espejo lo prueben por
+  separado.
+- Backend: `assertErpUnlocked` rechaza esas causas también con override válido; el 409
+  `erp.locked` lleva `details.absolute: true` y un mensaje que lo dice. Las unidades de
+  despacho se leen por estado sin colapsar (`massasDispatchStatusesByLaunch`; items de Salida
+  confirmados/conciliados separados de los solo inciertos).
+- El override auditado queda solo para lo que todavía no es un asiento: claim activo
+  (`claim-active`, viaje en curso sin desenlace) y resultado incierto sin verificar
+  (`erp-uncertain`).
+- Web: en Masas desaparecen «Editar com desbloqueio»/«Excluir com desbloqueio» de las filas
+  conciliadas, confirmadas o importadas (queda solo «Bloqueado pelo ERP») y en Salida el
+  «Desbloqueio administrativo» de los movimientos conciliados, con items ya asentados o con
+  veredicto `sent`/`partial`; un 409 absoluto ya no abre el diálogo de desbloqueo. Android: la
+  misma regla en la pantalla de Masas (sin botón de desbloqueo en filas
+  conciliadas/confirmadas/importadas y sin abrir el diálogo desde el ViewModel); llegará a
+  los teléfonos con el próximo build.
+- Sin migración y sin cambios de datos del contrato: solo descripciones del OpenAPI
+  actualizadas y el artefacto regenerado.
+
+### Backend: expiración de armed huérfanas y reparación de trazabilidad ENT_LAN (revisión 26)
+
+- Revisión de esquema 26, sin tablas nuevas. Cadena: 24 (notificaciones) → 25 (descartados con
+  identidad) → 26 (esta auditoría de despacho). La migración expira las unidades `armed`
+  huérfanas y repara la trazabilidad; no se aplica a producción con este cambio.
+- Una unidad de despacho `armed` cuyo ticket nunca se canjeó se resuelve `failed` al vencer
+  el ticket o tras la purga con una gracia de 15 minutos (caso #557); un ticket canjeado
+  nunca se libera por esta vía. La expiración también corre al consultar bloqueos y estados
+  de despacho, no solo durante la migración.
+- Trazabilidad de filas idénticas: el backfill y la resolución contra snapshots guardados
+  solo asignan un asiento visto por primera vez después de armar la unidad, en orden
+  cronológico. La migración repara las asignaciones reconciliadas que apuntaban a asientos
+  anteriores a la fila; un asiento exceso de un duplicado real queda sin asignar, que es la
+  verdad auditable.
+- Reactivación del PR #18: rebaseado sobre el main actual (tras los PR #19–#27). Su pieza de
+  «descartados con identidad» quedó podada por supersecada por la revisión 25 (PR #27) y su
+  migración se renumeró de 24 a 26. Esta preparación no incluye merge ni despliegue.
+
+### Backend: identidad de asientos descartados del espejo y ausencia por coincidencia (revisión 25)
+
+- Revisión de esquema 25: tabla `aero_movement_skipped_seats` (identidad legible y motivo exacto de
+  cada asiento que el parser del espejo descarta, por snapshot). Migración aditiva; no se aplica a
+  producción con este cambio.
+- El parser (`parseSeatDetailed`) lee todos los campos antes de validar, como antes, pero ahora el
+  primer rechazo produce un motivo (`missing_product_desc`, `invalid_quantity`,
+  `entry_date_mismatch`, `side_not_in_read`, …) y la identidad que sí se pudo leer (ENT_LAN,
+  producto, descripción, cantidad, fecha, operador, tipo). La ingesta de snapshots (ticket web y
+  read-attempt Android) persiste esos descartes en la misma transacción que guarda el espejo.
+- Regla de ausencia refinada en `resolveDispatchUnitsFromSnapshot` y
+  `resolveDispatchUnitsFromStoredSnapshots`: un descartado solo bloquea el `verified_absent` de las
+  unidades con las que podría coincidir — imagen especular de `unitMatchesSeat`, campo a campo —.
+  Un descartado de otro producto/cantidad/operador ya no bloquea (caso 21/12/2026: las unidades de
+  #615/#616 quedaron `uncertain` todo el día por un descartado de otro producto); uno sin producto
+  o cantidad legibles bloquea todo su lado; y los snapshots anteriores a la revisión 25, sin
+  identidad registrada, siguen bloqueando por conteo, exactamente como antes. La garantía
+  anti-duplicado no cambia en ningún caso dudoso.
+- Sin cambios de API ni de clientes: las apps siguen viendo los mismos estados; con el despliegue,
+  la próxima «Verificar no ERP» podrá resolver unidades bloqueadas por descartados ajenos.
+- Relación con el PR #18 (retenido): la pieza de «descartados con identidad» de aquel PR queda
+  supersecada por esta tabla y esta numeración (la suya era la 24, ya tomada por notificaciones);
+  el resto del #18 (expiración de `armed`, trazabilidad de backfill, desbloqueo administrativo) no
+  está incluido aquí.
+
+### Backend: buzón de notificaciones por usuario (MVP, Vía 1)
+
+- Revisión de esquema 24: tabla `user_notifications` (buzón por usuario con `source_key` UNIQUE de
+  deduplicación, índices por usuario/id y usuario/leído). Migración aditiva; no se aplica a producción
+  con este cambio.
+- Nuevo módulo `modules/notifications` con `GET /api/notifications` (cursor `afterId` para sondeo y
+  `beforeId`+`limit` para el centro de avisos), `POST /api/notifications/:id/read` y
+  `POST /api/notifications/read-all`, todo con JWT y estrictamente del propio usuario.
+- Los avisos se derivan con un barrido idempotente sobre `aero_dispatch_units`, agrupado por intento:
+  incierto (C2, «NÃO envie de novo»), fallido (C1), incierto resuelto presente/ausente (C3/C4),
+  parcial (C6, incluido el veredicto parcial de Salida sin listas por item), confirmación directa
+  solo al buzón (I1), posible duplicado por exceso de asientos del espejo (C5, al autor y a los
+  administradores), credencial ERP sin configurar (I2, máximo uno por día de planta), cambio de
+  contraseña pendiente (I3) y resumen del día de planta anterior (S3).
+
+### Android: notificaciones del buzón (MVP, Vía 1)
+
+- Cliente del buzón escrito a mano en `network/NotificationsApi.kt` con DTO `@Serializable` propios,
+  siguiendo el patrón de `MassasApi`/`SalidaApi`. Elección documentada: NO se regenera el cliente
+  generado de `packages/android/contract/` para estos tres endpoints (la regeneración queda como
+  paso separado; ver la nota al final).
+- Sondeo con WorkManager: trabajo periódico de 15 min con red conectada y backoff exponencial,
+  más sondeo inmediato al abrir la app y tras iniciar sesión. Cursor, caché del centro, diferidos,
+  recordatorios y permiso persistidos por usuario con el namespace de la Fase 3 (`UserLocalState`).
+- Canales: «Erros e pendências do ERP» (alta, sonido+vibración) y «Confirmações» (baja, silencioso),
+  creados al arrancar. Permiso `POST_NOTIFICATIONS` pedido una sola vez tras iniciar sesión, con
+  explicación previa en `AppAlertDialog`; si se deniega, el centro de avisos sigue funcionando y
+  se puede pedir de nuevo desde ahí.
+- Política pura y testeable (`NotificationPolicy`, patrón `UpdateDetector`): severidad→canal,
+  agrupación por `attemptId` (una notificación por intento, la segunda la sustituye), horas de
+  silencio 22:00–06:00 America/Sao_Paulo (las alertas se difieren y se publican al salir de la
+  franja, excepto `possible_duplicate`, que se publica siempre) y recordatorio silencioso de
+  incierto sin leer con ≥4 h, una sola vez por aviso.
+- Centro de avisos: campana con contador de no leídos en la cabecera, lista paginada por `beforeId`,
+  estado leído/no leído, recarga, «marcar todos como lidos» y navegación al registro (lado E → día
+  de Massas del `movementDate`; lado S → histórico de Saída; el lanzamiento/movimiento exacto no es
+  direccionable con la navegación actual, que es por día/módulo). Textos en pt-BR y es.
+- I4: cuando el chequeo de actualización existente detecta una versión nueva, se publica además
+  una notificación silenciosa, una por versión.
+- Nota de contrato: el paso `check-android-contract-types` de `make ci-android` ya fallaba en la
+  base de esta rama — el backend publicó los endpoints en OpenAPI sin regenerar
+  `packages/android/contract/` (faltan solo los tipos `Notification*`) — y sigue fallando igual con
+  este cambio, que no toca ni el contrato ni el cliente generado. La suite JVM (1838 tests) y los
+  builds debug y release pasan.
 
 ## [0.8.14]
 
@@ -34,6 +177,425 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 - Se actualizaron DOMPurify, i18next y React Router para resolver los avisos de la auditoría de dependencias.
 
 ## [Unreleased]
+
+### Documentación en español
+
+- README completo en español neutro, con capturas y videos de demostración con datos ficticios (web en PC, web en
+  iPhone y Android en emulador, sin flujos de lanzamiento ni ERP), flujo de trabajo y arquitectura en Mermaid,
+  roles y dispositivos reales de planta y límites honestos: el módulo Estoque no está operativo.
+- Documentación vigente revisada contra `main`: notas técnicas de paquetes y de la guarda F3 traducidas, esquema
+  y estado actualizados en arquitectura, PRD y calculadoras, índice de `docs/` completado y discrepancias de
+  releases corregidas (hash real de 0.8.6, repositorio anterior para v0.7.0–v0.7.3, encabezados 0.8.6–0.8.9 y
+  estado del canal interno sin datos que caduquen). Sin cambios de código de producto.
+
+### Correcciones web: acciones de las tarjetas Admin en el teléfono
+
+- Las tarjetas de Funcionários ya no dibujan Editar, Ativar/Desativar, «Redefinir credencial ERP»
+  y Excluir en una sola fila con las etiquetas pisándose. La fila era un `flex` sin `wrap`, cada
+  botón lleva `whitespace-nowrap` y el `overflow-wrap: anywhere` de la celda bajaba su min-content,
+  así que el flex podía encoger los botones por debajo de su texto (medido en 390px: 149px de texto
+  en una caja de 109px). Categorias, Tarefas, Motoristas y Veículos compartían exactamente esa
+  estructura, así que la corrección es del patrón completo: en el teléfono todas las acciones de
+  tarjeta Admin usan una rejilla de dos columnas con botones de 48px y texto entero, la credencial
+  ERP a todo el ancho y Excluir solo debajo, separado. Escritorio sin cambios.
+- E2E nuevo de geometría real (cajas de botón y de texto, sin solapes ni desplazamiento horizontal)
+  para todas esas tarjetas y Auditoria en 390/430px en portugués y en español, con activo/inactivo
+  y con ERP y sin él, más la tabla en 1440px. Android no se tocó: sus usuarios ya usan `FlowRow` y
+  el texto puede partirse.
+
+### Correcciones web: barras de lanzamiento en el teléfono
+
+- La barra de Massas y la de Salida ya no quedan flotando en mitad de la lista en Safari iPhone:
+  eran `sticky` dentro del contenedor de scroll y su offset sumaba el padding de ese contenedor,
+  así que quedaban 103px por encima de la navegación diaria, con productos viéndose en el hueco.
+  Ahora son fijas justo encima de esa navegación, con una sola altura compartida
+  (`--daily-nav-height`), el área segura contada una vez, botón de 48px y sitio al final del
+  scroll para que el último producto no quede tapado, con y sin motivo de deshabilitado.
+- La barra de guardar de Relatórios y de su edición usa la misma ancla (antes dejaba 7px de hueco
+  y repetía el área segura), y el scroll deja de perder su padding desde 768px: en tablet, con la
+  navegación todavía visible, el final del contenido quedaba bajo ella. Escritorio sin cambios.
+- E2E nuevo que mide la geometría real tras scrollear en 390, 430, 640, 800 y 1440px, en portugués
+  y en español, en vez de asertar clases. Android no se tocó: sus barras viven en el flujo de la
+  columna, fuera del scroll, y no tienen el defecto.
+
+### Diseño D4 web: i18n, iconografía y formularios
+
+- Español neutro con «tú» en toda la web (sin voseo ni usted mezclado) y sin restos en
+  portugués dentro del español («Salida / Baja», «Calculadora de inventario», «Probar
+  conexión ERP») ni en inglés: el título de la pestaña y el `lang` del documento siguen
+  el idioma activo. Plurales correctos (1 registro, 1 caja, 1 asiento).
+- Emojis de interfaz reemplazados por iconos Lucide consistentes en Dashboard,
+  Relatórios y Compartilhar; el Dashboard ya no duplica «Enviar por WhatsApp» en la
+  tarjeta de cargamento. Los mensajes de WhatsApp conservan su formato.
+- Mostrar/ocultar contraseña en login, cambio de contraseña temporal, registro/reset
+  de operario, perfil y credenciales ERP, con un solo componente y objetivo de 44 px.
+- Paginación oculta con 0 registros, chip del día sin duplicar el filtro, búsqueda en
+  las listas de Admin, progreso por secciones en el informe, labels de WhatsApp
+  asociados y a 14 px, columna de cajas de Assaí nunca vacía y botones Adicionar/Resetar
+  de la calculadora de stock solo cuando aplican. Estoque sigue degradado y no operativo.
+
+### Diseño D4: consistencia Android (sobre D3, solo Android)
+
+- Idioma: turno y crédito del desarrollador traducidos, mes del histórico en el idioma de la
+  app, «fleteros»/«Check» fuera del portugués, claves de detalle de auditoría traducidas y
+  voseo fuera del español (tú neutro). Nombres de tareas Admin en el idioma de la app.
+- Plurales con `<plurals>` (1 registro, 1 seleccionado, 1 producto, 1 lectura, mercaderías)
+  y paginación/compartir ocultos sin datos; vacío único en Massas y Salida.
+- Iconografía sin emojis de UI en dashboard, diálogos, turno e histórico; un solo icono de
+  histórico, Saída y Estoque distintos en el drawer y drawer en la paleta cálida.
+- Mostrar/Ocultar contraseña en registro, cambio obligatorio y perfil, con el mismo
+  componente del login. Búsqueda sin acentos en las listas Admin.
+- Relatório con contador de secciones/tareas completadas, avance por sección, temperaturas
+  en °C y error que nombra cuántas secciones deben lecturas. Filtros de Salida con acento.
+- Estoque no operativo intacto; sin cambios web ni backend.
+
+### Diseño D2: usabilidad diaria web y Android (sobre D1)
+
+- Piso táctil: 44 px en controles diarios web a 390 px (enlaces, filas checkbox/radio/switch,
+  pestañas Admin, días Assaí, cerrar Ayuda, borrar foto) y 48 dp en Android vía LocalMinimumInteractiveComponentSize (chips de filtro/histórico, radios, switches, botones).
+- Tablas Admin/Auditoría web como tarjetas en móvil: acciones siempre visibles, sin scroll
+  horizontal escondido.
+- Barras inferiores de Lançamento/Saída con safe-area y padding de contenido en web y Android;
+  no tapan la última fila ni quedan bajo la navegación diaria.
+- Deshabilitados legibles (gris con texto oscuro, sin opacidad pálida) y motivo visible junto a
+  Lanzar/WhatsApp cuando falta cantidad o datos, en pt/es.
+- Navegación diaria directa: barra inferior móvil web y Android con Dashboard, Relatórios,
+  Horários, Massas y Saída; menú/cajón agrupado en Operaciones, Históricos, Herramientas y
+  Administración. Estoque sigue solo para el administrador, fuera de Operaciones y rotulado
+  «não operativo / no operativo». Sin cambios de rutas ni roles.
+
+### Diseño D1 Android: seguridad y verdad en pantalla
+
+- El trabajador queda en **solo lectura real** en el Panel Admin de Android: Tareas y Conductores ya no
+  ofrecen crear/editar (ni lo propio) y el ViewModel rechaza el guardado; el alta rápida de fletero en
+  Horários sigue disponible fuera del panel.
+- El contador de Horários rotula su ventana horaria («na hora» / «en la hora»): cuenta fleteros hasta
+  59 minutos a cada lado, como la web, así un slot vacío junto a uno ocupado ya no parece un error.
+- Salida `failed`/`partial` muestra panel con motivo y última tentativa, estado propio «Falha no envio»
+  y acción segura: verificar en el ERP antes de reenviar; sin ausencia probada no hay reenvío ciego.
+- Sin `buildNumber` comparable, la actualización de la misma versión es un aviso descartable y no bloquea
+  la app; el bloqueo queda para versión mayor o `buildNumber` mayor comprobable.
+- Con el sistema en modo oscuro, los iconos de la barra de estado siguen visibles sobre el tema claro.
+
+- Un registro ya lanzado/conciliado en el ERP ya no muestra «Excluir» ni editar normales
+  en web ni Android (Masas y Salida): solo el desbloqueo administrativo explícito con
+  motivo auditado para Administrador. Foto y compartir de Salida siguen permitidos y el
+  backend sigue rechazando editar/borrar sin override (`409 erp.locked`).
+
+### Credencial ERP colocada por el Administrador
+
+- En **Administración → Editar usuario**, el Administrador ve si la credencial Aero32 del
+  trabajador está configurada y puede colocarla, cambiarla, probarla con **Testar conexão ERP**
+  o borrarla tras reautenticarse con su contraseña de cuenta. Se guarda cifrada en el vault del
+  trabajador; la senha guardada nunca se muestra ni entra en auditoría/logs.
+- Android recibe la credencial propia al login y al sincronizar la pantalla de integración, la
+  guarda cifrada local en el namespace del usuario y reemplaza/limpia la anterior si el admin la
+  cambia o borra. El trabajador sigue pudiendo configurar, editar, probar y borrar la suya; desde
+  Android ese cambio también se guarda en su vault servidor.
+
+- El reset de la credencial ERP desde la tabla de trabajadores y su borrado desde Editar
+  usuario ya no usan los diálogos del navegador (`window.confirm`/`window.prompt`, que en el
+  iPhone mostraban la contraseña del administrador en claro): confirman en un diálogo propio
+  con la contraseña enmascarada, error inline sin cerrar y textos en portugués y español.
+
+### Histórico de Salida: verificar solo salidas y enviar tras ausencia probada
+
+- Verificar un movimiento de Salida en web y Android lee solo el lado **S** del ERP; asientos
+  ilegibles de entradas ya no bloquean probar que una salida no entró (caso #66, verificación
+  E+S con `skipped=5`). Los descartados se atribuyen por lado y una lectura incompleta del lado
+  S sigue sin probar ausencia.
+- Las unidades inciertas creadas por backfill se resuelven contra snapshots completos ya
+  guardados del mismo día/lado: asiento coincidente concilia sin reenviar; sin asiento y con
+  lectura completa posterior pasa a `verified_absent`. El DTO expone
+  `erp_verified_absent_item_ids` y web/Android muestran un solo panel claro con botón a ancho
+  completo **Enviar ao ERP** para el mismo movimiento, sin duplicar el aviso incierto.
+
+### Fase 4: DB/recovery/reporte único, un solo mensaje Masas, credencial ERP propia, Testar conexão y foto visual de Salida
+
+- **Migración 22**: índice único parcial `uq_reports_active_date_turno` sobre
+  `reports(report_date, turno) WHERE is_active = 1`: un solo reporte activo por día/turno, con la
+  historia inactiva repetida permitida. Si ya existen duplicados activos, la migración se niega
+  (`refused`, sin escribir ni borrar/desactivar nada) y nombra fecha/turno e IDs para resolverlos a
+  mano antes de reintentar. Crear/reactivar hacia un turno ya activo responde 400 accionable en vez
+  de 500. La misma migración normaliza la deriva legacy que producción traía en la revisión 21 y que
+  bloqueó el primer despliegue de la Fase 4: dropea solo los siete índices planos conocidos que
+  `schema.sql` no declara (verificados no únicos en el snapshot de backup aprobado) y reconstruye
+  `massa_launch_dispatches` con la FK `user_id REFERENCES users(id)` que la revisión 16 no creó,
+  preservando filas y `attempt_id`. Un índice homónimo con otra definición o un claim huérfano se
+  niega sin escribir ni borrar nada; el resto de la validación de forma queda intacta.
+- **Anti-duplicado por timeout/incertidumbre ERP (casos #546 y Salida #66)**: migración **23**
+  crea `aero_dispatch_units`, una fila durable por cuerpo ERP (grupo de Masas o item de Salida),
+  porque el ticket canjeado sin resultado se purga a los 15 minutos y el claim vence a los 10:
+  derivar la incertidumbre de esas tablas era exactamente el hueco que duplicó #546
+  (ENT_LAN 36869 y 36871). Tras un canje/envío con desenlace incierto (timeout, resultado
+  perdido, HTTP 5xx/408, respuesta ilegible o deadlock SQLSTATE -913), la fila/item queda
+  `uncertain` y el backend rechaza todo ticket/claim nuevo con 409 `AERO_BRIDGE_UNCERTAIN` /
+  `SALIDA_ERP_UNCERTAIN` hasta verificar el espejo con una lectura posterior del día/lado
+  correcto: si encuentra el asiento concilia sin reenviar, si una lectura completa (sin
+  asientos descartados) no lo encuentra pasa a `verified_absent`, vence el claim en el acto y
+  permite relanzar el mismo movimiento sin esperar el TTL (caso #66: deadlock -913 con
+  auto-lectura sin asiento). Sin lectura que lo resuelva sigue bloqueado con acción
+  **Verificar** en web y Android (pt/es); el mensaje de deadlock distingue «el host respondió y
+  el ERP rechazó por deadlock» de «host inalcanzable». En lote parcial solo bloquean las filas
+  inciertas: el veredicto Salida por item (`sentItemIds`/`failedItemIds`/`uncertainItemIds`)
+  deja reintentar el fallido cierto sin esperar a los demás. Android clasifica 5xx/408,
+  respuesta sin `success` y deadlock como inciertos (antes un 5xx podía liberar el claim y
+  duplicar) y auto-lee tras incertidumbre. El backfill 22→23 reconstruye unidades desde
+  tickets canjeados y claims huérfanos, reconciliando contra asientos del espejo posteriores
+  al intento; nunca declara ausente desde el espejo acumulado. Despliegue: parar la API,
+  backup aprobado, `db:migrate` 21→23, confirmar `verdict: current` en revisión 23 con
+  **29 tablas**, revisar las filas inciertas que el backfill deje bloqueadas (verificar, no
+  reenviar) y recién arrancar; publicar el APK nuevo después del backend. Rollback: restaurar
+  el backup previo y la imagen anterior; nunca binario viejo contra DB23 ni bajar
+  `user_version` a mano.
+- **Validación real de esquema**: `current` ya no mira solo nombres de tablas. En la revisión
+  soportada se compara la forma semántica contra `schema.sql` (columnas con tipo/nulabilidad/default/PK,
+  FK, CHECK e índices con unicidad/parcialidad/predicado) y se exige `foreign_key_check` limpio; una
+  columna o índice ausente, o una fila que viola una FK, clasifica `incompatible`. La deriva de forma
+  solo se juzga en la revisión soportada, para no bloquear migraciones de bases viejas.
+- **Restore recovery atómico**: el set se verifica en su lugar antes de tocar el destino
+  (manifiesto sin rutas que escapen, inventario exacto de assets, checksums, integridad SQLite y FK);
+  la DB/assets restaurados se preparan junto al destino y se verifican; el destino actual se respalda
+  en `pre-restore-<timestamp>-<set>` junto a la DB (copia SQLite consistente + assets, verificada) y el
+  intercambio es por rename conservando los originales hasta que el destino restaurado verifica. Si
+  algo falla, los originales vuelven y el destino queda intacto; el resultado nombra
+  `preRestoreBackupPath`. La verificación aislada también prepara en staging y renombra: un fallo no
+  deja un target parcial. Capturar un set que no verifica lo elimina en vez de dejar un manifiesto
+  confiable.
+- **Un solo mensaje al volver de Scriptable en Masas web**: el retorno compuesto
+  `{launch, read}` abría dos diálogos de éxito apilados (lectura y lanzamiento). Ahora la auto-lectura
+  se pliega en el único diálogo del lanzamiento, con su línea de lectura/conciliación; un parcial o
+  error de lanzamiento conserva su tono y reintento, y una lectura que no se pudo confirmar degrada el
+  éxito a aviso y rearma la auto-lectura al cerrar. La lectura pura `movimentos` sigue con su diálogo
+  propio. Sin cambio de contrato API ni de Scriptable.
+- **Credencial ERP propia por trabajador**: cada trabajador tiene su propio usuario/senha Aero32.
+  La Fase 3 solo dejaba cambiarla a un Administrador, así que Jaime (#543) creó el lanzamiento y
+  no pudo despacharlo. Ahora cada cuenta configura/cambia/borra solo la suya en Android y en el
+  cofre web, tras reautenticarse con su contraseña de Trindade; queda cifrada/no revelable,
+  namespaced por usuario, logout borra la local sin perder trabajo debido y otro usuario no la
+  hereda. El Administrador no la conoce ni la coloca: solo ve configurada/no en la lista de
+  usuarios y puede resetearla sin ver el valor. Host fijado de planta. Requiere APK firmado nuevo;
+  cada trabajador configura la suya en su propio teléfono tras actualizar (no comparten dispositivo; el namespace por usuario se mantiene por seguridad). #543 se envía desde
+  su fila existente, sin crear otro.
+- **Testar conexão ERP para todos los roles** (web y Android): prueba el usuario/senha escritos
+  antes de guardar —en web efímeros cifrados en memoria con reauth, sin guardarlos— o la
+  credencial guardada sin mostrarla, contra el host fijado y sin crear movimiento. Mensajes
+  distinguen éxito, credencial rechazada, host/red no alcanzado y timeout; freno de 30 pruebas web / 10 Android
+  por 15 minutos por cuenta/dispositivo.
+- **Foto visual de Salida tras conciliar**: la foto es control visual de la empresa y viaja en el
+  relatório de WhatsApp, no forma parte del ERP. Anexarla o quitarla hoy ya no responde
+  `erp.locked` en claim activo, enviado, parcial ni conciliado, para dueño, trabajador o
+  Administrador, con idempotencia intacta. El bloqueo ERP sigue intacto para borrar el movimiento
+  y editar/borrar productos. Web y Android ofrecen anexar/quitar y compartir texto + foto tras
+  conciliar.
+
+
+### Fase 3: duplicados/estado/multi-viaje (backend/DB/contrato)
+
+- **Idempotencia obligatoria en creaciones críticas**: `Idempotency-Key` (UUID) en
+  `POST /api/massas-launch`, `POST /api/salida`, `POST /api/reports`,
+  `POST /api/loading/schedules` y fotos de Salida/reportes. Misma clave+usuario+acción+payload
+  devuelve la respuesta guardada sin duplicar; misma clave con otro payload responde
+  `409 idempotency.conflict`; sin clave o no-UUID, `400 idempotency.key_required` /
+  `idempotency.key_invalid`. Solo se memoriza el éxito (un rechazo corregido reintenta con la
+  misma clave) y la respuesta se guarda en la misma transacción que la fila creada. Retención
+  de 7 días con limpieza al arrancar y diaria. Fuera a propósito: claims/tickets/read-attempts
+  (attempt de un solo uso; guardar la respuesta guardaría el ticket), `erp-result` e ingestión
+  del espejo (atados al attempt), log de integración (auditoría append-only), altas
+  admin/referencia (configuración corregible) y Estoque (no operativo). **Un cliente viejo sin
+  la cabecera ya no puede crear** en esos endpoints.
+- **Bloqueo ERP `erp.locked`**: editar/borrar Masas y borrar Salida/fotos responde
+  `409 erp.locked` con `details.reasons` (`claim-active`, `erp-sent`, `erp-partial`,
+  `reconciled`, `reconciled-partial`) cuando hay claim activo, veredicto enviado/parcial,
+  asiento importado o conciliación por espejo —también para el Administrador—. La única salida
+  es el override explícito auditado `X-Admin-Override: true` + `X-Override-Reason: <motivo>`
+  (queda en `audit_logs` como `erp_lock_override` con usuario, entidad, operación y razones);
+  pedirlo sin ser Administrador es `403 erp.override_forbidden` y incompleto
+  `400 erp.override_reason_required`. El override no reabre días pasados ni cambia propiedad.
+- **Credencial ERP solo con admin reautenticado**: `PUT`/`DELETE /api/integration/aero/settings`
+  exigen Administrador + `current_password` (contraseña de cuenta actual) en el cuerpo;
+  `403 auth.admin_required` / `401 auth.reauth_failed`, con límite de fallos (`429` +
+  `Retry-After`). La credencial ERP nunca se devuelve y el cambio/borrado se audita sin
+  secretos (`erp_vault_update`/`erp_vault_delete`). La fila sigue siendo por usuario: el
+  Administrador cambia la suya y un Trabalhador ya no puede crear/cambiar/borrar la propia por
+  API (una fila preexistente sigue sirviendo para tickets). Nuevo `POST /api/auth/reauth`
+  `{password}` para que Android verifique admin+reauth antes de cambiar su credencial local:
+  responde `{ok:true, role}` sin emitir tokens.
+- **Salida multi-viaje >8 verificado**: claim de 8 items, veredicto `partial`, renovación con
+  `previousAttemptId` y 3 items disjuntos (acumulado 11) sin chocar con el propio claim;
+  solapar items se rechaza y el veredicto con el attempt viejo responde
+  `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`.
+- **Migración 21 aditiva**: crea `idempotency_keys`. Despliegue: parar la API, backup aprobado,
+  `db:migrate` 20→21, confirmar `verdict: current` en revisión 21 con 28 tablas y recién
+  arrancar. Rollback soportado: restaurar el backup previo y la imagen anterior; nunca binario
+  viejo contra DB21 ni bajar `user_version` a mano.
+### Fase 3 web: idempotencia, bloqueo ERP, estado por usuario y multi-viaje
+
+- **Idempotencia y doble toque (7A)**: las creaciones críticas web (Masas, Salida, reportes y fotos,
+  carga, stock, altas de Admin/ShareApp e importación de asientos) envían `Idempotency-Key` UUID por
+  intención lógica —se reutiliza en reintento de la misma intención y se renueva tras éxito o cambio de
+  contenido— con guardas síncronas que bloquean el segundo toque antes del primer `await`. El conflicto
+  `409 idempotency.*` se muestra con frase veraz en pt-BR/es.
+- **Bloqueo editar/borrar (8A)**: un lanzamiento de Masas o una Salida con claim activo, enviado, parcial
+  o conciliado se muestra bloqueado antes de intentar; una cuenta común ve el motivo y ningún control, y
+  un Administrador solo procede por confirmación explícita con motivo, que viaja en
+  `X-Admin-Override: true` + `X-Override-Reason` para auditoría. Un `409 erp.locked` revelado por el
+  servidor sigue el mismo flujo. Una cuenta no admin nunca envía esos headers.
+- **Credencial ERP**: cambiarla o borrarla exige Administrador y reauth con la contraseña actual de la
+  cuenta (`current_password` en el PUT y en el DELETE del vault); el secreto nunca se muestra ni se
+  precarga y el campo de reauth nace vacío y se limpia tras cada intento. Una reauth errada
+  (`401 auth.reauth_failed`) avisa en la pantalla y no cierra la sesión ni se reintenta sola.
+- **Estado local por usuario (9A)**: colas, outbox, marcadores de verificación, attempts, ajustes Aero y
+  preferencias sensibles viven bajo `trindade.user.<id>.<clave>`; las claves legacy compartidas se purgan
+  sin migrar (sin dueño no se heredan) y al salir se limpia el estado sensible de esa cuenta. Solo se
+  conserva, bajo el namespace de su dueño e invisible para otra cuenta, el trabajo debido al ERP
+  (outbox de Salida, cola de Masas y pending attempts) para no perder el progreso multi-viaje ni duplicar
+  asientos al reingresar.
+- **Salida multi-viaje (10A)**: progreso por viaje visible (viaje actual/total, productos confirmados y
+  restantes), contadores persistidos por usuario, continuar sin reenviar lo confirmado y, ante un viaje
+  incierto, verificar antes de reenviar siempre: la verificación liquida el outbox (cabeza confirmada se
+  descarta, ausente queda lista, a medias queda en revisión).
+### Fase 3 Android: duplicados, estado por usuario y multi-viaje
+
+- Creaciones críticas con `Idempotency-Key` por intención y guardas síncronas anti doble toque.
+- Salida y Masas fail-closed: sin claim/plan confirmado no se escribe al ERP; cancelación real e
+  incertidumbre persistida que obliga a verificar antes de reenviar.
+- Bloqueo `erp.locked` al editar/borrar con override solo de Administrador y motivo.
+- Estado local namespaced por usuario, limpieza al cerrar sesión y credencial ERP no revelable que
+  exige Administrador y reautenticación para cambiarse.
+- Salida de más de 8 ítems en viajes disjuntos de hasta 8 bajo un claim renovable, con progreso y
+  recuperación sin reenviar lo confirmado.
+
+### Fase 2: confianza ERP/Scriptable (backend/DB/contrato)
+
+- **Intención discriminada sin payloads del cliente**: `POST /bridge-tickets` acepta
+  `entrada`/`entrada_lote` con `launchGroups[][]`, `saida` con `movementId`+`itemIds` (1–8),
+  `movimentos` con `date`+`sides` y `test` sin payload. El servidor construye los payloads
+  certificados desde filas locales; `payloads` del cliente se rechaza. La respuesta y el sobre
+  llevan `attemptId` del servidor y el callback `aero_attempt`.
+- **Claims atados a attempt**: todo-o-nada, ids desconocidos rechazados, renovación solo con
+  `previousAttemptId` del titular/Administrador (Salida: items disjuntos entre viajes parciales),
+  release solo titular/Administrador con `attemptId`. Android recibe `payloadBodies` del servidor
+  en `dispatch-claims`/claim de Salida, más read-attempt de auto-lectura.
+- **Espejo con procedencia (migración 20)**: `aero_movement_snapshots` +
+  `first/last_snapshot_id` (legacy NULL) y `aero_movement_read_attempts`. El snapshot transformado
+  `POST /movements` se rechaza; web ingiere con `POST /movements/from-ticket {attemptId}` y Android
+  con read-attempt + `rawResult` crudo parseado por el servidor. Asiento sin `PRO_DES` se descarta
+  y se cuenta, como antes.
+- **Importación `ent_lan` derivada**: solo asiento exacto de hoy, lado E y con procedencia;
+  producto/cajas/operador salen del espejo y cualquier contradicción rechaza sin crear filas
+  (`MASSAS_SEAT_MISMATCH`). Administrador puede importar asiento real de otro.
+- **Resultado de ticket**: solo tras canje, ventana 15 minutos, inmutable en todas las acciones
+  (reintento idéntico OK, distinto 409); `last-result` exige `action`+`attemptId` exactos.
+- **Pins Scriptable**: origen producción exacto `https://trindademasas.duckdns.org`, callback con
+  lista blanca, `ws_url` canónica `http://192.168.25.250:1453/api`, `vault_version` invalida
+  tickets pendientes al guardar settings; errores antes de quemar el ticket. Dev declara
+  `PUBLIC_APP_URL` y, si hace falta, `AERO_DEV_WS_URL` exacto (nunca en producción).
+- **Veredicto Salida atado al claim**: `POST /api/salida/:id/erp-result` exige `attemptId`
+  del claim vigente (titular o Administrador) en web y Android; sin plan, con claim liberado
+  o reemplazado, o con attempt ajeno responde `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH` sin
+  escribir. Un claim vencido pero no reemplazado sí acepta el veredicto tardío del mismo día
+  (el TTL gobierna la exclusividad, no la verdad del viaje). El veredicto no retrocede
+  (`sent` terminal, `partial` no vuelve a `failed`) y `sent` exige que la cadena reclamada
+  cubra todos los items, salvo completar tras un `partial`/`sent` previo con el subconjunto
+  pendiente. Registrar no consume el claim (el viaje siguiente renueva con ese attempt) y
+  los clientes registran antes de liberar. Sin plan válido Android no registra veredicto.
+  Residual: el titular sigue pudiendo afirmar un desenlace falso de su propio viaje —las
+  credenciales ERP son locales—; la confirmación sigue siendo el espejo conciliado.
+- **Migración 20 aditiva**: parar, backup aprobado, `db:migrate` 19→20 y recién arrancar; la build
+  nueva no arranca sobre DB19. Rollback soportado: restaurar backup e imagen anterior (no bajar
+  `user_version` ni arrancar binario viejo contra DB20).
+
+### Fase 2: web + Scriptable v2.3.0
+
+- **Web declara intención, nunca payloads ERP**: Masas agrupa por producto/fecha/dueño en
+  `launchGroups` (viajes de hasta 8 grupos), Salida envía `movementId`+`itemIds` por viaje con
+  `previousAttemptId` solo en el viaje siguiente disjunto, movimientos `date`+`sides` y prueba
+  `test`. El `attemptId` del servidor se guarda en cola/outbox/marcadores y el callback
+  `aero_attempt` se valida contra el intento guardado: un viaje nunca consume el resultado de otro.
+- **Espejo solo desde ticket**: tras movimientos o auto-lectura de escritura la web confirma con
+  `POST /movements/from-ticket {attemptId}` (idempotente si el servidor ya ingirió) y muestra los
+  conteos/descartados de la API; ya no postea snapshot transformado. Importar un asiento envía solo
+  identidad (`date`, `ent_lan`, `product_code`).
+- **Ticket validado antes de navegar**: ticket de 43 caracteres, `ticketUrl` exacto de producción
+  (o dev declarado en build no-producción) y `attemptId` presente; si no, error accionable sin abrir
+  Scriptable y liberación best-effort del claim cuando el ERP provablemente no fue llamado.
+- **Colas legacy seguras**: cola Masas sin `launchIds` se descarta (la fila sigue pendiente y se
+  reenvía desde el histórico); outbox Salida con payloads se migra por códigos de producto a
+  `itemIds` del movimiento y, si no mapea exactamente, se rechaza sin enviar. Nunca se reenvía un
+  payload guardado.
+- **Puente Scriptable v2.3.0**: constantes fijadas (origen, canje, resultado, base ERP y endpoints
+  por acción); antes de cualquier red exige ticket de 43 caracteres y `ticketUrl` exacto
+  (`bridge_untrusted_ticket_url`, cero peticiones) y valida el sobre completo —claves exactas,
+  `attemptId`, callback de lista blanca con `aero_attempt` coincidente, `resultUrl` exacto, método,
+  encabezados, conteos/forma de cuerpos y `steps` espejo+lectura del lado correcto— antes del primer
+  POST al ERP (`bridge_envelope_rejected`, sin incertidumbre de escritura). `allowInsecureRequest`
+  solo para el ERP validado. Todo callback lleva `aero_bridge=2.3.0`; su ausencia en la web es aviso
+  no bloqueante para recopiar el puente. **Un puente viejo sigue recibiendo ticket y sobre
+  compatible, pero queda vulnerable hasta recopiar el código v2.3.0 manteniendo el nombre
+  `Aero32Bridge`.**
+
+### Fase 2: Android/Kotlin
+
+- **Android declara intención, nunca payloads ERP**: Masas agrupa por producto/fecha/dueño en
+  `launchGroups` (viajes de hasta 8 grupos/64 lanzamientos) contra `dispatch-claims` y Salida
+  envía `itemIds` por viaje de hasta 8 contra su claim, encadenando `previousAttemptId` en el
+  viaje siguiente. Los `payloadBodies`/`readBody` del servidor se ejecutan verbatim tras validar
+  plan, endpoint exacto y fecha; ya no hay constructor local de payload como autoridad.
+- **Fail-safe de claim/plan**: claim o plan fallido, desconocido, timeout, 403, 409 o 5xx no
+  escribe al ERP en Masas ni en Salida (Salida deja de ser fail-open). Release solo con rechazo
+  definitivo o cancelación antes de enviar y presentando el `attemptId`, siempre después de
+  registrar el veredicto; ante incertidumbre de escritura no se libera. `sent` exige plan y
+  todos sus cuerpos aceptados, y `erp-result` lleva el `attemptId` del último plan: el
+  servidor solo lo acepta contra el claim vigente de su titular, así que sin plan no se
+  registra veredicto alguno.
+- **Espejo solo desde read-attempt**: sincronizar pide `movements/read-attempts {date,sides}`,
+  ejecuta los cuerpos del servidor y devuelve el `rawResult` crudo (array E+S en orden) a
+  `movements/from-read-attempt`; ya no se postea snapshot transformado. La auto-lectura de Masas
+  (E) y Salida (S) usa el read-attempt del plan, sin segunda lectura, y los conteos/descartados
+  son los de la API. Importar un asiento envía solo identidad (`date`, `ent_lan`).
+- **Colas con attempt**: la cola Masas y el outbox Salida guardan `attemptId`/`readAttemptId` del
+  último plan; el outbox Salida guarda `itemIds`, nunca payloads. Una cola legacy con payloads se
+  mapea por código de producto a `itemIds` del movimiento y, si no mapea exactamente, no se envía.
+- **Host ERP fijado**: en release solo la base de planta `http://192.168.25.250:1453/api` exacta
+  recibe credenciales y cuerpos del servidor (debug admite además los loopbacks del emulador ya
+  eximidos). Residual: las credenciales ERP siguen locales y cifradas en el dispositivo; el pin
+  fija el destino, no elimina su extracción o uso local.
+- **Cliente Kotlin regenerado** desde OpenAPI con el script/imagen del repo (188→216 archivos),
+  sin editar el generado a mano. **Pendiente de despliegue**: APK nuevo con su `versionCode`; un
+  APK viejo reclamará en formato anterior y posteará snapshot transformado, que el backend Fase 2
+  rechaza, y su Salida fail-open podría intentar escribir sin plan si el backend se despliega
+  antes de actualizar la app.
+
+### Fase 1: cuentas, credenciales y sesión
+
+- **Sin cuenta invitado**: la migración a revisión 19 borra la fila `invitado`, sus sesiones y tickets,
+  anula su atribución en historiales y aborta si posee filas de negocio. La directiva usa cuentas propias;
+  el nombre `invitado` queda reservado. Desplegar exige parar, backup, `db:migrate` a 19 y recién arrancar:
+  la build nueva no arranca sobre una base 18.
+- **Contraseñas temporales aleatorias generadas por el servidor** al crear o restablecer una cuenta, devueltas
+  una sola vez, con cambio obligatorio al primer ingreso en web y Android (`must_change_password`). Las cuentas
+  existentes que todavía usan la contraseña determinista derivada del login quedan marcadas para cambiarla;
+  el resto no se toca. El QR de Compartir nunca lleva credenciales: apunta a la descarga/web.
+- **Refresh por cookie nunca en JSON**: si la petición presenta la cookie, el token rotado viaja solo en
+  `Set-Cookie`, aunque falte el encabezado de cliente web. El cliente nativo sin cookie sigue recibiéndolo en el cuerpo.
+- **Estoque solo Administrador con aviso de módulo no operativo** en web y Android; su lógica interna no cambió.
+
+### Mensajes ERP veraces y auto-lectura de Salida
+
+- **Salida se concilia en el mismo viaje cuando el asiento aparece**: el ticket web `saida` ahora escribe en
+  `saidasitem` y lee el día lado `S` en `movimentoitem`; Android hace la lectura directa equivalente tras una
+  escritura completa. Si la lectura falta, falla o no encuentra asiento coincidente, se dice y queda
+  **Verificar no ERP**. No se creó un estado «Confirmado por ERP» sin asiento.
+- **Verificar responde por fila/movimiento**, no por conteos del día: Masas conserva la fila y Salida nombra
+  productos, cantidades, operador, fecha y `ENT_LAN` cuando concilia; parciales nombran aceptados y fallidos.
+- **Puente Scriptable v2.2.0**: errores estructurados con código, destino seguro, HTTP status si existe, índice
+  de cuerpo, lado E/S e incertidumbre de escritura; canje de ticket y resultado no guardado ya no se disfrazan
+  de Wi-Fi ni de guardado correcto. Hay que volver a copiar el código en Scriptable para recibir el detalle nuevo;
+  el puente viejo sigue escribiendo en modo legacy.
+- Un puente viejo que responde un solo objeto cuando se esperaban varios productos ya no marca la salida/masa
+  como completa ni limpia la cola. Los códigos reales de ticket no se muestran como «expirado» salvo el caso
+  que realmente es ticket vencido/usado, y la configuración faltante nombra URL, usuario o contraseña.
 
 ### Compartir con fotos: si la imagen no llega, no salta a WhatsApp
 
@@ -674,6 +1236,39 @@ un solo uso que el script de Scriptable canjea por el sobre del pedido.
 - El rollback de una base en revisión 10 es restaurar el backup aprobado previo al cutover: la imagen anterior la
   clasifica como `newer` y se niega a abrirla.
 - `v0.7.5` no se mueve.
+
+## [0.8.9] — 2026-11-25
+
+Resumen de la release publicada, reconstruido el 2026-12-17 desde el historial de builds y los assets reales de
+GitHub; el detalle fechado de esos días quedó bajo la entrada 0.8.10 y no se movió sin prueba de a qué compilación
+pertenece cada punto.
+
+- En el Histórico de Masas (Android y web) solo el operario que lanzó la fila o un Administrador puede enviarla al
+  ERP o marcarla «Na tablet»; el Histórico de Salidas web aplica la misma regla al reenvío de bajas.
+
+## [0.8.8] — 2026-11-25
+
+- El instalador abre el Package Installer del sistema en primer plano desde el toque en «Atualizar Agora», sin la
+  sesión de `PackageInstaller` que desde Android 12 chocaba con el bloqueo de `startActivity` en segundo plano.
+- El reenvío de bajas al ERP queda reservado al dueño del movimiento o a un Administrador, con 403
+  `SALIDA_NOT_OWNER` en el backend.
+
+## [0.8.7] — 2026-11-25
+
+- Corrección de serialización de `SaidaItemPayload` (`@Serializable`), que hacía fallar el envío a
+  `POST /saidasitem` sin que el ERP viera la petición; el reenvío registra el veredicto en Trindade y puede
+  rearmarse desde los ítems del movimiento cuando la cola local está vacía y el documento quedó en `failed`.
+- Nota actual: el trabajo de stock de esa versión no convierte a Estoque en un módulo operativo en planta.
+
+## [0.8.6] — 2026-11-21
+
+- Primera entrega de 0.8.6: remediación de paridad web/Android, modales en lugar de texto inline, cuota de tres
+  fotos y formato DD/MM/YYYY.
+- Los dos assets de la release son la revisión posterior del 2026-11-23, con el mismo APK bajo dos nombres:
+  conciliación de operario normalizada, bloqueo de doble envío en masa, consulta de entradas y salidas en dos
+  peticiones sin HTTP 500, aviso de instalación de Play Protect e instalación desatendida en Android 12+. El tag
+  apunta a la publicación original, así que no se enlaza un compare que describiría el código del tag y no el APK
+  descargado. Hash verificado en [docs/release-android-historial.md](docs/release-android-historial.md).
 
 ---
 

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.ui.displayMonth
+import com.trindade.app.ui.rememberAppLocale
 import com.trindade.app.ui.recentMonths
 import java.time.LocalDate
 
@@ -33,8 +33,9 @@ import java.time.LocalDate
 @Composable
 fun MonthPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val months = remember { recentMonths(LocalDate.now()) }
+    val appLocale = rememberAppLocale()
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.history_month_picker_title)) },
         text = {
@@ -48,7 +49,7 @@ fun MonthPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                         onClick = { onPick(iso) },
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text(displayMonth(iso), style = MaterialTheme.typography.labelLarge)
+                        Text(displayMonth(iso, appLocale), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

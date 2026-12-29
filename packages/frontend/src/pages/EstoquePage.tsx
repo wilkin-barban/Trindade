@@ -7,58 +7,39 @@ import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { LoadingSpinner } from '../components/ui/loading-spinner';
 import { MessageDialog } from '../components/ui/message-dialog';
+import { InlineMessage } from '../components/ui/inline-message';
 import { Dialog } from '../components/ui/dialog';
 import { formatDateLabel, saoPauloToday } from '../lib/date';
 import {
   aeroEndpoint,
   aeroSettingsReady,
-  buildAeroMovementsSnapshot,
   readAeroMovements,
   resolveAeroCallback,
   type AeroSettings,
 } from '../lib/aero-integration';
 import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import {
+  confirmAeroMovementsFromTicket,
   lastSyncLabel,
   readAeroMovementsSnapshot,
   triggerAeroMovementsSync,
   type AeroMovementSnapshot,
 } from '../lib/aero-mirror';
-import {
-  aeroAttemptHeaders,
-  newAeroAttempt,
-  postAeroAuditEvent,
-} from '../lib/aero-audit';
+import { aeroBridgeErrorMessage, withAeroBridgeVersionWarning } from '../lib/aero-truthful-feedback';
+import { newAeroAttempt, postAeroAuditEvent } from '../lib/aero-audit';
 import {
   clearAeroPendingAttempt,
   loadAeroPendingAttempt,
   saveAeroPendingAttempt,
 } from '../lib/aero-pending-attempt';
 import type { StockDay, StockProduct } from '../lib/stock';
+import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
 
 const ESTOQUE_MOVEMENTS_ATTEMPT_KEY = 'trindade.aero.estoque-movimentos-attempt.v1';
 const estoqueMovementsStorage = {
-  getItem: () => {
-    try {
-      return localStorage.getItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (_key: string, value: string) => {
-    try {
-      localStorage.setItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY, value);
-    } catch {
-      /* ignore */
-    }
-  },
-  removeItem: () => {
-    try {
-      localStorage.removeItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY);
-    } catch {
-      /* ignore */
-    }
-  },
+  getItem: () => getUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY),
+  setItem: (_key: string, value: string) => setUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY, value),
+  removeItem: () => removeUserItem(ESTOQUE_MOVEMENTS_ATTEMPT_KEY),
 };
 
 interface MessageDialogState {
@@ -140,7 +121,10 @@ function EstoqueScreen() {
     processingCallback.current = true;
     void (async () => {
       try {
-        const callback = await resolveAeroCallback(location.search);
+        const pending = loadAeroPendingAttempt('movimentos', estoqueMovementsStorage);
+        const callback = await resolveAeroCallback(location.search, undefined, {
+          expectedAttemptId: pending?.attemptId ?? null,
+        });
         if (!callback) {
           navigate('/estoque', { replace: true });
           return;
@@ -151,7 +135,17 @@ function EstoqueScreen() {
           ? aeroEndpoint(vault.wsUrl, 'movimentoitem')
           : '/api/movimentoitem';
 
-        if (callback.kind === 'bridge' && callback.action === 'movimentos') {
+        if (callback.kind === 'error' && callback.code === 'bridge_attempt_mismatch') {
+          setDialogState({
+            tone: 'error',
+            title: t('ui.actionFailed'),
+            message: withAeroBridgeVersionWarning(
+              aeroBridgeErrorMessage(callback, t, { subject: todayLabel }),
+              callback,
+              t,
+            ),
+          });
+        } else if (callback.kind === 'bridge' && callback.action === 'movimentos') {
           const attempt = loadAeroPendingAttempt('movimentos', estoqueMovementsStorage);
           clearAeroPendingAttempt(estoqueMovementsStorage, 'movimentos');
 
@@ -173,11 +167,8 @@ function EstoqueScreen() {
             });
           } else {
             try {
-              await api.post(
-                '/integration/aero/movements',
-                buildAeroMovementsSnapshot(today, read.movements),
-                { headers: aeroAttemptHeaders(attempt) },
-              );
+              if (!attempt?.attemptId) throw new Error('AERO_MOVEMENTS_ATTEMPT_NOT_FOUND');
+              const stored = await confirmAeroMovementsFromTicket(attempt.attemptId);
               void postAeroAuditEvent({
                 event: 'read_history',
                 phase: 'result',
@@ -189,7 +180,11 @@ function EstoqueScreen() {
               setDialogState({
                 tone: 'success',
                 title: t('ui.actionDone'),
-                message: t('estoque.erpSyncSuccess', { count: read.movements.length }),
+                message: withAeroBridgeVersionWarning(
+                  t('estoque.erpSyncSuccess', { count: stored.saved }),
+                  callback,
+                  t,
+                ),
               });
               await loadData();
             } catch {
@@ -271,23 +266,28 @@ function EstoqueScreen() {
       }
 
       wsDestination = aeroEndpoint(settings.wsUrl, 'movimentoitem');
-      const attempt = { action: 'movimentos' as const, ...newAeroAttempt(), date: today };
-      armedAttempt = attempt;
-      saveAeroPendingAttempt(attempt, estoqueMovementsStorage);
-
-      void postAeroAuditEvent({
-        event: 'read_history',
-        phase: 'requested',
-        destinationUrl: wsDestination,
-        attemptId: attempt.attemptId,
-        startedAt: attempt.startedAt,
-        note: `date=${today} · via=bridge`,
-      });
+      const placeholder = { action: 'movimentos' as const, ...newAeroAttempt(), date: today };
+      armedAttempt = placeholder;
+      saveAeroPendingAttempt(placeholder, estoqueMovementsStorage);
 
       const fired = await triggerAeroMovementsSync(settings, {
         date: today,
         callbackPath: '/estoque',
         includeExits: false,
+        onAttempt: (attemptId) => {
+          const attempt = { ...placeholder, attemptId, clientAttemptId: placeholder.attemptId };
+          armedAttempt = attempt;
+          saveAeroPendingAttempt(attempt, estoqueMovementsStorage);
+          void postAeroAuditEvent({
+            event: 'read_history',
+            phase: 'requested',
+            destinationUrl: wsDestination,
+            attemptId,
+            startedAt: placeholder.startedAt,
+            payload: { action: 'movimentos', date: today, sides: ['E'] },
+            note: `date=${today} · via=bridge`,
+          });
+        },
       });
 
       if (!fired) {
@@ -296,8 +296,8 @@ function EstoqueScreen() {
           event: 'read_history',
           phase: 'result',
           destinationUrl: wsDestination,
-          attemptId: attempt.attemptId,
-          startedAt: attempt.startedAt,
+          attemptId: armedAttempt?.attemptId,
+          startedAt: armedAttempt?.startedAt,
           error: 'bridge_not_started',
           note: `date=${today} · via=bridge`,
         });
@@ -362,7 +362,7 @@ function EstoqueScreen() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-gray-900">{t('estoque.title')}</h1>
-              <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-700/10">
+              <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-700/20">
                 {t('estoque.todayBadge', { date: todayLabel })}
               </span>
             </div>
@@ -384,9 +384,11 @@ function EstoqueScreen() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </Button>
+            {/* Fase D3: módulo no operativo — sincronizar no es la acción primaria. */}
             <Button
               type="button"
-              variant="default"
+              variant="outline"
+              aria-describedby="estoque-non-operational"
               data-testid="estoque-sync-erp"
               onClick={() => void handleSyncErp()}
               disabled={syncing}
@@ -400,6 +402,11 @@ function EstoqueScreen() {
 
       {/* Main content: Mobile-first product cards */}
       <main className="max-w-3xl mx-auto px-4 pt-6 sm:px-6">
+        {/* Persistent, above every state of the screen: this module is not operational yet, and a
+            loading spinner or an empty list must not be the thing that hides that. */}
+        <InlineMessage tone="warn" role="note" id="estoque-non-operational" testId="estoque-non-operational" className="mb-4 px-4 py-3">
+          {t('estoque.nonOperationalNotice')}
+        </InlineMessage>
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <LoadingSpinner />
@@ -430,7 +437,7 @@ function EstoqueScreen() {
                 <div
                   key={product.code}
                   data-testid={`estoque-card-${product.code}`}
-                  className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm"
+                  className="surface-card rounded-xl p-4"
                 >
                   {/* Product title and tags */}
                   <div className="flex items-start justify-between gap-2 border-b border-gray-100 pb-3">
@@ -451,7 +458,7 @@ function EstoqueScreen() {
                         data-testid={`delta-badge-${product.code}`}
                         className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
                           delta === 0
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-gray-100 text-gray-700'
                             : delta > 0
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-red-100 text-red-800'
@@ -489,7 +496,7 @@ function EstoqueScreen() {
                         {erpUnits !== null ? (
                           `${erpUnits} ${t('estoque.unitsLabel')}`
                         ) : (
-                          <span className="text-gray-400 font-normal">
+                          <span className="text-gray-500 font-normal">
                             {t('estoque.pendingSync')}
                           </span>
                         )}

@@ -67,6 +67,9 @@ export function HistoryDayPanel({
   failedMessage,
 }: HistoryDayPanelProps) {
   const { t } = useTranslation();
+  // El día abierto ya se lee en el campo de arriba: repetirlo como chip deshabilitado
+  // duplica la información (auditoría D4). La tira ofrece los demás días.
+  const otherDays = days.filter((day) => day.date !== value);
 
   return (
     <div className="space-y-2">
@@ -80,14 +83,14 @@ export function HistoryDayPanel({
         testId={`${testIdPrefix}-date`}
         variant="panel"
       />
-      {days.length > 0 && (
+      {otherDays.length > 0 && (
         <div
           role="group"
           aria-label={groupLabel}
           data-testid={`${testIdPrefix}-days`}
           className="flex gap-2 overflow-x-auto pb-1"
         >
-          {days.map((day) => {
+          {otherDays.map((day) => {
             const active = day.date === value;
             return (
               <button

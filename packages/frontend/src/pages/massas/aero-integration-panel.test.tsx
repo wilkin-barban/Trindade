@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { userScopedKey } from '../../lib/user-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n/config';
 import { DEFAULT_AERO_SETTINGS } from '../../lib/aero-integration';
@@ -16,9 +17,9 @@ import type { AeroVaultSettings } from '../../lib/aero-vault';
 const vault = vi.hoisted(() => ({
   fetched: { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null } as AeroVaultSettings,
   fetchError: null as Error | null,
-  saves: [] as Array<{ wsUrl: string; username: string; password?: string }>,
-  deletes: 0,
-  tickets: [] as Array<{ action: string; payloads: unknown[]; callbackPath?: string }>,
+  saves: [] as Array<{ wsUrl: string; username: string; password?: string; currentPassword?: string }>,
+  deletes: [] as string[],
+  tickets: [] as Array<{ action: string; callbackPath?: string; testCredential?: unknown }>,
   ticketError: null as Error | null,
 }));
 
@@ -30,26 +31,32 @@ vi.mock('../../lib/aero-vault', async () => {
       if (vault.fetchError) throw vault.fetchError;
       return vault.fetched;
     },
-    saveAeroVaultSettings: async (input: { wsUrl: string; username: string; password?: string }) => {
-      const body: { wsUrl: string; username: string; password?: string } = {
+    saveAeroVaultSettings: async (input: { wsUrl: string; username: string; password?: string; currentPassword?: string }) => {
+      const body: { wsUrl: string; username: string; password?: string; currentPassword?: string } = {
         wsUrl: input.wsUrl,
         username: input.username,
+        currentPassword: input.currentPassword,
       };
       // The client omits the key when nothing was typed; the double keeps the same rule so the assertion about
       // what reached the server is about the real contract.
       if (typeof input.password === 'string' && input.password.trim() !== '') body.password = input.password;
       vault.saves.push(body);
-      vault.fetched = { configured: true, wsUrl: body.wsUrl, username: body.username, hasPassword: true, updatedAt: null };
+      vault.fetched = { configured: true, wsUrl: body.wsUrl, username: body.username, hasPassword: true, updatedAt: null, vaultVersion: 1 };
       return vault.fetched;
     },
-    deleteAeroVaultSettings: async () => {
-      vault.deletes += 1;
-      vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null };
+    deleteAeroVaultSettings: async (currentPassword: string) => {
+      vault.deletes.push(currentPassword);
+      vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
     },
-    requestAeroBridgeTicket: async (input: { action: string; payloads: unknown[]; callbackPath?: string }) => {
+    requestAeroBridgeTicket: async (input: { action: string; callbackPath?: string; testCredential?: unknown }) => {
       vault.tickets.push(input);
       if (vault.ticketError) throw vault.ticketError;
-      return { ticket: 'token', ticketUrl: 'https://api.test/redeem', expiresAt: '2026-01-01T00:00:00.000Z' };
+      return {
+        ticket: 'A'.repeat(43),
+        ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
+        expiresAt: '2026-01-01T00:00:00.000Z',
+        attemptId: 'attempt-test-1',
+      };
     },
   };
 });
@@ -81,6 +88,7 @@ function configuredVault(overrides: Partial<AeroVaultSettings> = {}): AeroVaultS
     username: 'wilkin',
     hasPassword: true,
     updatedAt: '2026-11-01T10:00:00.000Z',
+    vaultVersion: 1,
     ...overrides,
   };
 }
@@ -104,11 +112,11 @@ beforeEach(async () => {
   // jsdom no implementa el desplazamiento: el aviso se pinta igual y la prueba mide el texto, no el scroll.
   Element.prototype.scrollIntoView = vi.fn();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
-  vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null };
+  vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
   vault.fetchError = null;
   vault.ticketError = null;
   vault.saves.length = 0;
-  vault.deletes = 0;
+  vault.deletes.length = 0;
   vault.tickets.length = 0;
 });
 
@@ -153,21 +161,24 @@ describe('AeroIntegrationPanel', () => {
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
     fireEvent.change(screen.getByTestId('aero-ws-pass'), { target: { value: 'secreta' } });
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
     fireEvent.click(screen.getByTestId('aero-save'));
 
     await waitFor(() => expect(vault.saves).toHaveLength(1));
     expect(vault.saves[0]).toEqual({
       wsUrl: 'http://192.168.25.250:1453/api',
       username: 'wilkin',
+      currentPassword: 'mi-clave',
       password: 'secreta',
     });
     expect(onSettingsSaved).toHaveBeenCalled();
     // Y nada secreto quedó en el navegador, en ninguna de las dos memorias.
-    expect(localStorage.getItem('trindade.aero.integration.v1') ?? '').not.toContain('secreta');
+    expect(localStorage.getItem(userScopedKey('trindade.aero.integration.v1', 1)) ?? '').not.toContain('secreta');
     expect(sessionStorage.getItem('trindade.aero.session.v1')).toBeNull();
     expect(screen.getByText('Configuración guardada en el servidor')).toBeInTheDocument();
-    // El campo vuelve a vacío después de guardar.
+    // El campo vuelve a vacío después de guardar, y la reauth también.
     expect(screen.getByTestId('aero-ws-pass')).toHaveValue('');
+    expect(screen.getByTestId('aero-current-password')).toHaveValue('');
   });
 
   it('saves the address and the user with an empty password, and the server keeps its own', async () => {
@@ -176,6 +187,7 @@ describe('AeroIntegrationPanel', () => {
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
     fireEvent.change(screen.getByTestId('aero-ws-user'), { target: { value: 'Wilkin' } });
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
     fireEvent.click(screen.getByTestId('aero-save'));
 
     await waitFor(() => expect(vault.saves).toHaveLength(1));
@@ -186,18 +198,78 @@ describe('AeroIntegrationPanel', () => {
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
   });
 
+  it('Fase 3: refuses to save without reauth and never preloads it', async () => {
+    vault.fetched = configuredVault();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
+    expect(screen.getByTestId('aero-current-password')).toHaveValue('');
+
+    fireEvent.change(screen.getByTestId('aero-ws-pass'), { target: { value: 'nueva' } });
+    fireEvent.click(screen.getByTestId('aero-save'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('aero-notice')).toHaveTextContent('contraseña actual de Trindade'),
+    );
+    expect(vault.saves).toHaveLength(0);
+  });
+
+  it('Fase 3: a non-admin sees the credential read-only and cannot save', async () => {
+    vault.fetched = configuredVault();
+    renderPanel({ canEditCredentials: false });
+    await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
+
+    expect(screen.getByTestId('aero-own-credentials')).toBeInTheDocument();
+    expect(screen.queryByTestId('aero-current-password')).not.toBeInTheDocument();
+    expect(screen.getByTestId('aero-ws-pass')).toHaveValue('');
+    expect(screen.getByTestId('aero-save')).toBeDisabled();
+  });
+
+  it('tests typed credentials before saving, with reauth and without saving them', async () => {
+    vault.fetched = { configured: false, wsUrl: null, username: null, hasPassword: false, updatedAt: null, vaultVersion: null };
+    renderPanel({ settings: { ...LOCAL, username: 'JAIME' } });
+    await waitFor(() => expect(screen.getByTestId('aero-test')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByTestId('aero-ws-pass'), { target: { value: 'senha-escrita' } });
+    fireEvent.click(screen.getByTestId('aero-test'));
+    await waitFor(() =>
+      expect(screen.getByTestId('aero-notice')).toHaveTextContent('contraseña actual de Trindade'),
+    );
+    expect(vault.tickets).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
+    fireEvent.click(screen.getByTestId('aero-test'));
+    await waitFor(() => expect(vault.tickets).toHaveLength(1));
+    expect(vault.tickets[0]?.testCredential).toEqual({
+      username: 'JAIME',
+      password: 'senha-escrita',
+      current_password: 'mi-clave',
+    });
+    expect(vault.saves).toHaveLength(0);
+  });
+
   it('clears the vault on the server and only then forgets it here', async () => {
     vault.fetched = configuredVault();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { onSettingsSaved } = renderPanel();
     await waitFor(() => expect(screen.getByTestId('aero-state')).toHaveTextContent('Configurado'));
 
+    // Fase 3: borrar exige la reauth escrita; sin ella el panel avisa y no llama.
+    fireEvent.click(screen.getByText('Borrar'));
+    await waitFor(() =>
+      expect(screen.getByTestId('aero-notice')).toHaveTextContent('contraseña actual de Trindade'),
+    );
+    expect(vault.deletes).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('aero-current-password'), { target: { value: 'mi-clave' } });
     fireEvent.click(screen.getByText('Borrar'));
 
-    await waitFor(() => expect(vault.deletes).toBe(1));
+    // Fase D3: confirma en el diálogo de producto, nunca window.confirm; cancelar no borra.
+    expect(await screen.findByTestId('aero-clear-confirm-dialog')).toBeInTheDocument();
+    expect(vault.deletes).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'));
+
+    await waitFor(() => expect(vault.deletes).toEqual(['mi-clave']));
     expect(onSettingsSaved).toHaveBeenCalledWith(DEFAULT_AERO_SETTINGS);
-    expect(screen.getByTestId('aero-state')).toHaveTextContent('Sin configurar');
-    confirm.mockRestore();
+    expect(screen.getByTestId('aero-state')).toHaveTextContent(/Falta la URL/);
   });
 
   it('proves the connection with a `test` ticket instead of calling the ERP', async () => {
@@ -210,7 +282,6 @@ describe('AeroIntegrationPanel', () => {
     await waitFor(() => expect(vault.tickets).toHaveLength(1));
     expect(vault.tickets[0]).toEqual({
       action: 'test',
-      payloads: [{}],
       callbackPath: expect.stringContaining('aero_action=test'),
     });
     expect(vault.tickets[0]!.callbackPath).toContain('tab=integration');
@@ -282,13 +353,14 @@ describe('AeroIntegrationPanel', () => {
     const { rerender, unmount } = renderPanel();
     const props = { settings: { ...LOCAL }, onSettingsSaved: vi.fn() };
 
-    await waitFor(() => expect(screen.getByTestId('aero-notice')).toHaveTextContent(/Wi-Fi Trindade Expedicao/));
+    await waitFor(() => expect(screen.getByTestId('aero-notice')).toHaveTextContent(/No se pudo alcanzar el ERP/));
+    expect(screen.getByTestId('aero-notice')).toHaveTextContent(/192\.168\.25\.250:1453\/api\/usuarios/);
     // El aviso lleva el título del error de red, no el de una credencial rechazada.
     expect(screen.getByTestId('aero-test-result-modal')).toHaveTextContent('ERP no disponible');
     // El panel no queda «probando»: los botones vuelven a estar disponibles.
     expect(screen.getByTestId('aero-test')).not.toBeDisabled();
     // El intento pendiente se limpió, y la consulta se consumió para que un refresco no repita el aviso.
-    expect(localStorage.getItem(AERO_PENDING_TEST_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(userScopedKey(AERO_PENDING_TEST_STORAGE_KEY, 1))).toBeNull();
     expect(window.location.search).toBe('');
 
     // Y una segunda pasada no vuelve a pintarlo: el callback se reclamó una sola vez.

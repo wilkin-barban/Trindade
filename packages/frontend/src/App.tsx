@@ -7,9 +7,9 @@ import { AndroidAppGate } from './components/aero/AndroidAppGate';
 import { androidGateDecision, readAndroidBypass } from './lib/android-gate';
 import { AppShell } from './components/layout/AppShell';
 import { LoadingSpinner } from './components/ui/loading-spinner';
-import { GuestReadonlyNotice } from './components/ui/guest-readonly-notice';
 import { AssaiCalculatorPage } from './pages/AssaiCalculatorPage';
 import { LoginPage } from './pages/LoginPage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { StockCalculatorPage } from './pages/StockCalculatorPage';
 import { SalidaRoute } from './pages/salida/SalidaRoute';
 import { StockHistoryPage } from './pages/StockHistoryPage';
@@ -75,6 +75,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
+  // A temporary password reaches nothing else: the shell itself would only collect 403s.
+  if (user.mustChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+
   return (
     <AppShell>
       <LazyRoute>{children}</LazyRoute>
@@ -94,7 +99,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (user) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={user.mustChangePassword ? '/change-password' : '/dashboard'} replace />;
   }
 
   return <>{children}</>;
@@ -136,6 +141,8 @@ export function App() {
               </PublicRoute>
             }
           />
+          {/* Outside the shell on purpose: while the flag is up this is the only screen the server allows. */}
+          <Route path="/change-password" element={<ChangePasswordPage />} />
           <Route
             path="/dashboard"
             element={
@@ -299,7 +306,6 @@ export function App() {
           <Route path="/compartilhar" element={<Navigate to="/compartir" replace />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
-      <GuestReadonlyNotice />
       </BrowserRouter></SetupGate>
       </DeviceGate>
       </DeviceProvider>

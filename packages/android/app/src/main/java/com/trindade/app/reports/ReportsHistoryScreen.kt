@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +42,7 @@ import com.trindade.app.ui.components.HistoryRecordCard
 import com.trindade.app.ui.components.MonthPickerDialog
 import com.trindade.app.ui.displayDate
 import com.trindade.app.ui.displayMonth
+import com.trindade.app.ui.rememberAppLocale
 import com.trindade.app.ui.notesPreview
 import com.trindade.app.ui.resolve
 import com.trindade.app.ui.saoPauloLocalDate
@@ -50,6 +50,7 @@ import java.time.LocalDate
 import java.util.Locale
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpDialog
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * The report history: one page of reports, filtered by a day or a month.
@@ -80,6 +81,7 @@ fun ReportsHistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val appLocale = rememberAppLocale()
     var pickingMonth by remember { mutableStateOf(false) }
 
     /**
@@ -114,7 +116,7 @@ fun ReportsHistoryScreen(
                 // because `2026-09` is the wire's spelling and not a label.
                 subtitle = when {
                     state.date != null -> stringResource(R.string.history_filtered, displayDate(state.date))
-                    state.month != null -> stringResource(R.string.history_filtered, displayMonth(state.month))
+                    state.month != null -> stringResource(R.string.history_filtered, displayMonth(state.month, appLocale))
                     else -> stringResource(R.string.history_all_reports)
                 },
                 onBack = onBack,
@@ -130,7 +132,7 @@ fun ReportsHistoryScreen(
                 dayLabel = state.date?.let { displayDate(it) } ?: stringResource(R.string.history_filter_day),
                 daySelected = state.date != null,
                 onPickDay = { openDayPicker(context, state.date, onDateSelected) },
-                monthLabel = state.month?.let { displayMonth(it) } ?: stringResource(R.string.history_filter_month),
+                monthLabel = state.month?.let { displayMonth(it, appLocale) } ?: stringResource(R.string.history_filter_month),
                 monthSelected = state.month != null,
                 onPickMonth = { pickingMonth = true },
                 // Offered only when there is a filter to clear: a control that does nothing when tapped
@@ -280,7 +282,7 @@ fun ReportsHistoryScreen(
     }
 
     confirmingActivate?.let { reportId ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingActivate = null },
             title = { Text(stringResource(R.string.history_activate_confirm_title)) },
             text = { Text(stringResource(R.string.history_activate_confirm_body)) },
@@ -312,7 +314,7 @@ fun ReportsHistoryScreen(
     }
 
     confirmingDelete?.let { reportId ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingDelete = null },
             title = { Text(stringResource(R.string.history_delete_confirm_title)) },
             text = { Text(stringResource(R.string.history_delete_confirm_body)) },
@@ -380,8 +382,9 @@ private fun turnoLabel(turno: ReportsResponseReportsInner.Turno): String = when 
 fun ReportsHistoryRoute(
     onBack: () -> Unit,
     onOpenReport: (Int) -> Unit,
-    viewModel: ReportsHistoryViewModel = hiltViewModel(),
+    providedViewModel: ReportsHistoryViewModel? = null,
 ) {
+    val viewModel: ReportsHistoryViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-reports-history")
     val state by viewModel.state.collectAsState()
 
     ReportsHistoryScreen(

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { fillAllTemperatureInputs, getE2EIdentities, goToProtected, openSavedReportView } from './auth-helpers';
+import { fillAllTemperatureInputs, getE2EIdentities, goToProtected, openSavedReportView, seedAeroMirror } from './auth-helpers';
 
 /**
  * The Massas card on both report screens.
@@ -30,9 +30,7 @@ async function mirrorSeat(
 ) {
   const token = await adminToken(page);
   const date = await reportDay(page);
-  const res = await page.request.post(`${API}/integration/aero/movements`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: {
+  const res = await seedAeroMirror(page, token, {
       date,
       movements: [
         {
@@ -45,7 +43,6 @@ async function mirrorSeat(
           movement_type: 'E',
         },
       ],
-    },
   });
   expect(res.ok()).toBeTruthy();
 }

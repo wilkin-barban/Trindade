@@ -195,6 +195,13 @@ fun SalidaWhatsAppShare(
             ) {
                 Text("WhatsApp", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
             }
+            if (text.isBlank() || walletLink == null) {
+                Text(
+                    text = stringResource(R.string.share_disabled_reason),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

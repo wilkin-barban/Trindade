@@ -1,7 +1,8 @@
 # Documentación de Trindade Massas
 
 Este directorio reúne la documentación operativa y técnica del proyecto. La portada del repositorio
-([README.md](../README.md)) explica qué es Trindade y cómo levantarlo; aquí está el detalle.
+([README.md](../README.md)) explica qué es Trindade y cómo levantarlo; aquí está el detalle. El módulo **Estoque no está operativo**:
+ningún documento de este índice debe leerse como si lo estuviera.
 
 ## Rutas rápidas
 
@@ -34,11 +35,22 @@ Este directorio reúne la documentación operativa y técnica del proyecto. La p
 | [integracion-aero-masas-web.md](integracion-aero-masas-web.md) | Producto y backend | Flujo operativo con Aero32, atajo de iOS y espejo ERP |
 | [integracion-aero32.md](integracion-aero32.md) | Backend | Auditoría de ingeniería inversa del ERP |
 | [registro-integracion-aero-webservice.md](registro-integracion-aero-webservice.md) | Backend | Contratos JSON de los endpoints del WebService |
+| [PRD_Trindade.md](PRD_Trindade.md) | Producto | Especificación, alcance y reglas de negocio |
+| [paridad-android-web.md](paridad-android-web.md) | Mobile y web | Lista de verificación de paridad entre clientes |
+| [auditoria-android.md](auditoria-android.md) | Backend y mobile | Contrato y consultas del registro de integración con el ERP |
+| [verificacion-erp-tablet.md](verificacion-erp-tablet.md) | Operaciones | Runbook de verificación real del ERP en planta |
+| [android-developer-verification.md](android-developer-verification.md) | Mobile | Alta y registro del APK para la verificación de desarrollador de Android |
+| [docker-retention.md](docker-retention.md) | Operaciones | Retención de imágenes Docker |
+| [deployment.md](deployment.md) | Operaciones | Ruta conservada que apunta a [despliegue.md](despliegue.md) |
+| [agents/mobile-app-checks.md](agents/mobile-app-checks.md) | Agentes | Skills de auditoría móvil fijadas a una revisión |
+| [assets/](assets/) | Documentación | Capturas, GIF y MP4 del README, con datos ficticios |
 | [design/system.md](../design/system.md) | Diseño | Tokens y criterios visuales del sistema |
+| [packages/contracts/README.md](../packages/contracts/README.md) | Desarrollo | Contrato OpenAPI generado |
 
 ## Convenciones
 
-- **Idioma:** la documentación se escribe en español. Los nombres de pantalla y de producto que la planta ve
+- **Idioma:** la documentación vigente se escribe en español neutro. `odd/` y `openspec/` son el archivo
+  histórico de tareas y especificaciones y conservan el idioma en que se escribieron. Los nombres de pantalla y de producto que la planta ve
   en portugués se citan como identificadores; la explicación va en español.
 - **Código y comandos:** rutas, variables de entorno, nombres de archivos y fragmentos de código se mantienen
   literales.

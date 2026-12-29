@@ -32,6 +32,7 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
+ * @param attemptId 
  * @param url 
  * @param method 
  * @param headers 
@@ -44,6 +45,9 @@ import kotlinx.serialization.Contextual
 @Serializable
 
 data class AeroBridgeEnvelope (
+
+    @SerialName(value = "attemptId")
+    val attemptId: kotlin.String?,
 
     @SerialName(value = "url")
     val url: kotlin.String,

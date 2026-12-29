@@ -205,7 +205,7 @@ describe('ScheduleGrid quota', () => {
     fireEvent.click(screen.getByTestId('add-fletero-04-00'));
 
     expect(await screen.findByTestId('picker-read-error')).toHaveTextContent(
-      'No se pudo leer el día. Reintentá antes de agregar.'
+      'No se pudo leer el día. Reintenta antes de agregar.'
     );
     expect(screen.queryByTestId('driver-select-04-00')).toBeNull();
   });

@@ -6,7 +6,7 @@ para iPhone / Safari) en los módulos de **Salida/Baja**, **Lanzamiento de Masas
 **Sesiones** y **Auditoría**.
 
 Cada sección identifica el archivo web que implementa o fija la regla de referencia para facilitar la comparación
-directa de código, pruebas y comportamiento. **Última actualización: 2026-12-11**; la sección final consolida las
+directa de código, pruebas y comportamiento. **Última actualización: 2026-12-15**; la sección final consolida las
 remediaciones de esa etapa y el checklist que Android debe cumplir.
 
 ---
@@ -125,7 +125,7 @@ remediaciones de esa etapa y el checklist que Android debe cumplir.
 - **Referencia web**: `packages/frontend/src/pages/MassasLaunchPage.tsx` y `packages/frontend/src/pages/MassasHistoryPage.tsx`.
 - **Mudas al histórico**: Las secciones `Produção do dia`, `Lançamentos Individuais`, `Resumo Coletivo do Dia` y `Compartilhar por WhatsApp` salieron de la pantalla de lanzamiento y se incorporaron en `MassasHistoryPage.tsx`.
 - **Diseño de tarjetas**: La sección `Produção do dia` se re-estiliza como tarjetas individuales de lanzamiento en el histórico, homologando la lectura visual con las tarjetas de Salida.
-- **Barra de lanzamiento fija (sticky)**: En vista móvil, el botón/barra de lanzamiento se fija al pie de la pantalla (`bottom-0 sticky`).
+- **Barra de lanzamiento fija**: En vista móvil, la barra de lanzamiento va fija justo encima de la navegación diaria (`fixed` anclada a `--daily-nav-height`, nunca `sticky` dentro del scroll: su offset sumaba el padding del contenedor y la dejaba en mitad de la lista). En Android vive en el flujo de la columna, fuera del scroll.
 - **Sin interruptor de sincronización**: Se elimina el switch `Sincronizar com o ERP da Empresa` de la pantalla de lanzamiento. Si la conexión con el ERP está configurada en los ajustes, todos los lanzamientos se envían automáticamente al ERP.
 - **Botón `Sincronizar com ERP` en histórico**: Se reubica en la cabecera de `MassasHistoryPage.tsx`, ya que consultar el espejo del día corresponde a la gestión del histórico.
 - **Callback**: El retorno de la operación aterriza en `/massas-history` (en lugar de volver a la pantalla de captura).
@@ -176,6 +176,64 @@ diverge, es un defecto de paridad, no una variante.
 Además, en el histórico de Masas la tabla colectiva filtra por **producto** además de por trabajador, y en el panel de
 Administración el celular de un motorista **de la casa** queda vacío y bloqueado (el servidor rechaza un teléfono para
 ese tipo con `400 ADMIN_DRIVER_PHONE_NOT_ALLOWED`).
+
+## Fase 2: confianza ERP en Android (paridad con web)
+
+Android declara la misma intención que la web y ejecuta el mismo plan del servidor, sin puente:
+
+1. **Masas**: agrupa por producto/fecha/dueño en `launchGroups`, viajes de hasta 8 grupos/64
+   lanzamientos contra `POST /dispatch-claims`, `previousAttemptId` en el viaje siguiente y
+   `payloadBodies` verbatim a `entradasitem`. Release con `{launchIds, attemptId}` solo ante
+   rechazo definitivo o plan inválido antes de enviar.
+2. **Salida**: `itemIds` por viaje de hasta 8 contra `POST /salida/:id/dispatch-claim`, cuerpos
+   verbatim a `saidasitem` en el orden del plan y release con `{attemptId}` solo si nada se envió
+   y no hubo incertidumbre, siempre después de registrar el veredicto. Ya no es fail-open:
+   sin plan válido no se escribe, no se declara `sent` y no se registra veredicto.
+   `erp-result` lleva el `attemptId` del último plan (igual que la web con el del ticket) y
+   el servidor lo verifica contra el claim vigente del titular: claim liberado/reemplazado o
+   attempt ajeno es `409 SALIDA_ERP_RESULT_ATTEMPT_MISMATCH`; claim vencido no reemplazado
+   acepta el veredicto tardío del mismo día. El veredicto no retrocede y `sent` exige
+   cobertura de todos los items en la cadena reclamada, salvo completar tras `partial`/`sent`
+   previo. Residual: el titular puede afirmar un desenlace falso de su viaje; confirma el
+   espejo conciliado.
+3. **Espejo y auto-lectura**: `movements/read-attempts {date,sides}` + cuerpos del servidor +
+   `rawResult` crudo a `movements/from-read-attempt` (array E+S en orden al verificar). Sin
+   snapshot transformado. La auto-lectura usa el read-attempt del plan (Masas E, Salida S) sin
+   segunda lectura; conteos/descartados son los de la API.
+4. **Importación**: solo identidad del asiento (`date`, `ent_lan`); producto/cajas/operador los
+   deriva el servidor.
+5. **Host fijado**: release solo `http://192.168.25.250:1453/api` exacto; debug admite los
+   loopbacks del emulador ya eximidos. Las credenciales ERP siguen locales cifradas en el
+   dispositivo: residual documentado, el pin fija destino y endpoint, no la custodia.
+6. **Colas**: cola Masas y outbox Salida guardan `attemptId`/`readAttemptId`; el outbox guarda
+   `itemIds`, nunca payloads. Legacy con payloads se mapea por código a `itemIds` o no viaja.
+7. **APK viejo**: reclama en formato anterior, postea snapshot transformado (rechazado por el
+   backend Fase 2) y su Salida fail-open podría intentar escribir sin plan. El despliegue debe
+   coordinar el APK nuevo; esta fase no sube `versionCode` ni publica APK.
+
+## Fase 4: anti-duplicado por incertidumbre (paridad web/Android)
+
+El backend es la autoridad en ambas plataformas: cada cuerpo ERP tiene una unidad durable
+(`aero_dispatch_units`, revisión 23) y una fila/item `uncertain`/`confirmed`/`reconciled`
+rechaza ticket/claim nuevo con 409 `AERO_BRIDGE_UNCERTAIN` / `SALIDA_ERP_UNCERTAIN` hasta
+que una lectura posterior del día/lado correcto concilie el asiento o verifique su ausencia
+(lectura completa, sin descartados). Verificado ausente o fallido cierto vence el claim en
+el acto y permite relanzar sin esperar el TTL.
+
+- **Web**: el DTO trae `erp_dispatch_state` (Masas) y `erp_uncertain_item_ids` /
+  `erp_blocked_item_ids` (Salida); la UI no ofrece reenvío de lo bloqueado, muestra
+  **Verificar** y el mensaje distingue deadlock -913 (el host respondió) de host
+  inalcanzable, en pt/es. El veredicto Salida viaja por item
+  (`sentItemIds`/`failedItemIds`/`uncertainItemIds`): en lote parcial solo bloquea el
+  incierto.
+- **Android**: el mismo DTO bloquea el envío y muestra verificar aunque no haya outbox
+  local. Timeout/transporte, HTTP 5xx/408, respuesta sin `success` legible y deadlock
+  -913 son inciertos (no liberan claim ni reintentan a ciegas) y disparan auto-lectura con
+  el read-attempt del plan; `success: false` explícito u otro 4xx es rechazo cierto
+  liberable. El claim rechazado por incertidumbre se muestra como verificar primero.
+- **Rollout**: desplegar backend antes que el APK nuevo (el contrato generado exige los
+  campos nuevos) y actualizar los Android cuanto antes: un APK viejo que libere tras un
+  5xx afirmaría un rechazo cierto que no probó.
 
 ## 5. Contrato del puente Web vs Comunicación directa en Android
 
@@ -295,11 +353,11 @@ de lanzamiento; el pasado se consulta en el histórico. En Android, lo mismo: si
 ### Bloque de Salidas dentro del reporte
 
 - **Datos**: `GET /api/reports/day/salidas?date=YYYY-MM-DD`, con sesión y **cualquier rol** (el reporte lo lee todo el
-  mundo; `/api/salida` sigue siendo la beta privada de un usuario). Devuelve `{ date, operators[], totalUnits,
+  mundo; `/api/salida` también es de cualquier cuenta autenticada desde el 2026-11-18). Devuelve `{ date, operators[], totalUnits,
   movementCount }`, cada operario con `{ name, username, units, products[{ code, name, block, units }], erpOnly }`.
 - **Salida abierta (2026-11-18)**: la web admite a cualquier cuenta autenticada en Salida / Baixa y su histórico; la
   beta de `wilkin` terminó y el servidor ya no filtra por nombre. Android sigue la misma regla: el módulo nació sin
-  beta y su histórico tampoco muestra `Conferir no ERP`, porque el sync del ERP es del Relatório. El invitado
+  beta y su histórico tampoco muestra `Conferir no ERP`, porque el sync del ERP es del Relatório. La cuenta invitado ya no existe (Fase 1);
   conserva su regla de solo lectura, que es de la cuenta y no del módulo.
 - **Administración en diálogo (normativa)**: el alta y la edición de `categories`, `tasks`, `drivers`, `vehicles`,
   `timeSlots` y `workers` usan un diálogo modal con `Aceptar` / `Cancelar`, nunca un formulario inline. El trabajador
@@ -399,7 +457,7 @@ documento sigue vigente; si una sección anterior contradice esta, mandan esta s
 ### 1. Salida / Baixa abierta y reglas de rol
 
 - **Sin beta por nombre**: `/salida`, `/salida-history` y las nueve rutas de `/api/salida*` aceptan cualquier cuenta
-  autenticada. Un anónimo sigue recibiendo **401**; el invitado conserva la regla de solo lectura de su cuenta.
+  autenticada. Un anónimo sigue recibiendo **401**; no hay cuenta invitado.
 - **Puente**: la acción `saida` del ticket también acepta cualquier usuario autenticado. Se eliminaron
   `SAIDA_BETA_USERNAME`, `SAIDA_FORBIDDEN_MESSAGE` y el `403` por nombre. `entrada`, `entrada_lote`, `movimentos` y
   `test` no cambian.
@@ -409,7 +467,7 @@ documento sigue vigente; si una sección anterior contradice esta, mandan esta s
 - **Contrato**: el OpenAPI describe la superficie como autenticada y `SalidaReportOperator` lleva `erpOnly`; el
   artefacto `packages/contracts/openapi.json` y el cliente Kotlin se regeneran en el mismo commit. Android debe
   consumir esos modelos generados, no copiarlos a mano.
-- **Android**: nace sin beta, sin `Conferir no ERP` y con el mismo reparto de acciones. El invitado sigue siendo
+- **Android**: nace sin beta, sin `Conferir no ERP` y con el mismo reparto de acciones. Sin cuenta invitado;
   solo lectura.
 
 ### 2. Administración: alta y edición en diálogo
@@ -606,7 +664,7 @@ Antes de dar una pantalla por terminada, verificar:
   de hoy** y solo si el servidor lo permite (`canEdit` en el informe; día activo y de hoy en el cargamento). El pasado
   no se edita: es el registro de lo que la planta hizo. El editor sigue siendo el único lugar con Salvar.
 - [ ] **Días pasados**: sin compartir por tarjeta individual; el compartir del día completo sigue disponible.
-- [ ] **Roles**: Salida/Baixa para toda cuenta autenticada; invitado solo lectura; sin beta por nombre; Administración
+- [ ] **Roles**: Salida/Baixa para toda cuenta autenticada; sin cuenta invitado; sin beta por nombre; Administración
   con el mismo alcance por rol.
 - [ ] **ERP**: sync del espejo solo desde el Relatório; sin `Conferir no ERP`; `Reenviar ao ERP` solo si
   `canRelaunchSalida`.
@@ -645,3 +703,31 @@ Antes de dar una pantalla por terminada, verificar:
    sesión real de planta para la comprobación manual.
 7. **Higiene de i18n**: no volver a borrar claves compartidas al limpiar un módulo; el E2E del botón de copiar del
    Relatório es la guarda.
+
+
+## Auto-lectura de Salida y mensajes veraces (2026-12-15)
+
+- Web: el ticket `saida` lleva `steps` escritura `saidasitem` + lectura `movimentoitem` lado `S`; el callback
+  compuesto guarda el snapshot y responde por movimiento (conciliado con `ENT_LAN`, parcial por productos o
+  aceptado sin asiento coincidente). Un puente viejo que ignore `steps` sigue escribiendo, pero la web dice que
+  falta la lectura y deja Verificar no ERP. Una respuesta legacy de un solo objeto cuando se esperaban varios
+  productos ya no completa el movimiento.
+- Android: tras una escritura completa de Salida, el ViewModel lee el día incluyendo salidas con el dispatcher
+  directo y responde con el mismo veredicto por movimiento; si la lectura falla, no afirma conciliación.
+  Verificar también responde por movimiento y el registro fallido del veredicto en Trindade se nombra aparte
+  de la negativa por fecha.
+- Mensajes: verificar Masas conserva la fila; verificar Salida nombra productos/operador/fecha; los parciales
+  nombran aceptados/fallidos; los códigos de ticket reales no se colapsan a «expirado»; falta de URL/usuario/
+  contraseña se distingue; el puente Scriptable v2.2.0 emite errores estructurados sin credenciales.
+
+## Fase 2: paridad web/Scriptable (nota)
+
+La web y el puente Scriptable v2.3.0 ya hablan el contrato de intención de Fase 2
+(`launchGroups`, `movementId`+`itemIds`, `date`+`sides`, `test`), guardan el `attemptId` del
+servidor, confirman el espejo con `POST /movements/from-ticket {attemptId}` y validan ticket y
+sobre contra los pins de producción. Android habla el mismo contrato sin puente
+(dispatch-claims/read-attempts con payloads del servidor, ver la sección Fase 2 de arriba) y
+ambos clientes registran el veredicto Salida con el `attemptId` de su claim antes de liberarlo.
+Un puente Scriptable viejo sigue recibiendo ticket y sobre compatible, pero queda vulnerable
+hasta recopiar v2.3.0; la web lo detecta por ausencia de `aero_bridge=2.3.0` y avisa sin
+bloquear.

@@ -625,7 +625,7 @@ class LoginScreenTest {
                 token = "jwt_access_token",
                 refreshToken = "jwt_refresh_token",
                 expiresIn = 900,
-                user = LoginResponseUser(id = 1, username = "operador", role = "Trabalhador"),
+                user = LoginResponseUser(id = 1, username = "operador", role = "Trabalhador", mustChangePassword = false),
             )
         )
         override suspend fun refresh(body: RefreshRequest) = Response.error<RefreshResponse>(500, "".toResponseBody())
@@ -636,5 +636,6 @@ class LoginScreenTest {
         override suspend fun changePassword(body: ChangePasswordRequest) = Response.success(Unit)
         override suspend fun setupStatus() = Response.error<SetupStatusResponse>(500, "".toResponseBody())
         override suspend fun register(body: RegisterRequest) = Response.error<RegisterResponse>(500, "".toResponseBody())
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     }
 }

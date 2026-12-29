@@ -1,5 +1,7 @@
 package com.trindade.app.reports
 
+import com.trindade.app.network.runCatchingCancellable
+
 import com.trindade.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -226,7 +228,7 @@ class ReportDetailViewModel @Inject constructor(
                     val recs = repository.receipts(date)
                     val export = repository.exportText(currentReport.id)
                     // El bloque de salidas se refresca con la misma lectura, no con la próxima visita.
-                    val salidaDay = runCatching { repository.salidaDay(date) }.getOrNull()
+                    val salidaDay = runCatchingCancellable { repository.salidaDay(date) }.getOrNull()
                     _state.update {
                         it.copy(
                             isSyncingErp = false,

@@ -4,7 +4,6 @@ import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
 import type { HistoryQuery, HistoryPagination, ReportListItem, ReportPhoto } from './reports.schema.js';
 import { projectHistoryPermissions, type HistoryActor, parseSqliteDate } from '../history-permissions.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 
 interface ReportRow {
@@ -197,9 +196,20 @@ export function deactivateReport(db: Database.Database, reportId: number): boole
   return result.changes > 0;
 }
 
-export function activateReport(db: Database.Database, reportId: number): boolean {
-  const result = db.prepare("UPDATE reports SET is_active = 1, updated_at = datetime('now') WHERE id = ?").run(reportId);
-  return result.changes > 0;
+export type ActivateReportResult = 'activated' | 'not-found' | 'duplicate-active';
+
+export function activateReport(db: Database.Database, reportId: number): ActivateReportResult {
+  try {
+    const result = db.prepare("UPDATE reports SET is_active = 1, updated_at = datetime('now') WHERE id = ?").run(reportId);
+    return result.changes > 0 ? 'activated' : 'not-found';
+  } catch (error) {
+    // Revision 22: reactivating into a day/shift that already has its active
+    // report is refused by the index; the report stays inactive.
+    if (error instanceof Error && (error.message.includes('uq_reports_active_date_turno') || error.message.includes('UNIQUE constraint failed: reports.report_date, reports.turno'))) {
+      return 'duplicate-active';
+    }
+    throw error;
+  }
 }
 
 export function cleanupExpiredPhotos(db: Database.Database, photosDir: string, retentionDays = 30): { deleted: number; errors: number } {
@@ -246,9 +256,8 @@ export function deleteReportTransactionally(db: Database.Database, reportId: num
 }
 
 export function listUserOptions(db: Database.Database) {
-  // El invitado no es una persona del sistema: no se ofrece como opción de filtro.
-  return db.prepare(`SELECT id, display_name FROM users WHERE is_active = 1 AND username != ? ORDER BY display_name ASC`)
-    .all(GUEST_USERNAME) as { id: number; display_name: string }[];
+  return db.prepare(`SELECT id, display_name FROM users WHERE is_active = 1 ORDER BY display_name ASC`)
+    .all() as { id: number; display_name: string }[];
 }
 export function listReportHistory(db: Database.Database, query: HistoryQuery, actor: HistoryActor): { items: ReportListItem[]; pagination: HistoryPagination } {
   const where: string[] = [];

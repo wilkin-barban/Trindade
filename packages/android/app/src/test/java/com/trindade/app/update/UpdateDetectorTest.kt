@@ -88,16 +88,38 @@ class UpdateDetectorTest {
     }
 
     @Test
-    fun `the same version with a different size is a patch`() {
+    fun `the same version with a different size and no build number is only an optional patch`() {
+        // D1 regression: a degraded announcement without buildNumber over the same installed version
+        // showed the mandatory dialog with no way out. Size alone may offer, never block.
         val availability = UpdateDetector.checkUpdate(
             release = release("v0.7.0", apkSize = 11_149_040L),
             currentVersionName = "0.7.0",
             currentBuildTimeMillis = 0L,
             installedSizeBytes = 10_900_292L,
+            currentBuildNumber = 7011,
         )
 
-        assertEquals(UpdateType.SAME_RELEASE_PATCH, availability.type)
+        assertEquals(UpdateType.OPTIONAL_PATCH, availability.type)
         assertTrue(availability.isUpdateAvailable)
+        assertFalse(availability.isMandatory)
+    }
+
+    @Test
+    fun `comparable evidence is what makes an update mandatory`() {
+        val newerVersion = UpdateDetector.checkUpdate(
+            release = release("v0.7.1"),
+            currentVersionName = "0.7.0",
+            currentBuildTimeMillis = 0L,
+        )
+        val higherBuild = UpdateDetector.checkUpdate(
+            release = release("v0.7.0", buildNumber = 7012),
+            currentVersionName = "0.7.0",
+            currentBuildTimeMillis = 0L,
+            currentBuildNumber = 7011,
+        )
+
+        assertTrue(newerVersion.isMandatory)
+        assertTrue(higherBuild.isMandatory)
     }
 
     @Test
@@ -184,7 +206,7 @@ class UpdateDetectorTest {
     }
 
     @Test
-    fun `without a size the publish moment decides`() {
+    fun `without a size the publish moment offers an optional patch`() {
         val buildTime = Instant.parse("2026-10-31T00:00:00Z").toEpochMilli()
 
         val newer = UpdateDetector.checkUpdate(
@@ -198,7 +220,9 @@ class UpdateDetectorTest {
             currentBuildTimeMillis = buildTime,
         )
 
-        assertEquals(UpdateType.SAME_RELEASE_PATCH, newer.type)
+        // Without a comparable build number the publish moment only offers; it never blocks (D1).
+        assertEquals(UpdateType.OPTIONAL_PATCH, newer.type)
+        assertFalse(newer.isMandatory)
         assertEquals(UpdateType.NONE, same.type)
     }
 

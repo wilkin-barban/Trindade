@@ -33,6 +33,7 @@ import kotlinx.serialization.Contextual
  *
  * @param wsUrl 
  * @param username 
+ * @param currentPassword 
  * @param password 
  */
 @Serializable
@@ -44,6 +45,9 @@ data class AeroVaultSettingsRequest (
 
     @SerialName(value = "username")
     val username: kotlin.String,
+
+    @SerialName(value = "current_password")
+    val currentPassword: kotlin.String,
 
     @SerialName(value = "password")
     val password: kotlin.String? = null

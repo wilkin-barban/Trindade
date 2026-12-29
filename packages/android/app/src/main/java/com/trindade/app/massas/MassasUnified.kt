@@ -58,6 +58,8 @@ data class MassasUnifiedRow(
     val unitsPerBox: Int = 0,
     /** Units left in the last, open box; zero when the last box is full or the size is unknown. */
     val openBoxUnits: Int = 0,
+    /** Bloqueo anti-duplicado del servidor: `uncertain`/`confirmed`/`reconciled`, o null. */
+    val erpDispatchState: String? = null,
 )
 
 /**
@@ -112,6 +114,10 @@ fun canManagePendingRow(row: MassasUnifiedRow, viewerId: Int?, isAdmin: Boolean)
     if (row.state != MassasRowState.PENDING_ERP) return false
     return ownsPendingRow(row, viewerId, isAdmin)
 }
+
+/** Enviar exige además que el servidor no bloquee la fila por incertidumbre o por ya estar en el ERP. */
+fun canSendPendingRow(row: MassasUnifiedRow, viewerId: Int?, isAdmin: Boolean): Boolean =
+    canManagePendingRow(row, viewerId, isAdmin) && row.erpDispatchState == null
 
 /**
  * Whether this account is the one the row belongs to, or an administrator.
@@ -315,6 +321,7 @@ fun massasUnifiedRows(input: MassasUnifiedInput, operatorFilter: String = ""): L
                 ownerUserId = launch.userId,
                 unitsPerBox = unitsPerBox,
                 openBoxUnits = openUnitsInBox(launch.units, unitsPerBox),
+                erpDispatchState = launch.erpDispatchState,
             ),
         )
     }

@@ -34,6 +34,7 @@ import kotlinx.serialization.Contextual
  * @param id 
  * @param username 
  * @param role 
+ * @param mustChangePassword 
  */
 @Serializable
 
@@ -46,7 +47,10 @@ data class LoginResponseUser (
     val username: kotlin.String,
 
     @SerialName(value = "role")
-    val role: kotlin.String
+    val role: kotlin.String,
+
+    @SerialName(value = "must_change_password")
+    val mustChangePassword: kotlin.Boolean
 
 ) {
 

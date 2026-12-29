@@ -9,18 +9,24 @@ import type { AeroSyncFeedback } from '../../lib/aero-feedback';
 import { receiptsSyncFeedback } from '../../lib/aero-feedback';
 import {
   aeroSettingsReady,
-  buildAeroMovementsSnapshot,
   loadAeroSettings,
   parseAeroCallback,
   readAeroMovements,
   resolveAeroCallback,
 } from '../../lib/aero-integration';
-import { triggerAeroMovementsSync } from '../../lib/aero-mirror';
+import { confirmAeroMovementsFromTicket, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { clearAeroBridgePending } from '../../lib/aero-watchdog';
 import { repairErpText } from '../../lib/aero-text';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
 import { aeroReceiptsAuditEvent, postAeroAuditEvent } from '../../lib/aero-audit';
-import { aeroEndpoint } from '../../lib/aero-integration';
+import { aeroEndpoint, aeroSafeEndpointLabel } from '../../lib/aero-integration';
+import { aeroBridgeErrorMessage, aeroMissingSetupMessage, aeroTicketErrorMessage, withAeroBridgeVersionWarning } from '../../lib/aero-truthful-feedback';
+import {
+  clearAeroReportsMovementsAttempt,
+  loadAeroReportsMovementsAttempt,
+  saveAeroReportsMovementsAttempt,
+} from '../../lib/aero-pending-attempt';
+import { formatDateLabel } from '../../lib/date';
 import { readReportReceiptsDay, type ReportReceiptsDay } from '../../lib/receipts';
 
 interface ReceiptsSectionProps {
@@ -68,7 +74,7 @@ export function ReceiptsSection({
    * A phone off the factory Wi-Fi answers with `aero_error`, not with a day: saying it here keeps the section
    * honest -- there is nothing to store and nothing to count -- and leaves the sync button where it was.
    */
-  const [bridgeError, setBridgeError] = useState<{ message: string; hint: string | null } | null>(null);
+  const [bridgeError, setBridgeError] = useState<{ message: string; hint: string | null; title?: string } | null>(null);
 
   const [settings, setSettings] = useState(() => loadAeroSettings());
   const canSync = !readOnly && aeroSettingsReady(settings);
@@ -127,7 +133,7 @@ export function ReceiptsSection({
    * mean a second copy of the rule. A day with masas and no supplies answers zero, never "nothing happened".
    */
   const finishSync = useCallback(
-    async (data: unknown) => {
+    async (data: unknown, callback?: { attemptId?: string; bridgeVersion?: string }) => {
       const read = readAeroMovements(data);
       // The section stores the day and the log says so: without this line a journey's supply reading is
       // invisible, because the only thing that reached the log was the launch screen's read.
@@ -144,22 +150,38 @@ export function ReceiptsSection({
         // que es donde sirve.
         setSyncResult({
           feedback: receiptsSyncFeedback({ status: 'error', count: 0 }),
-          detail: t('reports.receiptsError'),
+          detail: aeroBridgeErrorMessage(
+            {
+              code: read.code ?? 'movements_unreadable',
+              message: read.message ?? read.detail ?? null,
+              endpoint: read.endpoint,
+              httpStatus: read.httpStatus,
+              side: read.side,
+            },
+            t,
+            {
+              subject: formatDateLabel(date),
+              endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
+            },
+          ),
         });
         return;
       }
 
       try {
-        const stored = await api.post<{ insumos?: number }>(
-          '/integration/aero/movements',
-          buildAeroMovementsSnapshot(date, read.movements),
-        );
+        const pending = loadAeroReportsMovementsAttempt();
+        const attemptId = callback?.attemptId ?? pending?.attemptId;
+        if (!attemptId || (pending && pending.attemptId !== attemptId)) {
+          throw new Error('AERO_MOVEMENTS_ATTEMPT_NOT_FOUND');
+        }
+        const stored = await confirmAeroMovementsFromTicket(attemptId);
+        clearAeroReportsMovementsAttempt();
         await load();
         onSynced?.();
-        void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: stored?.insumos ?? 0 }));
+        void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: stored.insumos }));
         setSyncResult({
-          feedback: receiptsSyncFeedback({ status: 'ok', count: stored?.insumos ?? 0 }),
-          detail: null,
+          feedback: receiptsSyncFeedback({ status: 'ok', count: stored.insumos }),
+          detail: withAeroBridgeVersionWarning('', callback, t) || null,
         });
       } catch {
         // The ERP answered and the backend would not store it: a different failure from an unreachable
@@ -167,7 +189,7 @@ export function ReceiptsSection({
         void postAeroAuditEvent(aeroReceiptsAuditEvent({ ...passport, insumos: 0, error: 'AERO_SNAPSHOT_REFUSED' }));
         setSyncResult({
           feedback: receiptsSyncFeedback({ status: 'error', count: 0 }),
-          detail: t('reports.receiptsError'),
+          detail: t('massas.erp.storeFailedDetail', { count: read.movements.length }),
         });
       }
     },
@@ -177,7 +199,10 @@ export function ReceiptsSection({
   useEffect(() => {
     if (callbackHandled.current) return;
     void (async () => {
-      const parsed = await resolveAeroCallback(window.location.search);
+      const pending = loadAeroReportsMovementsAttempt();
+      const parsed = await resolveAeroCallback(window.location.search, undefined, {
+        expectedAttemptId: pending?.attemptId ?? null,
+      });
       if (!parsed) return;
       if (parsed.kind === 'error') {
         // El teléfono volvió sin la planta: no hubo asientos, así que no hay espejo que tocar ni día vacío que
@@ -186,8 +211,20 @@ export function ReceiptsSection({
         window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
         clearAeroBridgePending();
         setBridgeError({
-          message: parsed.code === 'wifi_required' ? t('massas.aero.wifiRequired') : t('massas.aero.bridgeError'),
-          hint: parsed.message,
+          title: t(
+            parsed.code === 'wifi_required' || parsed.code === 'erp_unreachable'
+              ? 'massas.aero.wifiRequiredTitle'
+              : 'massas.erp.syncErrorTitle',
+          ),
+          message: withAeroBridgeVersionWarning(
+            aeroBridgeErrorMessage(parsed, t, {
+              subject: formatDateLabel(date),
+              endpoint: aeroSafeEndpointLabel(settings.wsUrl, 'movimentoitem'),
+            }),
+            parsed,
+            t,
+          ),
+          hint: null,
         });
         return;
       }
@@ -195,9 +232,9 @@ export function ReceiptsSection({
       callbackHandled.current = true;
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
       clearAeroBridgePending();
-      void finishSync(parsed.data);
+      void finishSync(parsed.data, parsed);
     })();
-  }, [finishSync, t]);
+  }, [date, finishSync, settings.wsUrl, t]);
 
   const handleSync = useCallback(() => {
     // Sin red no se puede canjear el ticket: se dice acá y no se abre Scriptable para nada.
@@ -205,7 +242,27 @@ export function ReceiptsSection({
       setBridgeError({ message: t('massas.aero.offline'), hint: null });
       return;
     }
-    void triggerAeroMovementsSync(settings, { date, callbackPath: location.pathname });
+    void triggerAeroMovementsSync(settings, {
+      date,
+      callbackPath: location.pathname,
+      onAttempt: (attemptId) =>
+        saveAeroReportsMovementsAttempt({
+          action: 'movimentos',
+          attemptId,
+          startedAt: Date.now(),
+          date,
+        }),
+      onError: (error) =>
+        setBridgeError({
+          message:
+            error instanceof Error && error.message === 'aero_not_ready'
+              ? (aeroMissingSetupMessage(settings, t) ?? t('massas.erp.needSetup'))
+              : error instanceof Error && error.message === 'offline'
+                ? t('massas.aero.offline')
+                : aeroTicketErrorMessage(error, t, formatDateLabel(date)),
+          hint: null,
+        }),
+    });
   }, [date, location.pathname, settings, t]);
 
   const syncedAtLabel = useMemo(() => {
@@ -227,7 +284,7 @@ export function ReceiptsSection({
               <span>{title}</span>
             </h4>
             {syncedAtLabel && (
-              <span className="text-[11px] text-gray-500" data-testid="receipts-synced-at">
+              <span className="text-xs text-gray-500" data-testid="receipts-synced-at">
                 {t('reports.receiptsSyncedAt', { time: syncedAtLabel })}
               </span>
             )}
@@ -246,7 +303,7 @@ export function ReceiptsSection({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {syncedAtLabel && (
-              <span className="text-[11px] text-gray-500" data-testid="receipts-synced-at">
+              <span className="text-xs text-gray-500" data-testid="receipts-synced-at">
                 {t('reports.receiptsSyncedAt', { time: syncedAtLabel })}
               </span>
             )}
@@ -279,7 +336,7 @@ export function ReceiptsSection({
         </div>
       )}
       {!readOnly && !canSync && (
-        <p className="mb-3 text-[11px] text-amber-800" data-testid="receipts-sync-hint">
+        <p className="mb-3 text-xs text-amber-800" data-testid="receipts-sync-hint">
           {t('reports.receiptsSyncNotConfigured')}
         </p>
       )}
@@ -352,7 +409,7 @@ export function ReceiptsSection({
                   {t('reports.receiptsUnits', { quantity: receipt.quantity })}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-gray-500 tabular-nums">
+              <p className="mt-1 text-xs text-gray-500 tabular-nums">
                 {repairErpText(receipt.operatorName)}
               </p>
             </li>
@@ -363,7 +420,7 @@ export function ReceiptsSection({
       <AeroResultDialog
         open={bridgeError !== null}
         tone="error"
-        title={t('massas.aero.wifiRequiredTitle')}
+        title={bridgeError?.title ?? t('massas.erp.syncErrorTitle')}
         message={bridgeError?.message ?? t('massas.aero.wifiRequired')}
         hint={bridgeError?.hint ?? null}
         onClose={() => setBridgeError(null)}

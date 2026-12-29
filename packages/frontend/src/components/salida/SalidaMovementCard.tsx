@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, ImageOff, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Camera, ImageOff, Lock, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { formatDateLabel } from '../../lib/date';
@@ -9,6 +9,9 @@ import {
   SALIDA_MAX_PHOTOS,
   canRelaunchSalida,
   salidaOutboxIsOwed,
+  salidaOutboxNeedsVerify,
+  salidaSendableItemIds,
+  salidaTripProgress,
   type SalidaOutbox,
   salidaEntLans,
   salidaPhotoRejection,
@@ -21,6 +24,8 @@ import {
   type SalidaMovement,
 } from '../../lib/salida';
 import { api } from '../../api/client';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../../lib/use-submission-guard';
+import { erpLockMessageKey, salidaLockIsAbsolute, type ErpLockState } from '../../lib/erp-lock';
 
 /**
  * One movement of the history, as a card: what left, when, by whom, and whether the company agreed.
@@ -39,15 +44,18 @@ export function SalidaMovementCard({
   onRefresh,
   onVerifyErp,
   verifying = false,
+  verifiedMissing = false,
   resending = false,
   readOnly = false,
-  /** Las fotos son de quien lanzó el movimiento: las de otro operario se ven y no se tocan. */
+  /** Foto visual del turno: se anexa/quita hoy aunque el movimiento ya esté conciliado en el ERP. */
   canManagePhotos = true,
   /**
    * Retirar un borrador. La pantalla lo pasa sólo cuando el servidor lo va a aceptar -- el dueño o el
    * Administrador, y el ERP sin confirmar -- y abre la confirmación.
    */
   onDelete,
+  onLockedOverrideDelete,
+  lockState = null,
 }: {
   movement: SalidaMovement;
   timeLabel: string;
@@ -63,10 +71,19 @@ export function SalidaMovementCard({
    */
   onVerifyErp?: (movement: SalidaMovement) => void;
   verifying?: boolean;
+  /** Una lectura completa probó que el ERP no tiene este movimiento. */
+  verifiedMissing?: boolean;
   resending?: boolean;
   readOnly?: boolean;
   canManagePhotos?: boolean;
   onDelete?: (movement: SalidaMovement) => void;
+  /** Bloqueado por ERP: solo admin, acción explícita aparte (nunca «Excluir» normal). */
+  onLockedOverrideDelete?: (movement: SalidaMovement) => void;
+  /**
+   * Fase 3 (8A): bloqueo ERP conocido. La tarjeta lo dice; el borrado solo se
+   * ofrece si la pantalla pasa onDelete (admin, vía override con motivo).
+   */
+  lockState?: ErpLockState | null;
 }) {
   const { t } = useTranslation();
   // The retention cleanup deletes the file and its row together, so a card drawn from a cached page can point at
@@ -76,11 +93,16 @@ export function SalidaMovementCard({
   const [uploading, setUploading] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState('');
+  const uploadGuard = useSyncGuard();
+  const photoGuards = useKeyedSyncGuards();
+  const photoIntents = useKeyedIdempotencyIntents();
 
   const markPhotoUnavailable = (photoId: number) =>
     setUnavailablePhotos((current) => new Set(current).add(photoId));
 
   const handleDeletePhoto = async (photoId: number) => {
+    const guard = photoGuards(`salida-photo-delete:${photoId}`);
+    if (!guard.tryAcquire()) return;
     setDeletingPhotoId(photoId);
     setPhotoError('');
     try {
@@ -90,6 +112,7 @@ export function SalidaMovementCard({
       setPhotoError(t('salida.photoDeleteError'));
     } finally {
       setDeletingPhotoId(null);
+      guard.release();
     }
   };
 
@@ -110,23 +133,40 @@ export function SalidaMovementCard({
       );
       return;
     }
+    if (!uploadGuard.tryAcquire()) return;
     setPhotoError('');
     setUploading(true);
     try {
       for (const file of fileList) {
         const form = new FormData();
         form.append('file', file);
-        await api.upload(`/salida/${movement.id}/photos`, form);
+        const intent = photoIntents(
+          `salida-photo:${movement.id}:${file.name}:${file.size}:${file.lastModified}`,
+        );
+        await api.upload(`/salida/${movement.id}/photos`, form, false, intent.headersFor({
+          movementId: movement.id,
+          name: file.name,
+          size: file.size,
+          lastModified: file.lastModified,
+        }));
+        intent.succeed();
       }
       onRefresh?.();
     } catch {
       setPhotoError(t('salida.photoUploadError'));
     } finally {
       setUploading(false);
+      uploadGuard.release();
     }
   };
 
   const status = salidaPrimaryStatus(movement);
+  const progress = salidaTripProgress(queuedRetry);
+  const needsVerify = salidaOutboxNeedsVerify(queuedRetry, movement);
+  const verifiedAbsent =
+    verifiedMissing ||
+    ((movement.erp_verified_absent_item_ids?.length ?? 0) > 0 &&
+      (movement.erp_uncertain_item_ids?.length ?? 0) === 0);
   const entLans = salidaEntLans(movement);
   const blocks = SALIDA_BLOCKS.filter((block) => movement.items.some((item) => item.block === block));
   const label = (block: SalidaBlock): string => t(`salida.blocks.${block}`);
@@ -139,7 +179,8 @@ export function SalidaMovementCard({
         : 'border-gray-300 bg-gray-100 text-gray-700';
 
   const full = movement.photos.length >= SALIDA_MAX_PHOTOS;
-  const canAddPhoto = !readOnly && !full;
+  // El bloqueo ERP no toca la foto visual: conciliado/enviado/parcial igual anexa y comparte.
+  const canAddPhoto = canManagePhotos && !readOnly && !full;
   const help = t('salida.photoHelp', { count: movement.photos.length, max: SALIDA_MAX_PHOTOS });
 
   return (
@@ -165,7 +206,7 @@ export function SalidaMovementCard({
             </p>
           </div>
           <span
-            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${badgeToneClass}`}
+            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-bold uppercase tracking-wide ${badgeToneClass}`}
             data-testid={`salida-badge-${movement.id}`}
           >
             {t(salidaPrimaryStatusLabelKey(status))}
@@ -203,11 +244,55 @@ export function SalidaMovementCard({
             </span>
           </p>
           {entLans.length > 0 && (
-            <p className="text-[11px] font-medium text-gray-500" data-testid={`salida-entlan-${movement.id}`}>
+            <p className="text-xs font-medium text-gray-500" data-testid={`salida-entlan-${movement.id}`}>
               {t('salida.entLan')}: {entLans.join(', ')}
             </p>
           )}
         </div>
+
+        {progress && progress.totalTrips > 1 && (
+          <p className="mt-2 text-xs font-medium text-amber-800" data-testid={`salida-trip-progress-${movement.id}`}>
+            {t('salida.tripProgress', {
+              current: progress.currentTrip,
+              total: progress.totalTrips,
+              confirmed: progress.confirmedItems,
+              products: progress.totalItems,
+              remaining: progress.remainingItems,
+            })}
+          </p>
+        )}
+        {needsVerify ? (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-amber-950"
+            data-testid={`salida-trip-uncertain-${movement.id}`}
+          >
+            <p className="flex items-center gap-1.5 text-sm font-bold">
+              <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {t('salida.uncertainTitle')}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed">{t('salida.uncertainBody')}</p>
+          </div>
+        ) : verifiedAbsent && onResend ? (
+          <div
+            className="mt-3 rounded-lg border-2 border-green-600 bg-green-50 p-3 text-green-950"
+            data-testid={`salida-verified-absent-${movement.id}`}
+          >
+            <p className="text-sm font-bold">{t('salida.verifiedAbsentTitle')}</p>
+            <p className="mt-1 text-sm leading-relaxed">{t('salida.verifiedAbsentBody')}</p>
+          </div>
+        ) : lockState ? (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-amber-950"
+            data-testid={`salida-locked-${movement.id}`}
+          >
+            <p className="flex items-start gap-1.5 text-sm font-medium leading-relaxed">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t(erpLockMessageKey(lockState))}</span>
+            </p>
+          </div>
+        ) : null}
 
         {/* La evidencia, con la densidad de un producto: miniaturas o una fila que dice que no hay, y la ayuda
             de formatos en 11 px. El selector gigante se fue a la grilla de acciones, del tamaño de los demás. */}
@@ -222,10 +307,10 @@ export function SalidaMovementCard({
                     data-testid={`salida-photo-unavailable-${photo.id}`}
                   >
                     <ImageOff className="h-5 w-5 text-gray-400" aria-hidden="true" />
-                    <span className="text-[11px] font-semibold leading-tight text-gray-700">
+                    <span className="text-xs font-semibold leading-tight text-gray-700">
                       {t('salida.photoUnavailable')}
                     </span>
-                    {!readOnly && (
+                    {canManagePhotos && !readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}
@@ -255,7 +340,7 @@ export function SalidaMovementCard({
                         onError={() => markPhotoUnavailable(photo.id)}
                       />
                     </a>
-                    {!readOnly && (
+                    {canManagePhotos && !readOnly && (
                       <button
                         type="button"
                         onClick={() => void handleDeletePhoto(photo.id)}
@@ -276,14 +361,14 @@ export function SalidaMovementCard({
                 {t('salida.photoUnavailableBody')}
               </p>
             )}
-            <p className="text-[11px] text-gray-500">{help}</p>
+            <p className="text-xs text-gray-500">{help}</p>
           </div>
         ) : (
           <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <p className="text-xs text-gray-400" data-testid={`salida-no-photos-${movement.id}`}>
               {t('salida.noPhotos')}
             </p>
-            <p className="text-[11px] text-gray-500">· {help}</p>
+            <p className="text-xs text-gray-500">· {help}</p>
           </div>
         )}
 
@@ -294,7 +379,7 @@ export function SalidaMovementCard({
         )}
 
         {!readOnly && full && (
-          <p className="mt-1 text-[11px] font-medium text-gray-500" data-testid={`salida-photos-max-${movement.id}`}>
+          <p className="mt-1 text-xs font-medium text-gray-500" data-testid={`salida-photos-max-${movement.id}`}>
             {t('salida.photosMaxReached')}
           </p>
         )}
@@ -348,38 +433,66 @@ export function SalidaMovementCard({
                 size="sm"
                 onClick={() => onVerifyErp(movement)}
                 disabled={verifying}
-                className="min-h-[44px] w-full justify-center px-2 text-xs sm:w-auto"
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-verify-${movement.id}`}
               >
-                <Search className={`h-4 w-4 ${verifying ? 'animate-pulse' : ''}`} />
-                {verifying ? t('salida.verifying') : t('salida.verifyErp')}
+                <Search className={`h-4 w-4 shrink-0 ${verifying ? 'animate-pulse' : ''}`} />
+                <span className="min-w-0 break-words">
+                  {verifying ? t('salida.verifying') : t('salida.verifyErp')}
+                </span>
               </Button>
             )}
-            {(queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) && onResend && (
+            {((queuedRetry ? salidaOutboxIsOwed(queuedRetry, [movement]) : canRelaunchSalida(movement)) ||
+              (needsVerify && movement.erp_blocked_item_ids !== undefined && salidaSendableItemIds(movement).length > 0 && canRelaunchSalida(movement))) && onResend && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => onResend(movement)}
                 disabled={resending}
-                className="min-h-[44px] w-full justify-center px-2 text-xs sm:w-auto"
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-resend-${movement.id}`}
               >
-                <RefreshCw className={`h-4 w-4 ${resending ? 'animate-spin' : ''}`} />
-                {resending ? t('salida.resendingErp') : t('salida.resendErp')}
+                <RefreshCw className={`h-4 w-4 shrink-0 ${resending ? 'animate-spin' : ''}`} />
+                <span className="min-w-0 break-words">
+                  {resending
+                    ? t('salida.resendingErp')
+                    : verifiedAbsent
+                      ? t('salida.sendErp')
+                      : progress && progress.completedTrips > 0
+                        ? t('salida.tripContinue')
+                        : t('salida.resendErp')}
+                </span>
               </Button>
             )}
-            {onDelete && (
+            {onDelete && !lockState && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => onDelete(movement)}
-                className="min-h-[44px] w-full justify-center px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
+                className="min-h-[44px] w-full justify-center whitespace-normal px-2 text-xs text-red-600 hover:bg-red-50 sm:w-auto"
                 data-testid={`salida-delete-${movement.id}`}
               >
-                <Trash2 className="h-4 w-4" />
-                {t('salida.delete')}
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{t('salida.delete')}</span>
+              </Button>
+            )}
+            {/* El desbloqueo lleva la etiqueta larga de la tarjeta: a ancho completo en el teléfono y
+                con el mismo patrón de envoltura que Verificar/Reenviar. Sin `whitespace-normal`, la
+                base de Button (`whitespace-nowrap`) dejaba el texto más ancho que la celda de media
+                fila y se salía de la caja por ambos lados, rompiendo la tarjeta. */}
+            {onLockedOverrideDelete && lockState && !salidaLockIsAbsolute(movement) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onLockedOverrideDelete(movement)}
+                className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal border-red-300 bg-red-50 px-3 text-center text-sm font-semibold leading-snug text-red-700 hover:bg-red-100 sm:col-span-1 sm:w-auto"
+                data-testid={`salida-delete-override-${movement.id}`}
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{t('erpLock.overrideAction')}</span>
               </Button>
             )}
           </div>

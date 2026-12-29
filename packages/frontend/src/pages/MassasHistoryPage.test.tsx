@@ -115,7 +115,8 @@ describe('MassasHistoryPage', () => {
     });
     renderPage();
     const dialog = await screen.findByRole('dialog', { name: i18n.t('ui.actionFailed') });
-    expect(dialog).toHaveTextContent('Read refused');
+    expect(dialog).toHaveTextContent(/No se pudieron cargar las masas de/);
+    expect(dialog).not.toHaveTextContent('Read refused');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId('massas-history-feedback-dismiss'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -195,30 +196,34 @@ describe('MassasHistoryPage', () => {
       },
     };
 
+    saveAeroPendingAttempt({
+      action: 'entrada_lote',
+      attemptId: 'attempt-composite',
+      startedAt: Date.now(),
+      date: saoPauloToday(),
+    });
+    post.mockImplementation(async (url: string) => {
+      if (url === '/integration/aero/movements/from-ticket') {
+        return { saved: 1, skipped: 0, massas: 1, insumos: 0, snapshotId: 1, sourceKind: 'bridge_ticket', attemptId: 'attempt-composite', date: saoPauloToday(), sides: ['E'] };
+      }
+      return {};
+    });
     renderPage(
-      `/massas-history?date=${saoPauloToday()}&aero_action=entrada_lote&aero_data=${encodeURIComponent(
+      `/massas-history?date=${saoPauloToday()}&aero_attempt=attempt-composite&aero_action=entrada_lote&aero_data=${encodeURIComponent(
         JSON.stringify(composite),
-      )}`,
+      )}&aero_bridge=2.3.0`,
     );
 
-    expect(await screen.findByTestId('massa-result-modal')).toBeInTheDocument();
+    const resultModal = await screen.findByTestId('massa-result-modal');
+    // One return, one message: the auto-read folds into the launch dialog
+    // instead of stacking a second success dialog behind it.
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
+    expect(resultModal).toHaveTextContent(/línea de masa leída del ERP|linha de massa lida do ERP/);
 
-    // The mirror was updated with the read data directly
     await waitFor(() => {
-      expect(post).toHaveBeenCalledWith(
-        '/integration/aero/movements',
-        expect.objectContaining({
-          date: saoPauloToday(),
-          movements: expect.arrayContaining([
-            expect.objectContaining({
-              ent_lan: 101,
-              product_code: '001192',
-              movement_type: 'E',
-            }),
-          ]),
-        }),
-        expect.anything(),
-      );
+      expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', {
+        attemptId: 'attempt-composite',
+      });
     });
 
     // Close the modal: since read was present and valid, it must NOT request a second movimentos ticket
@@ -228,6 +233,7 @@ describe('MassasHistoryPage', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('massa-result-modal')).not.toBeInTheDocument();
     });
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
 
     // Verify post was NEVER called for bridge-tickets
     const bridgeTicketCalls = post.mock.calls.filter(
@@ -236,10 +242,61 @@ describe('MassasHistoryPage', () => {
     expect(bridgeTicketCalls).toHaveLength(0);
   });
 
+  it('folds a failed read confirmation into the single launch dialog and re-arms auto-read', async () => {
+    const composite = {
+      launch: [{ success: true, data: { ENT_LAN: 101 } }],
+      read: {
+        success: true,
+        data: [
+          {
+            ENT_LAN: 101,
+            PRO_COD: '001192',
+            PRO_DES: 'MASSA DE PASTEL',
+            PRO_QTD: 30,
+            ENT_DTA: saoPauloToday(),
+            ENT_USU: 'WILKIN',
+            ENTSAI: 'E',
+          },
+        ],
+      },
+    };
+    saveAeroPendingAttempt({
+      action: 'entrada_lote',
+      attemptId: 'attempt-composite-read-fails',
+      startedAt: Date.now(),
+      date: saoPauloToday(),
+    });
+    post.mockImplementation(async (url: string) => {
+      if (url === '/integration/aero/movements/from-ticket') throw new Error('store refused');
+      if (url.includes('bridge-tickets')) {
+        return { ticket: 'B'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-auto-read-again' };
+      }
+      return {};
+    });
+    renderPage(
+      `/massas-history?date=${saoPauloToday()}&aero_attempt=attempt-composite-read-fails&aero_action=entrada_lote&aero_data=${encodeURIComponent(
+        JSON.stringify(composite),
+      )}&aero_bridge=2.3.0`,
+    );
+
+    const resultModal = await screen.findByTestId('massa-result-modal');
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
+    expect(resultModal).toHaveTextContent(/no pudo guardarla|não conseguiu guardá-la/);
+
+    fireEvent.click(screen.getByTestId('massa-result-close'));
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith(
+        '/integration/aero/bridge-tickets',
+        expect.objectContaining({ action: 'movimentos' }),
+      );
+    });
+    expect(screen.queryByTestId('aero-sync-result-modal')).not.toBeInTheDocument();
+  });
+
   it('falls back to auto-read when read is missing or failed (S3)', async () => {
     post.mockImplementation(async (url: string) => {
       if (url.includes('bridge-tickets')) {
-        return { ticket: 'tok-123', ticketUrl: 'http://test/redeem', expiresAt: '2099-01-01' };
+        return { ticket: 'A'.repeat(43), ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem', expiresAt: '2099-01-01T00:00:00.000Z', attemptId: 'attempt-auto-read' };
       }
       return {};
     });
@@ -372,7 +429,7 @@ describe('MassasHistoryPage', () => {
     fireEvent.click(buttons[0]!);
 
     const confirm = await screen.findByTestId('massas-delete-confirm');
-    expect(within(confirm).getByText(/Excluir o lançamento de|¿Excluir el lanzamiento de/)).toBeTruthy();
+    expect(within(confirm).getByText(/Excluir o lançamento de|¿Eliminar el lanzamiento de/)).toBeTruthy();
     // El borrado no salió antes de confirmarlo, y no hay confirmación nativa.
     expect(del).not.toHaveBeenCalled();
     const confirmSpy = vi.spyOn(window, 'confirm');
@@ -383,7 +440,7 @@ describe('MassasHistoryPage', () => {
 
     await waitFor(() => expect(del).toHaveBeenCalled());
     const result = await screen.findByTestId('massas-delete-result');
-    const message = within(result).getByText(/Lanzamiento borrado|Lanzamento excluído|Lançamento borrado/i);
+    const message = within(result).getByText(/Lanzamiento excluido: MASSA DE PASTEL/i);
     expect(message).toBeTruthy();
     // El mensaje vive en la ventana y en ningún otro lugar de la página.
     expect(screen.queryAllByText(message.textContent ?? '').length).toBe(1);
@@ -579,13 +636,19 @@ describe('MassasHistoryPage', () => {
       }),
     );
 
-    renderPage(`/massas-history?aero_action=movimentos&aero_data=${data}`);
+    saveAeroPendingAttempt({ action: 'movimentos', attemptId: 'attempt-seats', startedAt: Date.now(), date: today });
+    post.mockImplementation(async (url: string) => {
+      if (url === '/integration/aero/movements/from-ticket') {
+        return { saved: 1, skipped: 1, massas: 1, insumos: 0, snapshotId: 1, sourceKind: 'bridge_ticket', attemptId: 'attempt-seats', date: today, sides: ['E'] };
+      }
+      return {};
+    });
+    renderPage(`/massas-history?aero_attempt=attempt-seats&aero_action=movimentos&aero_data=${data}&aero_bridge=2.3.0`);
 
     await waitFor(() => {
-      const store = post.mock.calls.find(([url]) => url === '/integration/aero/movements');
-      expect(store).toBeTruthy();
-      const snapshot = store![1] as { movements: { ent_lan: number }[] };
-      expect(snapshot.movements.map((movement) => movement.ent_lan)).toEqual([901]);
+      expect(post).toHaveBeenCalledWith('/integration/aero/movements/from-ticket', {
+        attemptId: 'attempt-seats',
+      });
     });
   });
 
@@ -614,7 +677,7 @@ describe('MassasHistoryPage', () => {
     renderPage(`/massas-history?aero_action=movimentos&aero_data=${data}`);
 
     // El detalle del fallo se lee en la ventana de resultado, no como texto suelto.
-    expect(await screen.findByText(i18n.t('massas.erp.storeFailed'))).toBeInTheDocument();
+    expect(await screen.findByText(/llegó con .* asiento.*no pudo guardarla/i)).toBeInTheDocument();
     expect(screen.queryByText(i18n.t('ui.actionDone'))).not.toBeInTheDocument();
   });
 
@@ -714,8 +777,8 @@ describe('MassasHistoryPage', () => {
     });
 
     renderPage('/massas-history?aero_action=entrada&aero_data=&aero_error=timeout');
-    await screen.findByText(i18n.t('massas.aero.wifiRequiredTitle'));
-    expect(screen.getByTestId('massa-result-message').textContent).toBe(i18n.t('massas.aero.bridgeError'));
+    await screen.findByText(i18n.t('massas.erp.syncErrorTitle'));
+    expect(screen.getByTestId('massa-result-message').textContent).toContain('El ERP no respondió dentro del plazo');
 
     await waitFor(() => {
       const logCall = post.mock.calls.find(([url]) => url === '/integration/aero/log');

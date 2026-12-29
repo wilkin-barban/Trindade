@@ -85,6 +85,10 @@ Los dos números se calculan una sola vez en `build.gradle.kts` y alimentan tant
 
 ## 3. Releases y builds
 
+En **este** repositorio (`wilkin-barban/Trindade`) la release más antigua es `v0.7.4`. Las filas y notas de
+`v0.7.0` a `v0.7.3` de esta sección son el rastro histórico del repositorio anterior: esos tags y assets no existen
+aquí y un lector no los encontrará en las releases actuales. No se creó ninguna release para rellenarlos.
+
 | Versión | Build | Estado | Nota |
 | --- | --- | --- | --- |
 | 0.5.0 | 501 | Publicada | Primera release con calculadoras |
@@ -430,7 +434,7 @@ Además de las releases con tag semántico, cada corrida de `android-release.yml
 ```
 trindade.apk          el binario firmado que se puede servir
 trindade.apk.sha256   su hash
-build.json            {"version":"v0.8.13","buildNumber":8022,"sha256":"…","size":11908166}
+build.json            {"version":"<versión pública>","buildNumber":<interno>,"sha256":"…","size":<bytes>}
 ```
 
 Ese es el único release que lee `POST /api/app/prepare-apk`. El `buildNumber` y el `versionName` los toma **del APK**
@@ -453,17 +457,27 @@ con `aapt2`, no de una variable: un run de reemplazo declara su `versionCode` po
 
 ### Estado del canal interno
 
-La instancia de producción sirve **`versionName 0.8.14`, build interno 8029**: 11.957.202 bytes, sha256
-`244082da313463d02ecf06f7109feb122ad3a893eb477dc7a059789c5760f1b1`, firmado con el mismo certificado del proyecto
-(`EE:0E:40:4B…`, el que fija el workflow). Reemplaza al build 8028 bajo la misma versión pública: un teléfono con 8028
-lo detecta por la comparación de `buildNumber`, no por la versión ni por el tamaño. El binario viaja empaquetado en la
-imagen (`packages/backend/apk/trindade-0.8.14.apk` con su `.sha256`), así que gana por número sobre el preparado
-anterior. No se creó ni se movió ningún tag ni release.
+Esta guía no fija qué compilación sirve producción hoy, porque ese dato caduca en cada publicación del canal.
+La fuente de verdad es siempre el sistema: `GET /api/app/latest-release` anuncia lo que el backend sirve y el
+`build.json` del tag `internal` anuncia lo que el canal ofrece (versión pública, número interno, SHA-256 y
+tamaño). Si los dos números coinciden, **Preparar APK** rechaza por `APK_RELEASE_NOT_NEWER`, que es lo correcto:
+no hay nada que preparar hasta que exista una compilación mayor. El código de compilación es interno y no se
+publica como valor en las notas de release; el rastro de hashes vive en
+[release-android-historial.md](release-android-historial.md).
 
-Los tres assets del tag `internal` se reemplazaron con `--clobber` para que la release describa el mismo binario que
-producción sirve: `build.json` anuncia `v0.8.14` / 8028 y el `trindade.apk` descargado de la release tiene el mismo
-sha256. Con eso, **Preparar APK** sigue rechazando por `APK_RELEASE_NOT_NEWER` (8028 no es mayor que 8028), que es lo
-correcto: no hay nada que preparar hasta que exista un build 8029 o superior.
+### Dos artefactos distintos con la misma versión pública
+
+- **Canal interno** (`GET /api/app/download-apk`, release `internal`): es lo que los teléfonos instalan y actualizan, y
+  puede ser una compilación posterior al tag bajo la misma versión pública.
+- **Tag público** (por ejemplo `v0.8.14` y su asset): la foto del día en que se publicó, con su propio pin
+  `packages/backend/apk/trindade-<versión>.build`.
+- El pin pertenece al artefacto del tag, **no** al del canal, y por eso pueden no coincidir. El workflow exige que el pin sea
+  igual o mayor que el piso del tag y después comprueba que el binario commiteado lleve ese `versionCode`: si el pin
+  describe una compilación anterior a la que el canal sirve, la publicación de ese tag **falla cerrada** en vez de publicar un
+  binario que no es el que los teléfonos tienen.
+- Regla al publicar: actualizar el pin y el APK commiteado al mismo build, o no publicar. Para operadores nuevos, el
+  **camino recomendado es el canal** (`/api/app/download-apk`), que siempre sirve el build más alto y es el que el
+  actualizador consulta; el asset del tag queda como registro histórico de esa publicación.
 
 ### Cómo se entrega un build
 
@@ -551,3 +565,106 @@ el comportamiento de los avisos en dispositivos físicos.
 La publicación en GitHub no activa el envío del APK a VirusTotal. El gate de
 release consulta el hash si hay credenciales; un envío automático del binario
 requiere habilitar explícitamente la variable `VIRUSTOTAL_UPLOAD_PUBLIC_APK`.
+
+## Canal interno: la ruta real, cuándo se ve y cómo se vuelve atrás
+
+**La ruta, tal como está en el workflow.** Un `workflow_dispatch` de `android-release.yml` construye y firma el APK y su
+job `channel` **reemplaza** (`--clobber`) los tres assets de la release `internal`: `trindade.apk`,
+`trindade.apk.sha256` y `build.json`. Después, `POST /api/app/prepare-apk` consume ese canal y deja el binario y su
+marcador `prepared-<buildNumber>.json` en el volumen `trindade_prepared_apk`; el selector compara esos marcadores con el
+APK empaquetado. El teléfono se entera por `/api/app/latest-release`.
+
+Eso significa: **no hace falta tag público, ni release nueva, ni desplegar la API ni la web**. La ruta
+`prepare-apk` y el volumen ya están en el código servido. El pin de `trindade-<version>.build` es el piso del
+`versionCode` en la construcción; con un build interno por encima del pin no bloquea nada, y sólo bloquea publicar un
+tag público cuyo número quede por debajo de lo que producción ya sirve.
+
+**Cuándo lo ve el teléfono.** El actualizador compara primero el `versionName` público y, si es igual, el
+`buildNumber` de `latest-release`. Basta con que ese número suba.
+
+**Cómo verificar archivo y manifiesto.** Descargar `/api/app/download-apk`, calcular `sha256sum` y compararlo con el
+`sha256` de `build.json`; después `aapt2 dump badging` sobre el descargado. Manifiesto, `build.json` y badging tienen
+que decir el mismo `versionCode`.
+
+**Cómo volver atrás sin pedir un downgrade.** Android no instala un `versionCode` menor: revertir es publicar un build
+con número **mayor** que restaure el comportamiento anterior (número mayor que el instalado), nunca reinstalar un APK viejo.
+
+## Firma protegida por entorno: migración, verificación y rollback
+
+**Qué protege.** El job de firma corre con `environment: signing`. Las **reglas de despliegue de ese entorno** —no un
+`if:` del YAML— deciden qué refs pueden pedirlo. Un `if:` ordena pasos dentro de un run que ya tiene los secretos; no
+impide que otro ref los pida.
+
+**Secretos: tres obligatorios y uno opcional.** Viven en el entorno, nunca en el repositorio.
+
+```bash
+gh secret set SIGNING_KEYSTORE_BASE64   --env signing --repo wilkin-barban/Trindade
+gh secret set SIGNING_KEYSTORE_PASSWORD --env signing --repo wilkin-barban/Trindade
+gh secret set SIGNING_KEY_ALIAS         --env signing --repo wilkin-barban/Trindade
+# Opcional: un almacén PKCS12 creado con keytool usa una sola contraseña para el almacén y para la clave.
+gh secret set SIGNING_KEY_PASSWORD      --env signing --repo wilkin-barban/Trindade
+```
+
+`SIGNING_KEY_PASSWORD` es opcional porque el build cae a la del almacén cuando no está; lo que **no** es opcional es
+`-PrequireSigned=true`, que convierte un keystore sin resolver en un fallo en vez de un APK sin firmar que instalaría y
+después no aceptaría ninguna actualización.
+
+**El ensayo interno desde `main`.** El entorno admite `main` y los tags `v*` para esto: un `workflow_dispatch` sobre
+`main`, **sin** `publish_internal_channel`, firma el APK y lo deja como artefacto del run, con el canal `internal`
+intacto. **No se abre a ramas arbitrarias**: desde otra rama el entorno no se obtiene y el run falla cerrado, que es el
+comportamiento buscado.
+
+**Identidad entre el ensayo y el canal.** El run produce el `.apk`, su `.sha256` y un `build.json` con `sha256` y `size`.
+La identidad se prueba con tres valores iguales: el artefacto del run de ensayo, el asset descargado de `internal` y el
+archivo que sirve `/api/app/download-apk`. Los tres contra el `sha256` de `build.json`; si el tercero difiere, el
+manifiesto y el archivo servido no son el mismo artefacto.
+
+**Verificación de las reglas.** `gh api repos/<owner>/<repo>/environments/signing` debe mostrar la política de ramas con
+`main` y `refs/tags/v*`. Sin política, el entorno es una etiqueta.
+
+**Rollback sin reexponer la clave.** Revertir el workflow mientras los secretos vivan sólo en el entorno rompe la firma
+y devuelve la clave al alcance de cualquier ref. Se revierten las **reglas**, no los secretos; si hay que suspender la
+firma, se desactiva el workflow.
+
+**Promocionar el artefacto del ensayo sin recompilar.** Un segundo despacho *con* publicación compila otro APK y
+reemplaza el del canal antes de compararlo con el que se probó. Para evitarlo, `scripts/promote_rehearsal.py` toma el
+artefacto del run de ensayo y sólo lo promociona si puede demostrar cinco cosas: que viene del workflow de firma
+aprobado, que el run tiene commit identificado, que el `sha256` del archivo coincide con el del ensayo, que `build.json`
+declara el mismo hash, versión y `buildNumber`, y que el certificado es el de la clave de producción. Ante cualquier
+discrepancia **se detiene y no toca el canal**.
+
+```bash
+python3 scripts/promote_rehearsal.py trindade.apk build.json expected.json <run-head-sha> <cert-sha256>
+# OK: el artefacto puede promocionarse; el reemplazo se hace aparte, a mano y a propósito.
+```
+
+**Recuperación.** Si el canal quedó con un APK que no pasó el ensayo, se restaura el asset anterior desde la release
+`internal` —sus tres archivos se versionan con cada publicación— y se vuelve a correr el ensayo. La promoción nunca
+borra: sólo reemplaza, y el hash previo queda en el `build.json` que se descargó antes.
+
+**Qué valida el preflight y qué no.** Antes de compilar, en el job que pide el entorno `signing`, el control abre el
+almacén **en sólo lectura**, exige que el alias sea una entrada privada y compara la huella con
+`ee0e404b…31f6`. No firma nada: no usa `-certreq` ni ninguna operación que toque la clave. La contraseña del almacén
+viaja por `-storepass:env`, nunca en `argv`. **La contraseña de clave distinta de la del almacén todavía no se valida**:
+si se configura una y no abre la entrada, el primer síntoma será `packageRelease`, no el preflight.
+
+**Contraseña: cómo recuperarla y rotarla sin perder la clave.** La clave privada no se regenera nunca; lo único que rota
+es la contraseña que la envuelve. El preflight `scripts/verify_signing_material.py` corre antes de compilar y falla con
+`KEYSTORE_WRONG_PASSWORD`, `ALIAS_MISSING`, `CERT_MISMATCH` o `MATERIAL_MISSING`, sin imprimir valores.
+
+1. **Pausar los builds firmados** y esperar a que terminen los que estén en curso. Antes de cambiar nada,
+   confirmar que se puede recuperar el par anterior: dos copias cifradas del almacén en medios distintos
+   y la contraseña en el gestor, separada del archivo.
+2. Cambiar la contraseña del almacén con `keytool -storepasswd`, sin regenerar la clave ni cambiar el alias.
+   Con PKCS12, `keytool` no admite `-keypasswd` por separado. `SIGNING_KEY_PASSWORD` es opcional: si se omite,
+   la compilación usa la contraseña del almacén. Si está configurada, debe corresponder a la clave privada;
+   el preflight no comprueba una contraseña de clave distinta.
+3. **Actualizar el par en el entorno protegido `signing`.** Cambiar la contraseña modifica el archivo.
+   Volver a codificar el almacén modificado en Base64 y sustituir `SIGNING_KEYSTORE_BASE64` y
+   `SIGNING_KEYSTORE_PASSWORD` en la misma intervención. No iniciar builds entre ambas actualizaciones.
+4. **Verificar sin publicar.** Ejecutar únicamente un `workflow_dispatch` de comprobación desde `main`.
+   Confirmar que el preflight pasa con el mismo alias y que la huella SHA-256 del certificado del APK
+   firmado coincide con la de producción. Solo entonces reanudar los builds.
+5. **Si falla algún paso**, mantener la pausa y restaurar juntos el almacén codificado y su contraseña
+   anteriores. Si se modificó la contraseña opcional de la clave, restaurarla también. Repetir la
+   verificación sin publicar antes de reanudar los builds.

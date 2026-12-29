@@ -49,6 +49,6 @@ class SalidaOutcomeToneTest {
         val notice = salidaErpNotice(SalidaErpOutcome.Complete(documents = 2))
 
         assertFalse(notice.isError)
-        assertEquals("Baja registrada y enviada al ERP (2 productos).", notice.message)
+        assertEquals(UiText.of(R.string.salida_erp_complete, 2), notice.localizedMessage)
     }
 }

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
-import { deriveOperatorUsername, operatorDisplayName, quickWorkerPassword } from './operator-account.js';
+import { deriveOperatorUsername, operatorDisplayName } from './operator-account.js';
+import { generateTemporaryPassword } from '../auth/temporary-password.js';
 import { normalizeOperatorName, resolveOperatorLink } from './massas-operator.js';
 
 /**
@@ -20,7 +21,7 @@ const WORKER_ROLE_ID = 2;
 export type SeatAdoptionStatus =
   /** The operator existed and did not own the seat yet; the launches moved to them. */
   | 'adopted'
-  /** The operator did not exist; the account was created with the generated password, then the seat moved. */
+  /** The operator did not exist; the account was created with a server-generated temporary password, then the seat moved. */
   | 'created'
   | 'already-owned'
   /** The account exists but was deactivated: reactivating is an administrative decision, not a script's. */
@@ -146,7 +147,7 @@ function adoptOne(db: Database.Database, entLan: number, dryRun: boolean): SeatA
   };
 }
 
-/** Creates the operator with the same login and password every screen would have generated. */
+/** Creates the operator with a random temporary password; an administrator must reset/share it before first login. */
 function createOperator(db: Database.Database, operatorName: string, username: string, dryRun: boolean): number {
   if (dryRun) {
     // A negative id no row can hold: the report only needs to say what would be adopted.
@@ -154,10 +155,10 @@ function createOperator(db: Database.Database, operatorName: string, username: s
   }
   const result = db
     .prepare(
-      `INSERT INTO users (username, password_hash, display_name, role_id, is_active)
-       VALUES (?, ?, ?, ?, 1)`,
+      `INSERT INTO users (username, password_hash, display_name, role_id, is_active, must_change_password)
+       VALUES (?, ?, ?, ?, 1, 1)`,
     )
-    .run(username, bcrypt.hashSync(quickWorkerPassword(username), 10), operatorDisplayName(operatorName), WORKER_ROLE_ID);
+    .run(username, bcrypt.hashSync(generateTemporaryPassword(), 10), operatorDisplayName(operatorName), WORKER_ROLE_ID);
   return result.lastInsertRowid as number;
 }
 

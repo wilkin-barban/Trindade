@@ -906,13 +906,14 @@ describe('Reports Routes', () => {
   /**
    * A report the admin owns, for a case that needs several in one test.
    *
-   * `POST /api/reports` allows one report per date and turno — the plant's rule — so a case that uploads ten photos
-   * to ten different reports cannot build them through the route.
+   * `POST /api/reports` allows one active report per date and turno — the plant's rule, now also a
+   * unique partial index — so a case that uploads ten photos to ten different reports cannot build
+   * them through the route; these are inactive history rows for the same day.
    */
   function insertReportForPhotos(): number {
     return Number(
       db
-        .prepare(`INSERT INTO reports (user_id, turno, report_date, notes) VALUES (?, 'tarde', ?, 'Photo case')`)
+        .prepare(`INSERT INTO reports (user_id, turno, report_date, notes, is_active) VALUES (?, 'tarde', ?, 'Photo case', 0)`)
         .run(adminUserId, getSaoPauloDateString()).lastInsertRowid,
     );
   }
@@ -1347,9 +1348,11 @@ describe('Reports Routes', () => {
   });
 
   it('GET /history paginates more than 30 reports and combines month/user filters', async () => {
+    // History rows: pagination is about volume, and only one report per
+    // day/turno may be active now.
     const insert = db.prepare(`
-      INSERT INTO reports (id, user_id, turno, report_date, notes, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO reports (id, user_id, turno, report_date, notes, created_at, is_active)
+      VALUES (?, ?, ?, ?, ?, ?, 0)
     `);
 
     for (let i = 0; i < 35; i += 1) {

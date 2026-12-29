@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -64,8 +65,8 @@ describe('recovery threat boundary', () => {
   it('rejects restore target that overlaps the recovery set', async () => {
     const f = fixture();
     const manifestPath = await captureRecoverySet({ databasePath: f.databasePath, assetsPath: f.assets, outputDir: f.output, allowedRoots: [f.root] });
-    assert.throws(
-      () => restoreRecoverySet({
+    await assert.rejects(
+      restoreRecoverySet({
         manifestPath,
         targetDatabasePath: join(f.output, 'nested.db'),
         targetAssetsPath: join(f.root, 'restored-assets'),
@@ -118,7 +119,7 @@ describe('recovery harness', () => {
     // Simulate stale WAL in target
     writeFileSync(`${targetDb}-wal`, 'stale-target-wal');
 
-    const result = restoreRecoverySet({
+    const result = await restoreRecoverySet({
       manifestPath,
       targetDatabasePath: targetDb,
       targetAssetsPath: targetPhotos,
@@ -146,8 +147,8 @@ describe('recovery harness', () => {
     // Tamper with snapshot
     writeFileSync(join(f.output, 'snapshot.db'), 'corrupted-bytes');
 
-    assert.throws(
-      () => restoreRecoverySet({
+    await assert.rejects(
+      restoreRecoverySet({
         manifestPath,
         targetDatabasePath: join(f.root, 'target', 'trindade.db'),
         targetAssetsPath: join(f.root, 'target', 'photos'),
@@ -195,6 +196,107 @@ describe('recovery harness', () => {
     assert.equal(restoreResult.result, 'ok');
     assert.equal(restoreResult.integrity, 'ok');
     assert.equal(restoreResult.rowCounts.users, 1);
+  });
+});
+
+
+describe('Fase 4: restore atómico con backup del destino', () => {
+  it('deja el destino intacto si el snapshot no pasa integridad, aunque el manifiesto lo avale', async () => {
+    const f = fixture();
+    const manifestPath = await captureRecoverySet({ databasePath: f.databasePath, assetsPath: f.assets, outputDir: f.output, allowedRoots: [f.root] });
+    f.db.close();
+
+    // Corromper el snapshot y actualizar el manifiesto: el checksum pasa,
+    // la integridad no. El destino no debe tocarse.
+    const snapshotPath = join(f.output, 'snapshot.db');
+    writeFileSync(snapshotPath, 'not-a-sqlite-database');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest.snapshot.size = statSync(snapshotPath).size;
+    manifest.snapshot.sha256 = createHash('sha256').update(readFileSync(snapshotPath)).digest('hex');
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+
+    const targetDir = join(f.root, 'target');
+    const targetPhotos = join(targetDir, 'photos');
+    mkdirSync(targetPhotos, { recursive: true });
+    writeFileSync(join(targetPhotos, 'keep.jpg'), 'keep-me');
+    const targetDb = join(targetDir, 'trindade.db');
+    const current = new Database(targetDb);
+    current.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT); INSERT INTO users VALUES (1, 'current')");
+    current.close();
+    const before = readFileSync(targetDb);
+
+    await assert.rejects(
+      restoreRecoverySet({ manifestPath, targetDatabasePath: targetDb, targetAssetsPath: targetPhotos, allowedRoots: [f.root] }),
+    );
+    assert.deepEqual(readFileSync(targetDb), before);
+    assert.equal(readFileSync(join(targetPhotos, 'keep.jpg'), 'utf8'), 'keep-me');
+  });
+
+  it('guarda backup verificable del destino antes de reemplazarlo', async () => {
+    const f = fixture();
+    const manifestPath = await captureRecoverySet({ databasePath: f.databasePath, assetsPath: f.assets, outputDir: f.output, allowedRoots: [f.root] });
+    f.db.close();
+
+    const targetDir = join(f.root, 'target');
+    const targetPhotos = join(targetDir, 'photos');
+    mkdirSync(targetPhotos, { recursive: true });
+    writeFileSync(join(targetPhotos, 'before.jpg'), 'before');
+    const targetDb = join(targetDir, 'trindade.db');
+    const current = new Database(targetDb);
+    current.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT); INSERT INTO users VALUES (1, 'before-restore')");
+    current.close();
+
+    const result = await restoreRecoverySet({
+      manifestPath,
+      targetDatabasePath: targetDb,
+      targetAssetsPath: targetPhotos,
+      allowedRoots: [f.root],
+    });
+    assert.ok(existsSync(join(result.preRestoreBackupPath, 'pre-restore.json')));
+    const backupDb = new Database(join(result.preRestoreBackupPath, 'database.db'), { readonly: true });
+    assert.equal(backupDb.prepare('SELECT username FROM users').pluck().get(), 'before-restore');
+    backupDb.close();
+    assert.equal(readFileSync(join(result.preRestoreBackupPath, 'assets', 'before.jpg'), 'utf8'), 'before');
+
+    const restoredDb = new Database(targetDb, { readonly: true });
+    assert.equal(restoredDb.prepare('SELECT username FROM users').pluck().get(), 'operator');
+    restoredDb.close();
+    assert.equal(readFileSync(join(targetPhotos, 'photo.jpg'), 'utf8'), 'photo');
+    assert.equal(existsSync(join(targetPhotos, 'before.jpg')), false);
+  });
+
+  it('rechaza un manifiesto cuyo snapshot escapa del set', async () => {
+    const f = fixture();
+    const manifestPath = await captureRecoverySet({ databasePath: f.databasePath, assetsPath: f.assets, outputDir: f.output, allowedRoots: [f.root] });
+    f.db.close();
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest.snapshot.path = '../outside.db';
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    await assert.rejects(
+      restoreRecoverySet({
+        manifestPath,
+        targetDatabasePath: join(f.root, 'target', 'trindade.db'),
+        targetAssetsPath: join(f.root, 'target', 'photos'),
+        allowedRoots: [f.root],
+      }),
+      /escapes the recovery set/,
+    );
+  });
+
+  it('rechaza assets extra que el manifiesto no inventaría', async () => {
+    const f = fixture();
+    const manifestPath = await captureRecoverySet({ databasePath: f.databasePath, assetsPath: f.assets, outputDir: f.output, allowedRoots: [f.root] });
+    f.db.close();
+    writeFileSync(join(f.output, 'assets', 'extra.jpg'), 'extra');
+    await assert.rejects(
+      restoreRecoverySet({
+        manifestPath,
+        targetDatabasePath: join(f.root, 'target', 'trindade.db'),
+        targetAssetsPath: join(f.root, 'target', 'photos'),
+        allowedRoots: [f.root],
+      }),
+      /Asset inventory mismatch/,
+    );
   });
 });
 

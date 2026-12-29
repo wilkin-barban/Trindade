@@ -42,15 +42,16 @@ object RolePolicy {
         /** Session only: the schedule grid and its history. The `loading` routes carry no role guard. */
         LOADING,
 
-        /** `catalogGuard`: both roles read and write task types. */
+        /** `catalogGuard` reads for both roles; writing task types is the administrator's (D1 read-only). */
         CATALOG_TASKS,
 
-        /** `catalogGuard`: both roles read and write drivers. */
+        /** `catalogGuard` reads for both roles; writing drivers is the administrator's (D1 read-only). */
         CATALOG_DRIVERS,
 
         /**
          * The panel's door, which both roles open: behind it sit the two `catalogGuard` surfaces a worker
-         * keeps current (tasks and drivers) and the `adminGuard` ones only the administrator sees. The
+         * reads (tasks and drivers, read-only for the worker) and the `adminGuard` ones only the
+         * administrator sees. The
          * door is shared and each card inside answers for itself, which is why this entry is not
          * [CATEGORIES] -- a worker gets the door and not the administrator's cards.
          */
@@ -82,10 +83,15 @@ object RolePolicy {
          */
         ASSAI_ORDER,
 
-        /** Session only: `GET /api/stock` reads for both roles; the two writes are the administrator's. */
+        /**
+         * Administrator only, and not because the server says so: Estoque is not operational in the
+         * company yet, so the module is not offered to workers at all. It used to be a shared
+         * surface with administrator writes; while it is not in operation, a worker opening it
+         * reads a count nobody stands behind.
+         */
         STOCK_COUNTER,
 
-        /** Session only: the counted days. Reading is both roles'; correcting on the screen is not. */
+        /** Administrator only, for the same reason as [STOCK_COUNTER]: the module is not operational. */
         STOCK_HISTORY,
 
         /** Session only: share app links and official credentials. */
@@ -118,8 +124,6 @@ object RolePolicy {
         EntryPoint.CATALOG_DRIVERS,
         EntryPoint.ADMIN_PANEL,
         EntryPoint.ASSAI_ORDER,
-        EntryPoint.STOCK_COUNTER,
-        EntryPoint.STOCK_HISTORY,
         EntryPoint.SHARE_APP,
         EntryPoint.MASSAS_LAUNCH,
         EntryPoint.MASSAS_HISTORY,
@@ -133,6 +137,8 @@ object RolePolicy {
      * is the failure this table exists to prevent, one entry at a time.
      */
     private val ADMIN_ENTRY_POINTS = SHARED_ENTRY_POINTS + setOf(
+        EntryPoint.STOCK_COUNTER,
+        EntryPoint.STOCK_HISTORY,
         EntryPoint.CATEGORIES,
         EntryPoint.VEHICLES,
         EntryPoint.TIME_SLOTS,

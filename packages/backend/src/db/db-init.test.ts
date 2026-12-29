@@ -56,6 +56,16 @@ describe('Database Initialization', () => {
       'vehicles',
       // Revisión 16: el despacho de un lanzamiento al ERP se reclama una vez.
       'massa_launch_dispatches',
+      'aero_movement_snapshots',
+      'aero_movement_read_attempts',
+      // Revisión 21 (Fase 3): respuestas guardadas de creaciones críticas.
+      'idempotency_keys',
+      // Revisión 23 (Fase 4 anti-duplicado): unidad durable por cuerpo ERP.
+      'aero_dispatch_units',
+      // Revisión 24: buzón de avisos por usuario.
+      'user_notifications',
+      // Revision 25: identidad de los asientos descartados del espejo.
+      'aero_movement_skipped_seats',
     ];
 
     for (const table of expected) {

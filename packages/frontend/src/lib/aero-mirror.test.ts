@@ -4,39 +4,52 @@ import {
   aeroImportPayload,
   aeroImportPlan,
   aeroMirrorSeats,
-  aeroMovementsPayload,
-  aeroMovementsPayloads,
+  aeroMovementsSides,
+  confirmAeroMovementsFromTicket,
   readAeroMovementsSnapshot,
 } from './aero-mirror';
 
-describe('aero-mirror: the movements request the ticket carries', () => {
-  it('asks /movimentoitem for the whole day, every operator, with the certified PATCH body', () => {
-    const payload = aeroMovementsPayload({ date: '2026-10-28' });
-
-    // El cuerpo certificado viaja tal cual: `_method` en el cuerpo porque el ERP lo exige ahí y en la query,
-    // y los filtros abiertos en `null` explícito porque el ERP los lee así.
-    assert.deepEqual(payload, {
-      _method: 'PATCH',
-      CODFOR: null,
-      NOMUSU: null,
-      CODPRO: null,
-      DTINI: '2026-10-28',
-      DTFIM: '2026-10-28',
-      ENTSAI: 'E',
-    });
+describe('aero-mirror: the movements intention the ticket declares', () => {
+  it('declares entries by default and both sides for the whole day, never payloads', () => {
+    assert.deepEqual(aeroMovementsSides(), ['E']);
+    assert.deepEqual(aeroMovementsSides(false), ['E']);
+    assert.deepEqual(aeroMovementsSides(true), ['E', 'S']);
   });
 
-  it('narrows to one operator when the mirror is asked for one', () => {
-    assert.equal(aeroMovementsPayload({ date: '2026-10-28', userName: 'marcos' }).NOMUSU, 'MARCOS');
+  it('confirms ingestion from the ticket attempt, idempotently, with API counts', async () => {
+    const posts: Array<{ path: string; body: unknown }> = [];
+    const client = {
+      post: async <T,>(path: string, body: unknown): Promise<T> => {
+        posts.push({ path, body });
+        return {
+          saved: 4,
+          skipped: 1,
+          massas: 3,
+          insumos: 1,
+          snapshotId: 9,
+          sourceKind: 'bridge_ticket',
+          attemptId: 'attempt-1',
+          date: '2026-12-15',
+          sides: ['E', 'S'],
+        } as T;
+      },
+    };
+    const result = await confirmAeroMovementsFromTicket('attempt-1', client);
+    assert.deepEqual(posts, [
+      { path: '/integration/aero/movements/from-ticket', body: { attemptId: 'attempt-1' } },
+    ]);
+    assert.equal(result.saved, 4);
+    assert.equal(result.skipped, 1);
+    assert.equal(result.massas, 3);
+    assert.equal(result.insumos, 1);
   });
 
-  it('carries no request of its own: no Authorization, no URL, no callback', () => {
-    const payload = aeroMovementsPayload({ date: '2026-10-28' });
-
-    // Los tres vive el servidor: quien arma el POST contra la planta es la API, nunca esta página.
-    for (const forbidden of ['Authorization', 'url', 'headers', 'callback', 'body']) {
-      assert.equal(forbidden in payload, false, `the payload still carries ${forbidden}`);
-    }
+  it('refuses a from-ticket answer for another attempt', async () => {
+    const client = {
+      post: async <T,>(): Promise<T> =>
+        ({ saved: 1, skipped: 0, massas: 1, insumos: 0, snapshotId: 1, attemptId: 'other' }) as T,
+    };
+    await assert.rejects(confirmAeroMovementsFromTicket('attempt-1', client));
   });
 });
 
@@ -178,7 +191,7 @@ describe('aero-mirror: bringing an ERP seat into Trindade', () => {
     assert.deepEqual(aeroImportPayload(seat({ entLan: 35937, operatorName: 'VICTOR' }), { productCode: '5000', boxes: 27 }, '2026-10-30'), {
       date: '2026-10-30',
       ent_lan: 35937,
-      items: [{ product_code: '5000', boxes: 27, operator_name: 'VICTOR' }],
+      items: [{ product_code: '5000' }],
     });
   });
 });
@@ -233,29 +246,6 @@ describe('aero-mirror: the seats this tab is about', () => {
       [9],
     );
   });
-  it('asks for both sides of the day as two payloads, never as an open side', () => {
-    // El Informe declara el día entero, salidas incluidas. Cualquier otro lector del espejo quiere las entradas,
-    // y una consulta abierta en todos lados cambiaría lo que ve cada módulo.
-    assert.equal(aeroMovementsPayload({ date: '2026-10-28' }).ENTSAI, 'E');
-
-    const entries = aeroMovementsPayloads({ date: '2026-10-28' });
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].ENTSAI, 'E');
-
-    const both = aeroMovementsPayloads({ date: '2026-10-28', includeExits: true });
-    assert.equal(both.length, 2);
-    assert.equal(both[0].ENTSAI, 'E');
-    assert.equal(both[1].ENTSAI, 'S');
-    // Aero32 arma una consulta vacía con `ENTSAI` nulo y contesta con un error de PHP: ningún cuerpo puede
-    // viajar así, ni siquiera el de un día que sólo pide un lado.
-    for (const payload of [...both, ...entries]) {
-      assert.notEqual(payload.ENTSAI, null);
-      assert.ok(payload.ENTSAI === 'E' || payload.ENTSAI === 'S');
-      assert.equal(payload._method, 'PATCH');
-      assert.equal(payload.DTINI, payload.DTFIM);
-    }
-  });
-
   it('repairs mojibake product_desc and operator_name when reading stored snapshot', () => {
     const snapshot = readAeroMovementsSnapshot({
       date: '2026-11-26',

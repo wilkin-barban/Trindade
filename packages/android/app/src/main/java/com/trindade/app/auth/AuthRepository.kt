@@ -11,6 +11,7 @@ import com.trindade.app.contract.models.UpdateProfileRequest
 import com.trindade.app.logging.AppLogger
 import com.trindade.app.logging.NoOpAppLogger
 import com.trindade.app.network.AuthApi
+import com.trindade.app.network.ReauthRequest
 import com.trindade.app.network.runCatchingCancellable
 import java.io.InterruptedIOException
 import java.net.ConnectException
@@ -55,6 +56,8 @@ class AuthRepository @Inject constructor(
     // packages/android/app/src/test/java/com/trindade/app/di/LoggingModuleTest.kt -- that test path is
     // where the binding is proven, not this declaration.
     private val logger: AppLogger = NoOpAppLogger,
+    private val localStateCleaner: SessionLocalStateCleaner = SessionLocalStateCleaner { },
+    private val aeroCredentialSyncer: AeroCredentialSyncer = AeroCredentialSyncer { },
 ) {
 
     /**
@@ -155,9 +158,16 @@ class AuthRepository @Inject constructor(
             // else: every surface that asks what this operator may open reads it from the store.
             tokenStore.saveRole(body.user.role)
             tokenStore.saveUsername(body.user.username)
+            tokenStore.saveUserId(body.user.id)
+            // La puerta del primer acceso viaja con la sesión: si la cuenta entró con la temporal,
+            // la app no se muestra hasta cambiarla, y eso se decide con este dato guardado.
+            tokenStore.saveMustChangePassword(body.user.mustChangePassword)
             // A session begins here, whoever the operator is: see [sessionGeneration] for why this is the
             // only beginning that counts, and why the rotation in [refresh] is not a second one.
             sessionGeneration++
+            // Credencial ERP propia desde el vault servidor (admin puede haberla
+            // colocado/cambiado): queda cifrada local en el namespace del usuario.
+            runCatchingCancellable { aeroCredentialSyncer.sync() }
             return LoginResult.Success
         }
 
@@ -229,6 +239,8 @@ class AuthRepository @Inject constructor(
                 runCatchingCancellable { api.logout(LogoutRequest(refreshToken = refreshToken)) }
             }
         } finally {
+            // Antes de borrar la sesión: la limpieza necesita saber de quién es el estado local.
+            localStateCleaner.clearForLogout()
             tokenStore.clear()
             // The session ends here whether the call arrived, was refused or was cancelled, and that is the
             // same conditional-ness the clear has: a generation left behind would go on describing the
@@ -248,6 +260,7 @@ class AuthRepository @Inject constructor(
      * still live.
      */
     fun forgetSession() {
+        localStateCleaner.clearForLogout()
         tokenStore.clear()
         // A session that ended without a call to the server is still a session that ended: the password
         // change that calls this has already revoked every session of this user, this one included.
@@ -262,11 +275,20 @@ class AuthRepository @Inject constructor(
      * would say the same thing to every caller, so a result type would only give the screen a second way
      * to spell one sentence.
      */
-    suspend fun profile(): ProfileResponseUser? =
-        runCatchingCancellable { api.profile() }.getOrNull()
+    suspend fun profile(): ProfileResponseUser? {
+        val user = runCatchingCancellable { api.profile() }.getOrNull()
             ?.takeIf { it.isSuccessful }
             ?.body()
             ?.user
+        // El perfil trae la verdad del servidor sobre la puerta: si un administrador restableció la
+        // contraseña con la sesión abierta, el flag guardado se entera acá y la puerta se aplica al
+        // volver a primer plano o al reabrir, en vez de seguir creyendo el dato del login.
+        if (user != null) {
+            tokenStore.saveMustChangePassword(user.mustChangePassword)
+            tokenStore.saveUserId(user.id)
+        }
+        return user
+    }
 
     /**
      * Saves the operator's display name, answering with the user the server stored.
@@ -341,6 +363,9 @@ class AuthRepository @Inject constructor(
         } else {
             tokenStore.saveAccessToken(body.token)
         }
+        // El refresh trae el flag en la raíz: una rotación también es una respuesta del servidor
+        // sobre si esta cuenta debe cambiar la contraseña.
+        tokenStore.saveMustChangePassword(body.mustChangePassword)
         return true
     }
 
@@ -377,6 +402,28 @@ class AuthRepository @Inject constructor(
     /** El nombre con el que se abrió la sesión, o null cuando no se guardó: es el operario del payload ERP. */
     fun sessionUsername(): String? = tokenStore.username()
 
+    /** Id de la sesión: namespace del estado local y de las claves de idempotencia. */
+    fun sessionUserId(): Int? = tokenStore.userId()
+
+    /**
+     * Reautenticación contra el servidor. Solo un 2xx confirma; cualquier otra cosa (401, red,
+     * servidor viejo sin la ruta) es un no: la acción sensible no se hace a ciegas.
+     */
+    suspend fun reauth(password: String): Boolean {
+        if (password.isEmpty()) return false
+        val response = runCatchingCancellable { api.reauth(ReauthRequest(password)) }.getOrNull()
+        return response?.isSuccessful == true
+    }
+
+    /**
+     * Si la sesión guardada debe cambiar la contraseña antes de entrar, o null cuando no se sabe.
+     *
+     * Null es la sesión de una versión anterior: la puerta no se puede decidir con el dato guardado y
+     * hay que preguntarle al servidor antes de mostrar la app. Leer null como false dejaría entrar a
+     * una cuenta con la temporal vigente, que es exactamente lo que la puerta existe para impedir.
+     */
+    fun sessionMustChangePassword(): Boolean? = tokenStore.mustChangePassword()
+
     /**
      * Completa la identidad de una sesión guardada antes de que la app la registrara.
      *
@@ -385,16 +432,26 @@ class AuthRepository @Inject constructor(
      * movimientos son de esta cuenta y esconde «Reenviar» en los propios: el operario ve su baja pendiente y no
      * tiene cómo mandarla. Se resuelve una sola vez, contra el servidor, que es quien tiene la verdad.
      *
+     * La misma lectura resuelve el flag de cambio obligatorio de una sesión legacy: sin ese dato la
+     * puerta no se puede decidir, y un `false` acá -- sin red, o el servidor no contestó -- es lo que
+     * mantiene la app cerrada con reintento y salida, en vez de entrar a ciegas.
+     *
      * Devuelve `true` cuando hay identidad disponible al terminar, sea porque ya estaba o porque se recuperó.
      */
     suspend fun hydrateSessionIdentity(): Boolean {
-        if (tokenStore.username() != null && tokenStore.role() != null) return true
+        if (tokenStore.username() != null && tokenStore.role() != null &&
+            tokenStore.mustChangePassword() != null && tokenStore.userId() != null
+        ) {
+            return true
+        }
         if (!hasSession()) return false
         val response = runCatchingCancellable { api.me() }.getOrNull() ?: return false
         val body = response.body() ?: return false
         if (!response.isSuccessful) return false
         tokenStore.saveUsername(body.user.username)
+        tokenStore.saveUserId(body.user.id)
         tokenStore.saveRole(body.user.role)
+        tokenStore.saveMustChangePassword(body.user.mustChangePassword)
         return true
     }
 

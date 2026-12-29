@@ -45,27 +45,16 @@ describe('buildEntradaItemPayload ENT_OBS', () => {
   });
 });
 
-describe('the certified payload', () => {
-  it('travels the Trindade observation verbatim inside the payload the ticket carries', () => {
-    const payload = buildEntradaItemPayload({
-      productCode: '1192',
-      productName: 'MASSA QUADRADA',
-      quantity: 90,
-      entryDate: '2026-06-12',
-      userCode: 'WILKIN',
-      launchIds: [77],
-    });
+describe('the declared trip', () => {
+  it('declares launch ids only; the server writes Trindade #id into ENT_OBS', () => {
     const [trip] = buildAeroLaunchTrips({
-      payloads: [payload],
-      singleCallbackPath: '/massas-launch',
-      batchCallbackPath: '/massas-launch',
+      groups: [{ productCode: '1192', productName: 'MASSA QUADRADA', quantity: 90, operatorName: 'WILKIN', launchIds: [77] }],
+      date: '2026-06-12',
+      singleCallbackPath: '/massas-history',
+      batchCallbackPath: '/massas-history',
     });
-
-    // The page no longer builds the envelope: the server serialises it from these payloads. What must survive the
-    // trip is the observation, because the shortcut sends exactly what came back in `body`.
     assert.equal(trip!.action, 'entrada');
-    assert.equal(trip!.payloads.length, 1);
-    assert.equal((trip!.payloads[0] as { ENT_OBS: string }).ENT_OBS, 'Trindade #77');
-    assert.equal(JSON.parse(JSON.stringify(trip!.payloads[0])).ENT_OBS, 'Trindade #77');
+    assert.deepEqual(trip!.launchGroups, [[77]]);
+    assert.equal('payloads' in trip!, false);
   });
 });

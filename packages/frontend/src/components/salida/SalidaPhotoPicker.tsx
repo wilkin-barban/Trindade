@@ -101,7 +101,7 @@ export function SalidaPhotoPicker({
             data-testid="salida-photo-input"
           />
         </label>
-        <p className="text-[11px] text-gray-500">
+        <p className="text-xs text-gray-500">
           {t('salida.photoHelp', { count: totalCount, max: SALIDA_MAX_PHOTOS })}
         </p>
       </div>

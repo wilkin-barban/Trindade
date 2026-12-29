@@ -21,9 +21,11 @@ import {
 import { formatPhoneMask, toWhatsAppNumber } from '../lib/phone';
 import { shareOrCopy, waMeLink } from '../lib/whatsapp';
 import { ModuleHelpModal } from '../components/ui/ModuleHelpModal';
+import { InlineMessage } from '../components/ui/inline-message';
 import { StockCollectiveSummary } from '../components/stock/StockCollectiveSummary';
 import { saoPauloToday } from '../lib/date';
 import { History } from 'lucide-react';
+import { useKeyedIdempotencyIntents, useSyncGuard } from '../lib/use-submission-guard';
 
 /**
  * The stock counter.
@@ -59,6 +61,8 @@ export function StockCalculatorPage() {
   const [freeNumber, setFreeNumber] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const actionGuard = useSyncGuard();
+  const entryIntents = useKeyedIdempotencyIntents();
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('');
@@ -115,10 +119,16 @@ export function StockCalculatorPage() {
       setNote(t('stock.invalidBoxes'));
       return;
     }
+    if (!actionGuard.tryAcquire()) return;
     setBusy(true);
     setNote('');
     try {
-      await api.post<StockProduct>('/stock/add-entry', { date, product_code: product.code, boxes_added: boxes });
+      const entryBody = { date, product_code: product.code, boxes_added: boxes };
+      const intent = entryIntents(`stock-entry:${date}:${product.code}`);
+      await api.post<StockProduct>('/stock/add-entry', entryBody, {
+        headers: intent.headersFor(entryBody),
+      });
+      intent.succeed();
       setQuantities({ ...quantities, [product.code]: '' });
       await load(date);
       setNote(t('stock.saved'));
@@ -130,6 +140,7 @@ export function StockCalculatorPage() {
       }
     } finally {
       setBusy(false);
+      actionGuard.release();
     }
   }
 
@@ -138,6 +149,7 @@ export function StockCalculatorPage() {
       setNote(t('stock.adminOnly'));
       return;
     }
+    if (!actionGuard.tryAcquire()) return;
     setBusy(true);
     setNote('');
     try {
@@ -152,6 +164,7 @@ export function StockCalculatorPage() {
       }
     } finally {
       setBusy(false);
+      actionGuard.release();
     }
   }
 
@@ -270,7 +283,7 @@ export function StockCalculatorPage() {
             ))}
           </div>
 
-          {error !== '' && <p className="text-sm text-red-600">{error}</p>}
+          {error !== '' && <InlineMessage tone="error">{error}</InlineMessage>}
 
           {active !== null && (
             <div className="space-y-3 md:hidden" data-testid="stock-cards">
@@ -318,6 +331,8 @@ export function StockCalculatorPage() {
                           {t('stock.invalidBoxesInline')}
                         </span>
                       )}
+                      {(boxes(product.code)).trim() !== '' && (
+
                       <Button
                         onClick={() => sendEntry(product)}
                         disabled={!canEdit || busy || stockAddDisabled(boxes(product.code))}
@@ -326,6 +341,9 @@ export function StockCalculatorPage() {
                       >
                         {t('stock.add')}
                       </Button>
+                      )}
+                      {product.boxes > 0 && (
+
                       <Button
                         variant="outline"
                         onClick={() => resetProduct(product)}
@@ -335,6 +353,7 @@ export function StockCalculatorPage() {
                       >
                         {t('stock.reset')}
                       </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -392,6 +411,8 @@ export function StockCalculatorPage() {
                                 {t('stock.invalidBoxesInline')}
                               </span>
                             )}
+                            {(boxes(product.code)).trim() !== '' && (
+
                             <Button
                               onClick={() => sendEntry(product)}
                               disabled={!canEdit || busy || stockAddDisabled(boxes(product.code))}
@@ -399,6 +420,9 @@ export function StockCalculatorPage() {
                             >
                               {t('stock.add')}
                             </Button>
+                            )}
+                            {product.boxes > 0 && (
+
                             <Button
                               variant="outline"
                               onClick={() => resetProduct(product)}
@@ -407,6 +431,7 @@ export function StockCalculatorPage() {
                             >
                               {t('stock.reset')}
                             </Button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -420,7 +445,7 @@ export function StockCalculatorPage() {
           <div className="flex items-center justify-between pt-2 border-t">
             <span className="text-sm text-gray-500">{t('stock.total')}</span>
             <span className="text-lg font-semibold text-green-700" data-testid="stock-total">
-              {day?.totalBoxes ?? 0} {t('stock.boxesWord')} · {day?.totalUnits ?? 0} {t('stock.unitsWord')}
+              {day?.totalBoxes ?? 0} {t('stock.boxesWord', { count: day?.totalBoxes ?? 0 })} · {day?.totalUnits ?? 0} {t('stock.unitsWord', { count: day?.totalUnits ?? 0 })}
             </span>
           </div>
         </CardContent>
@@ -431,13 +456,14 @@ export function StockCalculatorPage() {
       <Card>
         <CardContent className="p-3 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-gray-600">{t('stock.freeNumber')}</label>
+            <label htmlFor="stock-free-number" className="block text-sm font-medium text-gray-700">{t('stock.freeNumber')}</label>
             <Input
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={freeNumber}
               onChange={(e) => setFreeNumber(formatPhoneMask(e.target.value))}
+              id="stock-free-number"
               placeholder="(11) 9XXXX-XXXX"
               data-testid="stock-free-number"
             />

@@ -47,6 +47,7 @@ import com.trindade.app.ui.components.ModuleHelpButton
 import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.ModuleHistoryButton
 import com.trindade.app.ui.components.NavigationActionButton
+import com.trindade.app.ui.theme.TrindadeElevation
 
 /**
  * The report generator, stateless.
@@ -80,7 +81,7 @@ internal fun ReportSaveBar(
             .fillMaxWidth()
             .testTag(REPORT_SAVE_BAR_TAG),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        shadowElevation = TrindadeElevation.bottomBar,
     ) {
         AdminPrimaryButton(
             onClick = onSubmit,
@@ -213,7 +214,7 @@ fun ReportGeneratorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Turno",
+                                text = stringResource(R.string.report_shift),
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Row(
@@ -237,7 +238,7 @@ fun ReportGeneratorScreen(
                                         onClick = null,
                                     )
                                     Text(
-                                        text = "🌅 Tarde",
+                                        text = stringResource(R.string.history_turno_tarde),
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                 }
@@ -257,7 +258,7 @@ fun ReportGeneratorScreen(
                                         onClick = null,
                                     )
                                     Text(
-                                        text = "🌙 Noite",
+                                        text = stringResource(R.string.history_turno_noite),
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                 }
@@ -272,6 +273,10 @@ fun ReportGeneratorScreen(
                 // the field the operator was typing in with it. With the key, Compose moves the item
                 // rather than reusing the slot, which is what keeps a half-filled form in place while
                 // the operator reads it.
+                item {
+                    ReportProgressCard(categories = state.formCategories, form = form)
+                }
+
                 items(state.formCategories.filter { it.parentCategoryId == null }, key = { it.id }) { category ->
                     CategoryForm(
                         category = category,
@@ -354,12 +359,12 @@ fun ReportGeneratorScreen(
             description = stringResource(R.string.help_reports_desc),
             sections = listOf(
                 HelpSection(
-                    title = "Checklist e Turnos",
-                    description = "Preencha as tarefas operacionais de início ou fim de turno e selecione o turno correspondente.",
+                    title = stringResource(R.string.help_reports_section1_title),
+                    description = stringResource(R.string.help_reports_section1_desc),
                 ),
                 HelpSection(
-                    title = "Temperaturas e Câmaras",
-                    description = "Registre as medições de temperatura das câmaras frias para garantir o padrão de qualidade e auditoria.",
+                    title = stringResource(R.string.help_reports_section2_title),
+                    description = stringResource(R.string.help_reports_section2_desc),
                 ),
             ),
             onDismissRequest = { showHelpDialog = false },
@@ -380,8 +385,9 @@ private fun missingMessage(prerequisite: ReportGeneratorViewModel.Prerequisite):
 fun ReportGeneratorRoute(
     onCreated: (Int) -> Unit,
     onOpenHistory: () -> Unit,
-    viewModel: ReportGeneratorViewModel = hiltViewModel(),
+    providedViewModel: ReportGeneratorViewModel? = null,
 ) {
+    val viewModel: ReportGeneratorViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-generator")
     val state by viewModel.state.collectAsState()
 
     // Same reason as the detail's, from the other side: this form files today's report and the card above it is

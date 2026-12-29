@@ -99,7 +99,7 @@ export function AssaiCalculatorPage() {
       <Card>
         <CardContent className="p-3">
           <div
-            className={`${ASSAI_ROW_GRID} border-b pb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500`}
+            className={`${ASSAI_ROW_GRID} border-b pb-2 text-xs font-semibold uppercase tracking-wide text-gray-500`}
             data-testid="assai-grid-header"
           >
             <span>{t('assai.product')}</span>
@@ -119,7 +119,7 @@ export function AssaiCalculatorPage() {
                   {/* As unidades por caixa sao uma sublinea do nome: eram uma coluna propria gastando a
                       largura que o campo precisa a 390 px. */}
                   <span
-                    className="block text-[10px] font-medium text-gray-500"
+                    className="block text-xs font-medium text-gray-500"
                     data-testid={`assai-perbox-${line.product}`}
                   >
                     {line.unitsPerBox} un/cx
@@ -146,7 +146,7 @@ export function AssaiCalculatorPage() {
                   />
                   {visibleErrors.includes(line.product) && (
                     <span
-                      className="block text-[11px] text-red-600"
+                      className="block text-xs text-red-600"
                       data-testid={`assai-error-${line.product}`}
                     >
                       {t('assai.errorUnits')}
@@ -157,7 +157,7 @@ export function AssaiCalculatorPage() {
                   className="text-right text-sm font-semibold tabular-nums text-gray-900 pr-3"
                   data-testid={`assai-boxes-${line.product}`}
                 >
-                  {line.filled && line.exact ? line.boxes : ''}
+                  {line.filled && line.exact ? line.boxes : <span className="font-normal text-gray-400" aria-hidden="true">—</span>}
                 </div>
               </li>
             ))}
@@ -166,7 +166,7 @@ export function AssaiCalculatorPage() {
           <div className="flex items-center justify-between pt-3 border-t mt-2">
             <span className="text-sm text-gray-500">{t('assai.totalLabel')}</span>
             <span className="text-lg font-semibold text-green-700" data-testid="assai-total">
-              {totalBoxes} {t('assai.boxesWord')}
+              {totalBoxes} {t('assai.boxesWord', { count: totalBoxes })}
             </span>
           </div>
         </CardContent>
@@ -181,7 +181,7 @@ export function AssaiCalculatorPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedDay(null)}
-                  className="text-[11px] text-gray-500 hover:text-gray-700 underline"
+                  className="text-xs text-gray-500 hover:text-gray-700 underline"
                   data-testid="assai-weekday-clear"
                 >
                   {t('assai.clearWeekday')}
@@ -217,13 +217,14 @@ export function AssaiCalculatorPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-600">{t('assai.freeNumber')}</label>
+            <label htmlFor="assai-free-number" className="block text-sm font-medium text-gray-700">{t('assai.freeNumber')}</label>
             <Input
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={freeNumber}
               onChange={(e) => setFreeNumber(formatPhoneMask(e.target.value))}
+              id="assai-free-number"
               placeholder="(11) 9XXXX-XXXX"
               data-testid="assai-free-number"
             />

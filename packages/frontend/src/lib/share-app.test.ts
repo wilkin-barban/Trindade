@@ -5,7 +5,6 @@ import {
   toWhatsAppNumber,
   buildShareMessage,
   deriveUsername,
-  quickWorkerPassword,
   type SharePlatform,
 } from './share-app.js';
 
@@ -94,25 +93,6 @@ describe('buildShareMessage', () => {
   });
 });
 
-describe('quickWorkerPassword', () => {
-  it('pads the username with the running digit sequence up to fifteen characters', () => {
-    assert.equal(quickWorkerPassword('pedro'), 'pedro1234567890');
-    assert.equal(quickWorkerPassword('ana'), 'ana123456789012');
-    assert.equal(quickWorkerPassword('maria.silva'), 'maria.silva1234');
-  });
-
-  it('keeps a username that already reaches the floor, cut to it', () => {
-    assert.equal(quickWorkerPassword('usuarioquincecd'), 'usuarioquincecd');
-    assert.equal(quickWorkerPassword('usuarioquincecdx'), 'usuarioquincecd');
-  });
-
-  it('never answers with fewer than fifteen characters', () => {
-    for (const username of ['a', 'ab', 'joao.da.silva', 'administrador']) {
-      assert.ok(quickWorkerPassword(username).length >= 15, username);
-    }
-  });
-});
-
 describe('deriveUsername', () => {
   it('lower-cases the name, drops the accents and glues the words together', () => {
     assert.equal(deriveUsername('João da Silva'), 'joaodasilva');
@@ -129,10 +109,6 @@ describe('deriveUsername', () => {
     assert.equal(deriveUsername('---'), '');
   });
 
-  it('is what the new worker password is built from', () => {
-    assert.equal(quickWorkerPassword(deriveUsername('Pedro')), 'pedro1234567890');
-    assert.equal(quickWorkerPassword(deriveUsername('JOAO H')), 'joaoh1234567890');
-  });
 });
 
 describe('buildShareMessage and the credentials block', () => {
@@ -159,5 +135,16 @@ describe('buildShareMessage and the credentials block', () => {
     });
 
     assert.ok(message.includes('Trindade-abcdefghijklm'));
+    // The password in the message is the server-issued temporary: it dies at the first sign-in.
+    assert.ok(message.includes('Deberás cambiar esta contraseña temporal al entrar.'));
+  });
+
+  it('says the same in Portuguese', () => {
+    const message = buildShareMessage({
+      ...base,
+      locale: 'pt',
+      credentials: { enabled: true, displayName: 'Ana', username: 'ana', password: 'Trindade-abcdefghijklm' },
+    });
+    assert.ok(message.includes('Você deverá trocar esta senha temporária ao entrar.'));
   });
 });

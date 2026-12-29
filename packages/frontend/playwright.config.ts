@@ -40,7 +40,7 @@ export default defineConfig({
       port: PORT,
       reuseExistingServer: !process.env.CI,
       timeout: 15_000,
-      env: { PORT: String(PORT), HOST: '127.0.0.1' },
+      env: { PORT: String(PORT), HOST: '127.0.0.1', PUBLIC_APP_URL: `http://localhost:${PORT}` },
       cwd: '../backend',
     },
     {
@@ -48,7 +48,7 @@ export default defineConfig({
       port: FRONTEND_PORT,
       reuseExistingServer: !process.env.CI,
       timeout: 15_000,
-      env: { VITE_API_TARGET: `http://localhost:${PORT}`, VITE_APP_BASE: '/' },
+      env: { VITE_API_TARGET: `http://localhost:${PORT}`, VITE_APP_BASE: '/', VITE_AERO_PUBLIC_ORIGIN: `http://localhost:${PORT}` },
     },
   ],
 });

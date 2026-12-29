@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { IPHONE_UA, getE2EIdentities, loginViaApi } from './auth-helpers';
+import { IPHONE_UA, getE2EIdentities, loginViaApi, seedAeroMirror } from './auth-helpers';
 
 /**
  * The plant's day, as one table, on the phone the operator actually holds.
@@ -50,9 +50,7 @@ test.describe('unified massas day on a phone screen', () => {
     expect(overflow).toBeLessThanOrEqual(0);
 
     // What the plant actually sends through the one endpoint: two massas and one box of packaging.
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -83,7 +81,6 @@ test.describe('unified massas day on a phone screen', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 
@@ -97,7 +94,8 @@ test.describe('unified massas day on a phone screen', () => {
     // The same fifteen units Jefferson recorded on the tablet, launched here by the worker: same product,
     // same quantity, same day and still two different rows, because the operator is not the same.
     const local = await page.request.post(`${API}/massas-launch`, {
-      headers: { authorization: `Bearer ${token}` },
+      // Fase 3: la creación sembrada lleva su Idempotency-Key UUID, como la UI.
+      headers: { authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
       data: { date, items: [{ product_code: '5000', boxes: 1 }] },
     });
     const localBody = await local.text();
@@ -195,15 +193,13 @@ test.describe('the day balance on a phone screen', () => {
 
     // One launch of fifteen units that never reached Delphi, and one company seat of ninety.
     const local = await page.request.post(`${API}/massas-launch`, {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
       data: { date, items: [{ product_code: '5000', boxes: 1 }] },
     });
     const localBody = await local.text();
     expect(local.status(), localBody).toBe(201);
     const ownLaunchId = (JSON.parse(localBody).created as Array<{ id: number }>)[0].id;
-    const seeded = await page.request.post(`${API}/integration/aero/movements`, {
-      headers: { authorization: `Bearer ${token}` },
-      data: {
+    const seeded = await seedAeroMirror(page, token, {
         date,
         movements: [
           {
@@ -216,7 +212,6 @@ test.describe('the day balance on a phone screen', () => {
             movement_type: 'E',
           },
         ],
-      },
     });
     expect(seeded.status()).toBe(201);
 

@@ -1,4 +1,10 @@
 import type Database from 'better-sqlite3';
+import {
+  foreignKeyViolations,
+  observeSchemaShape,
+  schemaShapeIssues,
+  type ForeignKeyViolation,
+} from './schema-shape.js';
 
 /**
  * Schema revision stamped into `PRAGMA user_version` by a fresh installation.
@@ -27,10 +33,42 @@ import type Database from 'better-sqlite3';
  * - 14: adds `result` and `result_at` to `aero_bridge_tickets`. The shortcut POSTs the ERP response
  *   back to the server so large payloads don't exceed URL limits. The columns are additive and nullable (no rebuild).
  *
+ * - 19: adds `users.must_change_password` and removes the public guest account.
+ * - 20: adds ERP-trust provenance (`aero_movement_snapshots`, `aero_movement_read_attempts`),
+ *   ticket/claim attempt ids and vault_version; legacy mirror rows keep snapshot ids NULL.
+ * - 21: adds `idempotency_keys`, the stored answer of each critical creation so a client
+ *   retry with the same `Idempotency-Key` replays it instead of duplicating the record.
+ * - 22: adds the partial UNIQUE index on the active report of a day/shift and
+ *   holds a current database to the real shape of `schema.sql` (columns,
+ *   foreign keys, indexes and CHECK constraints), not only to table names.
+ *   It first normalizes the known legacy drift production carried at 21 —
+ *   seven plain indexes `schema.sql` never declares and the dispatch table
+ *   revision 16 created without its `user_id` foreign key — and refuses any
+ *   look-alike index or orphan dispatch row instead of dropping or deleting.
+ * - 23: adds `aero_dispatch_units`, the durable per-body ERP dispatch state
+ *   that blocks resending a launch/item whose trip may already have recorded
+ *   in the ERP (timeout/uncertainty) until a later mirror read reconciles it
+ *   or verifies it absent.
+ * - 24: adds `user_notifications`, the per-user notification mailbox the
+ *   backend derives from dispatch units and account state (MVP, Vía 1), with
+ *   a UNIQUE `source_key` so regenerating a notice never duplicates it. Backfilled from redeemed tickets and live claims.
+ * - 25: adds `aero_movement_skipped_seats`, the identity and rejection
+ *   reason of every ERP seat the mirror parser discards, per snapshot. With
+ *   it, the absence proof is refined: a discarded seat only blocks the
+ *   `verified_absent` verdict of units it could actually be (same side and,
+ *   where legible, same product/quantity/operator); an illegible discard
+ *   still blocks its whole side, and pre-25 snapshots keep blocking by
+ *   count, exactly as before.
+ * - 26: no new tables. Expires orphaned `armed` dispatch units whose bridge
+ *   ticket never redeemed (they wrote nothing in the ERP and would otherwise
+ *   block their launch forever), and repairs reconciled ENT_LAN assignments
+ *   that pointed at seats first seen before the launch existed, reassigning
+ *   chronologically and leaving a real duplicate seat unassigned.
+ *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 26;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -122,11 +160,51 @@ export const REVISION_SEVENTEEN_TABLES = ['salida_movement_dispatches'] as const
  * Revision 18 retira `massa_tablet_acks`: era una conciliación manual y la planta la rechazó. El inventario de la
  * build ya no la exige, y una base 17 sigue pidiéndola hasta que se migre.
  */
-export const SCHEMA_TABLES: readonly string[] = [
+/** Revision 20 añade snapshots de procedencia y read-attempts Android del espejo ERP. */
+export const REVISION_TWENTY_TABLES = ['aero_movement_read_attempts', 'aero_movement_snapshots'] as const;
+
+/** Revision 21 añade las claves de idempotencia de las creaciones críticas (Fase 3). */
+export const REVISION_TWENTY_ONE_TABLES = ['idempotency_keys'] as const;
+
+/** Revision 23 añade las unidades durables de despacho ERP anti-duplicado. */
+export const REVISION_TWENTY_THREE_TABLES = ['aero_dispatch_units'] as const;
+
+/** Revision 24 añade el buzón de avisos por usuario (notificaciones MVP). */
+export const REVISION_TWENTY_FOUR_TABLES = ['user_notifications'] as const;
+
+/** Revision 25 añade la identidad de los asientos descartados del espejo ERP. */
+export const REVISION_TWENTY_FIVE_TABLES = ['aero_movement_skipped_seats'] as const;
+
+const TABLES_THROUGH_REVISION_NINETEEN: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TEN,
   ...REVISION_ELEVEN_TABLES,
   ...REVISION_SIXTEEN_TABLES,
   ...REVISION_SEVENTEEN_TABLES,
+].sort();
+
+const TABLES_THROUGH_REVISION_TWENTY: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_NINETEEN,
+  ...REVISION_TWENTY_TABLES,
+].sort();
+
+const TABLES_THROUGH_REVISION_TWENTY_TWO: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY,
+  ...REVISION_TWENTY_ONE_TABLES,
+].sort();
+
+const TABLES_THROUGH_REVISION_TWENTY_THREE: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_TWO,
+  ...REVISION_TWENTY_THREE_TABLES,
+].sort();
+
+const TABLES_THROUGH_REVISION_TWENTY_FOUR: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_THREE,
+  ...REVISION_TWENTY_FOUR_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_FOUR,
+  ...REVISION_TWENTY_FIVE_TABLES,
 ].sort();
 
 /**
@@ -154,8 +232,24 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 17 adds `salida_movement_dispatches`; a 16 database that is asked for it would be classified
   // `incompatible` and the migration could never run.
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
-  if (version >= 18) return SCHEMA_TABLES;
-  if (version >= 17) return [...SCHEMA_TABLES, ...REVISION_FIFTEEN_TABLES].sort();
+  // Revision 26 adds no table (it expires orphaned armed units and repairs
+  // ENT_LAN traceability in place): 25 and 26 share the inventory.
+  if (version >= 25) return SCHEMA_TABLES;
+  // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
+  // it would classify it incompatible and block the migration that creates it.
+  if (version >= 24) return TABLES_THROUGH_REVISION_TWENTY_FOUR;
+  // Revision 24 adds user_notifications; asking a 23 database for it would
+  // classify it incompatible and block the migration that creates it.
+  if (version >= 23) return TABLES_THROUGH_REVISION_TWENTY_THREE;
+  // Revision 22 adds an index, not a table: 21 and 22 share the inventory.
+  // Revision 23 adds aero_dispatch_units; asking a 22 database for it would
+  // classify it incompatible and block the migration that creates it.
+  if (version >= 21) return TABLES_THROUGH_REVISION_TWENTY_TWO;
+  // Revision 20 predates idempotency keys; asking it for the table would classify it
+  // `incompatible` and block the very migration that creates it.
+  if (version >= 20) return TABLES_THROUGH_REVISION_TWENTY;
+  if (version >= 18) return TABLES_THROUGH_REVISION_NINETEEN; // 18/19 predate provenance tables; asking for them would block migration 20.
+  if (version >= 17) return [...TABLES_THROUGH_REVISION_NINETEEN, ...REVISION_FIFTEEN_TABLES].sort();
   if (version >= 16)
     return [
       ...TABLES_THROUGH_REVISION_TEN,
@@ -191,6 +285,9 @@ export type SchemaObservation = {
   version: number;
   integrity: string;
   tables: string[];
+  /** Shape drift against `schema.sql`; only judged at the supported revision. */
+  shapeIssues?: string[];
+  foreignKeyViolations?: ForeignKeyViolation[];
 };
 
 export type SchemaVerdict =
@@ -212,6 +309,8 @@ export type SchemaReport = {
   tables: string[];
   missingTables: string[];
   unexpectedTables: string[];
+  shapeIssues: string[];
+  foreignKeyViolations: ForeignKeyViolation[];
   verdict: SchemaVerdict;
   summary: string;
 };
@@ -239,11 +338,18 @@ export function classifySchema(
   const required = requiredTablesFor(observation.version);
   const missingTables = required.filter((table) => !tables.includes(table));
   const unexpectedTables = tables.filter((table) => !SCHEMA_TABLES.includes(table));
+  const shapeIssues = observation.shapeIssues ?? [];
+  const fkViolations = observation.foreignKeyViolations ?? [];
 
   let verdict: SchemaVerdict;
   if (observation.integrity !== 'ok') verdict = 'incompatible';
   else if (observation.version > expectedVersion) verdict = 'newer';
   else if (missingTables.length > 0) verdict = 'incompatible';
+  else if (fkViolations.length > 0) verdict = 'incompatible';
+  // Shape is judged only at the supported revision: an older database is
+  // missing later columns and indexes by design, and that absence is exactly
+  // what the migration repairs.
+  else if (observation.version === expectedVersion && shapeIssues.length > 0) verdict = 'incompatible';
   else if (observation.version === 0) verdict = 'unversioned';
   else if (observation.version < expectedVersion) verdict = 'outdated';
   else verdict = 'current';
@@ -255,8 +361,19 @@ export function classifySchema(
     tables,
     missingTables,
     unexpectedTables,
+    shapeIssues,
+    foreignKeyViolations: fkViolations,
     verdict,
-    summary: summarize(verdict, observation.version, expectedVersion, missingTables, tables, unexpectedTables),
+    summary: summarize(
+      verdict,
+      observation.version,
+      expectedVersion,
+      missingTables,
+      tables,
+      unexpectedTables,
+      shapeIssues,
+      fkViolations,
+    ),
   };
 }
 
@@ -267,6 +384,8 @@ function summarize(
   missingTables: string[],
   tables: string[],
   unexpectedTables: string[],
+  shapeIssues: string[] = [],
+  fkViolations: ForeignKeyViolation[] = [],
 ): string {
   const extra = unexpectedTables.length > 0 ? `; unexpected tables: ${unexpectedTables.join(', ')}` : '';
   switch (verdict) {
@@ -279,9 +398,14 @@ function summarize(
     case 'newer':
       return `revision ${version} is newer than the supported revision ${expectedVersion}; this build must not touch it${extra}`;
     case 'incompatible':
-      return missingTables.length > 0
-        ? `missing tables: ${missingTables.join(', ')}${extra}`
-        : 'integrity check failed';
+      if (missingTables.length > 0) return `missing tables: ${missingTables.join(', ')}${extra}`;
+      if (fkViolations.length > 0) {
+        return `foreign key violations: ${fkViolations
+          .map((violation) => `${violation.table} row ${violation.rowid ?? '?'} -> ${violation.parent}`)
+          .join(', ')}${extra}`;
+      }
+      if (shapeIssues.length > 0) return `schema shape differs: ${shapeIssues.join('; ')}${extra}`;
+      return 'integrity check failed';
   }
 }
 
@@ -295,7 +419,7 @@ export function observeSchema(db: Database.Database): SchemaObservation {
       .pluck()
       .all() as string[]
   ).sort();
-  return { version, integrity, tables };
+  return { version, integrity, tables, foreignKeyViolations: foreignKeyViolations(db) };
 }
 
 /** Classify a database against the supported revision. Performs no writes. */
@@ -303,7 +427,11 @@ export function readSchemaReport(
   db: Database.Database,
   expectedVersion: number = SCHEMA_VERSION,
 ): SchemaReport {
-  return classifySchema(observeSchema(db), expectedVersion);
+  const observation = observeSchema(db);
+  if (observation.version === expectedVersion && observation.integrity === 'ok') {
+    observation.shapeIssues = schemaShapeIssues(observeSchemaShape(db));
+  }
+  return classifySchema(observation, expectedVersion);
 }
 
 /** Render one report as the lines the status command prints. */
@@ -316,6 +444,14 @@ export function formatReport(databasePath: string, report: SchemaReport): string
   ];
   if (report.missingTables.length > 0) lines.push(`missing tables: ${report.missingTables.join(', ')}`);
   if (report.unexpectedTables.length > 0) lines.push(`unexpected tables: ${report.unexpectedTables.join(', ')}`);
+  if (report.shapeIssues.length > 0) lines.push(`shape issues: ${report.shapeIssues.join('; ')}`);
+  if (report.foreignKeyViolations.length > 0) {
+    lines.push(
+      `foreign key violations: ${report.foreignKeyViolations
+        .map((violation) => `${violation.table} row ${violation.rowid ?? '?'} -> ${violation.parent}`)
+        .join(', ')}`,
+    );
+  }
   lines.push(`verdict: ${report.verdict} — ${report.summary}`);
   return lines;
 }

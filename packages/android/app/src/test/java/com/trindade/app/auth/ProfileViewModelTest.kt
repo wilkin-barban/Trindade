@@ -940,14 +940,14 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun `detects patch update on the same version when the published apk is newer than the build`() {
+    fun `detects optional patch on the same version when the published apk is newer than the build`() {
         val buildTime = java.time.Instant.parse("2026-10-18T10:00:00Z").toEpochMilli()
         val availability = UpdateDetector.checkUpdate(
             release = latestRelease("v0.5.0", publishedAt = "2026-10-18T12:00:00Z"),
             currentVersionName = "0.5.0",
             currentBuildTimeMillis = buildTime,
         )
-        assertEquals(UpdateType.SAME_RELEASE_PATCH, availability.type)
+        assertEquals(UpdateType.OPTIONAL_PATCH, availability.type)
     }
 }
 
@@ -982,6 +982,7 @@ private fun profileUser(username: String = "ana", displayName: String = "Ana Sou
     username = username,
     displayName = displayName,
     role = "Trabalhador",
+    mustChangePassword = false,
 )
 
 
@@ -1030,7 +1031,7 @@ private class StubAuthApi(
             token = "token",
             refreshToken = "refresh",
             expiresIn = 900,
-            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador"),
+            user = LoginResponseUser(id = 1, username = "ana", role = "Trabalhador", mustChangePassword = false),
         ),
     ),
     private val failChangePasswordWithTransport: Boolean = false,
@@ -1100,11 +1101,12 @@ private class StubAuthApi(
      * false before doing anything.
      */
     override suspend fun refresh(body: RefreshRequest): Response<RefreshResponse> =
-        Response.success(RefreshResponse(token = "rotated", refreshToken = "rotated-refresh", expiresIn = 900))
+        Response.success(RefreshResponse(token = "rotated", refreshToken = "rotated-refresh", expiresIn = 900, mustChangePassword = false))
 
     override suspend fun login(body: LoginRequest): Response<LoginResponse> = loginResponse
     override suspend fun me(): Response<ProfileResponse> = error(NOT_USED)
     override suspend fun setupStatus(): Response<SetupStatusResponse> = error(NOT_USED)
+    override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
     override suspend fun register(body: RegisterRequest): Response<RegisterResponse> = error(NOT_USED)
 
     private companion object {

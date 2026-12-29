@@ -435,7 +435,7 @@ class ProfileViewModel @Inject constructor(
                 assetSize = release.apkSize?.toLong() ?: 0L,
                 isPatch = false,
             )
-            UpdateType.SAME_RELEASE_PATCH -> UpdateStatus.Available(
+            UpdateType.SAME_RELEASE_PATCH, UpdateType.OPTIONAL_PATCH -> UpdateStatus.Available(
                 version = release.version.removePrefix("v"),
                 downloadUrl = downloadUrl,
                 assetSize = release.apkSize?.toLong() ?: 0L,

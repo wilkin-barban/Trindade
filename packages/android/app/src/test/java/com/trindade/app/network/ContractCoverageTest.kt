@@ -68,6 +68,16 @@ class ContractCoverageTest {
     }
 
     @Test
+    fun `every massas interface method is documented in the contract`() {
+        assertEveryMethodIsDocumented(MassasApi::class.java)
+    }
+
+    @Test
+    fun `every salida interface method is documented in the contract`() {
+        assertEveryMethodIsDocumented(SalidaApi::class.java)
+    }
+
+    @Test
     fun `every audit interface method is documented in the contract`() {
         assertEveryMethodIsDocumented(AuditApi::class.java)
     }
@@ -100,14 +110,13 @@ class ContractCoverageTest {
     fun `admin user requests omit untouched fields and convert role_id and is_active to numeric primitives`() {
         val createRequest = CreateAdminUserRequest(
             username = "admin2",
-            password = "password123",
             displayName = "Admin Two",
             roleId = CreateAdminUserRequest.RoleId._1,
         )
         val createFields = Json.encodeToJsonElement(CreateAdminUserRequest.serializer(), createRequest).jsonObject.toMutableMap()
         createFields["role_id"] = JsonPrimitive(createRequest.roleId.value)
         val createJson = JsonObject(createFields).toString()
-        assertEquals("""{"username":"admin2","password":"password123","display_name":"Admin Two","role_id":1}""", createJson)
+        assertEquals("""{"username":"admin2","display_name":"Admin Two","role_id":1}""", createJson)
 
         val updateRequest = UpdateAdminUserRequest(
             roleId = UpdateAdminUserRequest.RoleId._2,

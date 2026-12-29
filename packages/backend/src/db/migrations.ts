@@ -10,6 +10,20 @@ import { migrateAeroMovementSeats } from './aero-movement-seats-migration.js';
 import { migrateAeroVault } from './aero-vault-migration.js';
 import { migrateMassaLaunchSeats } from './massa-launches-seat-migration.js';
 import { migrateSalida } from './salida-migration.js';
+import { migratePasswordChangeAndGuestRemoval } from './password-change-guest-removal-migration.js';
+import { applyAeroTrustMigration } from './aero-trust-migration.js';
+import { migrateIdempotencyKeys } from './idempotency-migration.js';
+import { migrateDispatchUnits } from './dispatch-units-migration.js';
+import { migrateNotifications } from './notifications-migration.js';
+import { migrateSkippedSeats } from './skipped-seats-migration.js';
+import { migrateDispatchAudit } from './dispatch-audit-migration.js';
+import {
+  DuplicateActiveReportsError,
+  SchemaShapeMigrationError,
+  duplicateActiveReports,
+  legacyDriftIssues,
+  migrateReportUniqueAndShape,
+} from './report-unique-shape-migration.js';
 import { SCHEMA_VERSION, readSchemaReport, stampSchemaVersion, type SchemaReport } from './schema-version.js';
 
 export type MigrateResult =
@@ -240,6 +254,34 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     return { outcome: 'already-current', report: before };
   }
 
+  // Revision 22 cannot create its UNIQUE index over duplicated active
+  // reports, and it must never choose one to delete. Refuse before any step
+  // writes, whatever revision the database is coming from.
+  const duplicates = duplicateActiveReports(db);
+  if (duplicates.length > 0) {
+    return {
+      outcome: 'refused',
+      reason: new DuplicateActiveReportsError(duplicates).message,
+      report: before,
+    };
+  }
+
+  // Revision 22 normalizes only the known legacy drift (seven plain indexes
+  // schema.sql never declares and the dispatch table revision 16 created
+  // without its user foreign key). A look-alike index or an orphan dispatch
+  // row refuses here, before any step writes, instead of being dropped or
+  // deleted at revision 22 after earlier steps already ran.
+  if (before.version < 22) {
+    const driftIssues = legacyDriftIssues(db);
+    if (driftIssues.length > 0) {
+      return {
+        outcome: 'refused',
+        reason: new SchemaShapeMigrationError(driftIssues).message,
+        report: before,
+      };
+    }
+  }
+
   let rebuiltTemperatures = false;
 
   // Steps are ordered oldest-first. `apply` is only invoked when `before.version`
@@ -292,12 +334,27 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 16, apply: () => migrateMassaLaunchDispatches(db) },
     { to: 17, apply: () => migrateSalidaMovementDispatches(db) },
     { to: 18, apply: () => migrateDropMassasTabletAcks(db) },
+    { to: 19, apply: () => migratePasswordChangeAndGuestRemoval(db) },
+    { to: 20, apply: () => applyAeroTrustMigration(db) },
+    { to: 21, apply: () => migrateIdempotencyKeys(db) },
+    { to: 22, apply: () => migrateReportUniqueAndShape(db) },
+    { to: 23, apply: () => migrateDispatchUnits(db) },
+    { to: 24, apply: () => migrateNotifications(db) },
+    { to: 25, apply: () => migrateSkippedSeats(db) },
+    { to: 26, apply: () => migrateDispatchAudit(db) },
   ];
 
-  for (const step of steps) {
-    if (before.version < step.to) {
-      step.apply();
+  try {
+    for (const step of steps) {
+      if (before.version < step.to) {
+        step.apply();
+      }
     }
+  } catch (error) {
+    if (error instanceof DuplicateActiveReportsError || error instanceof SchemaShapeMigrationError) {
+      return { outcome: 'refused', reason: error.message, report: readSchemaReport(db) };
+    }
+    throw error;
   }
 
   // Guard the step list against drifting from the revision this build claims to support:

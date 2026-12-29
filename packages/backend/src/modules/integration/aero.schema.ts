@@ -111,28 +111,36 @@ export type AeroLogClient = z.infer<typeof AeroLogClientSchema>;
 export type AeroLogBody = z.infer<typeof AeroLogBodySchema>;
 export type AeroLogResponse = z.infer<typeof AeroLogResponseSchema>;
 
-/**
- * Reclamo de despacho: los lanzamientos que este dispositivo va a escribir en el ERP.
- *
- * Lleva nombre propio porque viaja en el contrato: un esquema anónimo haría que el cliente Kotlin recibiera un
- * tipo sin nombre desde el generador.
- */
+const PositiveIdSchema = z.number().int().positive();
+export const AeroAttemptIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+
+/** Intención Masas Android: cada grupo interno es un payload construido por el servidor. */
 export const AeroDispatchClaimSchema = z.object({
-  launchIds: z.array(z.number().int().positive()).min(1),
-});
+  launchGroups: z.array(z.array(PositiveIdSchema).min(1).max(64)).min(1).max(8),
+  previousAttemptId: AeroAttemptIdSchema.optional(),
+}).strict();
 
 export type AeroDispatchClaim = z.infer<typeof AeroDispatchClaimSchema>;
 
-/** Lo que el servidor concedió: los lanzamientos reclamados por esta cuenta. */
 export const AeroDispatchClaimedSchema = z.object({
+  attemptId: AeroAttemptIdSchema,
   claimed: z.array(z.number().int()),
-});
+  renewed: z.array(z.number().int()),
+  expiresAt: z.string(),
+  endpoint: z.literal('entradasitem'),
+  payloadBodies: z.array(z.string()).min(1).max(8),
+  date: z.string(),
+  readAttemptId: AeroAttemptIdSchema,
+  readEndpoint: z.literal('movimentoitem?_method=PATCH'),
+  readBody: z.string(),
+  readExpiresAt: z.string(),
+}).strict();
 
-/** Liberación de un reclamo cuyo viaje no llegó. Idempotente. */
 export const AeroDispatchReleaseSchema = z.object({
-  launchIds: z.array(z.number().int().positive()),
-});
+  launchIds: z.array(PositiveIdSchema).min(1).max(64),
+  attemptId: AeroAttemptIdSchema,
+}).strict();
 
 export const AeroDispatchReleasedSchema = z.object({
   released: z.array(z.number().int()),
-});
+}).strict();

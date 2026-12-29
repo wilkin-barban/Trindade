@@ -3,7 +3,17 @@ import { aeroMovementsTableExists, listAeroMovements } from '../integration/aero
 import { MASSAS, type StockProduct } from '../stock/stock.catalog.js';
 import { normalizeOperatorName, resolveOperatorLink, resolveOperatorUserId } from './massas-operator.js';
 import { reconcileMassasDay } from './massas-reconcile.js';
+import {
+  deleteDispatchUnitsFor,
+  massasDispatchStateByLaunch,
+  massasDispatchStatusesByLaunch,
+} from '../integration/aero.dispatch-units.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
+import {
+  assertErpUnlocked,
+  auditErpLockOverride,
+  type ErpLockReason,
+} from '../erp-lock/erp-lock.service.js';
 
 export interface MassaProductTotal {
   code: string;
@@ -30,6 +40,8 @@ export interface MassaIndividualLaunch {
   /** Alguien dijo que este lanzamiento ya está cargado en la tablet (servidor desde la revisión 15). */
   created_at: string;
   updated_at: string;
+  /** Estado durable del despacho ERP que bloquea reenviar; null si nada bloquea. */
+  erp_dispatch_state: 'uncertain' | 'confirmed' | 'reconciled' | null;
 }
 
 export interface MassasLaunchDayView {
@@ -98,6 +110,7 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
     )
     .all(date) as RawLaunchRow[];
 
+  const dispatchStates = massasDispatchStateByLaunch(db, date);
   const launches: MassaIndividualLaunch[] = rows.map((row) => {
     const product = findMassaProduct(row.product_code);
     const unitsPerBox = product?.unitsPerBox ?? 0;
@@ -114,6 +127,7 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
       ent_lan: row.ent_lan ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      erp_dispatch_state: dispatchStates.get(row.id) ?? null,
     };
   });
 
@@ -296,6 +310,7 @@ export function createMassaLaunches(
         ent_lan: insertedRow.ent_lan ?? null,
         created_at: insertedRow.created_at,
         updated_at: insertedRow.updated_at,
+        erp_dispatch_state: null,
       });
     }
     return created;
@@ -329,17 +344,61 @@ function assertDayStillOpen(launchDate: string): void {
   throw err;
 }
 
-function assertLaunchNotReconciled(db: Database.Database, launchId: number, launchDate: string): void {
-  if (!aeroMovementsTableExists(db)) return;
-  const seats = listAeroMovements(db, launchDate);
-  if (seats.length === 0) return;
-  const launch = massasLaunchDayView(db, launchDate).launches.find((row) => row.id === launchId);
-  if (!launch) return;
-  const { matchedLaunchIds } = reconcileMassasDay([launch], seats);
-  if (!matchedLaunchIds.includes(launchId)) return;
-  const err = new Error('Esta produção já foi conciliada com o ERP e não pode ser alterada');
-  (err as unknown as { code: string }).code = 'RECONCILED';
-  throw err;
+/**
+ * Causas por las que un lanzamiento ya tocó el ERP y no se edita ni se borra
+ * sin override de Administrador (Fase 3, 8A):
+ * - `claim-active`: un viaje de despacho está en curso (claim sin vencer);
+ *   editar las cajas a mitad de viaje dejaría el asiento con otra cantidad.
+ * - `erp-sent`: el lanzamiento nació de un asiento importado (`ent_lan`); es la
+ *   copia local de un registro de la empresa, aunque el espejo ya no lo traiga.
+ *   Causa ABSOLUTA desde la ampliación de Wilkin (21/12/2026): el asiento es
+ *   el propio lanzamiento, así que no hay override que lo sortee.
+ * - `reconciled`: el espejo del día ya trae el asiento que describe estas cajas.
+ *   La conciliación se decide para el día, no para una fila: los asientos se
+ *   consumen uno a uno y en orden. Preguntar por un lanzamiento aislado hacía
+ *   que dos lanzamientos idénticos reclamaran el mismo asiento y los dos
+ *   quedaran congelados, con la caja duplicada imposible de corregir.
+ * - `erp-confirmed`: una unidad de despacho del lanzamiento quedó confirmada
+ *   por el ERP (o conciliada, que además suma `reconciled`): el asiento ya
+ *   está grabado en la empresa aunque el espejo aún no lo muestre.
+ *
+ * `reconciled`, `erp-confirmed` y `erp-sent` son causas ABSOLUTAS (regla de
+ * Wilkin, 21/12/2026, con su ampliación): con el asiento presente en el ERP
+ * no hay override que valga; `assertErpUnlocked` las rechaza también para el
+ * Administrador. Solo `claim-active` y `erp-uncertain` conservan el override
+ * auditado: en ninguno de los dos hay asiento probado.
+ */
+export function massaLaunchLockReasons(
+  db: Database.Database,
+  launch: { id: number; launch_date: string; ent_lan: number | null },
+  now: Date = new Date(),
+): ErpLockReason[] {
+  const reasons: ErpLockReason[] = [];
+  const claim = db
+    .prepare('SELECT expires_at FROM massa_launch_dispatches WHERE launch_id = ?')
+    .get(launch.id) as { expires_at: string } | undefined;
+  if (claim && claim.expires_at > now.toISOString()) reasons.push('claim-active');
+  if (launch.ent_lan !== null) reasons.push('erp-sent');
+  // El estado de despacho se lee por unidad, sin colapsar: una fila incierta
+  // conserva el override auditado (el ERP puede tener ya el asiento con la
+  // cantidad original, y el Administrador asume la corrección), pero una
+  // confirmada o conciliada ya ES un asiento en el ERP y su bloqueo es
+  // absoluto.
+  const dispatchStatuses = massasDispatchStatusesByLaunch(db, launch.launch_date).get(launch.id);
+  if (dispatchStatuses?.has('uncertain')) reasons.push('erp-uncertain');
+  if (dispatchStatuses?.has('confirmed')) reasons.push('erp-confirmed');
+  if (dispatchStatuses?.has('reconciled')) reasons.push('reconciled');
+  if (aeroMovementsTableExists(db)) {
+    const seats = listAeroMovements(db, launch.launch_date);
+    if (seats.length > 0) {
+      const launches = massasLaunchDayView(db, launch.launch_date).launches;
+      const { matchedLaunchIds } = reconcileMassasDay(launches, seats);
+      if (matchedLaunchIds.includes(launch.id) && !reasons.includes('reconciled')) {
+        reasons.push('reconciled');
+      }
+    }
+  }
+  return reasons;
 }
 
 export function updateMassaLaunch(
@@ -349,6 +408,9 @@ export function updateMassaLaunch(
     userId: number;
     boxes: number;
     userRole?: string;
+    /** Override de Administrador ya validado por la ruta; solo sortea el bloqueo ERP. */
+    override?: { reason: string } | null;
+    ipAddress?: string;
   },
 ): MassaIndividualLaunch {
   if (!Number.isInteger(params.boxes) || params.boxes <= 0) {
@@ -356,8 +418,8 @@ export function updateMassaLaunch(
   }
 
   const existing = db
-    .prepare('SELECT id, user_id, product_code, launch_date, created_at FROM massa_launches WHERE id = ?')
-    .get(params.id) as { id: number; user_id: number; product_code: string; launch_date: string; created_at: string } | undefined;
+    .prepare('SELECT id, user_id, product_code, launch_date, ent_lan, created_at FROM massa_launches WHERE id = ?')
+    .get(params.id) as { id: number; user_id: number; product_code: string; launch_date: string; ent_lan: number | null; created_at: string } | undefined;
 
   if (!existing) {
     const err = new Error('Launch not found');
@@ -374,10 +436,24 @@ export function updateMassaLaunch(
     throw err;
   }
 
-  assertLaunchNotReconciled(db, params.id, existing.launch_date);
+  const lockReasons = massaLaunchLockReasons(db, existing);
+  const { bypassed } = assertErpUnlocked(lockReasons, params.override ?? null);
 
   const now = nowIso();
-  db.prepare('UPDATE massa_launches SET boxes = ?, updated_at = ? WHERE id = ?').run(params.boxes, now, params.id);
+  db.transaction(() => {
+    db.prepare('UPDATE massa_launches SET boxes = ?, updated_at = ? WHERE id = ?').run(params.boxes, now, params.id);
+    if (bypassed && params.override) {
+      auditErpLockOverride(db, {
+        userId: params.userId,
+        entityType: 'massa_launch',
+        entityId: params.id,
+        operation: 'update',
+        reason: params.override.reason,
+        lockReasons,
+        ipAddress: params.ipAddress,
+      });
+    }
+  }).immediate();
 
   const row = db
     .prepare(
@@ -412,6 +488,7 @@ export function updateMassaLaunch(
     ent_lan: row.ent_lan ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    erp_dispatch_state: massasDispatchStateByLaunch(db, row.launch_date).get(row.id) ?? null,
   };
 }
 
@@ -421,11 +498,14 @@ export function deleteMassaLaunch(
     id: number;
     userId: number;
     userRole?: string;
+    /** Override de Administrador ya validado por la ruta; solo sortea el bloqueo ERP. */
+    override?: { reason: string } | null;
+    ipAddress?: string;
   },
 ): void {
   const existing = db
-    .prepare('SELECT id, user_id, launch_date FROM massa_launches WHERE id = ?')
-    .get(params.id) as { id: number; user_id: number; launch_date: string } | undefined;
+    .prepare('SELECT id, user_id, launch_date, ent_lan FROM massa_launches WHERE id = ?')
+    .get(params.id) as { id: number; user_id: number; launch_date: string; ent_lan: number | null } | undefined;
 
   if (!existing) {
     const err = new Error('Launch not found');
@@ -442,9 +522,27 @@ export function deleteMassaLaunch(
     throw err;
   }
 
-  assertLaunchNotReconciled(db, params.id, existing.launch_date);
+  const lockReasons = massaLaunchLockReasons(db, existing);
+  const { bypassed } = assertErpUnlocked(lockReasons, params.override ?? null);
 
-  db.prepare('DELETE FROM massa_launches WHERE id = ?').run(params.id);
+  db.transaction(() => {
+    // El claim muere con el lanzamiento aunque la conexión no tenga FK activas:
+    // un claim huérfano bloquearía un id reciclado que nunca viajó.
+    db.prepare('DELETE FROM massa_launch_dispatches WHERE launch_id = ?').run(params.id);
+    deleteDispatchUnitsFor(db, { launchId: params.id });
+    db.prepare('DELETE FROM massa_launches WHERE id = ?').run(params.id);
+    if (bypassed && params.override) {
+      auditErpLockOverride(db, {
+        userId: params.userId,
+        entityType: 'massa_launch',
+        entityId: params.id,
+        operation: 'delete',
+        reason: params.override.reason,
+        lockReasons,
+        ipAddress: params.ipAddress,
+      });
+    }
+  }).immediate();
 }
 
 export interface MassaHistoryDay {
@@ -455,19 +553,41 @@ export interface MassaHistoryDay {
   operatorsCount: number;
 }
 
-export function massasLaunchHistory(db: Database.Database): MassaHistoryDay[] {
+/**
+ * Los días con lanzamientos, del más nuevo al más viejo.
+ *
+ * `days` acota cuántos días **con datos** se devuelven, no una ventana de calendario: un día sin lanzamientos no
+ * aparece ni ocupa lugar. Sin el parámetro se devuelve la historia completa, que es lo que ya consumían los clientes
+ * anteriores.
+ */
+export function massasLaunchHistory(db: Database.Database, input: { days?: number } = {}): MassaHistoryDay[] {
   // La consulta agrega en SQL: antes se leía **una fila por lanzamiento de la historia entera** para construir la
   // tira de fechas, así que el costo crecía con la vida de la planta y no con los días que el operario mira.
   // `units` no se puede sumar en SQL porque `unitsPerBox` es del catálogo, no de la tabla; se resuelve acá sobre
   // filas que ya están agrupadas por día y producto.
-  const byProduct = db
-    .prepare(
-      `SELECT launch_date, product_code, SUM(boxes) AS boxes
-         FROM massa_launches
-        GROUP BY launch_date, product_code
-        ORDER BY launch_date DESC`,
-    )
-    .all() as Array<{ launch_date: string; product_code: string; boxes: number }>;
+  const limit = input.days !== undefined && input.days > 0 ? input.days : null;
+  const byProduct = (
+    limit === null
+      ? db.prepare(
+          `SELECT launch_date, product_code, SUM(boxes) AS boxes
+             FROM massa_launches
+            GROUP BY launch_date, product_code
+            ORDER BY launch_date DESC`,
+        )
+      : db.prepare(
+          `SELECT launch_date, product_code, SUM(boxes) AS boxes
+             FROM massa_launches
+            WHERE launch_date IN (
+              SELECT DISTINCT launch_date FROM massa_launches ORDER BY launch_date DESC LIMIT ?
+            )
+            GROUP BY launch_date, product_code
+            ORDER BY launch_date DESC`,
+        )
+  ).all(...(limit === null ? [] : [limit])) as Array<{
+    launch_date: string;
+    product_code: string;
+    boxes: number;
+  }>;
 
   // Los operarios se cuentan por día y no por producto: uno que lanzó dos productos es una persona, no dos.
   const operatorsByDate = new Map<string, number>();

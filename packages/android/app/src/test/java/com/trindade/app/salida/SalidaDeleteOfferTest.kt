@@ -29,7 +29,11 @@ class SalidaDeleteOfferTest {
             matchedItemIds = emptyList(),
         ),
         erp = status?.let { SalidaMovementErp(status = it, message = "x", sentAt = "2026-11-19T10:00:00.000Z") },
-    )
+
+        erpUncertainItemIds = emptyList(),
+        erpVerifiedAbsentItemIds = emptyList(),
+        erpBlockedItemIds = emptyList(),
+)
 
     @Test
     fun `the owner can withdraw it while the ERP has not confirmed it`() {

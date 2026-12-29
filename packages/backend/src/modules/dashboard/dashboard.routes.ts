@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { activeScheduleBatchDate, activeScheduleDate } from './active-schedule.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 import { isAdmin } from '../history-permissions.js';
 import { dayReceipts } from '../reports/receipts.service.js';
 
@@ -78,9 +77,9 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         .prepare(
           `SELECT COUNT(*) AS count
            FROM users
-           WHERE is_active = 1 AND username != ?`
+           WHERE is_active = 1`
         )
-        .get(GUEST_USERNAME) as CountRow;
+        .get() as CountRow;
 
       const reportsTotal = db
         .prepare(

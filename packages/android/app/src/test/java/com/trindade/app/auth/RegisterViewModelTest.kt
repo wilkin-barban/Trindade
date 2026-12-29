@@ -298,6 +298,7 @@ class RegisterViewModelTest {
                 .headers(headers).build()
             response = Response.error("""{"error":"$message"}""".toResponseBody("application/json".toMediaType()), raw)
         }
+        override suspend fun reauth(body: com.trindade.app.network.ReauthRequest): Response<Unit> = error("unused")
         override suspend fun register(body: RegisterRequest): Response<RegisterResponse> {
             calls++
             request = body

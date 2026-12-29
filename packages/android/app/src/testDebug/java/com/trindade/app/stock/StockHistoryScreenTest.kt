@@ -204,7 +204,7 @@ class StockHistoryScreenTest {
     fun `tapping whatsapp or email in StockHistoryScreen never renders opening-app inline note`() {
         val vm = loadedHistoryViewModel()
         composeRule.setContent {
-            TrindadeTheme { StockHistoryScreen(viewModel = vm) }
+            TrindadeTheme { StockHistoryScreen(providedViewModel = vm) }
         }
         composeRule.waitUntil(3_000) { !vm.state.value.loading }
 
@@ -226,7 +226,7 @@ class StockHistoryScreenTest {
         }
         composeRule.setContent {
             CompositionLocalProvider(LocalContext provides failingContext) {
-                TrindadeTheme { StockHistoryScreen(viewModel = vm) }
+                TrindadeTheme { StockHistoryScreen(providedViewModel = vm) }
             }
         }
         composeRule.waitUntil(3_000) { !vm.state.value.loading }

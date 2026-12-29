@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.R
 import com.trindade.app.auth.AuthRepository
-import com.trindade.app.auth.PasswordPolicy
 import com.trindade.app.contract.models.AdminUserResponseUser
 import com.trindade.app.contract.models.CreateAdminUserRequest
 import com.trindade.app.contract.models.UpdateAdminUserRequest
@@ -36,9 +35,15 @@ class UsersViewModel @Inject constructor(
         val roleId: Int = DEFAULT_ROLE_ID,
         val isActive: Int = 1,
         val deleteTarget: AdminUserResponseUser? = null,
+        /** La fila cuyo restablecimiento espera confirmación: la contraseña actual deja de valer. */
+        val resetTarget: AdminUserResponseUser? = null,
+        /**
+         * La temporal que el servidor acaba de generar, para mostrarla una sola vez. Al cerrar el
+         * diálogo se borra del estado: no queda copia en la pantalla ni en el ViewModel.
+         */
+        val temporaryPassword: TemporaryPasswordNotice? = null,
         val error: UiText? = null,
         val refusedStatus: Int? = null,
-        val hasPasswordWarning: Boolean = false,
         val outcome: AdminOutcome? = null,
     ) {
         val isAdmin: Boolean get() = role == ADMIN
@@ -50,18 +55,17 @@ class UsersViewModel @Inject constructor(
         val canChangeRole: Boolean get() = !isSelfEditing
         val canChangeStatus: Boolean get() = !isSelfEditing
 
-        val passwordStrengthWarning: Boolean get() = hasPasswordWarning
-        val passwordWarning: UiText? get() = if (hasPasswordWarning) PASSWORD_WARNING else null
-
         fun canEdit(user: AdminUserResponseUser): Boolean = isAdmin
         fun canToggle(user: AdminUserResponseUser): Boolean = isAdmin && user.id != currentUserId
         fun canDelete(user: AdminUserResponseUser): Boolean = isAdmin && user.id != currentUserId
+
+        /** Restablecer es de filas ajenas: la propia contraseña se cambia desde el perfil. */
+        fun canResetPassword(user: AdminUserResponseUser): Boolean =
+            isAdmin && user.id != currentUserId
     }
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
-    private val _password = MutableStateFlow("")
-    val password: StateFlow<String> = _password.asStateFlow()
     private var reading: Job? = null
 
     /** Reload on arrival and after writes; cancelling prevents stale responses replacing the newest catalog. */
@@ -118,17 +122,6 @@ class UsersViewModel @Inject constructor(
 
     fun onDisplayNameChange(value: String) = changeForm { copy(displayName = value) }
 
-    fun onPasswordChange(value: String) {
-        _password.value = value
-        _state.update {
-            it.copy(
-                hasPasswordWarning = isWeakPassword(value),
-                error = null,
-                refusedStatus = null,
-            )
-        }
-    }
-
     fun onRoleIdChange(value: Int) {
         if (_state.value.isSelfEditing) return
         changeForm { copy(roleId = value) }
@@ -146,7 +139,6 @@ class UsersViewModel @Inject constructor(
     fun edit(user: AdminUserResponseUser) {
         val current = _state.value
         if (current.loading || current.saving || !current.canEdit(user)) return
-        _password.value = ""
         _state.update {
             it.copy(
                 editingId = user.id,
@@ -154,7 +146,6 @@ class UsersViewModel @Inject constructor(
                 displayName = user.displayName,
                 roleId = user.roleId,
                 isActive = user.isActive,
-                hasPasswordWarning = false,
                 error = null,
                 refusedStatus = null,
             )
@@ -162,7 +153,6 @@ class UsersViewModel @Inject constructor(
     }
 
     fun cancelEdit() {
-        _password.value = ""
         _state.update {
             it.copy(
                 editingId = null,
@@ -170,7 +160,6 @@ class UsersViewModel @Inject constructor(
                 displayName = "",
                 roleId = DEFAULT_ROLE_ID,
                 isActive = 1,
-                hasPasswordWarning = false,
                 error = null,
                 refusedStatus = null,
             )
@@ -219,28 +208,44 @@ class UsersViewModel @Inject constructor(
         }
     }
 
+    fun requestResetPassword(user: AdminUserResponseUser) {
+        val current = _state.value
+        if (current.loading || current.saving || !current.canResetPassword(user)) return
+        _state.update { it.copy(resetTarget = user, error = null, refusedStatus = null) }
+    }
+
+    fun cancelResetPassword() {
+        _state.update { it.copy(resetTarget = null) }
+    }
+
+    fun confirmResetPassword() {
+        val current = _state.value
+        if (current.loading || current.saving) return
+        val target = current.resetTarget ?: return
+        if (!current.canResetPassword(target)) return
+        _state.update { it.copy(resetTarget = null) }
+        write(PASSWORD_RESET) { repository.resetUserPassword(target.id) }
+    }
+
+    /** Cerrar el diálogo de la temporal la borra: era de un solo uso y ya se entregó o se perdió. */
+    fun dismissTemporaryPassword() {
+        _state.update { it.copy(temporaryPassword = null) }
+    }
+
     fun save() {
         val current = _state.value
         if (current.loading || current.saving || !current.isAdmin) return
 
         val username = current.username.trim()
         val displayName = current.displayName.trim()
-        val pwd = _password.value
 
-        if (current.editingId == null) {
+        // Sin campo de contraseña: el alta la genera el servidor y la edición no la toca. Cambiar
+        // la de otro es restablecer, con su botón y su confirmación; la propia, desde el perfil.
+        if (current.isSelfEditing) {
+            if (displayName.isEmpty()) return validation(DISPLAY_NAME)
+        } else {
             if (username.isEmpty()) return validation(USERNAME)
             if (displayName.isEmpty()) return validation(DISPLAY_NAME)
-            if (pwd.isEmpty()) return validation(PASSWORD)
-            passwordViolation(pwd)?.let { return validation(it) }
-        } else {
-            if (current.isSelfEditing) {
-                if (displayName.isEmpty()) return validation(DISPLAY_NAME)
-                if (pwd.isNotEmpty()) passwordViolation(pwd)?.let { return validation(it) }
-            } else {
-                if (username.isEmpty()) return validation(USERNAME)
-                if (displayName.isEmpty()) return validation(DISPLAY_NAME)
-                if (pwd.isNotEmpty()) passwordViolation(pwd)?.let { return validation(it) }
-            }
         }
 
         val isCreate = current.editingId == null
@@ -249,15 +254,11 @@ class UsersViewModel @Inject constructor(
         viewModelScope.launch {
             val result = current.editingId?.let { id ->
                 val request = if (current.isSelfEditing) {
-                    UpdateAdminUserRequest(
-                        displayName = displayName,
-                        password = pwd.ifEmpty { null },
-                    )
+                    UpdateAdminUserRequest(displayName = displayName)
                 } else {
                     UpdateAdminUserRequest(
                         username = username,
                         displayName = displayName,
-                        password = pwd.ifEmpty { null },
                         roleId = if (current.roleId == 1) UpdateAdminUserRequest.RoleId._1 else UpdateAdminUserRequest.RoleId._2,
                         isActive = if (current.isActive == 1) UpdateAdminUserRequest.IsActive._1 else UpdateAdminUserRequest.IsActive._0,
                     )
@@ -267,7 +268,6 @@ class UsersViewModel @Inject constructor(
                 CreateAdminUserRequest(
                     username = username,
                     displayName = displayName,
-                    password = pwd,
                     roleId = if (current.roleId == 1) CreateAdminUserRequest.RoleId._1 else CreateAdminUserRequest.RoleId._2,
                 ),
             )
@@ -284,7 +284,6 @@ class UsersViewModel @Inject constructor(
     private fun finishWrite(result: UserWriteResult, successMessage: UiText) {
         when (result) {
             is UserWriteResult.Saved -> {
-                _password.value = ""
                 _state.update {
                     it.copy(
                         saving = false,
@@ -294,10 +293,22 @@ class UsersViewModel @Inject constructor(
                         roleId = DEFAULT_ROLE_ID,
                         isActive = 1,
                         deleteTarget = null,
-                        hasPasswordWarning = false,
+                        resetTarget = null,
+                        // La temporal reemplaza al aviso de éxito: es el dato que hay que entregar,
+                        // y dos diálogos seguidos es como se cierra el primero sin leer el segundo.
+                        temporaryPassword = result.temporaryPassword?.let { temporary ->
+                            TemporaryPasswordNotice(
+                                username = result.user?.username ?: it.username,
+                                password = temporary,
+                            )
+                        },
                         error = null,
                         refusedStatus = null,
-                        outcome = AdminOutcome(isSuccess = true, message = successMessage),
+                        outcome = if (result.temporaryPassword == null) {
+                            AdminOutcome(isSuccess = true, message = successMessage)
+                        } else {
+                            null
+                        },
                     )
                 }
                 load()
@@ -321,40 +332,26 @@ class UsersViewModel @Inject constructor(
         }
     }
 
-    private fun isWeakPassword(value: String): Boolean =
-        value.isNotEmpty() && !(value.length >= 8 && value.any { it in 'A'..'Z' } && value.any { it in '0'..'9' })
-
     private fun changeForm(change: UiState.() -> UiState) = _state.update { it.change().copy(error = null, refusedStatus = null) }
     private fun validation(message: UiText) = _state.update { it.copy(error = message, refusedStatus = null) }
-
-    /**
-     * The message for a password the server would refuse, or null when it would accept it.
-     *
-     * The rule itself lives in [PasswordPolicy], shared with the registration and profile forms, so the
-     * admin panel cannot save a user whose password the server refuses on the strength of a rule the
-     * other two screens no longer state that way.
-     */
-    private fun passwordViolation(pwd: String): UiText? = when (PasswordPolicy.violationOf(pwd)) {
-        PasswordPolicy.Violation.TOO_FEW_GRAPHEMES -> PASSWORD_TOO_SHORT
-        PasswordPolicy.Violation.TOO_MANY_BYTES -> PASSWORD_TOO_MANY_BYTES
-        null -> null
-    }
 
     companion object {
         const val ADMIN = "Administrador"
         const val WORKER = "Trabalhador"
         const val DEFAULT_ROLE_ID = 2
-        const val MIN_PASSWORD_LENGTH = PasswordPolicy.MIN_GRAPHEMES
         val CREATED = UiText.of(R.string.admin_users_created)
         val UPDATED = UiText.of(R.string.admin_users_updated)
         val DELETED = UiText.of(R.string.admin_users_deleted)
+        val PASSWORD_RESET = UiText.of(R.string.admin_users_password_reset)
         val USERNAME = UiText.of(R.string.users_error_username)
         val DISPLAY_NAME = UiText.of(R.string.users_error_display_name)
-        val PASSWORD = UiText.of(R.string.users_error_password)
-        val PASSWORD_TOO_SHORT = UiText.of(R.string.users_error_password_too_short)
-        val PASSWORD_TOO_MANY_BYTES = UiText.of(R.string.users_error_password_too_many_bytes)
-        val PASSWORD_WARNING = UiText.of(R.string.admin_users_password_warning)
         val REFUSED = UiText.of(R.string.users_error_refused)
         val UNREACHABLE = UiText.of(R.string.admin_error_unreachable)
     }
 }
+
+/** La temporal recién generada y de quién es: se muestra una vez y se borra al cerrar. */
+data class TemporaryPasswordNotice(
+    val username: String,
+    val password: String,
+)

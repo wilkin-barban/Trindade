@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -60,17 +59,20 @@ import com.trindade.app.ui.components.ModuleHelpDialog
 import com.trindade.app.ui.components.SectionCard
 import com.trindade.app.ui.filterPhoneDigits
 import com.trindade.app.ui.resolve
+import com.trindade.app.ui.components.AppAlertDialog
 import kotlinx.coroutines.launch
 
 @Composable
 fun ShareAppScreen(
-    viewModel: ShareAppViewModel = hiltViewModel(),
+    providedViewModel: ShareAppViewModel? = null,
 ) {
+    val viewModel: ShareAppViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-share")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var usersMenuExpanded by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -254,14 +256,33 @@ fun ShareAppScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        OutlinedTextField(
-                            value = viewModel.quickPassword(),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(stringResource(R.string.share_initial_password)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                        // La temporal la genera el servidor al cadastrar: antes de eso no hay
+                        // contraseña que mostrar ni que prometer en la vista previa.
+                        Text(
+                            stringResource(R.string.share_temporary_password_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        viewModel.currentTemporaryPassword()?.let { temporary ->
+                            OutlinedTextField(
+                                value = temporary,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.share_initial_password)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Button(
+                            onClick = { viewModel.createWorker() },
+                            enabled = !state.creating,
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.share_create_button),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
 
                     } else {
                         // User selection
@@ -304,14 +325,33 @@ fun ShareAppScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        // Editable password with initial value 123456789
-                        OutlinedTextField(
-                            value = state.password,
-                            onValueChange = { viewModel.onPasswordChange(it) },
-                            label = { Text(stringResource(R.string.share_initial_password)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                        // Sin contraseña precargada ni editable: la temporal nace del
+                        // restablecimiento explícito, y la actual deja de valer en ese acto.
+                        Text(
+                            stringResource(R.string.share_temporary_password_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        viewModel.currentTemporaryPassword()?.let { temporary ->
+                            OutlinedTextField(
+                                value = temporary,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.share_initial_password)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showResetConfirm = true },
+                            enabled = state.selectedUserId != null && !state.resettingPassword,
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.share_reset_password_button),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
                 }
             }
@@ -351,7 +391,7 @@ fun ShareAppScreen(
                         viewModel.showFeedback(R.string.share_note_copied, isSuccess = true)
                     }
                 },
-                enabled = !state.creating && !state.syncingPassword,
+                enabled = !state.creating && !state.resettingPassword && viewModel.canShareCredentials(),
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(
@@ -372,7 +412,8 @@ fun ShareAppScreen(
                         }
                     }
                 },
-                enabled = viewModel.whatsappLink() != null && !state.creating && !state.syncingPassword,
+                enabled = viewModel.whatsappLink() != null && !state.creating &&
+                    !state.resettingPassword && viewModel.canShareCredentials(),
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(
@@ -382,25 +423,23 @@ fun ShareAppScreen(
             }
         }
 
-        // The web's own card, in the place the web gives it: below the actions. It carries the download link
-        // of the platform chosen, or -- when a phone is written -- the conversation with the message loaded,
-        // and it carries no credential in either case. That is why it is drawn whatever the credentials block
-        // above says: no worker picked, the name still being typed, a password not yet saved. On the web the
-        // code was once tied to those and went blank exactly while the administrator typed a name.
+        // La tarjeta del QR, debajo de las acciones. Lleva solo el enlace de descarga de la
+        // plataforma elegida -- nunca la conversación de WhatsApp ni credenciales, ni siquiera con
+        // un teléfono escrito: el mensaje con la temporal sale por el botón de enviar, a un número
+        // concreto, y un código en pantalla lo fotografía cualquiera que pase al lado.
         SectionCard {
             Text(
                 text = stringResource(R.string.share_qr_code_title),
                 style = MaterialTheme.typography.titleSmall,
             )
-            val whatsappLink = viewModel.whatsappLink()
-            val target = qrTarget(state.platform, state.release, whatsappLink)
+            // El QR lleva solo el enlace de descarga/web: nunca la conversación ni credenciales,
+            // que viajan por el botón de enviar al número que el administrador escribió.
+            val target = qrTarget(state.platform, state.release)
             // Keyed on the destination, so the code is rebuilt when the link changes and not on every
             // keystroke elsewhere in the form.
             val qrCode = remember(target) { encodeShareQrCode(target) }
             Text(
-                text = stringResource(
-                    if (whatsappLink != null) R.string.share_qr_with_phone else R.string.share_qr_without_phone,
-                ),
+                text = stringResource(R.string.share_qr_without_phone),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -419,7 +458,7 @@ fun ShareAppScreen(
                     Box(
                         modifier = Modifier
                             .size(SHARE_QR_SIZE)
-                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)),
+                            .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.medium),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -446,6 +485,7 @@ fun ShareAppScreen(
                 ShareCreateError.REFUSED -> stringResource(R.string.share_create_refused)
                 ShareCreateError.UNREACHABLE -> stringResource(R.string.share_create_unreachable)
                 ShareCreateError.CREATION_REQUIRED -> stringResource(R.string.share_create_required)
+                ShareCreateError.ALREADY_EXISTS -> stringResource(R.string.share_create_already_exists)
                 null -> ""
             } to false
             // The prepared release, with the four facts the server left on disk.
@@ -461,6 +501,29 @@ fun ShareAppScreen(
                 message = message,
                 isSuccess = isSuccess,
                 onDismiss = viewModel::dismissFeedback,
+            )
+        }
+
+        if (showResetConfirm) {
+            AppAlertDialog(
+                onDismissRequest = { showResetConfirm = false },
+                title = { Text(stringResource(R.string.share_reset_confirm_title)) },
+                text = { Text(stringResource(R.string.share_reset_confirm_body)) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showResetConfirm = false
+                            viewModel.resetExistingPassword()
+                        },
+                    ) {
+                        Text(stringResource(R.string.share_reset_password_button))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showResetConfirm = false }) {
+                        Text(stringResource(R.string.users_cancel))
+                    }
+                },
             )
         }
 

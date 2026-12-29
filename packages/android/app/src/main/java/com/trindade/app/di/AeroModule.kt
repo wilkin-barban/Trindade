@@ -1,5 +1,6 @@
 package com.trindade.app.di
 
+import com.trindade.app.aero.AeroCredentialSync
 import com.trindade.app.aero.AeroAuditOutbox
 import com.trindade.app.aero.AeroAuditOutboxPort
 import com.trindade.app.aero.AeroDispatcher
@@ -17,6 +18,8 @@ import com.trindade.app.aero.AeroQueueStore
 import com.trindade.app.aero.AeroSettingsStore
 import com.trindade.app.aero.TabletAckPort
 import com.trindade.app.aero.TabletAckStore
+import com.trindade.app.auth.SessionLocalStateCleaner
+import com.trindade.app.network.IdempotencyKeyStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -36,6 +39,24 @@ object AeroModule {
      */
     @Provides
     @Singleton
+    fun provideIdempotencyKeyStore(): IdempotencyKeyStore = IdempotencyKeyStore()
+
+    /**
+     * Logout: fuera la credencial ERP local y las claves de idempotencia de esta sesión.
+     * Colas/outbox namespaced quedan solo para su dueño; otro usuario no los ve ni los drena.
+     */
+    @Provides
+    @Singleton
+    fun provideSessionLocalStateCleaner(
+        settings: AeroSettingsStore,
+        idempotencyKeys: IdempotencyKeyStore,
+    ): SessionLocalStateCleaner = SessionLocalStateCleaner {
+        settings.clearCredential()
+        idempotencyKeys.clear()
+    }
+
+    @Provides
+    @Singleton
     fun provideErpPort(adapter: AeroErpAdapter): AeroErpPort = adapter
 
     @Provides
@@ -49,6 +70,10 @@ object AeroModule {
     @Provides
     @Singleton
     fun provideSettingsPort(store: AeroSettingsStore): AeroSettingsPort = store
+
+    @Provides
+    @Singleton
+    fun provideAeroCredentialSyncer(sync: AeroCredentialSync): com.trindade.app.auth.AeroCredentialSyncer = sync
 
     /**
      * La cola de lo que la planta todavía no tiene.
@@ -83,8 +108,14 @@ object AeroModule {
     @Singleton
     fun provideDispatchClaimPort(repository: com.trindade.app.massas.MassasRepository): AeroDispatchClaimPort =
         object : AeroDispatchClaimPort {
-            override suspend fun claim(launchIds: List<Int>): DispatchClaim = repository.claimDispatch(launchIds)
-            override suspend fun release(launchIds: List<Int>) = repository.releaseDispatchClaim(launchIds)
+            override suspend fun claim(
+                launchGroups: List<List<Int>>,
+                previousAttemptId: String?,
+                date: String,
+            ): DispatchClaim = repository.claimDispatch(launchGroups, previousAttemptId)
+
+            override suspend fun release(launchIds: List<Int>, attemptId: String) =
+                repository.releaseDispatchClaim(launchIds, attemptId)
         }
 
     @Provides

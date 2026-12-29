@@ -33,6 +33,13 @@ El backend conserva los alias históricos `dispatch`, `sync`, `test` e `import` 
 reescriben las líneas viejas: son auditoría. Una consulta debe incluir ambos vocabularios mientras existan
 líneas anteriores al cambio.
 
+
+En Fase 2 el `attemptId` local del par sigue siendo el del viaje, y el `attemptId`/`readAttemptId`
+del servidor viajan en el `note` (`attempt=...`, `readAttempt=...`) y en cola/outbox, nunca con
+credenciales ni cuerpos ERP. El espejo se ingiere desde read-attempt con la respuesta cruda; ya no
+existe snapshot transformado que auditar. Un claim/plan fallido no produce escritura ERP, y ante
+incertidumbre de escritura el claim no se libera: la ausencia de release también es evidencia.
+
 ## 3. Par de un intento
 
 Cada intento contra el ERP emite dos líneas con el mismo `attemptId`:

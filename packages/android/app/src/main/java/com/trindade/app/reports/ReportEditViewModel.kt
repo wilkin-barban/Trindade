@@ -1,5 +1,7 @@
 package com.trindade.app.reports
 
+import com.trindade.app.network.runCatchingCancellable
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindade.app.contract.models.CategoriesResponseCategoriesInner
@@ -347,7 +349,19 @@ class ReportEditViewModel @Inject constructor(
         if (!current.ready || current.readOnly || current.submitting || current.saved) return
         val report = current.report ?: return
         if (current.missingReadings.isNotEmpty()) {
-            _state.update { it.copy(validation = com.trindade.app.ui.UiText.of(R.string.report_temperatures_required)) }
+            val missingSections = missingTemperatureSections(current.categories, current.missingReadings)
+            _state.update {
+                it.copy(
+                    validation = com.trindade.app.ui.UiText.of(
+                        if (missingSections == 1) {
+                            R.string.report_temperatures_required_section_one
+                        } else {
+                            R.string.report_temperatures_required_section_other
+                        },
+                        missingSections,
+                    ),
+                )
+            }
             return
         }
 
@@ -567,7 +581,7 @@ class ReportEditViewModel @Inject constructor(
                     store.markSynced(date, com.trindade.app.massas.MassasLaunchViewModel.nowLabel())
                     val massas = massasDaySource?.reportDay(date)
                     val receipts = repository.receipts(date)
-                    val salida = runCatching { repository.salidaDay(date) }.getOrNull()
+                    val salida = runCatchingCancellable { repository.salidaDay(date) }.getOrNull()
                     _state.update {
                         it.copy(
                             isSyncingErp = false,
@@ -587,7 +601,7 @@ class ReportEditViewModel @Inject constructor(
     fun refreshSalidaDay(date: String) {
         if (date.isBlank()) return
         viewModelScope.launch {
-            val day = runCatching { repository.salidaDay(date) }.getOrNull()
+            val day = runCatchingCancellable { repository.salidaDay(date) }.getOrNull()
             val massas = massasDaySource?.reportDay(date)
             val receipts = repository.receipts(date)
             _state.update {

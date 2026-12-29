@@ -41,6 +41,11 @@ import kotlinx.serialization.Contextual
  * @param syncedAt 
  * @param ownerUserId 
  * @param ownerStatus 
+ * @param firstSnapshotId 
+ * @param lastSnapshotId 
+ * @param sourceKind 
+ * @param sourceAttemptId 
+ * @param sourceAt 
  */
 @Serializable
 
@@ -74,7 +79,22 @@ data class AeroMovementsListResponseMovementsInner (
     val ownerUserId: kotlin.Int?,
 
     @SerialName(value = "owner_status")
-    val ownerStatus: AeroMovementsListResponseMovementsInner.OwnerStatus
+    val ownerStatus: AeroMovementsListResponseMovementsInner.OwnerStatus,
+
+    @SerialName(value = "first_snapshot_id")
+    val firstSnapshotId: kotlin.Int?,
+
+    @SerialName(value = "last_snapshot_id")
+    val lastSnapshotId: kotlin.Int?,
+
+    @SerialName(value = "source_kind")
+    val sourceKind: AeroMovementsListResponseMovementsInner.SourceKind?,
+
+    @SerialName(value = "source_attempt_id")
+    val sourceAttemptId: kotlin.String?,
+
+    @SerialName(value = "source_at")
+    val sourceAt: kotlin.String?
 
 ) {
 
@@ -98,6 +118,16 @@ data class AeroMovementsListResponseMovementsInner (
         @SerialName(value = "active") active("active"),
         @SerialName(value = "inactive") inactive("inactive"),
         @SerialName(value = "missing") missing("missing");
+    }
+    /**
+     * 
+     *
+     * Values: bridge_ticket,android_read_attempt
+     */
+    @Serializable
+    enum class SourceKind(val value: kotlin.String) {
+        @SerialName(value = "bridge_ticket") bridge_ticket("bridge_ticket"),
+        @SerialName(value = "android_read_attempt") android_read_attempt("android_read_attempt");
     }
 
 }

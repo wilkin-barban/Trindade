@@ -17,6 +17,7 @@ import {
   type PickerVehicle,
 } from '../../lib/loading-picker';
 import { DriverForm } from './DriverForm';
+import { useKeyedIdempotencyIntents, useSyncGuard } from '../../lib/use-submission-guard';
 import { DriverPickerDialog } from './DriverPickerDialog';
 
 /** One row the batch could not send: the driver, and the sentence the server gave for that row. */
@@ -62,6 +63,8 @@ export function DriverPicker({
   const [showForm, setShowForm] = useState(false);
   const [picked, setPicked] = useState<PickedPlates>(new Map());
   const [assigning, setAssigning] = useState(false);
+  const sendGuard = useSyncGuard();
+  const rowIntents = useKeyedIdempotencyIntents();
   const [plateMissing, setPlateMissing] = useState<string[]>([]);
   const [plateRepeated, setPlateRepeated] = useState<string[]>([]);
   const [failures, setFailures] = useState<Refused[]>([]);
@@ -113,21 +116,30 @@ export function DriverPicker({
   }
 
   async function send(rows: ReturnType<typeof batchRows>) {
+    if (!sendGuard.tryAcquire()) return;
     setAssigning(true);
     setFailures([]);
 
     const refused: Refused[] = [];
     let accepted = 0;
-    for (const row of rows) {
-      try {
-        await api.post('/loading/schedules', schedulePayload(date, timeSlot, row));
-        accepted += 1;
-      } catch (err) {
-        refused.push({ driverId: row.driverId, name: row.name, message: refusalMessage(err, t) });
+    try {
+      for (const row of rows) {
+        try {
+          const payload = schedulePayload(date, timeSlot, row);
+          const intent = rowIntents(`loading-schedule:${date}:${timeSlot}:${row.driverId}`);
+          await api.post('/loading/schedules', payload, {
+            headers: intent.headersFor(payload),
+          });
+          intent.succeed();
+          accepted += 1;
+        } catch (err) {
+          refused.push({ driverId: row.driverId, name: row.name, message: refusalMessage(err, t) });
+        }
       }
+    } finally {
+      setAssigning(false);
+      sendGuard.release();
     }
-
-    setAssigning(false);
     if (accepted > 0) onRefresh();
 
     if (refused.length === 0) {

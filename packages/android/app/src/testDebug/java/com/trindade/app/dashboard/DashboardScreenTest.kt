@@ -78,6 +78,7 @@ class DashboardScreenTest {
 
     private fun render(
         state: DashboardViewModel.UiState,
+        role: String? = "Administrador",
         onOpenReport: (Int) -> Unit = {},
         onOpenReports: () -> Unit = {},
         onOpenLoading: () -> Unit = {},
@@ -92,6 +93,7 @@ class DashboardScreenTest {
             TrindadeTheme {
                 DashboardScreen(
                     state = state,
+                    role = role,
                     onOpenReport = onOpenReport,
                     onOpenReports = onOpenReports,
                     onOpenLoading = onOpenLoading,
@@ -142,7 +144,8 @@ class DashboardScreenTest {
 
         // The day the count belongs to is drawn beside it: a number of carregamentos without its day is
         // one the operator cannot act on, which is what the card stops being once the day is on it.
-        displayed(FakeSystemApi.ACTIVE_SCHEDULE_DATE)
+        // D3: localized as the plant writes dates, never the raw ISO the summary carries.
+        displayed("25/08/2026")
     }
 
     /**
@@ -362,8 +365,8 @@ class DashboardScreenTest {
         val expectedCards = listOf(
             copy(R.string.dashboard_reports_today),
             copy(R.string.dashboard_active_schedule),
-            "🍝 " + copy(R.string.massas_title),
-            "📤 " + copy(R.string.nav_salida),
+            copy(R.string.massas_title),
+            copy(R.string.nav_salida),
             copy(R.string.nav_stock_counter),
             copy(R.string.nav_assai),
             copy(R.string.nav_share),
@@ -381,6 +384,14 @@ class DashboardScreenTest {
         val historyButtons = composeRule.onAllNodesWithText(copy(R.string.dashboard_massas_view_history))
         historyButtons[1].performScrollTo().performClick()
         assertEquals(1, salidaHistoryOpened)
+    }
+
+    @Test
+    fun `worker and unknown roles do not see the stock card`() {
+        // Estoque no está operativo: solo administración lo ve, con su aviso dentro.
+        render(state = state(), role = "Trabalhador")
+        composeRule.onNodeWithText(copy(R.string.nav_stock_counter)).assertDoesNotExist()
+        composeRule.onNodeWithText(copy(R.string.nav_share)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

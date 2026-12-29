@@ -27,9 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +36,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +66,7 @@ import com.trindade.app.ui.components.ActionResultDialog
 import com.trindade.app.ui.components.ModuleHelpDialog
 import androidx.compose.runtime.setValue
 import com.trindade.app.ui.components.HistoryHeader
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * El histórico de la baja: lo que este operario lanzó, por día.
@@ -93,13 +93,11 @@ private fun salidaSummaryLabels(): SalidaSummaryLabels = SalidaSummaryLabels(
  * que se puede probar sin levantar el ViewModel, y es justo la regla que se quiere fijar.
  */
 /**
- * El día sin movimientos, completo: la frase, la puerta al lanzamiento si es hoy y el bloque de WhatsApp.
- *
- * La web monta las dos cosas -- el estado vacío y `SalidaWhatsAppShare` deshabilitado -- porque un bloque que
- * desaparece deja al operario sin saber si el día no tuvo salidas o si la pantalla no cargó. Sin movimientos no
- * hay texto que mandar, así que la prévia lleva la frase del día vacío y el botón queda apagado; la acción de
- * lanzar, cuando el día es hoy, es la que sigue viva. Se prueba junto y sin ViewModel: es una composición, no un
- * estado.
+ * El día sin movimientos (D4): un solo estado vacío con su acción, sin bloque de
+ * compartir. Antes se montaba también el WhatsApp con la previa vacía y el envío
+ * apagado; sin movimientos no hay texto que mandar y el bloque solo era ruido.
+ * Los parámetros de compartir se conservan en la firma para no tocar al llamador,
+ * pero ya no se dibuja nada con ellos.
  */
 @Composable
 internal fun SalidaHistoryEmptyDay(
@@ -111,21 +109,9 @@ internal fun SalidaHistoryEmptyDay(
     walletLink: String?,
     onOpenWhatsApp: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Las fotos del movimiento vacío no existen; el parámetro deja la firma igual a la del día con datos. */
     photos: List<String> = emptyList(),
 ) {
-    Column(modifier = modifier) {
-        SalidaHistoryEmpty(isToday = isToday, onLaunch = onLaunch)
-        Spacer(Modifier.height(12.dp))
-        SalidaWhatsAppShare(
-            text = shareText,
-            photos = photos,
-            phone = phone,
-            onPhoneChange = onPhoneChange,
-            walletLink = walletLink,
-            onOpenWhatsApp = onOpenWhatsApp,
-        )
-    }
+    SalidaHistoryEmpty(isToday = isToday, onLaunch = onLaunch, modifier = modifier)
 }
 
 @Composable
@@ -188,6 +174,18 @@ internal fun SalidaHistoryEmpty(
             }
         }
     }
+}
+
+/**
+ * La etiqueta de un bloque para el filtro (D4): "Matéria-Prima", no la clave cruda
+ * `materia-prima` en minúscula y sin acento que el filtro mostraba.
+ */
+@Composable
+private fun salidaBlockLabel(block: String): String = when (block) {
+    SalidaCatalog.BLOCK_EMBALAGENS -> stringResource(R.string.salida_block_embalagens)
+    SalidaCatalog.BLOCK_BOBINAS -> stringResource(R.string.salida_block_bobinas)
+    SalidaCatalog.BLOCK_MATERIA_PRIMA -> stringResource(R.string.salida_block_materia_prima)
+    else -> block.replaceFirstChar { it.uppercase() }
 }
 
 private const val SALIDA_MAX_PHOTOS = 3
@@ -346,9 +344,8 @@ fun SalidaHistoryScreen(
             }
         } else {
 
-        // El día vacío se dibuja como en la web: su estado -- con la puerta al lanzamiento si es hoy -- y,
-        // debajo, el bloque de compartir con la prévia vacía y el envío deshabilitado. Ocultarlo dejaba al
-        // operario sin saber si el día no tenía nada o si la pantalla no había cargado.
+        // El día vacío es un solo estado vacío con su puerta al lanzamiento si es hoy (D4):
+        // sin bloque de compartir, porque sin movimientos no hay texto que mandar.
         if (!hasShareableData) {
             item {
             SalidaHistoryEmptyDay(
@@ -375,14 +372,14 @@ fun SalidaHistoryScreen(
                 FilterChip(
                     selected = block == null,
                     onClick = { block = null },
-                    label = { Text("Todos") },
+                    label = { Text(stringResource(R.string.massas_filter_all)) },
                     modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("salida-history-block-all"),
                 )
                 blocks.forEach { candidate ->
                     FilterChip(
                         selected = block == candidate,
                         onClick = { block = if (block == candidate) null else candidate },
-                        label = { Text(candidate) },
+                        label = { Text(salidaBlockLabel(candidate)) },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 44.dp)
                             .testTag("salida-history-block-$candidate"),
@@ -420,18 +417,37 @@ fun SalidaHistoryScreen(
                             onOpenWhatsApp(viewModel.movementShareLink(movement, summaryLabels))
                         }
                     },
-                    onVerify = if (selected == today && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed) {
+                    onVerify = if (selected == today && salidaNeedsVerifyBeforeResend(
+                            movement,
+                            verifiedMissing = movement.id in state.verifiedMissingMovementIds ||
+                                (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                            uncertain = viewModel.isUncertain(movement),
+                        )
+                    ) {
                         { viewModel.verifyMovement(movement) }
                     } else null,
                     verifying = state.verifyingMovementId == movement.id,
-                    verifiedMissing = movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed,
-                    onResend = if (selected == today && salidaOffersResend(movement, viewerUsername, viewerIsAdmin, viewModel.isPending(movement) || (movement.id in state.verifiedMissingMovementIds && salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value) == SalidaCardState.Unconfirmed))) {
+                    verifiedMissing = movement.id in state.verifiedMissingMovementIds || (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                    uncertain = viewModel.isUncertain(movement),
+                    onResend = if (selected == today && salidaOffersResend(
+                            movement, viewerUsername, viewerIsAdmin,
+                            isPending = viewModel.isPending(movement),
+                            verifiedMissing = movement.id in state.verifiedMissingMovementIds ||
+                                (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                            uncertain = viewModel.isUncertain(movement),
+                        )
+                    ) {
                         { viewModel.resendPending(movement, viewerUsername, viewerIsAdmin) }
                     } else {
                         null
                     },
                     onDelete = if (salidaOffersDelete(movement, viewerUsername, viewerIsAdmin)) {
                         { viewModel.requestDeleteMovement(movement) }
+                    } else {
+                        null
+                    },
+                    onLockedOverrideDelete = if (viewerIsAdmin && salidaErpLocked(movement)) {
+                        { viewModel.requestLockedDeleteOverride(movement, viewerIsAdmin) }
                     } else {
                         null
                     },
@@ -513,7 +529,7 @@ fun SalidaHistoryScreen(
 
     // La confirmación del borrado: una acción que quita una baja se pregunta antes, y la frase dice qué se va.
     state.deleteCandidate?.let { movement ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = viewModel::cancelDeleteMovement,
             title = { Text(stringResource(R.string.salida_delete_confirm_title)) },
             text = {
@@ -537,6 +553,46 @@ fun SalidaHistoryScreen(
                 TextButton(
                     onClick = viewModel::cancelDeleteMovement,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("salida-delete-cancel"),
+                ) {
+                    Text(stringResource(R.string.salida_cancel))
+                }
+            },
+        )
+    }
+
+    state.lockedDeleteCandidate?.let { movement ->
+        var overrideReason by remember(movement.id) { mutableStateOf("") }
+        AppAlertDialog(
+            onDismissRequest = viewModel::dismissLockedDelete,
+            title = { Text(stringResource(R.string.erp_locked_override_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.erp_locked_body))
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.erp_locked_override_body))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = overrideReason,
+                        onValueChange = { overrideReason = it },
+                        label = { Text(stringResource(R.string.erp_locked_override_reason)) },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth().testTag("salida-delete-override-reason"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.confirmLockedDeleteOverride(overrideReason, viewerIsAdmin) },
+                    enabled = viewerIsAdmin && overrideReason.isNotBlank(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("salida-delete-override-confirm"),
+                ) {
+                    Text(stringResource(R.string.erp_locked_override_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissLockedDelete,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(stringResource(R.string.salida_cancel))
                 }
@@ -579,14 +635,21 @@ fun salidaHistoryVisibleDates(today: String, dates: List<String>, all: Boolean):
  * sin confirmar. Un movimiento `sent` o `partial` es un hecho de la empresa; el resto -- nulo, `failed` -- es un
  * borrador que se puede retirar.
  */
+internal fun salidaErpLocked(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): Boolean {
+    val status = movement.erp?.status?.value?.lowercase()
+    val reconciliation = movement.reconciliation.status.value.lowercase()
+    return status == "sent" || status == "partial" || reconciliation == "reconciled" || reconciliation == "partial"
+}
+
 internal fun salidaOffersDelete(
     movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
     viewerUsername: String,
     viewerIsAdmin: Boolean,
 ): Boolean {
     if (!viewerIsAdmin && !movement.owns(viewerUsername)) return false
-    val status = movement.erp?.status?.value
-    return status != "sent" && status != "partial"
+    // Bloqueado por el ERP no se borra por el camino normal, ni siendo Administrador:
+    // el override es una acción explícita aparte, con motivo.
+    return !salidaErpLocked(movement)
 }
 
 /**
@@ -600,7 +663,38 @@ internal fun salidaOffersResend(
     viewerUsername: String,
     viewerIsAdmin: Boolean,
     isPending: Boolean,
-): Boolean = isPending && (viewerIsAdmin || movement.owns(viewerUsername))
+    verifiedMissing: Boolean = false,
+    uncertain: Boolean = false,
+): Boolean {
+    if (!viewerIsAdmin && !movement.owns(viewerUsername)) return false
+    val cardState = salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value)
+    // D1: a failed send is never resent blind -- the ERP may hold it despite the failure verdict.
+    // Verify first; only a proven absence (or an uncertain unit resolved as absent) offers the send.
+    if (verifiedMissing) {
+        return cardState == SalidaCardState.Unconfirmed || cardState == SalidaCardState.Failed || uncertain
+    }
+    if (uncertain || cardState == SalidaCardState.Failed) return false
+    return isPending
+}
+
+/** Whether this card must verify in the ERP before any resend is offered (D1). */
+internal fun salidaNeedsVerifyBeforeResend(
+    movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
+    verifiedMissing: Boolean,
+    uncertain: Boolean,
+): Boolean {
+    if (verifiedMissing) return false
+    val cardState = salidaCardState(movement.erp?.status?.value, movement.reconciliation.status.value)
+    return uncertain || cardState == SalidaCardState.Unconfirmed || cardState == SalidaCardState.Failed
+}
+
+/** Last ERP attempt as plant time (America/Sao_Paulo); the raw value when it cannot be read. */
+internal fun salidaLastAttemptLabel(sentAt: String): String =
+    runCatching {
+        java.time.Instant.parse(sentAt)
+            .atZone(java.time.ZoneId.of("America/Sao_Paulo"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+    }.getOrElse { sentAt }
 
 internal fun SalidaCreateResponseMovement.owns(viewerUsername: String): Boolean =
     viewerUsername.isNotBlank() && username.equals(viewerUsername, ignoreCase = true)
@@ -715,6 +809,7 @@ private fun statusLabel(movement: com.trindade.app.contract.models.SalidaCreateR
         SalidaCardState.Reconciled -> stringResource(R.string.salida_status_reconciled)
         SalidaCardState.Unconfirmed -> stringResource(R.string.salida_status_unconfirmed)
         SalidaCardState.Partial -> stringResource(R.string.salida_status_partial)
+        SalidaCardState.Failed -> stringResource(R.string.salida_status_failed)
         SalidaCardState.Pending -> stringResource(R.string.salida_status_pending)
     }
 
@@ -725,7 +820,7 @@ private fun statusLabel(movement: com.trindade.app.contract.models.SalidaCreateR
  * es sólo un intento del teléfono, y por eso "Enviado ao ERP" queda reservado a lo confirmado: el intento se lee
  * como `Unconfirmed`. Es el mismo orden de verdad que la web (`salidaPrimaryStatus`).
  */
-internal enum class SalidaCardState { Reconciled, Unconfirmed, Partial, Pending }
+internal enum class SalidaCardState { Reconciled, Unconfirmed, Partial, Failed, Pending }
 
 internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?): SalidaCardState {
     val reconciliation = reconciliationStatus?.lowercase()
@@ -734,6 +829,8 @@ internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?):
         reconciliation == "reconciled" -> SalidaCardState.Reconciled
         erp == "sent" -> SalidaCardState.Unconfirmed
         erp == "partial" || reconciliation == "partial" -> SalidaCardState.Partial
+        // D1: failed is its own sentence, not "Pendente" -- the attempt happened and its reason matters.
+        erp == "failed" -> SalidaCardState.Failed
         else -> SalidaCardState.Pending
     }
 }
@@ -825,11 +922,13 @@ internal fun SalidaMovementCard(
     onVerify: (() -> Unit)? = null,
     verifying: Boolean = false,
     verifiedMissing: Boolean = false,
+    uncertain: Boolean = false,
     /**
      * Retirar el borrador. La pantalla lo ofrece sólo cuando el servidor lo va a aceptar -- el propio operario o el
      * Administrador, y el ERP sin confirmar --; el servidor decide igual.
      */
     onDelete: (() -> Unit)? = null,
+    onLockedOverrideDelete: (() -> Unit)? = null,
     loadPhoto: (suspend (Int) -> ByteArray?)? = null,
 ) {
     // La misma ficha que el histórico de Masas: superficie tonal, esquinas del tema, 16 dp por dentro y la
@@ -862,7 +961,7 @@ internal fun SalidaMovementCard(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Text(
@@ -944,25 +1043,126 @@ internal fun SalidaMovementCard(
                 }
             }
 
-            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            // D1: failed/partial carries its reason and last attempt on the card, in one readable
+            // panel -- before, a failed movement read only "Pendente" beside a blind resend button.
+            val erpAttempt = movement.erp?.takeIf {
+                (it.status.value == "failed" || it.status.value == "partial") &&
+                    movement.reconciliation.status.value.lowercase() != "reconciled"
+            }
+            if (erpAttempt != null && !uncertain) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("salida-failed-panel-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (erpAttempt.status.value == "partial") {
+                                    R.string.salida_partial_title
+                                } else {
+                                    R.string.salida_failed_title
+                                },
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            erpAttempt.message?.takeIf { it.isNotBlank() }
+                                ?.let { stringResource(R.string.salida_failed_reason, it) }
+                                ?: stringResource(R.string.salida_failed_no_reason),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.salida_last_attempt,
+                                salidaLastAttemptLabel(erpAttempt.sentAt),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        if (erpAttempt.status.value == "failed" && !verifiedMissing) {
+                            Text(
+                                stringResource(R.string.salida_failed_verify_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+            if (uncertain) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("salida-uncertain-panel-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.salida_uncertain_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(R.string.salida_uncertain_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            } else if (verifiedMissing && onResend != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("salida-verified-absent-${movement.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.salida_verified_absent_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            stringResource(R.string.salida_verified_absent_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
             if (onVerify != null) {
-                // La misma caja que la grilla de acciones: esta es la verificación que el incidente encontró
-                // invisible, escrita como un enlace entre dos textos.
-                OutlinedButton(
+                Button(
                     onClick = onVerify,
                     enabled = !verifying,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = salidaActionContentColor(
-                            destructive = false,
-                            colors = MaterialTheme.colorScheme,
-                        ),
-                    ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("salida-verify-${movement.id}"),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-verify-${movement.id}"),
                 ) {
                     Text(
                         stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+            if (onResend != null) {
+                Button(
+                    onClick = onResend,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-resend-${movement.id}"),
+                ) {
+                    Text(
+                        stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
             }
@@ -990,18 +1190,19 @@ internal fun SalidaMovementCard(
                     },
                 ),
                 listOfNotNull(
-                    onResend?.let { resend ->
-                        SalidaCardAction(
-                            testTag = "salida-resend-${movement.id}",
-                            label = stringResource(R.string.salida_resend_short),
-                            onClick = resend,
-                        )
-                    },
                     onDelete?.let { delete ->
                         SalidaCardAction(
                             testTag = "salida-delete-${movement.id}",
                             label = stringResource(R.string.salida_delete),
                             onClick = delete,
+                            destructive = true,
+                        )
+                    },
+                    onLockedOverrideDelete?.let { override ->
+                        SalidaCardAction(
+                            testTag = "salida-delete-override-${movement.id}",
+                            label = stringResource(R.string.erp_locked_override_title),
+                            onClick = override,
                             destructive = true,
                         )
                     },

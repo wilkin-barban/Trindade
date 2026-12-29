@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { triggerAeroMovementsSync } from './aero-mirror.js';
 import { AERO_BRIDGE_MARK_KEY } from './aero-watchdog.js';
+import { resetActiveStorageUser, setActiveStorageUser, userScopedKey } from './user-storage.js';
+
+// Fase 3 (9A): la marca vive bajo el namespace de su dueño.
+const MARK_KEY = userScopedKey(AERO_BRIDGE_MARK_KEY, 1);
 import type { AeroVaultClient } from './aero-vault.js';
 import type { AeroBridgeTicket } from './aero-vault.js';
 
@@ -46,9 +50,10 @@ function vaultClient(answer: AeroBridgeTicket | Error): {
 }
 
 const ticket: AeroBridgeTicket = {
-  ticket: 'token',
+  ticket: 'A'.repeat(43),
   ticketUrl: 'https://trindademasas.duckdns.org/api/integration/aero/bridge-tickets/redeem',
   expiresAt: '2026-10-30T12:02:00.000Z',
+  attemptId: 'attempt-1',
 };
 
 describe('triggering the ERP movements sync', () => {
@@ -66,31 +71,36 @@ describe('triggering the ERP movements sync', () => {
     assert.equal(fired, true);
     assert.equal(launched.length, 1);
 
-    // What the server was asked for: one action, one payload, and the path the phone must come back to.
+    // Fase 2 intention: date + sides, no ERP payload as authority.
     assert.equal(posts.length, 1);
     assert.deepEqual(posts[0]!.body, {
       action: 'movimentos',
-      payloads: [
-        {
-          _method: 'PATCH',
-          CODFOR: null,
-          NOMUSU: null,
-          CODPRO: null,
-          DTINI: '2026-10-30',
-          DTFIM: '2026-10-30',
-          ENTSAI: 'E',
-        },
-      ],
+      date: '2026-10-30',
+      sides: ['E'],
       callbackPath: '/reports?aero_action=movimentos&aero_data=',
     });
 
     // Lo que recibe el teléfono: el ticket y la URL del canje, en los dos parámetros del deep link.
     assert.ok(launched[0]!.startsWith('scriptable:///run/Aero32Bridge?'), launched[0]);
     const query = new URLSearchParams(launched[0]!.slice(launched[0]!.indexOf('?') + 1));
-    assert.equal(query.get('ticket'), 'token');
+    assert.equal(query.get('ticket'), 'A'.repeat(43));
     assert.equal(query.get('ticketUrl'), ticket.ticketUrl);
     assert.equal(launched[0]!.includes('Authorization'), false, 'no credential travels in the deep link');
     assert.equal(launched[0]!.includes('shortcuts://'), false);
+  });
+
+
+  it('verifying one exit asks only for side S, never E+S', async () => {
+    const { client, posts } = vaultClient(ticket);
+    const fired = await triggerAeroMovementsSync(ready, {
+      date: '2026-12-16',
+      sides: ['S'],
+      callbackPath: '/salida-history?date=2026-12-16',
+      navigate: () => undefined,
+      client,
+    });
+    assert.equal(fired, true);
+    assert.deepEqual((posts[0]!.body as { sides: string[] }).sides, ['S']);
   });
 
   it('answers false and launches nothing when the device has no company access', async () => {
@@ -152,6 +162,7 @@ function installBrowser(options: { onLine: boolean }): {
   restore: () => void;
 } {
   const storage = new FakeStorage();
+  setActiveStorageUser(1);
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
   Object.defineProperty(globalThis, 'navigator', {
     value: { onLine: options.onLine },
@@ -161,6 +172,7 @@ function installBrowser(options: { onLine: boolean }): {
   return {
     storage,
     restore: () => {
+      resetActiveStorageUser();
       delete (globalThis as { localStorage?: unknown }).localStorage;
       delete (globalThis as { navigator?: unknown }).navigator;
     },
@@ -185,7 +197,7 @@ describe('triggering the ERP movements sync never opens a trip that cannot happe
     assert.equal(launched.length, 0, 'sin red no se abre Scriptable');
     assert.equal(posts.length, 0, 'sin red no se pide ni el ticket');
     // Without a trip there is nothing owed, and a mark would warn about a launch that never started.
-    assert.equal(storage.getItem(AERO_BRIDGE_MARK_KEY), null);
+    assert.equal(storage.getItem(MARK_KEY), null);
   });
 
   it('writes the mark before it hands the phone the deep link', async (t) => {
@@ -203,7 +215,7 @@ describe('triggering the ERP movements sync never opens a trip that cannot happe
       date: '2026-10-30',
       callbackPath: '/reports',
       navigate: () => {
-        const raw = storage.getItem(AERO_BRIDGE_MARK_KEY);
+        const raw = storage.getItem(MARK_KEY);
         if (raw) marks.push(JSON.parse(raw) as Mark);
       },
       client,
@@ -234,6 +246,6 @@ describe('triggering the ERP movements sync never opens a trip that cannot happe
 
     assert.equal(fired, false);
     // Una marca sin viaje dispararía «Scriptable no volvió» sobre algo que nunca salió.
-    assert.equal(storage.getItem(AERO_BRIDGE_MARK_KEY), null);
+    assert.equal(storage.getItem(MARK_KEY), null);
   });
 });

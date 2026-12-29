@@ -71,10 +71,16 @@ export async function shareReportMessage(args: {
   // La evidencia no llegó: ni hoja sin fotos ni salto a WhatsApp. La pantalla lo explica y deja reintentar.
   if ((args.failedPhotos ?? 0) > 0) return 'photos-failed';
 
-  if (photos.length > 0 && typeof navigatorLike?.share === 'function') {
+  if (photos.length > 0) {
     const data: ShareData = { text: args.text, files: [...photos] };
-    const canShare = typeof navigatorLike.canShare === 'function' ? navigatorLike.canShare(data) : false;
-    if (canShare) {
+    const canShare =
+      typeof navigatorLike?.share === 'function' &&
+      typeof navigatorLike.canShare === 'function' &&
+      navigatorLike.canShare(data);
+    // Sin soporte para adjuntos no se manda el relatório incompleto: la pantalla lo dice y deja reintentar o bajar
+    // las fotos.
+    if (!canShare) return 'photos-failed';
+    {
       try {
         await navigatorLike.share(data);
         return 'shared';

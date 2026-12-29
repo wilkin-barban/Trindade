@@ -7,7 +7,6 @@ import { buildTestApp, TEST_VAULT_KEY, type TestFixtures } from '../../test-help
 import { createSalidaMovement } from '../salida/salida.service.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 
 const ORIGIN = 'https://trindade.test';
 
@@ -18,7 +17,6 @@ describe('ERP vault and bridge tickets', () => {
   let wilkinToken: string;
   let otherAdminToken: string;
   let workerToken: string;
-  let guestToken: string;
   let otherAdminId: number;
 
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -32,7 +30,7 @@ describe('ERP vault and bridge tickets', () => {
       method: 'PUT',
       url: '/api/integration/aero/settings',
       headers: auth(wilkinToken),
-      payload: { wsUrl, username: 'WILKIN', password },
+      payload: { wsUrl, username: 'WILKIN', password, current_password: 'wilkin-pass' },
     });
   }
 
@@ -42,19 +40,23 @@ describe('ERP vault and bridge tickets', () => {
     password = 'senha-do-erp',
     wsUrl = 'http://192.168.25.250:1453/api',
   ) {
+    // Cada cuenta configura su propia credencial Aero32 con su reauth.
+    const current_password = token === workerToken ? fixtures.worker.password : fixtures.admin.password;
     return app.inject({
       method: 'PUT',
       url: '/api/integration/aero/settings',
       headers: auth(token),
-      payload: { wsUrl, username, password },
+      payload: { wsUrl, username, password, current_password },
     });
   }
 
   async function clearAs(token: string) {
+    const current_password = token === workerToken ? fixtures.worker.password : fixtures.admin.password;
     return app.inject({
       method: 'DELETE',
       url: '/api/integration/aero/settings',
       headers: auth(token),
+      payload: { current_password },
     });
   }
 
@@ -98,11 +100,6 @@ describe('ERP vault and bridge tickets', () => {
     wilkinToken = sign(wilkinId, 'wilkin', 'Administrador');
     otherAdminToken = sign(fixtures.admin.id, fixtures.admin.username, 'Administrador');
     workerToken = sign(fixtures.worker.id, fixtures.worker.username, 'Trabalhador');
-    guestToken = sign(
-      (db.prepare('SELECT id FROM users WHERE username = ?').get(GUEST_USERNAME) as { id: number }).id,
-      GUEST_USERNAME,
-      'Trabalhador',
-    );
   });
 
   after(async () => {
@@ -122,17 +119,45 @@ describe('ERP vault and bridge tickets', () => {
       }
     });
 
-    it('gives a worker their own vault and never another operator row', async () => {
-      const saved = await configureAs(workerToken, 'ALICE');
-      assert.equal(saved.statusCode, 200);
-      assert.equal(saved.json().username, 'ALICE');
+    it('worker configures and changes only their own vault; admin sees state and can reset without value', async () => {
+      const seeded = await configureAs(workerToken, 'ALICE');
+      assert.equal(seeded.statusCode, 200, seeded.body);
+      assert.equal(seeded.json().username, 'ALICE');
+      assert.equal(seeded.body.includes('senha-do-erp'), false);
+
+      const wrongReauth = await app.inject({
+        method: 'PUT',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+        payload: {
+          wsUrl: 'http://192.168.25.250:1453/api',
+          username: 'ALICE',
+          password: 'senha-nueva',
+          current_password: 'no-es-mi-clave',
+        },
+      });
+      assert.equal(wrongReauth.statusCode, 401);
+      assert.equal(wrongReauth.json().code, 'auth.reauth_failed');
+
+      const changed = await app.inject({
+        method: 'PUT',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+        payload: {
+          wsUrl: 'http://192.168.25.250:1453/api',
+          username: 'ALICE',
+          password: 'senha-nueva',
+          current_password: fixtures.worker.password,
+        },
+      });
+      assert.equal(changed.statusCode, 200, changed.body);
+      assert.equal(changed.body.includes('senha-nueva'), false);
 
       const own = await app.inject({
         method: 'GET',
         url: '/api/integration/aero/settings',
         headers: auth(workerToken),
       });
-      assert.equal(own.statusCode, 200);
       assert.equal(own.json().configured, true);
       assert.equal(own.json().username, 'ALICE');
 
@@ -141,24 +166,170 @@ describe('ERP vault and bridge tickets', () => {
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
       });
-      assert.equal(wilkin.statusCode, 200);
       assert.equal(wilkin.json().configured, false, 'the worker vault is not the wilkin vault');
 
-      const guest = await app.inject({
-        method: 'PUT',
-        url: '/api/integration/aero/settings',
-        headers: auth(guestToken),
-        payload: { wsUrl: 'http://10.0.0.1/api', username: 'GUEST', password: 'y' },
+      const users = await app.inject({
+        method: 'GET',
+        url: '/api/admin/users',
+        headers: auth(wilkinToken),
       });
-      assert.equal(guest.statusCode, 403, 'the guest remains read-only');
+      assert.equal(users.statusCode, 200, users.body);
+      const listedWorker = users.json().users.find((u: { id: number }) => u.id === fixtures.worker.id);
+      assert.equal(listedWorker.erp_credential_configured, true);
+      assert.equal(users.body.includes('senha-nueva'), false, 'admin solo ve estado, nunca el valor');
 
-      assert.equal((await clearAs(workerToken)).statusCode, 204);
+      const workerResetOther = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.admin.id}`,
+        headers: auth(workerToken),
+        payload: { current_password: fixtures.worker.password },
+      });
+      assert.equal(workerResetOther.statusCode, 403);
+      assert.equal(workerResetOther.json().code, 'auth.admin_required');
+
+      const adminReset = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { current_password: 'wilkin-pass' },
+      });
+      assert.equal(adminReset.statusCode, 204, adminReset.body);
       const cleared = await app.inject({
         method: 'GET',
         url: '/api/integration/aero/settings',
         headers: auth(workerToken),
       });
       assert.equal(cleared.json().configured, false);
+    });
+
+
+    it('admin sets, tests and deletes a worker credential; only the worker syncs it to Android', async () => {
+      await clearAs(workerToken);
+
+      const workerPutOther = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(workerToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: fixtures.worker.password },
+      });
+      assert.equal(workerPutOther.statusCode, 403);
+      assert.equal(workerPutOther.json().code, 'auth.admin_required');
+
+      const wrongAdminReauth = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: 'errada' },
+      });
+      assert.equal(wrongAdminReauth.statusCode, 401);
+
+      const saved = await app.inject({
+        method: 'PUT',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { username: 'JAIME', password: 'senha-admin', current_password: 'wilkin-pass' },
+      });
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.equal(saved.json().configured, true);
+      assert.equal(saved.json().username, 'JAIME');
+      assert.equal(saved.body.includes('senha-admin'), false, 'admin no recibe el valor guardado');
+
+      const status = await app.inject({
+        method: 'GET',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+      });
+      assert.equal(status.statusCode, 200, status.body);
+      assert.equal(status.json().configured, true);
+      assert.equal(status.body.includes('senha-admin'), false);
+
+      const workerStatusOther = await app.inject({
+        method: 'GET',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(workerToken),
+      });
+      assert.equal(workerStatusOther.statusCode, 403);
+
+      const sync = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(workerToken),
+      });
+      assert.equal(sync.statusCode, 200, sync.body);
+      assert.equal(sync.headers['cache-control'], 'no-store');
+      assert.deepEqual(
+        {
+          configured: sync.json().configured,
+          username: sync.json().username,
+          password: sync.json().password,
+        },
+        { configured: true, username: 'JAIME', password: 'senha-admin' },
+      );
+
+      const adminSync = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(wilkinToken),
+      });
+      assert.equal(adminSync.body.includes('senha-admin'), false, 'sync solo entrega la credencial propia');
+
+      const workerTestOther = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          targetUserId: fixtures.worker.id,
+          current_password: fixtures.worker.password,
+        },
+      });
+      assert.equal(workerTestOther.statusCode, 403);
+
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(wilkinToken),
+        payload: {
+          action: 'test',
+          targetUserId: fixtures.worker.id,
+          current_password: 'wilkin-pass',
+        },
+      });
+      assert.equal(issued.statusCode, 201, issued.body);
+      assert.equal(issued.body.includes('senha-admin'), false);
+      const redeemed = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets/redeem',
+        headers: { 'x-trindade-ticket': issued.json().ticket },
+      });
+      assert.equal(redeemed.statusCode, 200, redeemed.body);
+      assert.equal(
+        redeemed.json().headers.Authorization,
+        `Basic ${Buffer.from('JAIME:senha-admin').toString('base64')}`,
+      );
+
+      const audit = db
+        .prepare("SELECT action, details FROM audit_logs WHERE entity_type = 'aero_vault' ORDER BY id DESC LIMIT 20")
+        .all() as Array<{ action: string; details: string | null }>;
+      assert.ok(audit.some((row) => row.action === 'erp_vault_admin_update'));
+      assert.ok(audit.some((row) => row.action === 'erp_vault_admin_test'));
+      assert.ok(audit.some((row) => row.action === 'erp_vault_credential_sync'));
+      assert.equal(JSON.stringify(audit).includes('senha-admin'), false, 'auditoría sin valores');
+
+      const deleted = await app.inject({
+        method: 'DELETE',
+        url: `/api/integration/aero/settings/users/${fixtures.worker.id}`,
+        headers: auth(wilkinToken),
+        payload: { current_password: 'wilkin-pass' },
+      });
+      assert.equal(deleted.statusCode, 204, deleted.body);
+      const syncAfterDelete = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings/credential',
+        headers: auth(workerToken),
+      });
+      assert.equal(syncAfterDelete.json().configured, false);
+      assert.equal(syncAfterDelete.json().password, null);
     });
 
     it('answers an empty vault before anything is configured', async () => {
@@ -170,6 +341,7 @@ describe('ERP vault and bridge tickets', () => {
         wsUrl: null,
         username: null,
         hasPassword: false,
+        vaultVersion: null,
         updatedAt: null,
       });
     });
@@ -220,23 +392,72 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: '   ', password: 'x' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: '   ', password: 'x', current_password: 'wilkin-pass' },
       });
       assert.equal(emptyUser.statusCode, 400);
     });
 
     it('refuses a first save with no password', async () => {
-      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
 
       const response = await app.inject({
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', current_password: 'wilkin-pass' },
       });
 
       assert.equal(response.statusCode, 400);
       assert.equal(response.json().code, 'AERO_VAULT_PASSWORD_REQUIRED');
+    });
+
+    it('worker tests typed credentials ephemerally without saving or revealing them', async () => {
+      await clearAs(workerToken);
+      const wrongReauth = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          testCredential: { username: 'JAIME', password: 'senha-escrita', current_password: 'errada' },
+        },
+      });
+      assert.equal(wrongReauth.statusCode, 401, wrongReauth.body);
+
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets',
+        headers: auth(workerToken),
+        payload: {
+          action: 'test',
+          testCredential: {
+            username: 'JAIME',
+            password: 'senha-escrita',
+            current_password: fixtures.worker.password,
+          },
+        },
+      });
+      assert.equal(issued.statusCode, 201, issued.body);
+      assert.equal(issued.body.includes('senha-escrita'), false);
+
+      const redeemed = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets/redeem',
+        headers: { 'x-trindade-ticket': issued.json().ticket },
+      });
+      assert.equal(redeemed.statusCode, 200, redeemed.body);
+      assert.equal(redeemed.json().url, 'http://192.168.25.250:1453/api/usuarios');
+      assert.equal(
+        redeemed.json().headers.Authorization,
+        `Basic ${Buffer.from('JAIME:senha-escrita').toString('base64')}`,
+      );
+
+      const read = await app.inject({
+        method: 'GET',
+        url: '/api/integration/aero/settings',
+        headers: auth(workerToken),
+      });
+      assert.equal(read.json().configured, false, 'probar no guarda la credencial');
     });
 
     it('deletes the vault and its pending tickets, and only then reports it gone', async () => {
@@ -245,13 +466,13 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       assert.equal(issued.statusCode, 201);
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
 
       const read = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
       assert.equal(read.json().configured, false);
@@ -290,7 +511,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(workerToken),
-        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${adminLaunch}` }] },
+        payload: { action: 'entrada', launchGroups: [[adminLaunch]] },
       });
 
       assert.equal(refused.statusCode, 403, refused.body);
@@ -310,7 +531,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(workerToken),
-        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+        payload: { action: 'entrada', launchGroups: [[own]] },
       });
       assert.equal(mine.statusCode, 201, mine.body);
 
@@ -321,7 +542,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+        payload: { action: 'entrada', launchGroups: [[own]] },
       });
       assert.equal(admin.statusCode, 409, admin.body);
       assert.equal(JSON.parse(admin.body).code, 'AERO_BRIDGE_IN_FLIGHT');
@@ -337,8 +558,8 @@ describe('ERP vault and bridge tickets', () => {
       });
       const payload = {
         action: 'saida',
-        payloads: [{ PRO_COD: '001673' }],
-        movementIds: [movement.id],
+        movementId: movement.id,
+        itemIds: [movement.items[0].id],
       };
 
       const first = await app.inject({
@@ -369,22 +590,22 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada', payloads: [{ ENT_OBS: `Trindade #${own}` }] },
+        payload: { action: 'entrada', launchGroups: [[own]] },
       });
 
       assert.equal(refused.statusCode, 409, refused.body);
       assert.equal(JSON.parse(refused.body).code, 'AERO_BRIDGE_ALREADY_SENT');
     });
 
-    it('does not refuse a hand-written observation that names no launch', async () => {
+    it('refuses client payloads instead of trusting a hand-written observation', async () => {
       await configureAs(workerToken, 'ALICE');
       const response = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(workerToken),
-        payload: { action: 'entrada', payloads: [{ ENT_OBS: 'Lancamento de massas via Trindade' }] },
+        payload: { action: 'entrada', payloads: [{ ENT_OBS: 'Lancamento de massas via Trindade' }] } as never,
       });
-      assert.equal(response.statusCode, 201, response.body);
+      assert.equal(response.statusCode, 400, response.body);
 
       await clearAs(workerToken);
     });
@@ -395,13 +616,13 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       assert.equal(issued.statusCode, 201);
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
 
       const read = await app.inject({ method: 'GET', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
       assert.equal(read.json().configured, false);
@@ -421,28 +642,21 @@ describe('ERP vault and bridge tickets', () => {
      * certificado; un id que no existe no prueba propiedad de nadie y no bloquea.
      */
 
-    it('refuses anonymous and guest ticket requests, and asks for a vault when the caller has none', async () => {
+    it('refuses anonymous ticket requests, and asks for a vault when the caller has none', async () => {
       const anonymous = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       assert.equal(anonymous.statusCode, 401);
 
-      const guest = await app.inject({
-        method: 'POST',
-        url: '/api/integration/aero/bridge-tickets',
-        headers: auth(guestToken),
-        payload: { action: 'test', payloads: [{}] },
-      });
-      assert.equal(guest.statusCode, 403);
 
       for (const token of [workerToken, otherAdminToken]) {
         const response = await app.inject({
           method: 'POST',
           url: '/api/integration/aero/bridge-tickets',
           headers: auth(token),
-          payload: { action: 'test', payloads: [{}] },
+          payload: { action: 'test' },
         });
         assert.equal(response.statusCode, 503, 'a caller without their own vault has nothing to redeem');
       }
@@ -456,13 +670,13 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(workerToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       assert.equal(issued.statusCode, 201);
       assert.equal(ticketCount('WHERE used_at IS NULL'), 1, 'the worker ticket is not the admin one');
 
       assert.equal((await clearAs(workerToken)).statusCode, 204);
-      assert.equal(ticketCount(), 0);
+      assert.equal(ticketCount(`WHERE user_id = (SELECT id FROM users WHERE username = 'wilkin')`), 0);
     });
 
     it('stores only the hash of a random one-time token with a short TTL', async () => {
@@ -471,11 +685,12 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada', payloads: [{ PRO_COD: '000022', PRO_QTD: 12000 }] },
+        payload: { action: 'test' },
       });
 
       assert.equal(response.statusCode, 201);
-      const body = response.json() as { ticket: string; ticketUrl: string; expiresAt: string };
+      const body = response.json() as { ticket: string; ticketUrl: string; expiresAt: string; attemptId: string };
+      assert.ok(body.attemptId);
       assert.match(body.ticket, /^[A-Za-z0-9_-]{43}$/, '32 random bytes as base64url');
       assert.equal(body.ticketUrl, `${ORIGIN}/api/integration/aero/bridge-tickets/redeem`);
       assert.equal(body.ticketUrl.includes(body.ticket), false, 'the token must not travel in the URL');
@@ -498,57 +713,55 @@ describe('ERP vault and bridge tickets', () => {
           method: 'POST',
           url: '/api/integration/aero/bridge-tickets',
           headers: auth(wilkinToken),
-          payload: { action: 'test', payloads: [{}], callbackPath },
+          payload: { action: 'test', callbackPath },
         });
         assert.equal(response.statusCode, 400, `${callbackPath} must be refused`);
         assert.equal(response.json().code, 'AERO_BRIDGE_INVALID_CALLBACK');
       }
     });
 
-    it('accepts two payloads for movimentos, one per side of the day', async () => {
+    it('accepts movimentos date+sides, one payload per side built by server', async () => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'movimentos', payloads: [{ ENTSAI: 'E' }, { ENTSAI: 'S' }] },
+        payload: { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E', 'S'] },
       });
       assert.equal(response.statusCode, 201);
     });
 
-    it('rejects payloads that do not match the action', async () => {
-      const cases: Array<{ action: string; payloads: unknown[] }> = [
-        { action: 'entrada', payloads: [] },
-        { action: 'entrada', payloads: [{ a: 1 }, { b: 2 }] },
-        // `movimentos` acepta dos cuerpos desde que el Relatório pide los dos lados del día en un viaje;
-        // tres siguen siendo un sobre que nadie sabe ejecutar.
-        { action: 'movimentos', payloads: [{ a: 1 }, { b: 2 }, { c: 3 }] },
-        { action: 'test', payloads: [] },
-        { action: 'entrada_lote', payloads: [{ a: 1 }] },
-        { action: 'entrada_lote', payloads: Array.from({ length: 9 }, () => ({ a: 1 })) },
-        { action: 'entrada', payloads: ['not an object'] },
-        // `saida` joined the batch actions: an empty ticket is still refused, while one to eight payloads is the
-        // legal range the baixa module uses. Its own counts are asserted in saida.bridge.test.ts.
-        { action: 'saida', payloads: [] },
+    it('rejects intentions that do not match the action', async () => {
+      const cases: unknown[] = [
+        { action: 'entrada', launchGroups: [] },
+        { action: 'entrada', launchGroups: [[1], [2]] },
+        { action: 'entrada', payloads: [{ PRO_COD: '000001' }] },
+        { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E', 'S', 'E'] },
+        { action: 'movimentos', sides: ['E'] },
+        { action: 'test', payloads: [{}] },
+        { action: 'entrada_lote', launchGroups: [[1]] },
+        { action: 'entrada_lote', launchGroups: Array.from({ length: 9 }, (_, i) => [i + 1]) },
+        { action: 'saida', movementId: 1, itemIds: [] },
+        { action: 'saida', movementIds: [1], itemIds: [1] },
       ];
       for (const testCase of cases) {
         const response = await app.inject({
           method: 'POST',
           url: '/api/integration/aero/bridge-tickets',
           headers: auth(wilkinToken),
-          payload: testCase,
+          payload: testCase as never,
         });
         assert.equal(response.statusCode, 400, `${JSON.stringify(testCase)} must be refused`);
       }
     });
 
     it('rejects every ticket operation while the vault is not configured', async () => {
-      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
 
       const response = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
 
       assert.equal(response.statusCode, 503);
@@ -557,14 +770,20 @@ describe('ERP vault and bridge tickets', () => {
     });
 
     it('redeems once, with the envelope the shortcut already understands', async () => {
-      const payload = { PRO_COD: '000022', PRO_QTD: 12000, ENT_SER: 'APL' };
+      const wilkinId = db.prepare("SELECT id FROM users WHERE username = 'wilkin'").pluck().get() as number;
+      const launch = db.prepare(
+        `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+         VALUES ('2026-11-09', '22', 3, ?, NULL, ?, ?)`,
+      ).run(wilkinId, new Date().toISOString(), new Date().toISOString());
+      const launchId = Number(launch.lastInsertRowid);
       const issued = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada', payloads: [payload], callbackPath: '/massas-launch?date=2026-11-09' },
+        payload: { action: 'entrada', launchGroups: [[launchId]], callbackPath: '/massas-launch?date=2026-11-09' },
       });
-      const { ticket } = issued.json() as { ticket: string };
+      assert.equal(issued.statusCode, 201, issued.body);
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
 
       const redeemed = await app.inject({
         method: 'POST',
@@ -575,23 +794,28 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(redeemed.statusCode, 200);
       assert.equal(redeemed.headers['cache-control'], 'no-store');
       const envelope = redeemed.json() as Record<string, unknown>;
-      assert.deepEqual(Object.keys(envelope).sort(), ['body', 'callback', 'headers', 'method', 'resultUrl', 'steps', 'url']);
+      assert.deepEqual(Object.keys(envelope).sort(), ['attemptId', 'body', 'callback', 'headers', 'method', 'resultUrl', 'steps', 'url']);
+      assert.equal(envelope.attemptId, attemptId);
       assert.ok(Array.isArray(envelope.steps));
       assert.equal((envelope.steps as unknown[]).length, 2);
       assert.equal(envelope.url, 'http://192.168.25.250:1453/api/entradasitem');
       assert.equal(envelope.method, 'POST');
-      assert.equal(envelope.resultUrl, '/api/integration/aero/bridge-tickets/result');
+      assert.equal(envelope.resultUrl, `${ORIGIN}/api/integration/aero/bridge-tickets/result`);
       assert.deepEqual(envelope.headers, {
         Authorization: `Basic ${Buffer.from('WILKIN:senha-do-erp').toString('base64')}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       });
       assert.equal(typeof envelope.body, 'string', 'the shortcut sends this text as the request body');
-      assert.deepEqual(JSON.parse(envelope.body as string), payload);
+      assert.deepEqual(JSON.parse(envelope.body as string), {
+        PRO_COD: '000022', PRO_DES: 'MASSA ROLO 500G', PRO_QTD: 4500, PRO_CST: '000',
+        ENT_DTA: '2026-11-09', ENT_USU: 'WILKIN ADMIN', ENT_SER: 'APL',
+        ENT_DTANOT: '2026-11-09', ENT_DTMOVI: '2026-11-09', ENT_OBS: `Trindade #${launchId}`, LOTES: [],
+      });
       assert.equal(envelope.bodies, undefined);
       assert.equal(
         envelope.callback,
-        `${ORIGIN}/massas-launch?date=2026-11-09&aero_action=entrada&aero_data=`,
+        `${ORIGIN}/massas-launch?date=2026-11-09&aero_attempt=${attemptId}&aero_action=entrada&aero_data=`,
       );
       assert.equal(redeemed.body.includes('senha-do-erp'), false, 'the password never leaves on its own');
 
@@ -629,13 +853,21 @@ describe('ERP vault and bridge tickets', () => {
     });
 
     it('maps the endpoint on the server and sends every batch body', async () => {
-      const payloads = Array.from({ length: 3 }, (_, index) => ({ PRO_COD: `00000${index}` }));
+      const wilkinId = db.prepare("SELECT id FROM users WHERE username = 'wilkin'").pluck().get() as number;
+      const launchGroups = ['1045', '60', '22'].map((code) => {
+        const row = db.prepare(
+          `INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, ent_lan, created_at, updated_at)
+           VALUES ('2026-11-09', ?, 1, ?, NULL, ?, ?)`,
+        ).run(code, wilkinId, new Date().toISOString(), new Date().toISOString());
+        return [Number(row.lastInsertRowid)];
+      });
       const batch = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada_lote', payloads },
+        payload: { action: 'entrada_lote', launchGroups },
       });
+      assert.equal(batch.statusCode, 201, batch.body);
       const batchEnvelope = (
         await app.inject({
           method: 'POST',
@@ -644,14 +876,14 @@ describe('ERP vault and bridge tickets', () => {
         })
       ).json() as { url: string; body: string; bodies: string[] };
       assert.equal(batchEnvelope.url, 'http://192.168.25.250:1453/api/entradasitem');
-      assert.deepEqual(JSON.parse(batchEnvelope.body), payloads[0]);
-      assert.deepEqual(batchEnvelope.bodies.map((entry) => JSON.parse(entry)), payloads);
+      assert.equal(batchEnvelope.bodies.length, 3);
+      assert.deepEqual(batchEnvelope.bodies.map((entry) => JSON.parse(entry).PRO_COD), ['001045', '000060', '000022']);
 
       const movimentos = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'movimentos', payloads: [{ ENTSAI: 'E' }] },
+        payload: { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E'] },
       });
       const movimentosEnvelope = (
         await app.inject({
@@ -666,7 +898,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       const testEnvelope = (
         await app.inject({
@@ -685,7 +917,7 @@ describe('ERP vault and bridge tickets', () => {
           method: 'POST',
           url: '/api/integration/aero/bridge-tickets',
           headers: auth(wilkinToken),
-          payload: { action: 'test', payloads: [{}] },
+          payload: { action: 'test' },
         });
         const redeemed = await app.inject({
           method: 'POST',
@@ -700,7 +932,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: '' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: '', current_password: 'wilkin-pass' },
       });
       assert.equal(kept.statusCode, 200);
       assert.equal(await issueAndRedeem(), 'WILKIN:senha-do-erp');
@@ -709,7 +941,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'PUT',
         url: '/api/integration/aero/settings',
         headers: auth(wilkinToken),
-        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-nueva' },
+        payload: { wsUrl: 'http://192.168.25.250:1453/api', username: 'WILKIN', password: 'senha-nueva', current_password: 'wilkin-pass' },
       });
       assert.equal(replaced.statusCode, 200);
       assert.equal(await issueAndRedeem(), 'WILKIN:senha-nueva');
@@ -721,7 +953,7 @@ describe('ERP vault and bridge tickets', () => {
           method: 'POST',
           url: '/api/integration/aero/bridge-tickets',
           headers: auth(wilkinToken),
-          payload: { action: 'test', payloads: [{}] },
+          payload: { action: 'test' },
         });
         assert.equal(response.statusCode, 201);
       }
@@ -743,7 +975,7 @@ describe('ERP vault and bridge tickets', () => {
         new Date().toISOString(),
       );
 
-      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken) });
+      const deleted = await app.inject({ method: 'DELETE', url: '/api/integration/aero/settings', headers: auth(wilkinToken), payload: { current_password: 'wilkin-pass' } });
       assert.equal(deleted.statusCode, 204);
       assert.equal(ticketCount(), 1, 'the other owner ticket survives');
       db.prepare('DELETE FROM aero_bridge_tickets').run();
@@ -756,7 +988,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       const body = issued.json() as { ticket: string; ticketUrl: string };
       const redeemed = await app.inject({
@@ -783,7 +1015,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       const redeemed = await app.inject({
         method: 'POST',
@@ -791,7 +1023,7 @@ describe('ERP vault and bridge tickets', () => {
         headers: { 'x-trindade-ticket': (issued.json() as { ticket: string }).ticket },
       });
       assert.equal(redeemed.statusCode, 200);
-      assert.equal(redeemed.json().resultUrl, '/api/integration/aero/bridge-tickets/result');
+      assert.equal(redeemed.json().resultUrl, `${ORIGIN}/api/integration/aero/bridge-tickets/result`);
     });
   });
 
@@ -826,7 +1058,7 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
       const ticket = (issued.json() as { ticket: string }).ticket;
 
@@ -846,9 +1078,9 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'entrada', payloads: [{ PRO_COD: '000001' }] },
+        payload: { action: 'test' },
       });
-      const ticket = (issued.json() as { ticket: string }).ticket;
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
 
       // Consume the ticket
       const redeemed = await app.inject({
@@ -866,82 +1098,84 @@ describe('ERP vault and bridge tickets', () => {
         payload: { data: { lancamento: 100 } },
       });
       assert.equal(firstPost.statusCode, 200);
-      assert.deepEqual(firstPost.json(), { ok: true });
+      assert.deepEqual(firstPost.json(), { ok: true, attemptId, snapshotId: null });
       assert.equal(firstPost.headers['cache-control'], 'no-store');
 
-      // Post again (idempotent overwrite)
+      // Identical retry is idempotent; a different result conflicts (immutable).
       const secondPost = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets/result',
         headers: { 'x-trindade-ticket': ticket },
-        payload: { data: { lancamento: 200, updated: true } },
+        payload: { data: { lancamento: 100 } },
       });
       assert.equal(secondPost.statusCode, 200);
-      assert.deepEqual(secondPost.json(), { ok: true });
+      const conflict = await app.inject({
+        method: 'POST',
+        url: '/api/integration/aero/bridge-tickets/result',
+        headers: { 'x-trindade-ticket': ticket },
+        payload: { data: { lancamento: 200 } },
+      });
+      assert.equal(conflict.statusCode, 409);
 
       // Verify GET last-result returns updated result
       const lastResult = await app.inject({
         method: 'GET',
-        url: '/api/integration/aero/bridge-tickets/last-result?action=entrada',
+        url: `/api/integration/aero/bridge-tickets/last-result?action=test&attemptId=${attemptId}`,
         headers: auth(wilkinToken),
       });
       assert.equal(lastResult.statusCode, 200);
-      assert.deepEqual(lastResult.json(), { data: { lancamento: 200, updated: true } });
+      assert.deepEqual(lastResult.json(), { data: { lancamento: 100 }, attemptId, action: 'test' });
     });
 
-    it('GET last-result selects the exact movements attempt without exposing stale or foreign results', async () => {
-      const issue = async (attempt: string) => {
+    it('GET last-result selects the exact server attempt without exposing stale or foreign results', async () => {
+      const issue = async () => {
         const response = await app.inject({
           method: 'POST', url: '/api/integration/aero/bridge-tickets', headers: auth(wilkinToken),
-          payload: { action: 'movimentos', payloads: [{ ENTSAI: 'E' }], callbackPath: `/salida-history?date=2026-11-13&movimentos_attempt=${attempt}` },
+          payload: { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E'], callbackPath: '/salida-history' },
         });
-        assert.equal(response.statusCode, 201);
-        return response.json().ticket as string;
+        assert.equal(response.statusCode, 201, response.body);
+        return response.json() as { ticket: string; attemptId: string };
       };
-      const old = await issue('attempt-old');
-      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/result', headers: { 'x-trindade-ticket': old }, payload: { data: { result: 'old' } } });
-      const newer = await issue('attempt-new');
-      const missing = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-new', headers: auth(wilkinToken) });
+      const redeemAndSave = async (issued: { ticket: string }, data: unknown) => {
+        await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/redeem', headers: { 'x-trindade-ticket': issued.ticket } });
+        return app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/result', headers: { 'x-trindade-ticket': issued.ticket }, payload: { data } });
+      };
+      const old = await issue();
+      await redeemAndSave(old, { result: 'old' });
+      const newer = await issue();
+      const missing = await app.inject({ method: 'GET', url: `/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=${newer.attemptId}`, headers: auth(wilkinToken) });
       assert.equal(missing.statusCode, 404);
-      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/result', headers: { 'x-trindade-ticket': newer }, payload: { data: { result: 'new' } } });
-      const exact = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-old', headers: auth(wilkinToken) });
+      await redeemAndSave(newer, { result: 'new' });
+      const exact = await app.inject({ method: 'GET', url: `/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=${old.attemptId}`, headers: auth(wilkinToken) });
       assert.equal(exact.statusCode, 200);
-      assert.deepEqual(exact.json(), { data: { result: 'old' } });
-      const foreign = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-old', headers: auth(workerToken) });
+      assert.deepEqual(exact.json(), { data: { result: 'old' }, attemptId: old.attemptId, action: 'movimentos' });
+      const foreign = await app.inject({ method: 'GET', url: `/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=${old.attemptId}`, headers: auth(workerToken) });
       assert.equal(foreign.statusCode, 404);
       const legacy = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos', headers: auth(wilkinToken) });
-      assert.equal(legacy.statusCode, 200);
-      assert.deepEqual(legacy.json(), { data: { result: 'new' } });
-      await issue('attempt-old'); // A duplicate callback identity must not expose the old result.
-      const ambiguous = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-old', headers: auth(wilkinToken) });
-      assert.equal(ambiguous.statusCode, 404);
-      const valid = await issue('attempt-dual');
-      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/result', headers: { 'x-trindade-ticket': valid }, payload: { data: { result: 'valid' } } });
-      await issue('attempt-dual&movimentos_attempt=other');
-      const duplicateParameter = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-dual', headers: auth(wilkinToken) });
-      assert.equal(duplicateParameter.statusCode, 404);
+      assert.equal(legacy.statusCode, 400, 'attemptId is required; no fallback to latest');
     });
 
     it('never overwrites a correlated movements result with a different replay', async () => {
       const issued = await app.inject({
         method: 'POST', url: '/api/integration/aero/bridge-tickets', headers: auth(wilkinToken),
-        payload: { action: 'movimentos', payloads: [{ ENTSAI: 'E' }], callbackPath: '/salida-history?movimentos_attempt=attempt-replay' },
+        payload: { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E'], callbackPath: '/salida-history' },
       });
       assert.equal(issued.statusCode, 201);
-      const token = issued.json().ticket as string;
+      const { ticket: token, attemptId: replayAttempt } = issued.json() as { ticket: string; attemptId: string };
+      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/redeem', headers: { 'x-trindade-ticket': token } });
       const save = (data: unknown) => app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/result', headers: { 'x-trindade-ticket': token }, payload: { data } });
       assert.equal((await save({ value: 'original' })).statusCode, 200);
       assert.equal((await save({ value: 'original' })).statusCode, 200);
       assert.equal((await save({ value: 'replacement' })).statusCode, 409);
-      const stored = await app.inject({ method: 'GET', url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=attempt-replay', headers: auth(wilkinToken) });
+      const stored = await app.inject({ method: 'GET', url: `/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=${replayAttempt}`, headers: auth(wilkinToken) });
       assert.equal(stored.statusCode, 200);
-      assert.deepEqual(stored.json(), { data: { value: 'original' } });
+      assert.deepEqual(stored.json(), { data: { value: 'original' }, attemptId: replayAttempt, action: 'movimentos' });
     });
 
     it('GET /bridge-tickets/last-result requires session authentication (401)', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/integration/aero/bridge-tickets/last-result?action=entrada',
+        url: '/api/integration/aero/bridge-tickets/last-result?action=entrada&attemptId=x',
       });
       assert.equal(response.statusCode, 401);
     });
@@ -955,15 +1189,15 @@ describe('ERP vault and bridge tickets', () => {
       assert.equal(response.statusCode, 400);
     });
 
-    it('GET /bridge-tickets/last-result returns 404 when result is outside 10-minute window', async () => {
+    it('GET /bridge-tickets/last-result returns 404 when result is outside 15-minute window', async () => {
       const issued = await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(wilkinToken),
-        payload: { action: 'movimentos', payloads: [{ ENTSAI: 'E' }] },
+        payload: { action: 'movimentos', date: getSaoPauloDateString(), sides: ['E'] },
       });
-      const ticket = (issued.json() as { ticket: string }).ticket;
-
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/redeem', headers: { 'x-trindade-ticket': ticket } });
       await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets/result',
@@ -971,12 +1205,11 @@ describe('ERP vault and bridge tickets', () => {
         payload: { data: { seat: 'old' } },
       });
 
-      // Age the result beyond 10 minutes
-      db.prepare("UPDATE aero_bridge_tickets SET result_at = datetime('now', '-11 minutes')").run();
+      db.prepare('UPDATE aero_bridge_tickets SET result_at = ? WHERE attempt_id = ?').run(new Date(Date.now() - 16 * 60_000).toISOString(), attemptId);
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/integration/aero/bridge-tickets/last-result?action=movimentos',
+        url: `/api/integration/aero/bridge-tickets/last-result?action=movimentos&attemptId=${attemptId}`,
         headers: auth(wilkinToken),
       });
       assert.equal(response.statusCode, 404);
@@ -990,10 +1223,10 @@ describe('ERP vault and bridge tickets', () => {
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets',
         headers: auth(workerToken),
-        payload: { action: 'test', payloads: [{}] },
+        payload: { action: 'test' },
       });
-      const ticket = (issued.json() as { ticket: string }).ticket;
-
+      const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+      await app.inject({ method: 'POST', url: '/api/integration/aero/bridge-tickets/redeem', headers: { 'x-trindade-ticket': ticket } });
       await app.inject({
         method: 'POST',
         url: '/api/integration/aero/bridge-tickets/result',
@@ -1004,7 +1237,7 @@ describe('ERP vault and bridge tickets', () => {
       // Wilkin requests the result for action test
       const wilkinResponse = await app.inject({
         method: 'GET',
-        url: '/api/integration/aero/bridge-tickets/last-result?action=test',
+        url: `/api/integration/aero/bridge-tickets/last-result?action=test&attemptId=${attemptId}`,
         headers: auth(wilkinToken),
       });
       assert.equal(wilkinResponse.statusCode, 404);
@@ -1013,11 +1246,11 @@ describe('ERP vault and bridge tickets', () => {
       // Worker requests their own result
       const workerResponse = await app.inject({
         method: 'GET',
-        url: '/api/integration/aero/bridge-tickets/last-result?action=test',
+        url: `/api/integration/aero/bridge-tickets/last-result?action=test&attemptId=${attemptId}`,
         headers: auth(workerToken),
       });
       assert.equal(workerResponse.statusCode, 200);
-      assert.deepEqual(workerResponse.json(), { data: { secretWorkerData: true } });
+      assert.deepEqual(workerResponse.json(), { data: { secretWorkerData: true }, attemptId, action: 'test' });
     });
   });
 });

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,12 +42,14 @@ import com.trindade.app.ui.components.HistoryRecordCard
 import com.trindade.app.ui.components.MonthPickerDialog
 import com.trindade.app.ui.displayDate
 import com.trindade.app.ui.displayMonth
+import com.trindade.app.ui.rememberAppLocale
 import com.trindade.app.ui.resolve
 import com.trindade.app.ui.saoPauloLocalDate
 import java.time.LocalDate
 import java.util.Locale
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ModuleHelpDialog
+import com.trindade.app.ui.components.AppAlertDialog
 
 /**
  * The loading history: one page of batches, filtered by a day or a month.
@@ -85,6 +86,7 @@ fun LoadingHistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val appLocale = rememberAppLocale()
     var pickingMonth by remember { mutableStateOf(false) }
 
     /**
@@ -121,7 +123,7 @@ fun LoadingHistoryScreen(
                 // by name, because `2026-09` is the wire's spelling and not a label.
                 subtitle = when {
                     state.date != null -> stringResource(R.string.loading_history_filtered, displayDate(state.date))
-                    state.month != null -> stringResource(R.string.loading_history_filtered, displayMonth(state.month))
+                    state.month != null -> stringResource(R.string.loading_history_filtered, displayMonth(state.month, appLocale))
                     else -> stringResource(R.string.loading_history_all)
                 },
                 onBack = onBack,
@@ -137,7 +139,7 @@ fun LoadingHistoryScreen(
                 dayLabel = state.date?.let { displayDate(it) } ?: stringResource(R.string.history_filter_day),
                 daySelected = state.date != null,
                 onPickDay = { openDayPicker(context, state.date, onDateSelected) },
-                monthLabel = state.month?.let { displayMonth(it) } ?: stringResource(R.string.history_filter_month),
+                monthLabel = state.month?.let { displayMonth(it, appLocale) } ?: stringResource(R.string.history_filter_month),
                 monthSelected = state.month != null,
                 onPickMonth = { pickingMonth = true },
                 // Offered only when there is a filter to clear: a control that does nothing when tapped
@@ -228,7 +230,7 @@ fun LoadingHistoryScreen(
     }
 
     confirmingActivate?.let { batchDate ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingActivate = null },
             title = { Text(stringResource(R.string.loading_history_activate_confirm_title, displayDate(batchDate))) },
             text = { Text(stringResource(R.string.loading_history_activate_confirm_body)) },
@@ -258,7 +260,7 @@ fun LoadingHistoryScreen(
     }
 
     confirmingDelete?.let { batchDate ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmingDelete = null },
             title = { Text(stringResource(R.string.loading_history_delete_confirm_title, displayDate(batchDate))) },
             text = { Text(stringResource(R.string.loading_history_delete_confirm_body)) },
@@ -418,8 +420,9 @@ private fun isoDay(year: Int, month: Int, day: Int): String =
 fun LoadingHistoryRoute(
     onBack: () -> Unit,
     onOpenDay: (String) -> Unit,
-    viewModel: LoadingHistoryViewModel = hiltViewModel(),
+    providedViewModel: LoadingHistoryViewModel? = null,
 ) {
+    val viewModel: LoadingHistoryViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-loading-history")
     val state by viewModel.state.collectAsState()
 
     LoadingHistoryScreen(

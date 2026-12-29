@@ -41,8 +41,8 @@ const queue: AeroQueue = {
   createdAt: new Date().toISOString(),
   date: DATE,
   items: [
-    { productCode: '001192', productName: 'MASSA TRADICIONAL 500G', quantity: 90, operatorName: 'WILKIN' },
-    { productCode: '001193', productName: 'MASSA CASEIRA 500G', quantity: 60 },
+    { productCode: '001192', productName: 'MASSA TRADICIONAL 500G', quantity: 90, operatorName: 'WILKIN', launchIds: [11] },
+    { productCode: '001193', productName: 'MASSA CASEIRA 500G', quantity: 60, launchIds: [12] },
   ],
   inFlight: [],
 };

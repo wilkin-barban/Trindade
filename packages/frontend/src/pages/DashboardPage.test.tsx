@@ -138,10 +138,10 @@ describe('DashboardPage', () => {
     expect(texts[0]).toContain('Reportes de Hoy');
     expect(texts[1]).toContain('Horario de Cargamento activo');
     expect(texts[2]).toContain('Lanzamiento de Masas');
-    expect(texts[3]).toContain('Salida / Baixa');
-    expect(texts[4]).toContain('Calculador de Estoque');
+    expect(texts[3]).toContain('Salida / Baja');
+    expect(texts[4]).toContain('Calculadora de inventario');
     expect(texts[5]).toContain('Calculadora de Assaí');
-    expect(texts[6]).toContain('Compartir App');
+    expect(texts[6]).toContain('Compartir app');
 
     expect(screen.queryByText('Historial de conteo')).not.toBeInTheDocument();
   });
@@ -163,7 +163,7 @@ describe('DashboardPage', () => {
     const texts = cards.map((card) => card.textContent ?? '');
     expect(texts).toHaveLength(7);
     expect(texts[2]).toContain('Lanzamiento de Masas');
-    expect(texts[3]).toContain('Salida / Baixa');
+    expect(texts[3]).toContain('Salida / Baja');
   });
 
   it('gives the Salida card the two doors it needs, and no anchor around them', async () => {
@@ -203,7 +203,7 @@ describe('DashboardPage', () => {
 
     expect(screen.getByText('Reportes totales')).toBeInTheDocument();
     expect(screen.queryByText('Relatorios Totales')).not.toBeInTheDocument();
-    expect(screen.getByText('Recepción -> 2 Mercaderías')).toBeInTheDocument();
+    expect(screen.getByText('Recepción · 2 mercaderías')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/Mercancías/)).not.toBeInTheDocument());
   });
 });

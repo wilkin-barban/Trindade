@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useCallback, type FormEvent } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LucideArrowLeft, LucideTrash2, LucideUpload, LucideImage } from 'lucide-react';
+import { LucideArrowLeft, LucideTrash2, LucideUpload, LucideImage, Moon, Sunset } from 'lucide-react';
 import { api, apiUrl, ApiClientError } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -17,8 +17,10 @@ import { reportItems } from '../lib/report-items';
 import { readReportProducts, type ReportProducts } from '../lib/report-products';
 import { visibleReportCategories } from '../lib/report-categories';
 import { ReceiptsSection } from '../components/reports/ReceiptsSection';
+import { ReportProgress } from '../components/reports/ReportProgress';
 import { ERP_RECEIPT_CATEGORY_ID, usesErpReceipts } from '../lib/receipts';
 import { MessageDialog } from '../components/ui/message-dialog';
+import { useKeyedIdempotencyIntents, useKeyedSyncGuards, useSyncGuard } from '../lib/use-submission-guard';
 
 interface ReportDetail {
   id: number;
@@ -103,6 +105,9 @@ export function ReportEditPage() {
   });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submitGuard = useSyncGuard();
+  const photoIntents = useKeyedIdempotencyIntents();
+  const photoGuards = useKeyedSyncGuards();
   const [error, setError] = useState('');
   // Lo que responde el guardado va en una ventana; el error de carga, en la pantalla.
   const [actionMessage, setActionMessage] = useState('');
@@ -293,7 +298,13 @@ export function ReportEditPage() {
     if (readOnly) {
       setUploading(true);
       try {
-        for (const file of validFiles) await uploadPhoto(file);
+        for (const file of validFiles) {
+          await uploadPhoto({
+            id: `${file.name}-${file.size}-${file.lastModified}`,
+            file,
+            previewUrl: '',
+          });
+        }
       } catch (err) {
         setPhotoError(err instanceof ApiClientError ? err.message : t('reports.photoUploadError'));
       } finally {
@@ -310,10 +321,17 @@ export function ReportEditPage() {
     setPendingPhotos((prev) => [...prev, ...pending]);
   }
 
-  async function uploadPhoto(file: File) {
+  async function uploadPhoto(pendingPhoto: PendingPhoto) {
     const formData = new FormData();
-    formData.append('file', file);
-    const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData);
+    formData.append('file', pendingPhoto.file);
+    const intent = photoIntents(`report-photo:${pendingPhoto.id}`);
+    const result = await api.upload<{ photo: ReportPhoto }>(`/reports/${id}/photos`, formData, false, intent.headersFor({
+      reportId: id,
+      name: pendingPhoto.file.name,
+      size: pendingPhoto.file.size,
+      lastModified: pendingPhoto.file.lastModified,
+    }));
+    intent.succeed();
     setPhotos((prev) => [result.photo, ...prev]);
   }
 
@@ -330,7 +348,7 @@ export function ReportEditPage() {
     setUploading(true);
     try {
       for (const pendingPhoto of pendingPhotos) {
-        await uploadPhoto(pendingPhoto.file);
+        await uploadPhoto(pendingPhoto);
       }
       pendingPhotos.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
       setPendingPhotos([]);
@@ -341,6 +359,8 @@ export function ReportEditPage() {
 
   async function handlePhotoDelete(photoId: number) {
     if (!canManagePhotos || readOnly) return;
+    const guard = photoGuards(`report-photo-delete:${photoId}`);
+    if (!guard.tryAcquire()) return;
     setPhotoError('');
 
     try {
@@ -348,6 +368,8 @@ export function ReportEditPage() {
       setPhotos((prev) => prev.filter((p) => p.id !== photoId));
     } catch (err: any) {
       setPhotoError(err instanceof ApiClientError ? err.message : t('reports.photoDeleteError'));
+    } finally {
+      guard.release();
     }
   }
 
@@ -355,6 +377,7 @@ export function ReportEditPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (readOnly) return;
+    if (!submitGuard.tryAcquire()) return;
     setError('');
     setSubmitting(true);
 
@@ -372,6 +395,7 @@ export function ReportEditPage() {
       setActionTitle(t('reports.actionSaveFailedReport'));
       setActionMessage(t('reports.temperaturesRequired'));
       setSubmitting(false);
+      submitGuard.release();
       return;
     }
 
@@ -405,6 +429,7 @@ export function ReportEditPage() {
       if (pendingPhotos.length > 0) setPhotoError(message);
     } finally {
       setSubmitting(false);
+      submitGuard.release();
     }
   }
 
@@ -468,7 +493,7 @@ export function ReportEditPage() {
         testId="report-edit-action-message"
       />
 
-      <form onSubmit={handleSubmit} data-testid="report-edit-form" className="pb-28 sm:pb-0">
+      <form onSubmit={handleSubmit} data-testid="report-edit-form" className="pb-[var(--save-bar-clearance)] sm:pb-0">
         {/* Turno selector */}
         <Card className="mb-6">
           <CardHeader className="pb-3">
@@ -487,7 +512,7 @@ export function ReportEditPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-tarde"
                 />
-                <span className="text-sm text-gray-700">🌅 {t('reports.turnoTarde')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Sunset className="h-4 w-4 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span>
               </label>
               <label className={`flex items-center gap-2 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                 <input
@@ -500,11 +525,13 @@ export function ReportEditPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                   data-testid="turno-selector-noite"
                 />
-                <span className="text-sm text-gray-700">🌙 {t('reports.turnoNoite')}</span>
+                <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Moon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{t('reports.turnoNoite')}</span>
               </label>
             </div>
           </CardContent>
         </Card>
+
+        <ReportProgress categories={visibleCategories} form={form} />
 
         {/* Category sections */}
         {visibleCategories.filter((cat) => !cat.parent_category_id).map((cat) => (
@@ -671,7 +698,7 @@ export function ReportEditPage() {
 
         {!readOnly && (
           <div
-            className="fixed inset-x-0 bottom-0 z-10 flex justify-end gap-3 border-t border-gray-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] backdrop-blur sm:static sm:mb-8 sm:mt-4 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
+            className="fixed inset-x-0 bottom-[var(--daily-nav-height)] z-10 flex justify-end gap-3 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mb-8 sm:mt-4 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
             data-testid="report-save-bar"
           >
             <Button type="button" variant="outline" onClick={() => navigate(`/reports/${id}`)}>

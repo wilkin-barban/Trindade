@@ -12,11 +12,13 @@
  * hangs off the entry detail table.
  */
 import { saoPauloToday, formatDateLabel } from './date';
+import { userScopedStorage } from './user-storage';
 import { abbreviateProduct } from './whatsapp-abbreviations.js';
 import { AERO_BATCH_MAX } from './aero-batch';
 import { readPhotoFile } from './photo-files';
 import { buildSaidaItemPayload, type AeroSaidaPayload, type StorageLike } from './aero-integration';
 import { postAeroAuditEvent, type AeroAuditEvent } from './aero-audit';
+import { aeroBridgeErrorMessage, aeroTicketErrorMessage } from './aero-truthful-feedback';
 import type { ShareOutcome } from './whatsapp';
 import { api } from '../api/client';
 
@@ -184,7 +186,10 @@ export function salidaTotalUnits(items: readonly { quantity: number }[]): number
 export const SALIDA_OBSERVATION = 'Saida de insumos via Trindade';
 
 /**
- * One ERP payload per product, exactly S7.
+ * One ERP payload per product, exactly S7 -- documentation/fixture shape only.
+ *
+ * Fase 2: pages never send this as authority. They declare movement item ids and the server
+ * builds the certified body from the stored movement.
  *
  * A code the catalogue does not carry is dropped instead of sent: the ERP resolves `PRO_COD` against its own
  * table, and a guessed description would create an entry nobody can find. A repeated code keeps its first
@@ -221,24 +226,80 @@ export function buildSalidaPayloads(
 
 // ---- Ticket chunking (S9) ----
 
-/** One trip to the Atajos app: the action the server arms and the payloads it carries. */
+/** One trip to Scriptable: the action the server arms and the movement items it carries. */
 export interface SalidaTrip {
   action: 'saida';
-  payloads: Record<string, unknown>[];
+  /** Movement item ids, 1-8. Empty only on an unmigrated legacy trip (see legacyProductCodes). */
+  itemIds: number[];
+  /**
+   * Product codes recovered from a pre-Fase-2 outbox trip. They are not authority: before
+   * sending they must resolve to item ids of this exact movement, or the trip is refused.
+   */
+  legacyProductCodes?: string[];
 }
 
-/** Groups of eight, in order: the ceiling a Shortcut deep link has been certified with. */
+/** Groups of eight, in order: the ceiling a trip has been certified with. */
 export const SALIDA_TRIP_MAX = AERO_BATCH_MAX;
 
-export function buildSalidaTrips(payloads: readonly AeroSaidaPayload[]): SalidaTrip[] {
+export function buildSalidaTrips(
+  items: readonly { id: number }[],
+): SalidaTrip[] {
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const item of items) {
+    if (Number.isInteger(item.id) && item.id > 0 && !seen.has(item.id)) {
+      seen.add(item.id);
+      ids.push(item.id);
+    }
+  }
   const trips: SalidaTrip[] = [];
-  for (let start = 0; start < payloads.length; start += SALIDA_TRIP_MAX) {
-    trips.push({
-      action: 'saida',
-      payloads: payloads.slice(start, start + SALIDA_TRIP_MAX).map((payload) => ({ ...payload })),
-    });
+  for (let start = 0; start < ids.length; start += SALIDA_TRIP_MAX) {
+    trips.push({ action: 'saida', itemIds: ids.slice(start, start + SALIDA_TRIP_MAX) });
   }
   return trips;
+}
+
+function normalizeSalidaCode(code: string): string {
+  return code.trim().replace(/^0+/, '') || '0';
+}
+
+/**
+ * Item ids a trip may declare for this movement, or null when it cannot be trusted.
+ *
+ * A current trip must name only items of the movement. A legacy trip names product codes
+ * recovered from stored payloads; each code must match exactly one movement item and the
+ * counts must line up, otherwise nothing is sent and the movement stays pending for a fresh
+ * resend built from its own items.
+ */
+export function resolveSalidaTripItemIds(
+  trip: SalidaTrip,
+  movementItems: readonly SalidaMovementItem[],
+): number[] | null {
+  const byId = new Set(movementItems.map((item) => item.id));
+  if (trip.itemIds.length > 0) {
+    if (trip.itemIds.length > SALIDA_TRIP_MAX) return null;
+    if (new Set(trip.itemIds).size !== trip.itemIds.length) return null;
+    return trip.itemIds.every((id) => byId.has(id)) ? [...trip.itemIds] : null;
+  }
+  const codes = trip.legacyProductCodes ?? [];
+  if (codes.length === 0 || codes.length > SALIDA_TRIP_MAX) return null;
+  const byCode = new Map<string, number[]>();
+  for (const item of movementItems) {
+    const key = normalizeSalidaCode(item.product_code);
+    byCode.set(key, [...(byCode.get(key) ?? []), item.id]);
+  }
+  const ids: number[] = [];
+  for (const code of codes) {
+    const matches = byCode.get(normalizeSalidaCode(code)) ?? [];
+    if (matches.length !== 1) return null;
+    ids.push(matches[0]!);
+  }
+  return new Set(ids).size === ids.length ? ids : null;
+}
+
+/** How many ERP bodies one trip declares, for labels/counts only. */
+export function salidaTripCount(trip: SalidaTrip): number {
+  return trip.itemIds.length || (trip.legacyProductCodes?.length ?? 0);
 }
 
 // ---- Movement shape the backend serves ----
@@ -292,6 +353,16 @@ export interface SalidaMovement {
   total_units: number;
   reconciliation?: SalidaReconciliation | null;
   erp?: SalidaMovementErp | null;
+  /**
+   * Items cuyo último viaje pudo grabar en el ERP sin desenlace cierto,
+   * según el servidor. Bloquean su reenvío hasta verificar, aunque este
+   * navegador no tenga outbox local. Ausente = backend viejo, sin bloqueo.
+   */
+  erp_uncertain_item_ids?: number[];
+  /** Items bloqueados para reenvío: inciertos más confirmados/conciliados. */
+  erp_blocked_item_ids?: number[];
+  /** Items cuya ausencia probó una lectura completa: este movimiento se puede enviar. */
+  erp_verified_absent_item_ids?: number[];
 }
 
 /**
@@ -350,8 +421,38 @@ export function isSalidaReadOnly(date: string, today: string = saoPauloToday()):
  * de toda la planta, así que la oferta es del dueño del movimiento o de un administrador: la tarjeta esconde el
  * botón y la página vuelve a preguntar lo mismo antes de armar el viaje.
  */
+/**
+ * Items que hoy se pueden (re)enviar: ni bloqueados por el servidor
+ * (inciertos/confirmados) ni ya conciliados con un asiento. En un lote
+ * parcial solo los inciertos esperan verificación; los fallidos ciertos
+ * siguen siendo enviables.
+ */
+export function salidaSendableItemIds(
+  movement:
+    | (Pick<SalidaMovement, 'reconciliation'> &
+        Partial<Pick<SalidaMovement, 'items' | 'erp_blocked_item_ids' | 'erp_uncertain_item_ids'>>)
+    | null
+    | undefined,
+): number[] {
+  if (!movement?.items) return [];
+  const blocked = new Set([
+    ...(movement.erp_blocked_item_ids ?? []),
+    ...(movement.erp_uncertain_item_ids ?? []),
+    ...(movement.reconciliation?.matched_item_ids ?? []),
+  ]);
+  return movement.items.map((item) => item.id).filter((id) => !blocked.has(id));
+}
+
+/** Enviables conocidos: solo con el bloqueo del servidor presente; sin él, un parcial no se adivina. */
+function salidaKnownSendableCount(
+  movement: Pick<SalidaMovement, 'reconciliation'> &
+    Partial<Pick<SalidaMovement, 'items' | 'erp_blocked_item_ids' | 'erp_uncertain_item_ids'>>,
+): number {
+  return movement.erp_blocked_item_ids === undefined ? 0 : salidaSendableItemIds(movement).length;
+}
+
 export function salidaOffersResend(
-  movement: Pick<SalidaMovement, 'username' | 'erp' | 'reconciliation'>,
+  movement: Pick<SalidaMovement, 'username' | 'erp' | 'reconciliation' | 'erp_uncertain_item_ids' | 'erp_blocked_item_ids' | 'items'>,
   viewerUsername: string | null | undefined,
   isAdmin: boolean,
   /**
@@ -367,11 +468,19 @@ export function salidaOffersResend(
   // en Android (`SalidaViewModel.isPending`), porque el veredicto lo escribe el teléfono y el asiento lo escribe el ERP.
   const reconciliation = movement.reconciliation?.status ?? null;
   if (reconciliation === 'reconciled') return false;
+  // Incertidumbre del servidor: verificar primero los items inciertos. Si
+  // quedan items enviables (fallidos ciertos de un parcial), esos sí salen.
+  if (
+    (movement.erp_uncertain_item_ids?.length ?? 0) > 0 &&
+    !hasOwedTrip &&
+    salidaKnownSendableCount(movement) === 0
+  ) return false;
   const status = movement.erp?.status ?? null;
   const isPending = status === null || status === 'failed' || hasOwedTrip ||
+    (status === 'partial' && salidaKnownSendableCount(movement) > 0) ||
     (verifiedMissing && status === 'sent' && salidaPrimaryStatus(movement) === 'unconfirmed');
   if (!isPending) return false;
-  if (reconciliation === 'partial' && !hasOwedTrip) return false;
+  if (reconciliation === 'partial' && !hasOwedTrip && salidaKnownSendableCount(movement) === 0) return false;
   if (isAdmin) return true;
   const cleanViewer = String(viewerUsername ?? '').trim().toLowerCase();
   const cleanOwner = String(movement.username ?? '').trim().toLowerCase();
@@ -379,17 +488,17 @@ export function salidaOffersResend(
 }
 
 export function canRelaunchSalida(
-  movement: Pick<SalidaMovement, 'erp' | 'reconciliation'> | null | undefined,
+  movement: (Pick<SalidaMovement, 'erp' | 'reconciliation'> & Partial<Pick<SalidaMovement, 'erp_uncertain_item_ids' | 'erp_blocked_item_ids' | 'items'>>) | null | undefined,
   isToday = true,
 ): boolean {
   if (!isToday) return false;
   if (!movement) return false;
-  if (movement.reconciliation?.status === 'reconciled' || movement.reconciliation?.status === 'partial') {
-    return false;
-  }
-  if (movement.erp?.status === 'sent' || movement.erp?.status === 'partial') {
-    return false;
-  }
+  const sendable = movement.items ? salidaKnownSendableCount(movement) : null;
+  if ((movement.erp_uncertain_item_ids?.length ?? 0) > 0 && sendable === 0) return false;
+  if (movement.reconciliation?.status === 'reconciled') return false;
+  if (movement.reconciliation?.status === 'partial') return sendable !== null && sendable > 0;
+  if (movement.erp?.status === 'sent') return false;
+  if (movement.erp?.status === 'partial') return sendable !== null && sendable > 0;
   return movement.erp === null || movement.erp === undefined || movement.erp.status === 'failed';
 }
 
@@ -417,7 +526,10 @@ export function salidaBatchToDialogOutcome(
   total = 0,
 ): SalidaErpOutcome {
   if (state === 'complete') return 'ok';
-  if (state === 'legacy') return okCount === total && total > 0 ? 'ok' : 'error';
+  if (state === 'legacy') {
+    if (okCount === total && total > 0) return 'ok';
+    return okCount > 0 ? 'partial' : 'error';
+  }
   if (state === 'partial') return 'partial';
   if (state === 'unreadable') return 'unreadable';
   return 'error';
@@ -429,7 +541,10 @@ export function salidaBatchToErpStatus(
   total = 0,
 ): SalidaErpTransmissionStatus {
   if (state === 'complete') return 'sent';
-  if (state === 'legacy') return okCount === total && total > 0 ? 'sent' : 'failed';
+  if (state === 'legacy') {
+    if (okCount === total && total > 0) return 'sent';
+    return okCount > 0 ? 'partial' : 'failed';
+  }
   if (state === 'partial') return 'partial';
   return 'failed';
 }
@@ -437,6 +552,16 @@ export function salidaBatchToErpStatus(
 export interface SalidaErpResultBody {
   status: SalidaErpTransmissionStatus;
   message?: string | null;
+  /** Attempt del claim/ticket que probó el viaje; el servidor lo exige y lo verifica. */
+  attemptId: string;
+  /**
+   * Desenlace por item del viaje, disjunto: solo el incierto bloquea su
+   * reenvío; el fallido cierto puede reintentar sin esperar la verificación
+   * de los demás.
+   */
+  sentItemIds?: number[];
+  failedItemIds?: number[];
+  uncertainItemIds?: number[];
 }
 
 /** El código con el que el servidor niega el veredicto de un movimiento que no es del día de planta. */
@@ -456,13 +581,13 @@ export const SALIDA_ERP_RESULT_OUTSIDE_TODAY = 'AERO_SALIDA_OUTSIDE_TODAY';
  * La regla del día de planta es la única denegación con frase propia: reintentar no la va a resolver. El resto
  * -- un `5xx`, una caída de red -- sigue siendo un fallo de registro que no cambia lo que el operario ve.
  */
-export type SalidaErpResultRefusal = 'outside_today' | null;
+export type SalidaErpResultRefusal = 'outside_today' | 'record_failed' | null;
 
 /** Lo que la pantalla necesita saber del intento de guardar el veredicto. */
 export interface SalidaErpResultRecord {
   /** El movimiento tal como quedó, o `null` cuando el servidor no lo guardó. */
   movement: SalidaMovement | null;
-  /** `outside_today` cuando el servidor contestó `409 SALIDA_OUTSIDE_TODAY`. */
+  /** Why Trindade did not store the verdict; `record_failed` is shown, never silently swallowed. */
   refusal: SalidaErpResultRefusal;
 }
 
@@ -479,7 +604,9 @@ export function salidaErpResultRefusal(error: unknown): SalidaErpResultRefusal {
 }
 
 /**
- * Posts the ERP verdict to `POST /api/salida/:id/erp-result` (best effort).
+ * Posts the ERP verdict to `POST /api/salida/:id/erp-result` (best effort), con el
+ * `attemptId` del ticket/claim en el cuerpo: el servidor solo registra el veredicto del
+ * viaje que él mismo reclamó, así que registrar va antes de liberar el claim.
  *
  * Devuelve el rechazo en vez de tragárselo: la negativa por fecha es un hecho que el operario tiene que leer,
  * porque el veredicto no quedó guardado y reenviarlo no lo va a guardar. La auditoría se escribe igual, y es la
@@ -506,7 +633,7 @@ export async function recordSalidaErpResult(
         : `record erp-result failed: ${error instanceof Error ? error.message : String(error)}`,
       ...(attempt ? { attemptId: attempt.attemptId, startedAt: attempt.startedAt } : {}),
     });
-    return { movement: null, refusal };
+    return { movement: null, refusal: refusal ?? 'record_failed' };
   }
 }
 
@@ -519,99 +646,97 @@ export type SalidaConnectivityError =
   | 'unreadable'
   | 'generic';
 
+/**
+ * Classifies only what the code actually proves.
+ *
+ * A ticket refusal is not an expired ticket, a generic block is not mixed content, and a message that
+ * merely contains the word "network" does not outrank an explicit timeout code.
+ */
 export function salidaClassifyError(
   code?: string | null,
   message?: string | null,
 ): SalidaConnectivityError {
   const normalizedCode = (code ?? '').trim().toLowerCase();
   const normalizedMsg = (message ?? '').trim().toLowerCase();
-  const text = `${normalizedCode} ${normalizedMsg}`;
 
   if (
-    normalizedCode === 'wifi_required' ||
-    normalizedCode === 'aero_wifi_required' ||
-    normalizedCode === 'unreachable' ||
-    normalizedCode === 'aero_unreachable' ||
-    text.includes('wifi') ||
-    text.includes('sem rede') ||
-    text.includes('sem conex') ||
-    text.includes('sin conex') ||
-    text.includes('unreachable') ||
-    text.includes('failed to fetch') ||
-    text.includes('network') ||
-    text.includes('econn')
-  ) {
-    return 'wifi';
-  }
-
-  if (
-    normalizedCode === 'timeout' ||
-    normalizedCode === 'aero_timeout' ||
-    text.includes('timeout') ||
-    text.includes('timed out') ||
-    text.includes('tempo esgotado')
+    ['timeout', 'aero_timeout', 'erp_timeout'].includes(normalizedCode) ||
+    normalizedMsg.includes('timed out') ||
+    normalizedMsg.includes('tempo esgotado')
   ) {
     return 'timeout';
   }
-
   if (
-    normalizedCode === 'blocked_mixed_content' ||
-    normalizedCode === 'aero_blocked_mixed_content' ||
-    normalizedCode === 'mixed_content' ||
-    text.includes('mixed') ||
-    text.includes('bloque')
+    ['wifi_required', 'aero_wifi_required', 'unreachable', 'aero_unreachable', 'erp_unreachable'].includes(
+      normalizedCode,
+    )
+  ) {
+    return 'wifi';
+  }
+  if (
+    ['blocked_mixed_content', 'aero_blocked_mixed_content', 'mixed_content'].includes(normalizedCode) ||
+    normalizedMsg.includes('mixed content') ||
+    normalizedMsg.includes('conteúdo misto') ||
+    normalizedMsg.includes('conteudo misto')
   ) {
     return 'mixed_content';
   }
-
   if (
-    normalizedCode === 'ticket_expired' ||
-    normalizedCode === 'expired_ticket' ||
-    normalizedCode === 'aero_ticket_expired' ||
-    normalizedCode === 'salida_ticket_refused' ||
-    normalizedCode === 'aero_ticket_refused' ||
-    text.includes('ticket') ||
-    text.includes('expir') ||
-    text.includes('vencid')
+    ['ticket_expired', 'expired_ticket', 'aero_ticket_expired', 'aero_ticket_unusable'].includes(
+      normalizedCode,
+    )
   ) {
     return 'expired_ticket';
   }
-
   if (
-    normalizedCode === 'bridge_unreadable' ||
-    normalizedCode === 'aero_bridge_unreadable' ||
-    normalizedCode === 'unreadable' ||
-    normalizedCode === 'movements_unreadable' ||
-    normalizedCode === 'aero_movements_unreadable' ||
-    text.includes('unreadable') ||
-    text.includes('ileg')
+    [
+      'bridge_unreadable',
+      'aero_bridge_unreadable',
+      'unreadable',
+      'movements_unreadable',
+      'aero_movements_unreadable',
+    ].includes(normalizedCode)
   ) {
     return 'unreadable';
   }
-
   return 'generic';
 }
 
 export function salidaActionableErrorMessage(
   code: string | null | undefined,
   message: string | null | undefined,
-  t: (key: string) => string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  context: {
+    subject?: string | null;
+    endpoint?: string | null;
+    httpStatus?: number;
+    bodyIndex?: number;
+    side?: 'E' | 'S';
+    uncertain?: boolean;
+    write?: boolean;
+  } = {},
 ): string {
-  const category = salidaClassifyError(code, message);
-  switch (category) {
-    case 'wifi':
-      return t('salida.errorWifi');
-    case 'timeout':
-      return t('salida.errorTimeout');
-    case 'mixed_content':
-      return t('salida.errorMixedContent');
-    case 'expired_ticket':
-      return t('salida.errorExpiredTicket');
-    case 'unreadable':
-      return t('salida.errorUnreadable');
-    default:
-      return message?.trim() ? message.trim() : t('salida.errorGeneric');
+  // A refusal to issue the ticket happens before anything reaches the ERP. Its server code decides
+  // the sentence; it is never translated into "expired ticket" by keyword.
+  if ((code ?? '').trim().toUpperCase().startsWith('AERO_') && code !== SALIDA_TICKET_REFUSED) {
+    return aeroTicketErrorMessage({ code, message }, t, context.subject);
   }
+  if (code === SALIDA_TICKET_REFUSED) {
+    return aeroTicketErrorMessage({ message }, t, context.subject);
+  }
+  return aeroBridgeErrorMessage(
+    {
+      code,
+      message,
+      endpoint: context.endpoint ?? undefined,
+      httpStatus: context.httpStatus,
+      bodyIndex: context.bodyIndex,
+      side: context.side,
+      uncertain: context.uncertain,
+    },
+    t,
+    { subject: context.subject, endpoint: context.endpoint, write: context.write },
+  );
 }
 
 /** The status of a movement whose reconciliation the server never answered reads as pending, not as agreed. */
@@ -690,7 +815,7 @@ export function salidaPhotoRejection(
 export function salidaSummaryText(
   movement: Pick<SalidaMovement, 'movement_date' | 'username' | 'display_name' | 'items'>,
   labels: Record<SalidaBlock, string> = SALIDA_BLOCK_LABELS_PT,
-  title = 'Salida / Baixa',
+  title = 'Saída / Baixa',
 ): string {
   const lines: string[] = [];
   lines.push(`🚛 *${title} — ${formatDateLabel(movement.movement_date)}*`);
@@ -935,16 +1060,20 @@ export async function shareSalida(args: {
   // operario reintenta cuando la conexión mejore.
   if ((args.failedPhotos ?? 0) > 0) return 'photos-failed';
 
-  if (photos.length > 0 && typeof navigatorLike?.share === 'function') {
+  if (photos.length > 0) {
     const data: ShareData = { text: args.text, files: [...photos] };
-    const canShare = typeof navigatorLike.canShare === 'function' ? navigatorLike.canShare(data) : false;
-    if (canShare) {
-      try {
-        await navigatorLike.share(data);
-        return 'shared';
-      } catch (error) {
-        if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
-      }
+    const canShare =
+      typeof navigatorLike?.share === 'function' &&
+      typeof navigatorLike.canShare === 'function' &&
+      navigatorLike.canShare(data);
+    // La plataforma no puede llevar los adjuntos: mandar el resumen sin la evidencia y decir "compartido" es el mismo
+    // defecto por otra puerta. Se corta acá y la pantalla ofrece reintentar o descargar las fotos.
+    if (!canShare) return 'photos-failed';
+    try {
+      await navigatorLike.share(data);
+      return 'shared';
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
     }
   }
 
@@ -1093,23 +1222,25 @@ function attemptFields(attempt?: SalidaAttemptRef | null): Pick<AeroAuditEvent, 
  * code and no attempt, because nothing left the page and nothing is owed.
  */
 export function salidaSyncRequestedEvent(args: {
-  payloads: readonly unknown[];
+  movementId?: number;
+  itemIds?: readonly number[];
   trip: SalidaTripRef;
   attempt?: SalidaAttemptRef | null;
   destinationUrl?: string;
   error?: string | null;
   note?: string | null;
 }): AeroAuditEvent {
-  const payloads = [...args.payloads];
+  const itemIds = [...(args.itemIds ?? [])];
   const note =
     args.note ??
-    `trip ${args.trip.index}/${args.trip.total} · batch ${payloads.length}${args.error ? ' not sent' : ''} · via=bridge`;
+    `trip ${args.trip.index}/${args.trip.total} · batch ${itemIds.length}${args.error ? ' not sent' : ''} · via=bridge`;
 
   return salidaAuditEvent({
     phase: 'requested',
     destinationUrl: args.destinationUrl ?? SALIDA_AUDIT_DESTINATION,
     client: 'web',
-    payload: payloads.length === 1 ? payloads[0] : payloads,
+    // Intention only: the server builds ERP bodies from these ids; no payload is authority.
+    payload: { action: 'saida', movementId: args.movementId ?? null, itemIds },
     note,
     error: args.error ?? null,
     ...attemptFields(args.attempt),
@@ -1165,7 +1296,7 @@ export function salidaReadRequestedEvent(args: {
       phase: 'requested',
       destinationUrl: args.destinationUrl ?? SALIDA_AUDIT_DESTINATION,
       client: 'web',
-      payload: args.payload ?? { date: args.date, entrySaida: 'S' },
+      payload: args.payload ?? { action: 'movimentos', date: args.date, sides: ['S'] },
       note: `date=${args.date} · entrySaida=S${args.error ? ' not sent' : ''} · via=bridge`,
       error: args.error ?? null,
       ...attemptFields(args.attempt),
@@ -1220,22 +1351,108 @@ export interface SalidaOutbox {
   date: string;
   trips: SalidaTrip[];
   startedAt: string;
+  /** Bodies declared by the trip in flight; name kept for stored-state compatibility. */
   currentTripPayloads?: number;
   retryState?: 'ready' | 'review';
+  /** Server attemptId of the last trip armed for this movement. */
+  attemptId?: string;
+  /** Item ids already claimed by completed disjoint trips; the next trip renews with attemptId. */
+  claimedItemIds?: number[];
+  /** Total trips the movement was cut into, for truthful progress (Fase 3). */
+  totalTrips?: number;
+  /** Trips the ERP already accepted, for truthful progress (Fase 3). */
+  completedTrips?: number;
 }
 
 function safeStorage(): StorageLike | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    // Fase 3 (9A): outbox y último movimiento bajo el namespace de su dueño;
+    // un storage explícito (tests) se usa tal cual.
+    return userScopedStorage(
+      typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage,
+    );
   } catch {
     return null;
   }
 }
 
-function isTrip(value: unknown): value is SalidaTrip {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+function validIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<number>();
+  for (const id of value) {
+    if (typeof id === 'number' && Number.isInteger(id) && id > 0) seen.add(id);
+  }
+  return [...seen];
+}
+
+/**
+ * One stored trip, rebuilt from known fields.
+ *
+ * Fase 2 migration: a legacy trip's stored ERP payloads are reduced to their product codes
+ * and then discarded -- never resent. The codes only identify which movement items the trip
+ * meant; resolveSalidaTripItemIds refuses the trip if they do not map exactly.
+ */
+function readTrip(value: unknown): SalidaTrip | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  return record.action === 'saida' && Array.isArray(record.payloads) && record.payloads.length > 0;
+  if (record.action !== 'saida') return null;
+  const itemIds = validIds(record.itemIds);
+  if (itemIds.length > 0) {
+    return itemIds.length <= SALIDA_TRIP_MAX ? { action: 'saida', itemIds } : null;
+  }
+  const legacyCodes = Array.isArray(record.legacyProductCodes)
+    ? record.legacyProductCodes.filter(
+        (code): code is string => typeof code === 'string' && /^\d{1,6}$/.test(code.trim()),
+      )
+    : [];
+  if (legacyCodes.length > 0 && legacyCodes.length <= SALIDA_TRIP_MAX) {
+    return { action: 'saida', itemIds: [], legacyProductCodes: legacyCodes.map((code) => code.trim()) };
+  }
+  if (Array.isArray(record.payloads) && record.payloads.length > 0 && record.payloads.length <= SALIDA_TRIP_MAX) {
+    const codes: string[] = [];
+    for (const payload of record.payloads) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+      const code = (payload as Record<string, unknown>).PRO_COD;
+      if (typeof code !== 'string' || !/^\d{1,6}$/.test(code.trim())) return null;
+      codes.push(code.trim());
+    }
+    return { action: 'saida', itemIds: [], legacyProductCodes: codes };
+  }
+  return null;
+}
+
+function normalizeSalidaOutbox(outbox: SalidaOutbox): SalidaOutbox | null {
+  const trips = outbox.trips.flatMap((trip) => {
+    const read = readTrip(trip);
+    return read ? [read] : [];
+  });
+  if (trips.length === 0) return null;
+  const claimedItemIds = validIds(outbox.claimedItemIds);
+  return {
+    movementId: outbox.movementId,
+    date: outbox.date,
+    trips,
+    startedAt: outbox.startedAt,
+    ...(outbox.currentTripPayloads !== undefined ? { currentTripPayloads: outbox.currentTripPayloads } : {}),
+    ...(outbox.retryState ? { retryState: outbox.retryState } : {}),
+    ...(outbox.attemptId && /^[A-Za-z0-9_-]{1,128}$/.test(outbox.attemptId)
+      ? { attemptId: outbox.attemptId }
+      : {}),
+    ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
+    ...(validTripCount(outbox.totalTrips) ? { totalTrips: outbox.totalTrips } : {}),
+    ...(validTripCount(outbox.completedTrips, true)
+      ? { completedTrips: outbox.completedTrips }
+      : {}),
+  };
+}
+
+function validTripCount(value: unknown, allowZero = false): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    (allowZero ? value >= 0 : value > 0) &&
+    value <= 100
+  );
 }
 
 /** Accept the legacy single movement as well as the collection used when movements coexist. */
@@ -1273,7 +1490,10 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   if (!Array.isArray(trips)) return null;
 
-  const kept = trips.filter(isTrip);
+  const kept = trips.flatMap((trip: unknown) => {
+    const read = readTrip(trip);
+    return read ? [read] : [];
+  });
   if (kept.length === 0) return null;
 
   const currentTripPayloads =
@@ -1283,6 +1503,7 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
       ? record.currentTripPayloads
       : undefined;
 
+  const claimedItemIds = validIds(record.claimedItemIds);
   return {
     movementId,
     date,
@@ -1290,6 +1511,14 @@ function decodeSalidaOutbox(parsed: unknown): SalidaOutbox | null {
     startedAt: typeof record.startedAt === 'string' ? record.startedAt : new Date().toISOString(),
     ...(currentTripPayloads !== undefined ? { currentTripPayloads } : {}),
     ...(record.retryState === 'ready' || record.retryState === 'review' ? { retryState: record.retryState } : {}),
+    ...(typeof record.attemptId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(record.attemptId)
+      ? { attemptId: record.attemptId }
+      : {}),
+    ...(claimedItemIds.length > 0 ? { claimedItemIds } : {}),
+    ...(validTripCount(record.totalTrips) ? { totalTrips: record.totalTrips } : {}),
+    ...(validTripCount(record.completedTrips, true)
+      ? { completedTrips: record.completedTrips }
+      : {}),
   };
 }
 
@@ -1299,10 +1528,12 @@ export function writeSalidaOutbox(
 ): void {
   if (!storage) return;
   try {
+    const normalized = normalizeSalidaOutbox(outbox);
+    if (!normalized) return;
     const entries = readSalidaOutboxes(storage);
-    const index = entries.findIndex((entry) => entry.movementId === outbox.movementId);
-    if (index < 0) entries.push(outbox);
-    else entries[index] = outbox;
+    const index = entries.findIndex((entry) => entry.movementId === normalized.movementId);
+    if (index < 0) entries.push(normalized);
+    else entries[index] = normalized;
     persistSalidaOutboxes(storage, entries);
   } catch {
     /* a phone in private mode cannot keep the queue; the movement is already in Trindade */
@@ -1349,6 +1580,24 @@ export function salidaTripOverdue(outbox: SalidaOutbox | null | undefined, now =
   return now - started > SALIDA_TRIP_WATCHDOG_MS;
 }
 
+/**
+ * Fase 3 (10A): un viaje cuyo desenlace no se conoce —en curso sin retorno o
+ * en revisión— no se reenvía a ciegas, ni siquiera vencido el watchdog: el
+ * ERP pudo haberlo recibido y reenviarlo duplicaría la salida. Primero se
+ * verifica en el ERP; solo una verificación que no encuentra el viaje lo
+ * vuelve a ofrecer (ver settleSalidaOutboxAfterVerify).
+ */
+export function salidaOutboxNeedsVerify(
+  outbox: SalidaOutbox | null | undefined,
+  movement?: Pick<SalidaMovement, 'reconciliation' | 'erp_uncertain_item_ids'> | null,
+): boolean {
+  if (movement?.reconciliation?.status === 'reconciled') return false;
+  // La incertidumbre del servidor manda aunque este navegador no tenga outbox.
+  if ((movement?.erp_uncertain_item_ids?.length ?? 0) > 0) return true;
+  if (!outbox || outbox.trips.length === 0) return false;
+  return outbox.currentTripPayloads !== undefined || outbox.retryState === 'review';
+}
+
 export function salidaOutboxIsOwed(
   outbox: SalidaOutbox | null | undefined,
   movements: readonly SalidaMovement[],
@@ -1356,13 +1605,116 @@ export function salidaOutboxIsOwed(
   if (!outbox || outbox.trips.length === 0) return false;
   const movement = movements.find((row) => row.id === outbox.movementId);
   if (!movement) return false;
-  // Un viaje vencido vuelve a estar debido: es el watchdog del atajo que nunca regresó.
-  if (!salidaTripOverdue(outbox) && (outbox.currentTripPayloads !== undefined || outbox.retryState === 'review')) {
-    return false;
-  }
+  // Incertidumbre: verificar antes de reenviar, siempre.
+  if (salidaOutboxNeedsVerify(outbox, movement)) return false;
   if (movement.reconciliation?.status === 'reconciled') return false;
-  // A ready head is the untouched remainder after an individually confirmed trip.
+  // A ready head is the untouched remainder after an individually confirmed trip,
+  // or a head a verification proved the ERP does not have.
   return outbox.retryState === 'ready' || canRelaunchSalida(movement);
+}
+
+export interface SalidaTripProgress {
+  /** Trips the ERP already accepted. */
+  completedTrips: number;
+  totalTrips: number;
+  /** The trip in flight or next to send (1-based, capped at totalTrips). */
+  currentTrip: number;
+  remainingTrips: number;
+  /** Products in accepted trips. */
+  confirmedItems: number;
+  remainingItems: number;
+  totalItems: number;
+  state: 'ready' | 'in_flight' | 'review';
+}
+
+/**
+ * El progreso multi-viaje tal como se puede afirmar desde el outbox: viajes
+ * confirmados por claimedItemIds/completedTrips, restantes por la cola. Un
+ * outbox legacy sin contadores deriva los viajes hechos de los items ya
+ * reclamados (viajes disjuntos de hasta 8).
+ */
+export function salidaTripProgress(
+  outbox: SalidaOutbox | null | undefined,
+): SalidaTripProgress | null {
+  if (!outbox || outbox.trips.length === 0) return null;
+  const confirmedItems = validIds(outbox.claimedItemIds).length;
+  const remainingItems = outbox.trips.reduce((sum, trip) => sum + salidaTripCount(trip), 0);
+  const completedTrips =
+    outbox.completedTrips ??
+    (confirmedItems > 0 ? Math.ceil(confirmedItems / SALIDA_TRIP_MAX) : 0);
+  const totalTrips = Math.max(outbox.totalTrips ?? 0, completedTrips + outbox.trips.length);
+  return {
+    completedTrips,
+    totalTrips,
+    currentTrip: Math.min(completedTrips + 1, totalTrips),
+    remainingTrips: outbox.trips.length,
+    confirmedItems,
+    remainingItems,
+    totalItems: confirmedItems + remainingItems,
+    state:
+      outbox.retryState === 'review'
+        ? 'review'
+        : outbox.currentTripPayloads !== undefined
+          ? 'in_flight'
+          : 'ready',
+  };
+}
+
+export type SalidaVerifySettlement =
+  | { action: 'none' }
+  | { action: 'clear' }
+  | { action: 'ready'; outbox: SalidaOutbox }
+  | { action: 'review'; outbox: SalidaOutbox };
+
+/**
+ * Qué hace el outbox después de una verificación que sí leyó el ERP.
+ *
+ * - Conciliado entero: la cola se retira.
+ * - El viaje de la cabeza está entero en el ERP: se descarta sin reenviarlo
+ *   y queda el resto disjunto listo para continuar.
+ * - Está a medias: revisión; reenviar la cabeza duplicaría lo aceptado.
+ * - No está: recién ahí el reenvío de la cabeza es seguro (`ready`).
+ */
+export function settleSalidaOutboxAfterVerify(
+  outbox: SalidaOutbox | null | undefined,
+  movement: SalidaMovement,
+): SalidaVerifySettlement {
+  if (!outbox || outbox.movementId !== movement.id || outbox.trips.length === 0) {
+    return { action: 'none' };
+  }
+  if (movement.reconciliation?.status === 'reconciled') return { action: 'clear' };
+  const head = outbox.trips[0]!;
+  const headIds = resolveSalidaTripItemIds(head, movement.items) ?? head.itemIds;
+  const matched = new Set(movement.reconciliation?.matched_item_ids ?? []);
+  const matchedHead = headIds.filter((id) => matched.has(id));
+  const progress = salidaTripProgress(outbox);
+  const base: SalidaOutbox = {
+    movementId: outbox.movementId,
+    date: outbox.date,
+    trips: outbox.trips,
+    startedAt: outbox.startedAt,
+    ...(outbox.attemptId ? { attemptId: outbox.attemptId } : {}),
+    ...(outbox.claimedItemIds?.length ? { claimedItemIds: outbox.claimedItemIds } : {}),
+    ...(progress ? { totalTrips: progress.totalTrips, completedTrips: progress.completedTrips } : {}),
+  };
+  if (headIds.length > 0 && matchedHead.length === headIds.length) {
+    const rest = outbox.trips.slice(1);
+    if (rest.length === 0) return { action: 'clear' };
+    return {
+      action: 'ready',
+      outbox: {
+        ...base,
+        trips: rest,
+        retryState: 'ready',
+        claimedItemIds: [...new Set([...(outbox.claimedItemIds ?? []), ...headIds])],
+        completedTrips: (progress?.completedTrips ?? 0) + 1,
+      },
+    };
+  }
+  if (matchedHead.length > 0) {
+    return { action: 'review', outbox: { ...base, retryState: 'review' } };
+  }
+  return { action: 'ready', outbox: { ...base, retryState: 'ready' } };
 }
 
 export function takeSalidaTrip(outbox: SalidaOutbox | null): {
@@ -1448,6 +1800,10 @@ export function salidaOffersDelete(
 ): boolean {
   const status = movement.erp?.status ?? null;
   if (status === 'sent' || status === 'partial') return false;
+  // Fase 3: conciliado o parcial en el espejo también bloquea, aunque el
+  // veredicto local diga otra cosa.
+  const reconciliation = movement.reconciliation?.status ?? null;
+  if (reconciliation === 'reconciled' || reconciliation === 'partial') return false;
   if (isAdmin) return true;
   const username = viewerUsername?.trim();
   if (!username) return false;

@@ -1,8 +1,8 @@
 import i18n from '../i18n/config';
 import { clearAeroAutoRead } from '../lib/aero-auto-read';
 import { clearAeroSessionPassword } from '../lib/aero-integration';
-import { GUEST_READONLY_MESSAGE, isGuestMutationRefusal } from '../lib/guest-readonly';
 import { resolveApiErrorKey, isNetworkError } from '../lib/api-error-normalizer';
+import { clearSensitiveUserState, setActiveStorageUser } from '../lib/user-storage';
 
 const APP_BASE = (import.meta.env?.BASE_URL ?? '').replace(/\/$/, '');
 export const API_BASE = `${APP_BASE}/api`;
@@ -41,30 +41,41 @@ export function consumeSessionExpiredNotice(): boolean {
   return false;
 }
 
-const GUEST_READONLY_NOTICE_KEY = 'guest_readonly_notice';
+const PASSWORD_CHANGED_NOTICE_VALUE = 'password_changed';
 
 /**
- * El evento para el caso en que el aviso se marca con la aplicación ya montada: el sessionStorage solo
- * se lee una vez, al montar el host, y una mutación del invitado ocurre en cualquier pantalla.
+ * A password change revokes every session on the server, so the next screen is the login. This mark is how
+ * that login explains itself instead of looking like an unexplained sign-out; it survives the navigation in
+ * `sessionStorage`, exactly like the expired-session notice, and is consumed once.
  */
-export const GUEST_READONLY_NOTICE_EVENT = 'guest-readonly-notice';
-
-/**
- * El invitado intentó una mutación y el backend la rechazó. Se guarda el mensaje -- el del servidor, que
- * es el literal de la directiva -- para que sobreviva a la navegación, igual que el aviso de sesión
- * vencida, y se emite el evento para que el host lo muestre en el acto.
- */
-export function markGuestReadonlyNotice(): void {
-  sessionStorage.setItem(GUEST_READONLY_NOTICE_KEY, GUEST_READONLY_MESSAGE);
-  window.dispatchEvent(new Event(GUEST_READONLY_NOTICE_EVENT));
+export function markPasswordChangedNotice(): void {
+  sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, PASSWORD_CHANGED_NOTICE_VALUE);
 }
 
-export function consumeGuestReadonlyNotice(): string | null {
-  const value = sessionStorage.getItem(GUEST_READONLY_NOTICE_KEY);
-  if (value) {
-    sessionStorage.removeItem(GUEST_READONLY_NOTICE_KEY);
+export function consumePasswordChangedNotice(): boolean {
+  const value = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY);
+  if (value === PASSWORD_CHANGED_NOTICE_VALUE) {
+    sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+    return true;
   }
-  return value;
+  return false;
+}
+
+/** The semantic code the backend answers with while a temporary password is still in force. */
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'auth.password_change_required';
+
+/** The semantic code the backend answers with when the current password does not match (reauth). */
+export const REAUTH_FAILED_CODE = 'auth.reauth_failed';
+
+/**
+ * The account may only change its password (and sign out) until it does: any other call is refused with
+ * 403 and the code above. The session is still valid, so nothing is cleared here -- the operator is taken
+ * to the one screen that can finish the job, from wherever the refusal caught them.
+ */
+export function handlePasswordChangeRequiredRedirect(): void {
+  if (typeof window !== 'undefined' && window.location && window.location.pathname !== appUrl('/change-password')) {
+    window.location.href = appUrl('/change-password');
+  }
 }
 
 export const AUTH_SESSION_REFRESHED_EVENT = 'auth-session-refreshed';
@@ -89,6 +100,11 @@ export function getAccessToken(): string | null {
 
 export function clearStoredSession(): void {
   accessToken = null;
+  // Fase 3 (9A): the sensitive per-user state goes with the session, before the identity pointer that
+  // names its owner is removed. Owed ERP work (outbox/queue) stays namespaced for the same account;
+  // see lib/user-storage for the documented decision.
+  clearSensitiveUserState();
+  setActiveStorageUser(null);
   // The two credential keys are purged, not just avoided: a session left behind by an older build would still
   // be readable by any script that runs after this one.
   localStorage.removeItem('auth_token');
@@ -176,7 +192,11 @@ export async function refreshTokenOnce(attemptedToken: string | null = null): Pr
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(
           new CustomEvent(AUTH_SESSION_REFRESHED_EVENT, {
-            detail: { token: data.token },
+            detail: {
+              token: data.token,
+              mustChangePassword:
+                typeof data.must_change_password === 'boolean' ? data.must_change_password : undefined,
+            },
           })
         );
       }
@@ -309,6 +329,21 @@ async function request<T>(
   }
 
   if (response.status === 401) {
+    // Fase 3: una reauth rechazada también es 401, pero la sesión sigue viva:
+    // es la contraseña actual la que no coincidió. Tratarla como sesión
+    // expirada renovaba, reintentaba el cambio de credencial (un segundo
+    // fallo hacia el límite de reauth) y cerraba la sesión, en vez de dejar
+    // que la pantalla muestre el aviso accionable.
+    if (data && (data as { code?: string }).code === REAUTH_FAILED_CODE) {
+      const rawError = (data && (data.message || data.error)) || '';
+      const mappedKey = resolveApiErrorKey(401, rawError, REAUTH_FAILED_CODE);
+      throw new ApiClientError(
+        401,
+        mappedKey ? i18n.t(mappedKey) : rawError || i18n.t('api.unauthorized'),
+        data && data.details,
+        REAUTH_FAILED_CODE,
+      );
+    }
     if (!isTokenlessPath(path)) {
       // A 401 means the session expired, whatever sentence the server chose to wrap it in: the renewal is
       // attempted once from the cookie and the original request retried.
@@ -334,7 +369,6 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    // Las dos claves: la guarda del invitado responde { message } y el resto de la API responde { error }.
     const rawError = (data && (data.message || data.error)) || '';
     // The semantic code travels with the sentence: a translated backend or a rewording must not turn a
     // known refusal into a raw message on screen.
@@ -342,10 +376,10 @@ async function request<T>(
     const mappedKey = resolveApiErrorKey(response.status, rawError, rawCode);
     const message = mappedKey ? i18n.t(mappedKey) : (rawError || i18n.t('api.requestFailed'));
 
-    // El invitado es de solo lectura: se reconoce ESE rechazo -- y solo ese -- para mostrarle el aviso
-    // informativo. Cualquier otro error sigue el camino de siempre.
-    if (isGuestMutationRefusal(response.status, rawError || message)) {
-      markGuestReadonlyNotice();
+    // A temporary password still in force refuses everything except changing it: that refusal, and only
+    // that one, sends the operator to the change screen instead of leaving a dead error on this one.
+    if (response.status === 403 && rawCode === PASSWORD_CHANGE_REQUIRED_CODE) {
+      handlePasswordChangeRequiredRedirect();
     }
 
     throw new ApiClientError(response.status, message, data && data.details, rawCode || undefined);
@@ -359,42 +393,53 @@ export const api = {
     return request<T>(path);
   },
 
-  post<T>(path: string, body: unknown, init: RequestInit = {}): Promise<T> {
+  post<T>(path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
     return request<T>(path, {
       ...init,
       method: 'POST',
-      body: JSON.stringify(body),
+      // No body at all when none is given (reset-password): declaring JSON over an empty body is what
+      // Fastify refuses, and the endpoint reads nothing from it anyway.
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   },
 
-  patch<T>(path: string, body: unknown): Promise<T> {
+  patch<T>(path: string, body: unknown, init: RequestInit = {}): Promise<T> {
     return request<T>(path, {
+      ...init,
       method: 'PATCH',
       body: JSON.stringify(body),
     });
   },
 
-  put<T>(path: string, body: unknown): Promise<T> {
+  put<T>(path: string, body: unknown, init: RequestInit = {}): Promise<T> {
     return request<T>(path, {
+      ...init,
       method: 'PUT',
       body: JSON.stringify(body),
     });
   },
 
-  async del<T = void>(path: string): Promise<T> {
-    return request<T>(path, { method: 'DELETE' });
+  async del<T = void>(path: string, init: RequestInit = {}): Promise<T> {
+    return request<T>(path, { ...init, method: 'DELETE' });
   },
 
   /**
    * Upload a file via multipart/form-data.
    * Does NOT set Content-Type so the browser sets it with the correct boundary.
    */
-  async upload<T>(path: string, formData: FormData, isRetry = false): Promise<T> {
+  async upload<T>(
+    path: string,
+    formData: FormData,
+    isRetry = false,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<T> {
     const token = accessToken;
     const lang = localStorage.getItem('i18nextLng') || 'pt-BR';
 
     const headers: Record<string, string> = {
       'Accept-Language': lang,
+      'X-Trindade-Client': 'web',
+      ...extraHeaders,
     };
     if (token && !isTokenlessPath(path)) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -427,7 +472,7 @@ export const api = {
         if (!isRetry) {
           const renewed = await refreshTokenOnce(token);
           if (renewed) {
-            return api.upload<T>(path, formData, true);
+            return api.upload<T>(path, formData, true, extraHeaders);
           }
         }
         if (token) {
@@ -445,13 +490,19 @@ export const api = {
 
     if (!response.ok) {
       const rawError = (data && (data.message || data.error)) || '';
-      const mappedKey = resolveApiErrorKey(response.status, rawError);
+      const rawCode = (data && (data as { code?: string }).code) || '';
+      const mappedKey = resolveApiErrorKey(response.status, rawError, rawCode);
       const message = mappedKey ? i18n.t(mappedKey) : (rawError || i18n.t('api.uploadFailed'));
+
+      if (response.status === 403 && rawCode === PASSWORD_CHANGE_REQUIRED_CODE) {
+        handlePasswordChangeRequiredRedirect();
+      }
 
       throw new ApiClientError(
         response.status,
         message,
-        data && data.details
+        data && data.details,
+        rawCode || undefined
       );
     }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDateLabel, saoPauloDaysAgo, saoPauloToday, saoPauloYesterday } from './date.js';
+import { formatDateLabel, formatLocalizedDate, saoPauloDaysAgo, saoPauloToday, saoPauloYesterday } from './date.js';
 
 // 2026-10-23T15:00:00Z is midday in São Paulo, the quiet case.
 const NOON_SP = new Date('2026-10-23T15:00:00Z');
@@ -45,4 +45,13 @@ test('the date label never invents a day when the value is empty or malformed', 
   assert.equal(formatDateLabel(''), '');
   assert.equal(formatDateLabel('2026-10'), '2026-10');
   assert.equal(formatDateLabel('not-a-date'), 'not-a-date');
+});
+
+// Fase D3: ninguna fecha visible en ISO cruda; el día de semana va localizado.
+test('the localized date carries the weekday in the UI language, never raw ISO', () => {
+  // 2026-12-17 es jueves.
+  assert.match(formatLocalizedDate('2026-12-17', 'pt-BR'), /qui\.? 17\/12\/2026/);
+  assert.match(formatLocalizedDate('2026-12-17', 'es'), /jue\.? 17\/12\/2026/);
+  assert.equal(formatLocalizedDate('', 'pt-BR'), '');
+  assert.equal(formatLocalizedDate('not-a-date', 'es'), 'not-a-date');
 });

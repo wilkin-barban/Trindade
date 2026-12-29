@@ -527,7 +527,7 @@ export async function adminRoutes(fastify: FastifyInstance) {
         });
       }
       try {
-        const user = service.createUser(fastify.db, parse.data);
+        const { user, temporaryPassword } = service.createUser(fastify.db, parse.data);
         auditLog(fastify.db, {
           userId: request.user!.sub,
           action: 'create',
@@ -536,7 +536,7 @@ export async function adminRoutes(fastify: FastifyInstance) {
           ipAddress: request.ip,
           details: { username: parse.data.username },
         });
-        return reply.status(201).send({ user });
+        return reply.status(201).send({ user, temporary_password: temporaryPassword });
       } catch (err: any) {
         if (err && err.statusCode === 400) {
           return reply.status(400).send({ error: err.message });
@@ -574,8 +574,8 @@ export async function adminRoutes(fastify: FastifyInstance) {
           }
         }
 
-        const user = service.updateUser(fastify.db, userId, parse.data);
-        if (!user) {
+        const updated = service.updateUser(fastify.db, userId, parse.data, request.user!.sub);
+        if (!updated) {
           return reply.status(404).send({ error: 'User not found' });
         }
 
@@ -587,11 +587,30 @@ export async function adminRoutes(fastify: FastifyInstance) {
           ipAddress: request.ip,
         });
 
-        return reply.send({ user });
+        return reply.send({ user: updated.user, ...(updated.temporaryPassword ? { temporary_password: updated.temporaryPassword } : {}) });
       } catch (err: any) {
         if (err && err.statusCode === 400) {
           return reply.status(400).send({ error: err.message });
         }
+        throw err;
+      }
+    }
+  );
+
+  fastify.post(
+    '/users/:id/reset-password',
+    { preHandler: adminGuard },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      const userId = parseInt(id, 10);
+      if (isNaN(userId)) return reply.status(400).send({ error: 'Invalid user ID' });
+      try {
+        const reset = service.resetUserPassword(fastify.db, userId, request.user!.sub);
+        if (!reset) return reply.status(404).send({ error: 'User not found' });
+        auditLog(fastify.db, { userId: request.user!.sub, action: 'update', entityType: 'user', entityId: userId, ipAddress: request.ip, details: { password_reset: true } });
+        return reply.send({ user: reset.user, temporary_password: reset.temporaryPassword });
+      } catch (err: any) {
+        if (err && err.statusCode === 400) return reply.status(400).send({ error: err.message });
         throw err;
       }
     }

@@ -6,6 +6,8 @@ import {
   SALIDA_TICKET_REFUSED,
   buildSalidaPayloads,
   buildSalidaTrips,
+  resolveSalidaTripItemIds,
+  salidaTripCount,
   salidaReadRequestedEvent,
   salidaReadResultEvent,
   salidaSyncRequestedEvent,
@@ -38,6 +40,10 @@ import {
   salidaPrimaryStatus,
   canRelaunchSalida,
   salidaOffersResend,
+  salidaOutboxIsOwed,
+  salidaOutboxNeedsVerify,
+  salidaTripProgress,
+  settleSalidaOutboxAfterVerify,
   salidaSeatsOfDay,
   filterSessionMovements,
   isSalidaReadOnly,
@@ -134,7 +140,7 @@ describe('who sees the module', () => {
     assert.equal(isSalidaVisible({ username: 'wilkin' }), true);
     assert.equal(isSalidaVisible({ username: 'admin' }), true);
     assert.equal(isSalidaVisible({ username: 'worker' }), true);
-    assert.equal(isSalidaVisible({ username: 'invitado' }), true);
+    assert.equal(isSalidaVisible({ username: 'operador' }), true);
     // Un inicio de sesión sin nombre sigue siendo una sesión: el servidor decide qué puede escribir.
     assert.equal(isSalidaVisible({}), true);
     // Sin sesión, no.
@@ -234,31 +240,41 @@ describe('the ERP payload', () => {
 });
 
 describe('the trips to the ERP', () => {
-  const payloads = buildSalidaPayloads(
-    SALIDA_FALLBACK_PRODUCTS.map((product) => ({ code: product.code, quantity: 1 })),
-    { date: '2026-11-13', username: 'wilkin', products: CATALOG },
-  );
+  const items = Array.from({ length: 19 }, (_, index) => ({ id: index + 1 }));
 
-  it('sends up to eight products per ticket', () => {
-    const trips = buildSalidaTrips(payloads);
-    assert.equal(payloads.length, 19);
-    assert.deepEqual(trips.map((trip) => trip.payloads.length), [8, 8, 3]);
+  it('declares up to eight item ids per ticket', () => {
+    const trips = buildSalidaTrips(items);
+    assert.deepEqual(trips.map((trip) => trip.itemIds.length), [8, 8, 3]);
+    assert.deepEqual(trips[0]!.itemIds, [1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('arms the saida action on every trip', () => {
-    for (const trip of buildSalidaTrips(payloads)) {
-      assert.equal(trip.action, 'saida');
-    }
+    for (const trip of buildSalidaTrips(items)) assert.equal(trip.action, 'saida');
   });
 
   it('sends nothing when there is nothing to send', () => {
     assert.deepEqual(buildSalidaTrips([]), []);
   });
 
-  it('never shares payload objects with the caller', () => {
-    const [first] = buildSalidaTrips(payloads);
-    assert.notEqual(first?.payloads[0], payloads[0]);
-    assert.deepEqual(first?.payloads[0], payloads[0]);
+  it('deduplicates ids and drops invalid ones', () => {
+    assert.deepEqual(buildSalidaTrips([{ id: 1 }, { id: 1 }, { id: 0 }, { id: 2 }])[0]!.itemIds, [1, 2]);
+  });
+
+  it('resolves a legacy payload trip by product code, or refuses it', () => {
+    const movementItems = [
+      { id: 5, product_code: '1357', product_name: 'A', block: 'embalagens' as const, quantity: 1, position: 0 },
+      { id: 6, product_code: '1673', product_name: 'B', block: 'materia-prima' as const, quantity: 1, position: 1 },
+    ];
+    assert.deepEqual(
+      resolveSalidaTripItemIds({ action: 'saida', itemIds: [], legacyProductCodes: ['001357', '1673'] }, movementItems),
+      [5, 6],
+    );
+    assert.equal(
+      resolveSalidaTripItemIds({ action: 'saida', itemIds: [], legacyProductCodes: ['9999'] }, movementItems),
+      null,
+    );
+    assert.equal(resolveSalidaTripItemIds({ action: 'saida', itemIds: [99] }, movementItems), null);
+    assert.equal(salidaTripCount({ action: 'saida', itemIds: [], legacyProductCodes: ['1357'] }), 1);
   });
 });
 
@@ -344,7 +360,7 @@ describe('the summary an operator forwards', () => {
   const text = salidaSummaryText(movement());
 
   it('names the day with module emoji, the operator alone with emoji, blocks with emojis, and products without codes or total', () => {
-    assert.match(text, /🚛 \*Salida \/ Baixa — 13\/11\/2026\*/);
+    assert.match(text, /🚛 \*Saída \/ Baixa — 13\/11\/2026\*/);
     assert.match(text, /👤 WILKIN:/);
     assert.match(text, /📦 Embalagens/);
     assert.match(text, /🌾 Matéria-Prima/);
@@ -450,12 +466,7 @@ describe('the fixed date line', () => {
 describe('the trips that must survive leaving the page', () => {
   it('stores the remaining trips and hands them out one at a time', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(
-      buildSalidaPayloads(
-        SALIDA_FALLBACK_PRODUCTS.slice(0, 10).map((product) => ({ code: product.code, quantity: 1 })),
-        { date: '2026-11-13', username: 'wilkin', products: CATALOG },
-      ),
-    );
+    const trips = buildSalidaTrips(Array.from({ length: 10 }, (_, index) => ({ id: index + 1 })));
     writeSalidaOutbox(
       { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00.000Z' },
       storage,
@@ -465,11 +476,11 @@ describe('the trips that must survive leaving the page', () => {
     assert.equal(stored?.trips.length, 2);
 
     const first = takeSalidaTrip(stored);
-    assert.equal(first.trip?.payloads.length, 8);
+    assert.equal(first.trip?.itemIds.length, 8);
     assert.equal(first.rest?.trips.length, 1);
 
     const second = takeSalidaTrip(first.rest);
-    assert.equal(second.trip?.payloads.length, 2);
+    assert.equal(second.trip?.itemIds.length, 2);
     assert.equal(second.rest, null);
 
     clearSalidaOutbox(storage);
@@ -478,10 +489,7 @@ describe('the trips that must survive leaving the page', () => {
 
   it('keeps a legacy movement when adding another and clears only the specified movement', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(buildSalidaPayloads(
-      [{ code: SALIDA_FALLBACK_PRODUCTS[0]!.code, quantity: 1 }],
-      { date: '2026-11-13', username: 'operator', products: CATALOG },
-    ));
+    const trips = buildSalidaTrips([{ id: 1 }]);
     const first = { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00Z' };
     const second = { ...first, movementId: 13 };
     storage.setItem('trindade.salida.outbox.v1', JSON.stringify(first));
@@ -497,10 +505,7 @@ describe('the trips that must survive leaving the page', () => {
 
   it('keeps an explicit ready or review state across a reload', () => {
     const storage = memoryStorage();
-    const trips = buildSalidaTrips(buildSalidaPayloads(
-      [{ code: SALIDA_FALLBACK_PRODUCTS[0]!.code, quantity: 1 }],
-      { date: '2026-11-13', username: 'operator', products: CATALOG },
-    ));
+    const trips = buildSalidaTrips([{ id: 1 }]);
     for (const retryState of ['ready', 'review'] as const) {
       const queue = { movementId: 12, date: '2026-11-13', trips, startedAt: '2026-11-13T11:00:00Z', retryState };
       writeSalidaOutbox(queue, storage);
@@ -552,7 +557,7 @@ describe('batch verdict and erp mapping (T1)', () => {
       {
         movementId: 99,
         date: '2026-11-16',
-        trips: [{ action: 'saida', payloads: [{ PRO_COD: '1357' }, { PRO_COD: '1356' }] }],
+        trips: [{ action: 'saida', itemIds: [], legacyProductCodes: ['1357', '1356'] }],
         startedAt: '2026-11-16T15:13:55.000Z',
         currentTripPayloads: 2,
       },
@@ -787,20 +792,23 @@ describe('connectivity error classification (T4)', () => {
     assert.equal(salidaClassifyError('blocked_mixed_content'), 'mixed_content');
     assert.equal(salidaClassifyError('AERO_BLOCKED_MIXED_CONTENT'), 'mixed_content');
     assert.equal(salidaClassifyError('ticket_expired'), 'expired_ticket');
-    assert.equal(salidaClassifyError('SALIDA_TICKET_REFUSED'), 'expired_ticket');
+    assert.equal(salidaClassifyError('SALIDA_TICKET_REFUSED'), 'generic');
+    assert.equal(salidaClassifyError('AERO_BRIDGE_IN_FLIGHT', 'ticket in flight'), 'generic');
     assert.equal(salidaClassifyError('bridge_unreadable'), 'unreadable');
     assert.equal(salidaClassifyError('AERO_BRIDGE_UNREADABLE'), 'unreadable');
     assert.equal(salidaClassifyError('other_error'), 'generic');
   });
 
   it('returns actionable sentences via i18n lookup', () => {
-    const mockT = (key: string) => `key:${key}`;
-    assert.equal(salidaActionableErrorMessage('wifi_required', null, mockT), 'key:salida.errorWifi');
-    assert.equal(salidaActionableErrorMessage('timeout', null, mockT), 'key:salida.errorTimeout');
-    assert.equal(salidaActionableErrorMessage('blocked_mixed_content', null, mockT), 'key:salida.errorMixedContent');
-    assert.equal(salidaActionableErrorMessage('ticket_expired', null, mockT), 'key:salida.errorExpiredTicket');
-    assert.equal(salidaActionableErrorMessage('bridge_unreadable', null, mockT), 'key:salida.errorUnreadable');
-    assert.equal(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), 'Erro desconhecido');
+    const mockT = (key: string, options?: Record<string, unknown>) => `key:${key}${options?.detail ? `:${String(options.detail)}` : ''}`;
+    assert.equal(salidaActionableErrorMessage('wifi_required', null, mockT), 'key:aeroFeedback.bridge.unreachable');
+    assert.equal(salidaActionableErrorMessage('timeout', null, mockT), 'key:aeroFeedback.bridge.timeout');
+    assert.equal(salidaActionableErrorMessage('blocked_mixed_content', null, mockT), 'key:aeroFeedback.bridge.mixedContent');
+    assert.equal(salidaActionableErrorMessage('ticket_expired', null, mockT), 'key:aeroFeedback.bridge.expiredTicket');
+    assert.equal(salidaActionableErrorMessage('bridge_unreadable', null, mockT), 'key:aeroFeedback.bridge.unreadable');
+    assert.match(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), /aeroFeedback\.bridge\.unknown/);
+    assert.match(salidaActionableErrorMessage('unknown', 'Erro desconhecido', mockT), /Erro desconhecido/);
+    assert.equal(salidaActionableErrorMessage('AERO_BRIDGE_IN_FLIGHT', 'ticket', mockT), 'key:aeroFeedback.ticket.inFlight');
   });
 });
 
@@ -821,7 +829,7 @@ describe('the audit pair of one trip (S13)', () => {
 
   it('names the same attempt on the requested and the result line', () => {
     const requested = body(
-      salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT, destinationUrl: SALIDA_AUDIT_DESTINATION }),
+      salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT, destinationUrl: SALIDA_AUDIT_DESTINATION }),
     );
     const result = body(
       salidaSyncResultEvent({ attempt: ATTEMPT, outcome: 'ok', message: 'Saidas enviadas', trip: { index: 1, total: 1 } }),
@@ -845,12 +853,11 @@ describe('the audit pair of one trip (S13)', () => {
     assert.equal(result.durationMs, 2400);
   });
 
-  it('carries the trip payloads, in order', () => {
-    const requested = body(salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT }));
-    assert.deepEqual(requested.payload, payloads);
-
-    const single = body(salidaSyncRequestedEvent({ payloads: [payloads[0]!], trip: { index: 1, total: 1 }, attempt: ATTEMPT }));
-    assert.deepEqual(single.payload, payloads[0]);
+  it('carries the declared intention, never ERP payloads', () => {
+    const requested = body(
+      salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT }),
+    );
+    assert.deepEqual(requested.payload, { action: 'saida', movementId: 12, itemIds: [1, 2] });
   });
 
   it('reports the ERP answer and the HTTP outcome of the result', () => {
@@ -870,7 +877,8 @@ describe('the audit pair of one trip (S13)', () => {
   it('names a refused ticket before anything left the page', () => {
     const refused = body(
       salidaSyncRequestedEvent({
-        payloads,
+        movementId: 12,
+        itemIds: [1, 2],
         trip: { index: 1, total: 3 },
         error: SALIDA_TICKET_REFUSED,
         note: 'batch 2 not sent',
@@ -922,7 +930,7 @@ describe('the audit pair of one trip (S13)', () => {
 
   it('never writes a credential or an Authorization value', () => {
     const bodies = [
-      body(salidaSyncRequestedEvent({ payloads, trip, attempt: ATTEMPT })),
+      body(salidaSyncRequestedEvent({ movementId: 12, itemIds: [1, 2], trip, attempt: ATTEMPT })),
       body(salidaSyncResultEvent({ attempt: ATTEMPT, outcome: 'ok', message: 'OK' })),
       body(salidaReadRequestedEvent({ date: '2026-11-13', payload: { date: '2026-11-13' }, attempt: ATTEMPT })),
       body(salidaReadResultEvent({ date: '2026-11-13', attempt: ATTEMPT, seats: 2, stored: 2 })),
@@ -1059,7 +1067,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
         : jsonResponse(200, { ok: true }),
     );
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'sent', message: 'Saida enviada' }, ATTEMPT);
+      const recorded = await recordSalidaErpResult(12, { status: 'sent', message: 'Saida enviada', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.equal(recorded.movement, null);
       assert.equal(recorded.refusal, 'outside_today');
@@ -1075,16 +1083,16 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
     }
   });
 
-  it('does not confuse a network failure with the plant-day refusal', async () => {
+  it('names a network record failure without confusing it with the plant-day refusal', async () => {
     const restoreStorage = stubLocalStorage();
     const stub = stubFetch((url) =>
       url === '/api/salida/12/erp-result' ? new TypeError('Failed to fetch') : jsonResponse(200, { ok: true }),
     );
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'failed' });
+      const recorded = await recordSalidaErpResult(12, { status: 'failed', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.equal(recorded.movement, null);
-      assert.equal(recorded.refusal, null);
+      assert.equal(recorded.refusal, 'record_failed');
 
       const line = await auditLineOf(stub);
       assert.match(String(line.body?.error), /AERO_ERP_RESULT_RECORD_FAILED/);
@@ -1099,7 +1107,7 @@ describe('the ERP verdict the server refuses to store (A1)', () => {
     const stored = movement({ id: 12 });
     const stub = stubFetch(() => jsonResponse(200, { movement: stored }));
     try {
-      const recorded = await recordSalidaErpResult(12, { status: 'sent' });
+      const recorded = await recordSalidaErpResult(12, { status: 'sent', attemptId: ATTEMPT.attemptId }, ATTEMPT);
 
       assert.deepEqual(recorded, { movement: stored, refusal: null });
       assert.equal(stub.calls.length, 1, 'an accepted verdict is one request and no audit line of its own');
@@ -1205,5 +1213,115 @@ describe('asientos del día leído', () => {
   it('answers an empty day without inventing seats', () => {
     assert.deepEqual(salidaSeatsOfDay([], '2026-12-11'), { seats: [], dropped: 0 });
     assert.deepEqual(salidaSeatsOfDay([{ entryDate: '2026-12-10' }], '2026-12-11'), { seats: [], dropped: 1 });
+  });
+});
+
+
+describe('Fase 3 multi-trip progress and verify-first recovery', () => {
+  const items = Array.from({ length: 19 }, (_, index) => ({
+    id: index + 1,
+    product_code: '1900',
+    product_name: `P${index + 1}`,
+    block: 'bobinas' as const,
+    quantity: 1,
+    position: index,
+  }));
+  const movement19 = (matched: number[]): SalidaMovement => ({
+    id: 12,
+    movement_date: '2026-12-15',
+    user_id: 1,
+    username: 'wilkin',
+    created_at: '2026-12-15T11:00:00.000Z',
+    items,
+    photos: [],
+    total_units: 19,
+    reconciliation: {
+      status: matched.length === 19 ? 'reconciled' : matched.length > 0 ? 'partial' : 'pending',
+      ent_lans: [],
+      matched_item_ids: matched,
+    },
+    erp: { status: 'partial', message: null, sentAt: '2026-12-15T11:01:00.000Z' },
+  });
+  const outboxAfterFirstTrip = () => ({
+    movementId: 12,
+    date: '2026-12-15',
+    trips: buildSalidaTrips(items.slice(8)),
+    startedAt: '2026-12-15T11:00:00.000Z',
+    retryState: 'ready' as const,
+    attemptId: 'attempt-1',
+    claimedItemIds: items.slice(0, 8).map((item) => item.id),
+    totalTrips: 3,
+    completedTrips: 1,
+  });
+
+  it('cuts >8 into disjoint trips of at most 8 and reports truthful progress', () => {
+    const trips = buildSalidaTrips(items);
+    assert.deepEqual(trips.map((trip) => trip.itemIds.length), [8, 8, 3]);
+    assert.equal(new Set(trips.flatMap((trip) => trip.itemIds)).size, 19);
+    const progress = salidaTripProgress(outboxAfterFirstTrip());
+    assert.deepEqual(progress, {
+      completedTrips: 1,
+      totalTrips: 3,
+      currentTrip: 2,
+      remainingTrips: 2,
+      confirmedItems: 8,
+      remainingItems: 11,
+      totalItems: 19,
+      state: 'ready',
+    });
+  });
+
+  it('persists total/completed trip counters across a reload', () => {
+    const storage = memoryStorage();
+    writeSalidaOutbox(outboxAfterFirstTrip(), storage);
+    const stored = readSalidaOutbox(storage, 12);
+    assert.equal(stored?.totalTrips, 3);
+    assert.equal(stored?.completedTrips, 1);
+  });
+
+  it('an uncertain trip is never owed for blind resend, even overdue', () => {
+    const uncertain = {
+      ...outboxAfterFirstTrip(),
+      retryState: undefined,
+      currentTripPayloads: 8,
+      startedAt: '2026-12-15T08:00:00.000Z',
+    };
+    assert.equal(salidaOutboxNeedsVerify(uncertain, movement19([])), true);
+    assert.equal(salidaOutboxIsOwed(uncertain, [movement19([])]), false);
+    const review = { ...outboxAfterFirstTrip(), retryState: 'review' as const };
+    assert.equal(salidaOutboxIsOwed(review, [movement19([])]), false);
+    assert.equal(salidaOutboxIsOwed(outboxAfterFirstTrip(), [movement19([])]), true);
+  });
+
+  it('verify settlement: missing head becomes ready, confirmed head is dropped, partial stays review', () => {
+    const review = { ...outboxAfterFirstTrip(), retryState: 'review' as const };
+    const missing = settleSalidaOutboxAfterVerify(review, movement19(items.slice(0, 8).map((i) => i.id)));
+    assert.equal(missing.action, 'ready');
+    if (missing.action === 'ready') {
+      assert.equal(missing.outbox.trips[0]?.itemIds[0], 9);
+      assert.equal(missing.outbox.currentTripPayloads, undefined);
+    }
+
+    const headConfirmed = settleSalidaOutboxAfterVerify(
+      review,
+      movement19(items.slice(0, 16).map((i) => i.id)),
+    );
+    assert.equal(headConfirmed.action, 'ready');
+    if (headConfirmed.action === 'ready') {
+      assert.deepEqual(headConfirmed.outbox.trips.map((trip) => trip.itemIds), [[17, 18, 19]]);
+      assert.equal(headConfirmed.outbox.completedTrips, 2);
+      assert.equal(headConfirmed.outbox.claimedItemIds?.length, 16);
+    }
+
+    const partial = settleSalidaOutboxAfterVerify(
+      review,
+      movement19([...items.slice(0, 8).map((i) => i.id), 9]),
+    );
+    assert.equal(partial.action, 'review');
+
+    assert.equal(
+      settleSalidaOutboxAfterVerify(review, movement19(items.map((i) => i.id))).action,
+      'clear',
+    );
   });
 });

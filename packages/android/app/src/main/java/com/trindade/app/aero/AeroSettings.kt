@@ -1,5 +1,6 @@
 package com.trindade.app.aero
 
+import com.trindade.app.BuildConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,13 +21,23 @@ data class AeroSettings(
     /** The ERP login: the Delphi WebService authenticates per request with it. */
     val username: String = "",
     val password: String = "",
-    /** `ENT_USU`: the numeric code the ERP knows this operator by; empty means [AERO_FALLBACK_USER_CODE]. */
+    /** Código legado guardado por compatibilidad; desde Fase 2 el operador lo nombra el payload del servidor. */
     val userCode: String = "",
+    /** Versión del vault servidor sincronizada; null si solo local/legacy. */
+    val vaultVersion: Int? = null,
 ) {
-    /** The address to actually call, normalized, or null when what is stored is unusable. */
-    val normalizedWsUrl: String? get() = normalizeAeroWsUrl(wsUrl)
+    /**
+     * The address to actually call: the pinned plant base, or null when what is stored is not it.
+     *
+     * Debug builds also accept the emulator loopbacks (see [aeroPinnedWsUrl]); release never does.
+     */
+    val normalizedWsUrl: String? get() = aeroPinnedWsUrl(wsUrl, allowDevHosts = BuildConfig.DEBUG)
 
-    val ready: Boolean get() = aeroSettingsReady(wsUrl, username, password)
+    val ready: Boolean get() = normalizedWsUrl != null && username.isNotBlank() && password.isNotEmpty()
+
+    /** La credencial no se revela: ni en UI ni en logs, tampoco vía un `toString` accidental. */
+    override fun toString(): String =
+        "AeroSettings(wsUrl=$wsUrl, username=$username, password=<redacted>, userCode=$userCode)"
 }
 
 /**
@@ -42,6 +53,7 @@ private data class StoredAeroSettings(
     @SerialName("username") val username: String = "",
     @SerialName("password") val password: String = "",
     @SerialName("user_code") val userCode: String = "",
+    @SerialName("vault_version") val vaultVersion: Int? = null,
 )
 
 /** The JSON codec for the stored settings, kept pure so the round trip is testable on a JVM. */
@@ -59,6 +71,7 @@ object AeroSettingsCodec {
             username = settings.username,
             password = settings.password,
             userCode = settings.userCode,
+            vaultVersion = settings.vaultVersion,
         ),
     )
 
@@ -77,6 +90,7 @@ object AeroSettingsCodec {
             username = stored.username,
             password = stored.password,
             userCode = stored.userCode,
+            vaultVersion = stored.vaultVersion,
         )
     }
 }

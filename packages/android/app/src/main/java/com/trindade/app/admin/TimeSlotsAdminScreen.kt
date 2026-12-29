@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.trindade.app.R
+import com.trindade.app.ui.components.AdminSearchField
+import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
 import com.trindade.app.ui.components.AdminConfirmation
 import com.trindade.app.ui.components.AdminDestructiveButton
@@ -70,6 +71,7 @@ fun TimeSlotsAdminScreen(
 ) {
     val context = LocalContext.current
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     val handleBack = {
         when {
             state.deleting || state.form?.saving == true -> Unit
@@ -132,10 +134,14 @@ fun TimeSlotsAdminScreen(
                 text = stringResource(R.string.time_slots_add_new),
             )
         }
+        AdminSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        val visibleSlots = state.timeSlots.filter { slot -> matchesSearchQuery(searchQuery, slot) }
         if (state.timeSlots.isEmpty()) {
             Text(stringResource(R.string.time_slots_empty))
+        } else if (visibleSlots.isEmpty()) {
+            Text(stringResource(R.string.admin_search_no_results, searchQuery.trim()))
         } else {
-            state.timeSlots.forEach { slot ->
+            visibleSlots.forEach { slot ->
                 TimeSlotRow(
                     slot = slot,
                     isAdmin = state.isAdmin,

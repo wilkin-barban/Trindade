@@ -61,6 +61,7 @@ export function HistoryFilters({
           onChange={onDateChange}
           testId={`${prefix}-date-filter`}
           variant="panel"
+          className="min-h-[68px]"
         />
         <DateField
           id={`${prefix}-month`}
@@ -71,17 +72,18 @@ export function HistoryFilters({
           testId={`${prefix}-month-filter`}
           type="month"
           variant="panel"
+          className="min-h-[68px]"
         />
         <label
           htmlFor={`${prefix}-user`}
-          className="flex min-h-[60px] flex-col justify-center rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-left transition-colors focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/30"
+          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-left transition-colors focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/30"
         >
           <span className="text-xs text-gray-500">{t('history.filterUser')}</span>
           <select
             id={`${prefix}-user`}
             value={userId}
             onChange={(event) => onUserChange(event.target.value)}
-            className="mt-0.5 w-full bg-transparent text-base font-semibold text-gray-900 outline-none"
+            className="mt-0.5 h-9 min-h-[36px] w-full cursor-pointer bg-transparent text-base font-semibold text-gray-900 outline-none"
             data-testid={`${prefix}-user-filter`}
           >
             <option value="">{t('history.allUsers')}</option>

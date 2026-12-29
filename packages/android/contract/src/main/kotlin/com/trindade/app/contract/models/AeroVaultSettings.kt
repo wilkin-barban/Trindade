@@ -35,6 +35,7 @@ import kotlinx.serialization.Contextual
  * @param wsUrl 
  * @param username 
  * @param hasPassword 
+ * @param vaultVersion 
  * @param updatedAt 
  */
 @Serializable
@@ -52,6 +53,9 @@ data class AeroVaultSettings (
 
     @SerialName(value = "hasPassword")
     val hasPassword: kotlin.Boolean,
+
+    @SerialName(value = "vaultVersion")
+    val vaultVersion: kotlin.Int?,
 
     @SerialName(value = "updatedAt")
     val updatedAt: kotlin.String?

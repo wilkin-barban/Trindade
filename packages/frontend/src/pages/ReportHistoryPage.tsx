@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LucideEye, LucideCalendar, LucideTrash2, LucideBan, LucideRotateCcw, LucidePencil } from 'lucide-react';
+import { LucideEye, LucideCalendar, LucideTrash2, LucideBan, LucideRotateCcw, LucidePencil, Moon, Sunset } from 'lucide-react';
 import { api } from '../api/client';
 import { saoPauloToday } from '../lib/date';
 import { Button } from '../components/ui/button';
@@ -170,7 +170,7 @@ export function ReportHistoryPage() {
             <Card key={r.id} className={`p-4 ${!r.isActive ? 'opacity-70' : ''}`} data-testid={`report-card-${r.id}`}>
               <div className="flex items-center justify-between gap-3">
                 <Link to={`/reports/${r.id}?share=1`} className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1"><span className="text-sm font-semibold">{formatDate(r.report_date)}</span><span className="text-xs px-2 py-0.5 rounded-full bg-gray-100">{r.turno === 'tarde' ? `🌅 ${t('reports.turnoTarde')}` : `🌙 ${t('reports.turnoNoite')}`}</span>{!r.isActive && <span className="text-xs text-amber-700">{t('history.inactive')}</span>}</div>
+                  <div className="flex items-center gap-2 mb-1"><span className="text-sm font-semibold">{formatDate(r.report_date)}</span><span className="text-xs px-2 py-0.5 rounded-full bg-gray-100">{r.turno === 'tarde' ? <span className="inline-flex items-center gap-1"><Sunset className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span> : <span className="inline-flex items-center gap-1"><Moon className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />{t('reports.turnoNoite')}</span>}</span>{!r.isActive && <span className="text-xs text-amber-700">{t('history.inactive')}</span>}</div>
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
                     {affordances.closedDay && (
                       <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600" data-testid={`report-history-closed-${r.id}`}>
@@ -213,9 +213,12 @@ export function ReportHistoryPage() {
           })}
         </div>
       )}
-      <div className="flex items-center justify-between mt-4 text-sm text-gray-500">
-        <span>{t('history.pagination', { page: pagination.page, totalPages: Math.max(1, pagination.totalPages), total: pagination.total })}</span>
+      {pagination.total > 0 && (
+      <div className="flex items-center justify-between mt-4 text-sm text-gray-500" data-testid="history-pagination">
+        <span>{t('history.pagination', { page: pagination.page, totalPages: Math.max(1, pagination.totalPages), count: pagination.total })}</span>
         <div className="flex gap-2"><Button variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => fetchReports(pagination.page - 1)}>{t('history.previousPage')}</Button><Button variant="outline" size="sm" disabled={pagination.page >= pagination.totalPages} onClick={() => fetchReports(pagination.page + 1)}>{t('history.nextPage')}</Button></div>
+      </div>
+      )}
       <ConfirmDialog
         open={pendingDelete !== null}
         title={pendingDelete ? t('history.deleteReport', { date: formatDate(pendingDelete.report_date) }) : ''}
@@ -223,7 +226,6 @@ export function ReportHistoryPage() {
         onConfirm={() => { const target = pendingDelete; setPendingDelete(null); if (target) void deleteReport(target.id); }}
         panelTestId="confirm-delete-report"
       />
-      </div>
     </div>
   );
 }

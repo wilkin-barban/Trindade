@@ -46,6 +46,9 @@ import kotlinx.serialization.Contextual
  * @param totalUnits 
  * @param reconciliation 
  * @param erp 
+ * @param erpUncertainItemIds 
+ * @param erpBlockedItemIds 
+ * @param erpVerifiedAbsentItemIds 
  */
 @Serializable
 
@@ -82,7 +85,16 @@ data class SalidaCreateResponseMovement (
     val reconciliation: SalidaMovementReconciliation,
 
     @SerialName(value = "erp")
-    val erp: SalidaMovementErp?
+    val erp: SalidaMovementErp?,
+
+    @SerialName(value = "erp_uncertain_item_ids")
+    val erpUncertainItemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "erp_blocked_item_ids")
+    val erpBlockedItemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "erp_verified_absent_item_ids")
+    val erpVerifiedAbsentItemIds: kotlin.collections.List<kotlin.Int>
 
 ) {
 

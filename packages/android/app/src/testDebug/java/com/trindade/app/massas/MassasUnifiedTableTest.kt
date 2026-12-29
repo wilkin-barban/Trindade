@@ -51,6 +51,7 @@ class MassasUnifiedTableTest {
         username = "wilkin",
         displayName = "Wilkin",
         role = "Administrador",
+        mustChangePassword = false,
     )
 
     private fun draw(

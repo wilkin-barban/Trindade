@@ -12,7 +12,7 @@ import { loginAsAeroOwner, saveAeroVault } from './aero-owner';
 test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 
 const MESSAGE =
-  'No se pudo alcanzar el ERP. Verificá que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
+  'No se pudo alcanzar el ERP. Verifica que el iPhone esté en la Wi-Fi Trindade Expedicao y que la red de la fábrica esté disponible.';
 
 test('a bridge that cannot reach the plant explains itself instead of leaving the screen sending', async ({ page }) => {
   await loginAsAeroOwner(page);
@@ -25,7 +25,8 @@ test('a bridge that cannot reach the plant explains itself instead of leaving th
   const dialog = page.locator('[data-testid="massa-result-modal"]');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(/No se pudo alcanzar el ERP|Não foi possível alcançar o ERP/);
-  await expect(dialog).toContainText(/Trindade Expedicao/);
+  await expect(dialog).toContainText(/Wi-Fi da empresa|Wi-Fi de la empresa/);
+  await expect(dialog).toContainText(/192\.168\.25\.250:1453\/api\/entradasitem/);
 
   // El callback se consume una sola vez: la query queda limpia y el aviso no reaparece al recargar.
   await expect(page).not.toHaveURL(/aero_error/);

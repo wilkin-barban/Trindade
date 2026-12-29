@@ -9,7 +9,6 @@ import jwt from 'jsonwebtoken';
 import { buildTestApp, type TestFixtures } from '../../test-helper.js';
 import * as service from './salida.service.js';
 import { REFERENCE_DATASET } from '../../db/reference-data.js';
-import { GUEST_USERNAME } from '../../guest-user.js';
 import { getSaoPauloDateString } from '../../utils/date.js';
 
 /**
@@ -27,7 +26,6 @@ describe('salida routes', () => {
   let fixtures: TestFixtures;
   let wilkinToken: string;
   let workerToken: string;
-  let guestToken: string;
 
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
   const wilkin = () => auth(wilkinToken);
@@ -97,6 +95,42 @@ describe('salida routes', () => {
     return JSON.parse(response.body).movement.id as number;
   }
 
+  /** ItemIds del movimiento, en orden de posición: la intención que el claim declara. */
+  const movementItemIds = (movementId: number): number[] =>
+    (db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ? ORDER BY position ASC').all(movementId) as
+      { id: number }[]).map((row) => row.id);
+
+  /** Reclama el viaje (todos los items salvo que se pase un subconjunto) y devuelve su attemptId. */
+  async function claimAttempt(
+    movementId: number,
+    token = wilkinToken,
+    itemIds?: number[],
+    previousAttemptId?: string,
+  ): Promise<string> {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers: auth(token),
+      payload: {
+        itemIds: itemIds ?? movementItemIds(movementId).slice(0, 8),
+        ...(previousAttemptId ? { previousAttemptId } : {}),
+      },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    return JSON.parse(response.body).attemptId as string;
+  }
+
+  async function releaseAttempt(movementId: number, attemptId: string, token = wilkinToken) {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-release`,
+      headers: auth(token),
+      payload: { attemptId },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    return response;
+  }
+
   async function uploadPhoto(movementId: number, mimeType = 'image/jpeg', data: Buffer = fakeJpeg) {
     const { body, boundary } = multipartBody(mimeType, data);
     return app.inject({
@@ -130,11 +164,6 @@ describe('salida routes', () => {
 
     wilkinToken = sign(wilkinId, 'wilkin', 'Administrador');
     workerToken = sign(fixtures.worker.id, fixtures.worker.username, 'Trabalhador');
-    guestToken = sign(
-      (db.prepare('SELECT id FROM users WHERE username = ?').get(GUEST_USERNAME) as { id: number }).id,
-      GUEST_USERNAME,
-      'Trabalhador',
-    );
   });
 
   after(async () => {
@@ -323,8 +352,20 @@ describe('salida routes', () => {
       const response = await app.inject({ method: 'DELETE', url: `/api/salida/${movementId}`, headers: wilkin() });
       assert.equal(response.statusCode, 409, response.body);
       const body = JSON.parse(response.body);
-      assert.equal(body.code, 'SALIDA_ERP_CONFIRMED');
-      assert.match(body.error, /confirmada pelo ERP/);
+      assert.equal(body.code, 'erp.locked');
+      assert.deepEqual(body.details.reasons, ['erp-sent']);
+      // Ampliación de Wilkin (21/12/2026): el veredicto sent es absoluto,
+      // también frente al override de Administrador.
+      assert.equal(body.details.absolute, true);
+      assert.ok(service.salidaMovementExists(db, movementId));
+
+      const refused = await app.inject({
+        method: 'DELETE',
+        url: `/api/salida/${movementId}`,
+        headers: { ...wilkin(), 'x-admin-override': 'true', 'x-override-reason': 'correccion de planta' },
+      });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(JSON.parse(refused.body).details.absolute, true);
       assert.ok(service.salidaMovementExists(db, movementId));
     });
 
@@ -372,6 +413,9 @@ describe('salida routes', () => {
           'created_at',
           'display_name',
           'erp',
+          'erp_blocked_item_ids',
+          'erp_uncertain_item_ids',
+          'erp_verified_absent_item_ids',
           'id',
           'items',
           'movement_date',
@@ -691,7 +735,7 @@ describe('salida routes', () => {
       });
     }
 
-    // La beta terminó: un trabajador y el invitado ya no reciben 403. Lo que cambia es el permiso, no la regla del
+    // La beta terminó: un trabajador ya no recibe 403. Lo que cambia es el permiso, no la regla del
     // recurso, así que cada ruta contesta lo suyo -- 200 en las lecturas, 400 en un alta inválida, 404 donde el id
     // no existe.
     it('gives a worker the catalogue and the history', async () => {
@@ -703,13 +747,6 @@ describe('salida routes', () => {
       assert.equal(history.statusCode, 200, history.body);
     });
 
-    it('gives the guest the catalogue and the history', async () => {
-      const catalog = await app.inject({ method: 'GET', url: '/api/salida/catalog', headers: auth(guestToken) });
-      assert.equal(catalog.statusCode, 200, catalog.body);
-
-      const history = await app.inject({ method: 'GET', url: '/api/salida/history', headers: auth(guestToken) });
-      assert.equal(history.statusCode, 200, history.body);
-    });
 
     it('lets a worker launch a movement and read the day back', async () => {
       const created = await app.inject({
@@ -739,18 +776,10 @@ describe('salida routes', () => {
       });
       assert.equal(empty.statusCode, 400, empty.body);
 
-      // El invitado sigue siendo de solo lectura: no es la beta de Salida, es la regla de la cuenta.
-      const guestWrite = await app.inject({
-        method: 'POST',
-        url: '/api/salida',
-        headers: { ...auth(guestToken), 'content-type': 'application/json' },
-        payload: { items: [{ code: '1357', quantity: 1 }] },
-      });
-      assert.equal(guestWrite.statusCode, 403, guestWrite.body);
     });
 
     it('answers 404 instead of 401 for a photo id that does not exist', async () => {
-      for (const token of [wilkinToken, workerToken, guestToken]) {
+      for (const token of [wilkinToken, workerToken]) {
         const response = await app.inject({ method: 'GET', url: '/api/salida/photos/999999', headers: auth(token) });
         assert.equal(response.statusCode, 404, response.body);
       }
@@ -803,14 +832,25 @@ describe('salida routes', () => {
   });
 
   describe('claiming the ERP re-send: POST /api/salida/:id/dispatch-claim', () => {
-    const claim = (movementId: number | string, headers: Record<string, string>) =>
-      app.inject({ method: 'POST', url: `/api/salida/${movementId}/dispatch-claim`, headers });
+    const claim = (movementId: number | string, headers: Record<string, string>) => {
+      const item = typeof movementId === 'number'
+        ? db.prepare('SELECT id FROM salida_movement_items WHERE movement_id = ? ORDER BY position LIMIT 1').get(movementId) as { id: number } | undefined
+        : undefined;
+      return app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/dispatch-claim`,
+        headers,
+        payload: { itemIds: [item?.id ?? 999999] },
+      });
+    };
 
     it('claims a movement and answer with when the claim expires', async () => {
       const movementId = await launchOne('1673', 5);
       const response = await claim(movementId, wilkin());
       assert.equal(response.statusCode, 200, response.body);
-      const body = JSON.parse(response.body) as { movement_id: number; claimed_at: string; expires_at: string };
+      const body = JSON.parse(response.body) as { movement_id: number; claimed_at: string; expires_at: string; attemptId: string; payloadBodies: string[] };
+      assert.ok(body.attemptId);
+      assert.equal(body.payloadBodies.length, 1);
       assert.equal(body.movement_id, movementId);
       assert.ok(Date.parse(body.expires_at) > Date.parse(body.claimed_at));
     });
@@ -821,17 +861,21 @@ describe('salida routes', () => {
 
       const second = await claim(movementId, wilkin());
       assert.equal(second.statusCode, 409, second.body);
-      assert.match(second.body, /SALIDA_DISPATCH_IN_FLIGHT/);
+      // El plan ya salió: la unidad incierta manda y pide verificar, no esperar el TTL.
+      assert.match(second.body, /SALIDA_ERP_UNCERTAIN/);
     });
 
     it('hands the movement back when the trip that took it releases it', async () => {
       const movementId = await launchOne('1673', 5);
-      assert.equal((await claim(movementId, wilkin())).statusCode, 200, 'claim');
+      const claimed = await claim(movementId, wilkin());
+      assert.equal(claimed.statusCode, 200, 'claim');
+      const attemptId = JSON.parse(claimed.body).attemptId as string;
 
       const released = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/dispatch-release`,
         headers: wilkin(),
+        payload: { attemptId },
       });
       assert.equal(released.statusCode, 200, released.body);
 
@@ -932,11 +976,12 @@ describe('salida routes', () => {
 
     it('records sent verdict and reflects it in list and history', async () => {
       const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
       const response = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: wilkin(),
-        payload: { status: 'sent' },
+        payload: { status: 'sent', attemptId },
       });
       assert.equal(response.statusCode, 200, response.body);
       const { movement } = JSON.parse(response.body);
@@ -974,11 +1019,12 @@ describe('salida routes', () => {
 
     it('records failed verdict with message', async () => {
       const movementId = await launchOne('1357', 8);
+      const attemptId = await claimAttempt(movementId);
       const response = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: wilkin(),
-        payload: { status: 'failed', message: 'AERO_BRIDGE_UNREADABLE' },
+        payload: { status: 'failed', message: 'AERO_BRIDGE_UNREADABLE', attemptId },
       });
       assert.equal(response.statusCode, 200, response.body);
       const { movement } = JSON.parse(response.body);
@@ -988,20 +1034,24 @@ describe('salida routes', () => {
 
     it('overwrites on relaunch (idempotent)', async () => {
       const movementId = await launchOne('1357', 12);
+      const firstAttempt = await claimAttempt(movementId);
       const first = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: wilkin(),
-        payload: { status: 'failed', message: 'Host unreachable' },
+        payload: { status: 'failed', message: 'Host unreachable', attemptId: firstAttempt },
       });
-      assert.equal(first.statusCode, 200);
+      assert.equal(first.statusCode, 200, first.body);
       assert.equal(JSON.parse(first.body).movement.erp.status, 'failed');
 
+      // Registrar no consume el claim: liberar y reclamar de nuevo es el reintento limpio.
+      await releaseAttempt(movementId, firstAttempt);
+      const secondAttempt = await claimAttempt(movementId);
       const second = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: wilkin(),
-        payload: { status: 'sent' },
+        payload: { status: 'sent', attemptId: secondAttempt },
       });
       assert.equal(second.statusCode, 200);
       const { movement } = JSON.parse(second.body);
@@ -1019,7 +1069,7 @@ describe('salida routes', () => {
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: auth(workerToken),
-        payload: { status: 'sent' },
+        payload: { status: 'sent', attemptId: 'fabricated-attempt' },
       });
       assert.equal(refused.statusCode, 403, refused.body);
       assert.equal(JSON.parse(refused.body).code, 'SALIDA_NOT_OWNER');
@@ -1034,12 +1084,13 @@ describe('salida routes', () => {
     it('lets the owner record the verdict of their own movement', async () => {
       const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
       const movementId = JSON.parse(created.body).movement.id as number;
+      const attemptId = await claimAttempt(movementId, workerToken);
 
       const response = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: auth(workerToken),
-        payload: { status: 'sent' },
+        payload: { status: 'sent', attemptId },
       });
       assert.equal(response.statusCode, 200, response.body);
       assert.equal(JSON.parse(response.body).movement.erp.status, 'sent');
@@ -1048,15 +1099,185 @@ describe('salida routes', () => {
     it('lets the Administrador record the verdict of another operator movement', async () => {
       const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
       const movementId = JSON.parse(created.body).movement.id as number;
+      const attemptId = await claimAttempt(movementId);
 
       const response = await app.inject({
         method: 'POST',
         url: `/api/salida/${movementId}/erp-result`,
         headers: wilkin(),
-        payload: { status: 'sent' },
+        payload: { status: 'sent', attemptId },
       });
       assert.equal(response.statusCode, 200, response.body);
       assert.equal(JSON.parse(response.body).movement.erp.status, 'sent');
+    });
+
+    it('refuses a fabricated sent without a claim, and without attemptId at all', async () => {
+      const movementId = await launchOne('1357', 5);
+      const noAttempt = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent' },
+      });
+      assert.equal(noAttempt.statusCode, 400, noAttempt.body);
+
+      const fabricated = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId: 'never-claimed' },
+      });
+      assert.equal(fabricated.statusCode, 409, fabricated.body);
+      assert.equal(JSON.parse(fabricated.body).code, 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH');
+      assert.equal(service.salidaMovementErpStatus(db, movementId), null);
+    });
+
+    it('refuses a wrong attempt and a verdict from someone who is not the claim holder', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      // El Administrador reclama el viaje de otro operario; el dueño conoce el attempt
+      // pero no es el titular del claim, así que no puede registrar ese viaje.
+      const attemptId = await claimAttempt(movementId);
+      const wrong = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId: 'some-other-attempt' },
+      });
+      assert.equal(wrong.statusCode, 409, wrong.body);
+      assert.equal(JSON.parse(wrong.body).code, 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH');
+
+      const notHolder = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: auth(workerToken),
+        payload: { status: 'sent', attemptId },
+      });
+      assert.equal(notHolder.statusCode, 409, notHolder.body);
+      assert.equal(service.salidaMovementErpStatus(db, movementId), null);
+
+      const holder = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId },
+      });
+      assert.equal(holder.statusCode, 200, holder.body);
+    });
+
+    it('refuses the verdict after the claim was released or replaced', async () => {
+      const releasedId = await launchOne('1357', 5);
+      const releasedAttempt = await claimAttempt(releasedId);
+      await releaseAttempt(releasedId, releasedAttempt);
+      const afterRelease = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${releasedId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'failed', attemptId: releasedAttempt },
+      });
+      assert.equal(afterRelease.statusCode, 409, afterRelease.body);
+      assert.equal(service.salidaMovementErpStatus(db, releasedId), null);
+
+      const replacedId = await launchOne('1357', 5);
+      const oldAttempt = await claimAttempt(replacedId);
+      // Liberar afirma rechazo cierto y resuelve la unidad; sin liberar, un
+      // claim vencido con desenlace incierto bloquea el reemplazo (anti-duplicado).
+      await releaseAttempt(replacedId, oldAttempt);
+      const newAttempt = await claimAttempt(replacedId);
+      const stale = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${replacedId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId: oldAttempt },
+      });
+      assert.equal(stale.statusCode, 409, stale.body);
+      const current = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${replacedId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId: newAttempt },
+      });
+      assert.equal(current.statusCode, 200, current.body);
+    });
+
+    it('accepts a late verdict from an expired claim nobody replaced', async () => {
+      const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
+      db.prepare('UPDATE salida_movement_dispatches SET expires_at = ? WHERE movement_id = ?')
+        .run(new Date(Date.now() - 1000).toISOString(), movementId);
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId },
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.equal(JSON.parse(response.body).movement.erp.status, 'sent');
+    });
+
+    it('does not let the verdict regress: partial never returns to failed, sent is terminal', async () => {
+      const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
+      const post = (status: string) => app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status, attemptId },
+      });
+      assert.equal((await post('partial')).statusCode, 200);
+      const regression = await post('failed');
+      assert.equal(regression.statusCode, 409, regression.body);
+      assert.equal(JSON.parse(regression.body).code, 'SALIDA_ERP_CONFIRMED');
+      assert.equal(service.salidaMovementErpStatus(db, movementId), 'partial');
+      assert.equal((await post('sent')).statusCode, 200);
+      assert.equal((await post('partial')).statusCode, 409);
+      assert.equal((await post('sent')).statusCode, 200, 'sent idempotente con el mismo attempt');
+    });
+
+    it('refuses sent when the claimed chain does not cover every item', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }, { code: '1361', quantity: 2 }]);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      const [firstItem, secondItem] = movementItemIds(movementId);
+      const attemptId = await claimAttempt(movementId, wilkinToken, [firstItem]);
+      const post = (status: string, attempt: string) => app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status, attemptId: attempt },
+      });
+      const uncovered = await post('sent', attemptId);
+      assert.equal(uncovered.statusCode, 409, uncovered.body);
+      assert.equal(JSON.parse(uncovered.body).code, 'SALIDA_ERP_RESULT_ATTEMPT_MISMATCH');
+      assert.equal(service.salidaMovementErpStatus(db, movementId), null);
+
+      // Viaje parcial registrado y renovación disjunta: la cadena cubre todo y sent vale.
+      assert.equal((await post('partial', attemptId)).statusCode, 200);
+      const renewed = await claimAttempt(movementId, wilkinToken, [secondItem], attemptId);
+      assert.equal((await post('sent', renewed)).statusCode, 200);
+    });
+
+    it('lets a subset claim complete a movement that was already partial', async () => {
+      const created = await launch([{ code: '1357', quantity: 4 }, { code: '1361', quantity: 2 }]);
+      const movementId = JSON.parse(created.body).movement.id as number;
+      const [firstItem, secondItem] = movementItemIds(movementId);
+      const firstAttempt = await claimAttempt(movementId, wilkinToken, [firstItem]);
+      const partial = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'partial', attemptId: firstAttempt },
+      });
+      assert.equal(partial.statusCode, 200, partial.body);
+      await releaseAttempt(movementId, firstAttempt);
+      // Reintento posterior de lo que faltaba: reclama solo el subconjunto pendiente.
+      const retryAttempt = await claimAttempt(movementId, wilkinToken, [secondItem]);
+      const sent = await app.inject({
+        method: 'POST',
+        url: `/api/salida/${movementId}/erp-result`,
+        headers: wilkin(),
+        payload: { status: 'sent', attemptId: retryAttempt },
+      });
+      assert.equal(sent.statusCode, 200, sent.body);
     });
   });
 
@@ -1136,8 +1357,9 @@ describe('salida routes', () => {
 
     it('records the verdict of a movement of today, with its own audit', async () => {
       const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
 
-      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
 
       assert.equal(response.statusCode, 200, response.body);
       const { movement } = JSON.parse(response.body) as { movement: { erp: { status: string; sentAt: string } } };
@@ -1155,12 +1377,13 @@ describe('salida routes', () => {
 
     it('refuses a movement of yesterday and leaves it exactly as it was', async () => {
       const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
       dateMovement(movementId, '2020-01-01');
 
       const before = storedMovement(movementId);
       const linesBefore = auditLines().length;
 
-      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
 
       assert.equal(response.statusCode, 409, response.body);
       const body = JSON.parse(response.body) as { error: string; code: string };
@@ -1176,13 +1399,14 @@ describe('salida routes', () => {
 
     it('refuses a movement dated in the future', async () => {
       const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
       // Mañana mirado por el mismo reloj de la planta que decide el día, no por el del servidor.
       const tomorrow = getSaoPauloDateString(new Date(Date.now() + 24 * 60 * 60 * 1000));
       assert.notEqual(tomorrow, getSaoPauloDateString(), 'the fixture has to sit on another plant day');
       dateMovement(movementId, tomorrow);
 
       const before = storedMovement(movementId);
-      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
 
       assert.equal(response.statusCode, 409, response.body);
       assert.equal(JSON.parse(response.body).code, 'SALIDA_OUTSIDE_TODAY');
@@ -1193,10 +1417,11 @@ describe('salida routes', () => {
       const created = await launch([{ code: '1357', quantity: 4 }], workerToken);
       assert.equal(created.statusCode, 201, created.body);
       const movementId = JSON.parse(created.body).movement.id as number;
+      const attemptId = await claimAttempt(movementId);
       dateMovement(movementId, '2020-01-01');
 
       const before = storedMovement(movementId);
-      const response = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const response = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
 
       assert.equal(response.statusCode, 409, response.body);
       assert.equal(JSON.parse(response.body).code, 'SALIDA_OUTSIDE_TODAY');
@@ -1205,8 +1430,9 @@ describe('salida routes', () => {
 
     it('refuses the retry of a past movement without touching the verdict it already had', async () => {
       const movementId = await launchOne('1357', 5);
+      const attemptId = await claimAttempt(movementId);
       // Un movimiento que la empresa ya registró guarda su veredicto y su instante.
-      const recorded = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const recorded = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
       assert.equal(recorded.statusCode, 200, recorded.body);
       dateMovement(movementId, '2020-01-01');
 
@@ -1214,12 +1440,12 @@ describe('salida routes', () => {
       assert.equal((before.row as StoredMovementRow).erp_status, 'sent');
 
       // El reintento idempotente de un día pasado no reescribe el instante con el de ahora.
-      const sameVerdict = await postErpResult(movementId, wilkinToken, { status: 'sent' });
+      const sameVerdict = await postErpResult(movementId, wilkinToken, { status: 'sent', attemptId });
       assert.equal(sameVerdict.statusCode, 409, sameVerdict.body);
       assert.equal(JSON.parse(sameVerdict.body).code, 'SALIDA_OUTSIDE_TODAY');
 
       // Y el retroceso tampoco llega a escribirse: el día se pregunta antes que el veredicto anterior.
-      const regression = await postErpResult(movementId, wilkinToken, { status: 'failed', message: 'late retry' });
+      const regression = await postErpResult(movementId, wilkinToken, { status: 'failed', message: 'late retry', attemptId });
       assert.equal(regression.statusCode, 409, regression.body);
       assert.equal(JSON.parse(regression.body).code, 'SALIDA_OUTSIDE_TODAY');
 

@@ -100,12 +100,9 @@ class SalidaErpVerdictOutsideTodayTest {
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
         // La frase existe para decir «no se registró» porque el movimiento es de otro día. Con la red caída el
-        // veredicto tampoco quedó guardado, pero nadie dijo que la fecha sea el problema: se lee el envío de siempre.
-        assertFalse("el viaje al ERP salió", notice.isError)
-        assertTrue(
-            "se lee el envío ordinario, no la negativa por fecha",
-            notice.message.startsWith("Baja registrada y enviada al ERP"),
-        )
+        // veredicto tampoco quedó guardado, pero nadie dijo que la fecha sea el problema: se nombra el registro fallido.
+        assertTrue("el veredicto no quedó guardado en Trindade", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     @Test
@@ -117,11 +114,8 @@ class SalidaErpVerdictOutsideTodayTest {
         val notice = awaitNotice(vm)
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
-        assertFalse("el envío salió y el veredicto no se pudo guardar", notice.isError)
-        assertTrue(
-            "un 5xx no es la negativa por fecha",
-            notice.message.startsWith("Baja registrada y enviada al ERP"),
-        )
+        assertTrue("el envío salió y el veredicto no se pudo guardar", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     @Test
@@ -137,7 +131,8 @@ class SalidaErpVerdictOutsideTodayTest {
         val notice = awaitNotice(vm)
 
         assertNotEquals(UiText.of(R.string.salida_erp_result_outside_today), notice.localizedMessage)
-        assertFalse("un 409 que no nombra la fecha no inventa la frase", notice.isError)
+        assertTrue("un 409 que no nombra la fecha no inventa la frase, pero tampoco se guarda", notice.isError)
+        assertEquals(R.string.salida_erp_result_record_failed, notice.localizedMessage?.resId)
     }
 
     /** El cuerpo del 409, tal como lo manda el servidor: frase para leer y código para decidir. */
@@ -190,7 +185,7 @@ class SalidaErpVerdictOutsideTodayTest {
     private suspend fun awaitNotice(vm: SalidaViewModel): SalidaNotice = withTimeout(15_000) {
         while (true) {
             val notice = vm.state.value.notice
-            if (notice != null && !notice.message.startsWith("Baja registrada. Enviando")) return@withTimeout notice
+            if (notice != null && notice.localizedMessage?.resId != R.string.salida_launch_stored_sending) return@withTimeout notice
             delay(25)
         }
         @Suppress("UNREACHABLE_CODE")
@@ -214,10 +209,16 @@ class SalidaErpVerdictOutsideTodayTest {
         override suspend fun day(date: String): Response<SalidaListResponse> = Response.success(null)
 
         override suspend fun history(): Response<SalidaHistoryResponse> = Response.success(null)
-        override suspend fun claimDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
-        Response.success(com.trindade.app.contract.models.SalidaDispatchClaim(movementId = id, claimedAt = "2026-12-10T12:00:00Z", expiresAt = "2026-12-10T12:10:00Z"))
+        override suspend fun claimDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchClaimRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchClaim> =
+            Response.success(salidaTestPlan(id, "2026-11-22", body.itemIds))
 
-    override suspend fun releaseDispatch(id: Int): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
+    override suspend fun releaseDispatch(
+            id: Int,
+            body: com.trindade.app.contract.models.SalidaDispatchReleaseRequest,
+        ): Response<com.trindade.app.contract.models.SalidaDispatchRelease> =
         Response.success(com.trindade.app.contract.models.SalidaDispatchRelease(movementId = id, released = true))
 
         override suspend fun photos(id: Int): Response<PhotosResponse> = Response.success(null)
@@ -225,7 +226,7 @@ class SalidaErpVerdictOutsideTodayTest {
         override suspend fun uploadPhoto(id: Int, file: MultipartBody.Part): Response<SalidaPhotoResponse> =
             Response.success(null)
 
-        override suspend fun deleteMovement(movementId: Int): Response<Unit> = Response.success(Unit)
+        override suspend fun deleteMovement(movementId: Int, adminOverride: String?, overrideReason: String?): Response<Unit> = Response.success(Unit)
 
         override suspend fun deletePhoto(photoId: Int): Response<Unit> = Response.success(Unit)
     }
@@ -259,7 +260,7 @@ class SalidaErpVerdictOutsideTodayTest {
         }
 
         override fun advance(outbox: SalidaOutbox): SalidaOutbox? {
-            val next = outbox.copy(done = outbox.done + 1)
+            val next = outbox.copy(itemIds = outbox.itemIds.drop(8))
             return if (next.isComplete) {
                 clearFor(outbox.movementId)
                 null
@@ -273,10 +274,10 @@ class SalidaErpVerdictOutsideTodayTest {
     private companion object {
         /** La auditoría no es lo que este test mide. */
         val QuietMirror: AeroMirrorPort = object : AeroMirrorPort {
-            override suspend fun saveMovements(
-                date: String,
-                movements: List<com.trindade.app.aero.AeroErpMovement>,
-            ): com.trindade.app.aero.AeroSnapshotSave =
+            override suspend fun saveRawMovements(
+            attemptId: String,
+            rawResult: kotlinx.serialization.json.JsonElement,
+        ): com.trindade.app.aero.AeroSnapshotSave =
                 com.trindade.app.aero.AeroSnapshotSave.Saved(com.trindade.app.network.AeroMovementsSaved())
 
             override suspend fun log(request: AeroAuditLogRequest) = Unit
@@ -308,6 +309,10 @@ class SalidaErpVerdictOutsideTodayTest {
                 matchedItemIds = emptyList(),
             ),
             erp = null,
-        )
+
+            erpUncertainItemIds = emptyList(),
+            erpVerifiedAbsentItemIds = emptyList(),
+            erpBlockedItemIds = emptyList(),
+)
     }
 }

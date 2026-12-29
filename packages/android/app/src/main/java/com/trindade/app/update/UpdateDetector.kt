@@ -6,6 +6,14 @@ import java.time.Instant
 enum class UpdateType {
     NEW_RELEASE,
     SAME_RELEASE_PATCH,
+
+    /**
+     * A same-version difference inferred without a comparable build number (size or publish moment).
+     * It may be a real patch, but it may also be a degraded announcement of the very build already
+     * installed -- the audit saw the mandatory dialog over the same 0.8.14 -- so it is offered as a
+     * dismissable notice and never blocks the app (D1).
+     */
+    OPTIONAL_PATCH,
     NONE,
     UNDETERMINED,
 }
@@ -14,7 +22,12 @@ data class UpdateAvailability(
     val type: UpdateType,
     val release: LatestReleaseResponse,
 ) {
-    val isUpdateAvailable: Boolean get() = type == UpdateType.NEW_RELEASE || type == UpdateType.SAME_RELEASE_PATCH
+    val isUpdateAvailable: Boolean
+        get() = type == UpdateType.NEW_RELEASE || type == UpdateType.SAME_RELEASE_PATCH ||
+            type == UpdateType.OPTIONAL_PATCH
+
+    /** Blocking is reserved for comparable evidence: a newer version, or a higher build number. */
+    val isMandatory: Boolean get() = type == UpdateType.NEW_RELEASE || type == UpdateType.SAME_RELEASE_PATCH
 }
 
 object UpdateDetector {
@@ -30,12 +43,14 @@ object UpdateDetector {
      *    guess is worse than saying so.
      * 4. The same version, with a build number on both sides, is a patch when the remote build is higher.
      *    This is the identity that survives a rebuild whose public version and compressed size stay equal.
-     * 5. The same version without comparable build numbers, with both sizes known, is a patch when they
-     *    differ and up to date when they match. The size is the whole binary, so it usually moves whenever
-     *    the build does.
+     * 5. The same version without comparable build numbers, with both sizes known, is an *optional*
+     *    patch when they differ and up to date when they match. The size usually moves whenever the
+     *    build does, but a degraded announcement without `buildNumber` also moves it over the same
+     *    installed build, and that must not block the phone (D1).
      * 6. The same version without a build number or a comparable size falls back to the moment the APK was
-     *    published, strictly after this build's own time. There is no digest rule: the API publishes none,
-     *    and a rule over a field that does not exist is a claim this check cannot keep.
+     *    published, strictly after this build's own time -- also only optional, for the same reason.
+     *    There is no digest rule: the API publishes none, and a rule over a field that does not exist
+     *    is a claim this check cannot keep.
      *
      * A size of zero, or none at all, is *not known* rather than *empty*: the route reports what it measured
      * on disk, and reading a missing measurement as a zero-byte file would call every build a patch forever.
@@ -74,13 +89,13 @@ object UpdateDetector {
             return if (remoteSize == installedSizeBytes) {
                 UpdateAvailability(UpdateType.NONE, release)
             } else {
-                UpdateAvailability(UpdateType.SAME_RELEASE_PATCH, release)
+                UpdateAvailability(UpdateType.OPTIONAL_PATCH, release)
             }
         }
 
         val publishedMillis = release.publishedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         if (publishedMillis != null && publishedMillis > currentBuildTimeMillis) {
-            return UpdateAvailability(UpdateType.SAME_RELEASE_PATCH, release)
+            return UpdateAvailability(UpdateType.OPTIONAL_PATCH, release)
         }
 
         return UpdateAvailability(UpdateType.NONE, release)

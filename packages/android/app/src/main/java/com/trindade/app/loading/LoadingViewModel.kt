@@ -400,7 +400,7 @@ class LoadingViewModel @Inject constructor(
         val current = state.value
         // No request leaves for a closed day: the server would refuse it (T1), and asking anyway spends a
         // round trip to learn what the calendar already says.
-        if (current.readOnly) return
+        if (current.readOnly || current.busy) return
         val slot = current.addingToSlot ?: return
         if (!current.canConfirm) return
 
@@ -510,7 +510,7 @@ class LoadingViewModel @Inject constructor(
     fun deleteEntry(id: Int) {
         // Same lock as the add: a closed day has no removable rows, and the row's own `readOnly` flag is
         // the server's answer for it, which the screen already honours.
-        if (state.value.readOnly) return
+        if (state.value.readOnly || state.value.busy) return
         _state.update { it.copy(busy = true, message = null) }
 
         viewModelScope.launch {
