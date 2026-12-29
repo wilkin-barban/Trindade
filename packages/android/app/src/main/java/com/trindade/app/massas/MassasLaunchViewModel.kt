@@ -628,6 +628,9 @@ class MassasLaunchViewModel @Inject constructor(
         if (!settings.ready) {
             // The rows are stored and the dialog has already said so; what it must not leave unsaid is that the
             // company never saw them. A launch that stayed on the phone looked exactly like one the ERP took.
+            // Y el log lo anota: este camino no pasa por el despachador, así que sin esta línea el lote que se
+            // quedó en el teléfono no dejaba rastro ninguno, a diferencia del sync, que sí escribe el suyo.
+            aeroDispatcher.logNotConfigured(created.map { it.id })
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.massas_aero_dispatch_local_only),
                 resultDialogIsSuccess = false,
@@ -837,8 +840,18 @@ class MassasLaunchViewModel @Inject constructor(
      */
     fun verifyLaunch(row: MassasUnifiedRow) {
         val current = state.value
-        val id = row.launchIds.singleOrNull() ?: return
-        if (current.isReadOnly || current.date != saopauloToday() || row.state != MassasRowState.PENDING_ERP) return
+        val id = row.launchIds.singleOrNull()
+        // Toda guarda contesta. Antes, una fila que no cumplía las condiciones volvía en silencio y el toque
+        // parecía ignorado; y el desenlace, cuando llegaba, se pintaba en la tarjeta genérica con su «✓ »,
+        // dijera lo que dijera. La verificación es una pregunta con respuesta -- está o no está -- y su sitio
+        // es el diálogo de resultado, con su tono: como hace Salida con la suya.
+        if (id == null || current.isReadOnly || current.date != saopauloToday() || row.state != MassasRowState.PENDING_ERP) {
+            _state.value = current.copy(
+                resultDialogMessage = UiText.of(R.string.erp_verify_unavailable),
+                resultDialogIsSuccess = false,
+            )
+            return
+        }
         if (readInFlight || current.verifyingLaunchIds.isNotEmpty()) {
             _state.value = current.copy(noticeMessage = UiText.of(R.string.erp_sync_in_progress))
             return
@@ -851,21 +864,42 @@ class MassasLaunchViewModel @Inject constructor(
                         val day = repository.day(current.date)
                         val mirror = repository.storedAeroMovements(current.date)
                         if (day == null || mirror == null) {
-                            _state.value = state.value.copy(noticeMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
+                            _state.value = state.value.copy(
+                                resultDialogMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe(),
+                                resultDialogIsSuccess = false,
+                            )
                         } else if (state.value.date == current.date) {
                             _state.value = state.value.copy(dayView = day, aeroMirror = mirror.movements.map { it.toLogic() })
                             if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
-                                _state.value = state.value.copy(verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id)
+                                _state.value = state.value.copy(
+                                    verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id,
+                                    resultDialogMessage = UiText.of(R.string.erp_verify_missing),
+                                    resultDialogIsSuccess = false,
+                                )
+                            } else {
+                                _state.value = state.value.copy(
+                                    resultDialogMessage = UiText.of(R.string.massas_erp_verify_found),
+                                    resultDialogIsSuccess = true,
+                                )
                             }
                         }
                     }
-                    is AeroSyncOutcome.Failed -> _state.value = state.value.copy(noticeMessage = outcome.failure.describe())
-                    null -> _state.value = state.value.copy(noticeMessage = if (!current.aeroSettings.ready) AeroFailure.notConfigured.describe() else UiText.of(R.string.erp_sync_in_progress))
+                    is AeroSyncOutcome.Failed -> _state.value = state.value.copy(
+                        resultDialogMessage = outcome.failure.describe(),
+                        resultDialogIsSuccess = false,
+                    )
+                    null -> _state.value = state.value.copy(
+                        resultDialogMessage = if (!state.value.aeroSettings.ready) AeroFailure.notConfigured.describe() else UiText.of(R.string.erp_sync_in_progress),
+                        resultDialogIsSuccess = false,
+                    )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = state.value.copy(noticeMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe())
+                _state.value = state.value.copy(
+                    resultDialogMessage = AeroFailure(AeroFailureCode.SNAPSHOT_BACKEND_UNREACHABLE).describe(),
+                    resultDialogIsSuccess = false,
+                )
             } finally {
                 _state.value = state.value.copy(verifyingLaunchIds = emptySet())
             }
@@ -887,6 +921,8 @@ class MassasLaunchViewModel @Inject constructor(
     private suspend fun sendPendingLaunchFresh(row: MassasUnifiedRow) {
         val settings = freshAeroSettings()
         if (!settings.ready) {
+            // El mismo rastro que el lote: un «Enviar» detenido por no configurado también es un hecho del log.
+            aeroDispatcher.logNotConfigured(row.launchIds)
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.massas_aero_not_configured),
                 resultDialogIsSuccess = false,

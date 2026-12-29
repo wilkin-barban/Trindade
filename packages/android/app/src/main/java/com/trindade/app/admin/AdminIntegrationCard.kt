@@ -176,6 +176,15 @@ fun AdminIntegrationCard(
                     enabled = state.ready && !state.isSaving,
                 )
             }
+            // Dos botones apagados sin una línea que lo explique son el mismo silencio que esta tarjeta vino a
+            // cerrar en el resto de la app: el formulario incompleto es la única razón, y se dice.
+            if (!state.ready) {
+                Text(
+                    text = stringResource(R.string.admin_integration_incomplete),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

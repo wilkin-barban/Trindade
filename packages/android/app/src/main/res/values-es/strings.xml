@@ -1233,4 +1233,6 @@
     <string name="erp_verify_missing">El ERP no registró esta salida.</string>
     <string name="erp_launch_needs_configuration">Falta configurar el acceso al ERP.</string>
     <string name="erp_configure_access">Configurar acceso</string>
+    <string name="erp_verify_unavailable">No fue posible verificar este lanzamiento.</string>
+    <string name="massas_erp_verify_found">El ERP ya registró este lanzamiento.</string>
 </resources>

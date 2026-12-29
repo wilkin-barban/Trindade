@@ -396,6 +396,35 @@ class AeroDispatcher(
         )
     }
 
+    /**
+     * Records launches that never reached [dispatch] because the integration was not configured.
+     *
+     * The view model stops earlier than this class when there is nothing to send with: the rows stay local and
+     * the operator is told. What the log used to miss is that the stop happened at all -- [syncDay] writes its
+     * pair for the same fact, and a batch that stayed on the phone read in the log exactly like a batch nobody
+     * launched. The pair is the one [dispatch] writes for an unconfigured call, minus the claim: nothing was
+     * claimed because nothing was going to be sent. The mirror port never throws, so recording this cannot turn
+     * a stored launch into an error.
+     */
+    suspend fun logNotConfigured(launchIds: List<Int>) {
+        for (id in launchIds) {
+            val attempt = AeroAuditAttempt(
+                event = AeroAudit.Event.DISPATCH,
+                destinationUrl = UNCONFIGURED,
+                launchId = id,
+            )
+            val detail = "launch #$id"
+            mirror.log(attempt.requested(detail))
+            mirror.log(
+                attempt.result(
+                    detail = "$detail · integração não configurada",
+                    durationMs = 0,
+                    error = ERROR_NOT_CONFIGURED,
+                ),
+            )
+        }
+    }
+
     /** Retries the audit outbox without waiting for another ERP call. */
     suspend fun flushAudit() = mirror.flushAudit()
 
