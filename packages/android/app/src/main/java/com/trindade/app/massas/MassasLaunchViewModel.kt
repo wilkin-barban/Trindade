@@ -219,13 +219,31 @@ class MassasLaunchViewModel @Inject constructor(
      * The mirror is kept on the backend rather than on the phone, so two tablets looking at the same morning
      * see the same seats; this device only remembers when it last asked.
      */
+    /**
+     * Relee la integración desde el almacén y la deja en el estado.
+     *
+     * El estado guardaba una fotografía de los ajustes tomada al nacer el view model, y ningún camino volvía
+     * a mirar el almacén: quien configuraba su acceso ERP con la app abierta seguía lanzando con la copia
+     * vacía hasta cerrar y reabrir la app, que era el incidente que esta relectura cierra. Salida nunca lo
+     * tuvo porque lee las credenciales en cada envío; acá cada camino al ERP empieza por esta relectura, y el
+     * estado se actualiza con lo mismo para que la pantalla -- que decide con `aeroReady` si ofrece lanzar --
+     * lea el mismo hecho que el envío.
+     */
+    private suspend fun freshAeroSettings(): AeroSettings {
+        val settings = aeroSettingsStore.load()
+        _state.value = _state.value.copy(
+            aeroSettings = settings,
+            // La hora del espejo tiene dos fuentes y la del almacén local sólo manda cuando sabe alguna: el
+            // espejo guardado en el servidor trae la suya, y pisarla con el «nada» del almacén dejaba la
+            // pantalla sin la hora de la última lectura al abrir un día pasado con la cola por drenar.
+            aeroSyncedAt = aeroSettingsStore.syncedAt(state.value.date) ?: _state.value.aeroSyncedAt,
+        )
+        return settings
+    }
+
     private fun loadAeroSettings() {
         viewModelScope.launch {
-            val settings = aeroSettingsStore.load()
-            _state.value = _state.value.copy(
-                aeroSettings = settings,
-                aeroSyncedAt = aeroSettingsStore.syncedAt(state.value.date),
-            )
+            freshAeroSettings()
             // The stored mirror is Trindade's, not this phone's: it is read whether or not the device holds
             // ERP credentials, because a tablet someone else configured still has to see the plant's seats.
             refreshMirror(state.value.date)
@@ -269,7 +287,12 @@ class MassasLaunchViewModel @Inject constructor(
             // Volver a la pantalla es el momento en que el operario mira la fila y decide: el espejo que este
             // teléfono leyó al abrir puede ser de hace horas, y la planta escribe desde otros teléfonos. Se lee
             // el día y el espejo juntos, antes de que el polling tenga su primer turno.
-            viewModelScope.launch { refreshDayAndMirror(state.value.date) }
+            // La integración se relee en el mismo viaje: el operario puede venir de Administración, donde
+            // acaba de guardar su senha, y la copia con la que el view model nació no lo sabe.
+            viewModelScope.launch {
+                freshAeroSettings()
+                refreshDayAndMirror(state.value.date)
+            }
             if (pollingJob == null || pollingJob?.isActive != true) {
                 startPolling()
             }
@@ -600,7 +623,7 @@ class MassasLaunchViewModel @Inject constructor(
      * whole batch earned rather than opening a second window over it.
      */
     private suspend fun dispatchToErp(created: List<MassaIndividualLaunch>, items: List<MassaConfirmItem>) {
-        val settings = state.value.aeroSettings
+        val settings = freshAeroSettings()
         if (created.isEmpty()) return
         if (!settings.ready) {
             // The rows are stored and the dialog has already said so; what it must not leave unsaid is that the
@@ -705,7 +728,7 @@ class MassasLaunchViewModel @Inject constructor(
      */
     private suspend fun readAeroDay(date: String, includeExits: Boolean = false): AeroSyncOutcome? {
         if (readInFlight) return null
-        val settings = state.value.aeroSettings
+        val settings = freshAeroSettings()
         if (!settings.ready) return null
         readInFlight = true
         return try {
@@ -762,18 +785,18 @@ class MassasLaunchViewModel @Inject constructor(
             )
             return
         }
-        val settings = current.aeroSettings
-        if (!settings.ready) {
-            // The bridge has no settings yet: the press is what says so, because a disabled button over a
-            // sentence nobody has read is the same experience as a button that does nothing.
-            _state.value = _state.value.copy(
-                resultDialogMessage = UiText.of(R.string.massas_aero_not_configured),
-                resultDialogIsSuccess = false,
-            )
-            return
-        }
-
         viewModelScope.launch {
+            // The bridge has no settings yet: the press is what says so, because a disabled button over a
+            // sentence nobody has read is the same experience as a button that does nothing. The question is
+            // asked of the store and not of the state: the copy the state holds is from when this view model
+            // was born, and the operator may have configured the integration a minute ago, in this same app.
+            if (!freshAeroSettings().ready) {
+                _state.value = _state.value.copy(
+                    resultDialogMessage = UiText.of(R.string.massas_aero_not_configured),
+                    resultDialogIsSuccess = false,
+                )
+                return@launch
+            }
             _state.value = _state.value.copy(
                 isSyncingAero = true,
                 // The answer of the last press is a dialog the operator has already closed or is about to:
@@ -850,7 +873,19 @@ class MassasLaunchViewModel @Inject constructor(
     }
 
     fun sendPendingLaunch(row: MassasUnifiedRow) {
-        val settings = state.value.aeroSettings
+        viewModelScope.launch { sendPendingLaunchFresh(row) }
+    }
+
+    /**
+     * El envío de una fila, empezando por la credencial que el almacén guarda ahora.
+     *
+     * Este es el camino que el incidente dejó en evidencia: la fila se manda desde la misma app que quedó
+     * abierta mientras la senha se configuraba en Administración, y leer la fotografía del estado volvía a
+     * contestar «no configurado» hasta que el proceso moría. La pregunta se hace al almacén en este toque, y
+     * el resto del camino -- la verdad local, el permiso, el turno de salida -- es el de siempre.
+     */
+    private suspend fun sendPendingLaunchFresh(row: MassasUnifiedRow) {
+        val settings = freshAeroSettings()
         if (!settings.ready) {
             _state.value = _state.value.copy(
                 resultDialogMessage = UiText.of(R.string.massas_aero_not_configured),
@@ -1035,7 +1070,7 @@ class MassasLaunchViewModel @Inject constructor(
 
     /** El drenaje, ya dentro del turno de salida: se lee la cola, se despacha y se escribe como una unidad. */
     private suspend fun drainQueueLocked() {
-        val settings = state.value.aeroSettings
+        val settings = freshAeroSettings()
         if (!settings.ready) return
         // La cola se lee diciendo qué pasó con ella: una vencida o rota se descarta, pero deja su línea con
         // los lanzamientos que se pierden. Antes el store la borraba y devolvía null, que se leía como "no hay
