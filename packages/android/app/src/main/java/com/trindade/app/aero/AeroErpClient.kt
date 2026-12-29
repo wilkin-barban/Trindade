@@ -100,7 +100,7 @@ class AeroErpClient @Inject constructor(
                 if (body == null) {
                     Probe.Answered(
                         AeroTestResult.Failed(
-                            if (response.code() == 401) null else "HTTP ${response.code()}",
+                            if (response.code() == 401) response.refusalMessage() else "HTTP ${response.code()}",
                         ),
                     )
                 } else {
@@ -110,6 +110,16 @@ class AeroErpClient @Inject constructor(
             onFailure = { error -> Probe.Unreachable(error.toProbeFailure()) },
         )
     }
+
+    /**
+     * The ERP's own sentence for a refusal travels in the error body, which Retrofit never maps
+     * into the success type: without reading it here, a 401 loses the plant's words and the
+     * operator is told there was no answer at all, when the plant answered plainly.
+     */
+    private fun retrofit2.Response<JsonElement>.refusalMessage(): String? = runCatching {
+        val text = errorBody()?.string() ?: return null
+        (readAeroTestResult(Json.parseToJsonElement(text)) as? AeroTestResult.Failed)?.message
+    }.getOrNull()
 
     /**
      * `POST /entradasitem` with one entry.

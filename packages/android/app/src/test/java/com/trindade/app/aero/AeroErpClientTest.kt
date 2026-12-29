@@ -179,6 +179,15 @@ class AeroErpClientTest {
     }
 
     @Test
+    fun `a 401 keeps the ERP sentence from the error body`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"success":false,"message":"Senha recusada"}"""))
+
+        val probe = client.testConnection(wsUrl(), "wilkin", "wrong")
+
+        assertEquals(AeroErpClient.Probe.Answered(AeroTestResult.Failed("Senha recusada")), probe)
+    }
+
+    @Test
     fun `reads the day from movimentoitem with the certified web payload`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
