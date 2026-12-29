@@ -104,6 +104,14 @@ internal fun SalidaLaunchBar(
     onCancelErpWait: () -> Unit = {},
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Sin acceso ERP configurado no hay baja que ofrecer.
+     *
+     * El botón se apaga y el motivo se lee debajo, con el camino a la tarjeta donde la senha se configura: antes
+     * la baja se registraba igual y el «falta el acceso» llegaba después del hecho.
+     */
+    aeroReady: Boolean = true,
+    onConfigureErp: () -> Unit = {},
 ) {
     Card(
         modifier = modifier.fillMaxWidth().navigationBarsPadding(),
@@ -141,7 +149,7 @@ internal fun SalidaLaunchBar(
             }
             Button(
                 onClick = onLaunch,
-                enabled = products > 0 && !submitting,
+                enabled = products > 0 && !submitting && aeroReady,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(SALIDA_LAUNCH_BAR_TAG),
                 colors = ButtonDefaults.buttonColors(
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -172,6 +180,29 @@ internal fun SalidaLaunchBar(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(stringResource(R.string.salida_erp_cancel_wait))
+                }
+            }
+        }
+
+        // Sin la integración, la barra lo dice donde el pulgar ya está: el motivo, y el botón que lleva a la
+        // tarjeta donde se configura.
+        if (!aeroReady) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.erp_launch_needs_configuration),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onConfigureErp,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.erp_configure_access), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -218,6 +249,8 @@ fun SalidaLaunchScreen(
     viewModel: SalidaViewModel,
     username: String?,
     onOpenHistory: () -> Unit,
+    /** El camino a la tarjeta de integración, para el motivo que la barra muestra sin acceso ERP. */
+    onOpenIntegration: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
 
@@ -225,7 +258,11 @@ fun SalidaLaunchScreen(
     // nada -- así nunca se borra la foto que una tarjeta está mostrando. El día de planta es el mismo que usa el
     // resto del módulo.
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { viewModel.pruneCaptureCache(context.cacheDir) }
+    LaunchedEffect(Unit) {
+        viewModel.pruneCaptureCache(context.cacheDir)
+        // La senha puede haberse cargado en la tarjeta de integración sin cerrar la app: al volver, se relee.
+        viewModel.refreshErpConfigured()
+    }
 
     var showHelpDialog by remember { mutableStateOf(false) }
 
@@ -286,6 +323,8 @@ fun SalidaLaunchScreen(
             tripProgress = state.tripProgress,
             onCancelErpWait = viewModel::cancelErpWait,
             onLaunch = viewModel::requestLaunch,
+            aeroReady = state.erpConfigured,
+            onConfigureErp = onOpenIntegration,
         )
     }
 

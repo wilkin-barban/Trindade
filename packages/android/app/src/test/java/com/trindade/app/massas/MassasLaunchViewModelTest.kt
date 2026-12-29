@@ -2049,6 +2049,127 @@ class MassasLaunchViewModelTest {
         assertNull(testVm.state.value.errorMessage)
     }
 
+    /**
+     * El incidente que esta remediación cierra: la senha se configura con la app abierta.
+     *
+     * El view model nacía con una fotografía de los ajustes y ningún camino la releía, así que el envío, la
+     * sincronización, la verificación y el drenaje contestaban «no configurado» hasta que el proceso moría.
+     * Cada camino lee ahora el almacén al empezar: estos casos nacen sin credencial, la guardan «en
+     * Administración» -- el almacén cambia y la app no se cierra -- y el camino tiene que funcionar en el
+     * mismo proceso.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun sendPendingLaunch_usesTheCredentialsSavedAfterTheScreenOpened() = runTest {
+        settingsPort.settings = AeroSettings()
+        val repo = DayRepository(massasApi, dayWith(launch(711)))
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+        assertFalse(testVm.state.value.aeroReady)
+
+        settingsPort.settings = AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")
+        testVm.sendPendingLaunch(testVm.state.value.unifiedRows.single())
+        advanceUntilIdle()
+
+        assertEquals(1, erpPort.payloads.size)
+        assertEquals(R.string.massas_aero_sent, testVm.state.value.resultDialogMessage?.resId)
+        assertTrue(testVm.state.value.resultDialogIsSuccess)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun syncAeroDay_usesTheCredentialsSavedAfterTheScreenOpened() = runTest {
+        settingsPort.settings = AeroSettings()
+        val repo = DayRepository(massasApi, dayWith())
+        val testVm = newViewModel(repo)
+        testScheduler.runCurrent()
+        assertFalse(testVm.state.value.aeroReady)
+
+        settingsPort.settings = AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")
+        testVm.syncAeroDay()
+        testScheduler.runCurrent()
+
+        assertEquals(listOf(MassasLaunchViewModel.saopauloToday()), erpPort.readDates)
+        assertEquals(R.string.massas_aero_sync_done, testVm.state.value.resultDialogMessage?.resId)
+        assertTrue(testVm.state.value.resultDialogIsSuccess)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun verifyLaunch_usesTheCredentialsSavedAfterTheScreenOpened() = runTest {
+        settingsPort.settings = AeroSettings()
+        val today = MassasLaunchViewModel.saopauloToday()
+        val repo = DayRepository(
+            massasApi,
+            dayWith(launch(713)),
+            stored = com.trindade.app.network.AeroMovementsStoredDay(date = today, movements = emptyList()),
+        )
+        val testVm = newViewModel(repo)
+        testVm.refresh()
+        advanceUntilIdle()
+
+        settingsPort.settings = AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")
+        testVm.verifyLaunch(testVm.state.value.unifiedRows.single())
+        advanceUntilIdle()
+
+        assertTrue(erpPort.readDates.contains(today))
+        assertEquals(setOf(713), testVm.state.value.verifiedMissingLaunchIds)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun confirmLaunch_usesTheCredentialsSavedAfterTheScreenOpened() = runTest {
+        settingsPort.settings = AeroSettings()
+        val repo = DayRepository(massasApi, dayWith())
+        repo.created = listOf(launch(714, boxes = 3, units = 30))
+        val testVm = newViewModel(repo)
+        testScheduler.runCurrent()
+
+        settingsPort.settings = AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")
+        testVm.onQuantityChange("1045", "3")
+        testVm.requestLaunchConfirmation()
+        testVm.confirmLaunch()
+        testScheduler.runCurrent()
+
+        assertEquals(1, erpPort.payloads.size)
+        assertEquals(R.string.massas_aero_batch_sent, testVm.state.value.resultDialogMessage?.resId)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retryPendingLaunches_usesTheCredentialsSavedAfterTheScreenOpened() = runTest {
+        settingsPort.settings = AeroSettings()
+        val repo = DayRepository(massasApi, dayWith())
+        val testVm = newViewModel(repo)
+        val today = MassasLaunchViewModel.saopauloToday()
+        queuePort.write(
+            AeroQueue(
+                createdAt = System.currentTimeMillis(),
+                date = today,
+                items = listOf(
+                    AeroQueueItem(
+                        productCode = "1045",
+                        productName = "MASSA CASEIRA",
+                        quantity = 10.0,
+                        operatorName = "Wilkin",
+                        launchIds = listOf(715),
+                        date = today,
+                        ownerUserId = 1,
+                    ),
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(erpPort.payloads.isEmpty())
+
+        settingsPort.settings = AeroSettings(wsUrl = AERO_DEFAULT_WS_URL, username = "WILKIN", password = "pw")
+        testVm.retryPendingLaunches()
+        advanceUntilIdle()
+
+        assertEquals(1, erpPort.payloads.size)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun createOperatorFromSeat_createsUserWithRole2AndRefreshesMirror() = runTest {

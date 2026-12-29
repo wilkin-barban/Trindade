@@ -60,6 +60,14 @@ data class SalidaUiState(
     val deleteCandidate: SalidaCreateResponseMovement? = null,
     /** Si la cuenta puede retirar el borrador: el servidor lo vuelve a decidir, esto sólo evita ofrecer lo negado. */
     val canDeleteMovements: Boolean = false,
+    /**
+     * Si el acceso al ERP está configurado en este aparato.
+     *
+     * Sin él, la barra apaga su botón y dice el motivo: antes la baja se registraba igual y el «falta el acceso»
+     * llegaba después del hecho. Se relee al volver a la pantalla, porque la senha se puede cargar en la tarjeta
+     * de integración sin cerrar la app.
+     */
+    val erpConfigured: Boolean = true,
     /** Progreso del despacho multi-viaje en curso; null sin viaje. */
     val tripProgress: SalidaTripProgress? = null,
     /** Borrado bloqueado por el ERP a la espera de override admin con motivo. */
@@ -152,6 +160,7 @@ class SalidaViewModel @Inject constructor(
                 day = day,
                 history = history,
                 loading = false,
+                erpConfigured = aeroSettingsStore?.load()?.ready ?: _state.value.erpConfigured,
             )
         }
     }
@@ -173,9 +182,31 @@ class SalidaViewModel @Inject constructor(
         )
     }
 
+    /** La credencial puede cambiar en la tarjeta de integración sin cerrar la app: al volver, se relee. */
+    fun refreshErpConfigured() {
+        viewModelScope.launch {
+            val ready = aeroSettingsStore?.load()?.ready ?: return@launch
+            if (ready != _state.value.erpConfigured) {
+                _state.value = _state.value.copy(erpConfigured = ready)
+            }
+        }
+    }
+
     /** Abrir la confirmación es el primer paso; nada sale hasta que el operario confirma. */
     fun requestLaunch() {
         if (_state.value.submitting) return
+        // La barra ya apaga el botón sin la integración; esta guarda es el cinturón para cualquier otro camino
+        // que abra la confirmación, y contesta con el motivo en vez de registrar la baja a ciegas.
+        if (!_state.value.erpConfigured) {
+            _state.value = _state.value.copy(
+                notice = SalidaNotice(
+                    "",
+                    isError = true,
+                    localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_launch_needs_configuration),
+                ),
+            )
+            return
+        }
         val selection = _state.value.selection
         if (selection.isEmpty) {
             _state.value = _state.value.copy(

@@ -1289,6 +1289,11 @@
     <string name="erp_verify">Verificar en el ERP</string>
     <string name="erp_verifying">Verificando en el ERP…</string>
     <string name="erp_verify_missing">No apareció asiento coincidente en el ERP para esta salida.</string>
+    <string name="erp_launch_needs_configuration">Falta configurar el acceso al ERP.</string>
+    <string name="erp_configure_access">Configurar acceso</string>
+    <string name="erp_verify_unavailable">No fue posible verificar este lanzamiento.</string>
+    <string name="massas_erp_verify_found">El ERP ya registró este lanzamiento.</string>
+    <string name="massas_erp_verify_missing">El ERP no registró este lanzamiento.</string>
     <string name="erp_locked_title">Bloqueado por el ERP</string>
     <string name="erp_locked_body">Este registro ya está en envío, enviado, parcial o conciliado en el ERP y no se puede editar ni borrar.</string>
     <string name="erp_locked_override_title">Desbloqueo administrativo</string>

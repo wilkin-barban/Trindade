@@ -170,6 +170,9 @@ class MassasUnifiedTableTest {
                 dayView = day(listOf(first, second)),
                 sendingLaunchIds = setOf(21),
                 currentUser = admin,
+                // El escenario es el bloqueo por fila de un envío posible: la integración va configurada,
+                // porque sin ella la remediación del incidente apaga todos los «Enviar» a la vez y con motivo.
+                aeroSettings = com.trindade.app.aero.AeroSettings(username = "ana", password = "pw"),
             ),
         )
         composeRule.setContent {

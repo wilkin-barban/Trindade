@@ -1019,12 +1019,24 @@ internal fun SalidaMovementCard(
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         // Sin `onDeletePhoto` la foto se muestra y no se toca: es lo que un día cerrado permite.
+                        // Con su caja, como las acciones de la grilla de abajo: un texto pelado al lado de la
+                        // foto no se leía como algo que se puede apretar.
                         onDeletePhoto?.let { delete ->
-                            TextButton(
+                            OutlinedButton(
                                 onClick = { delete(photo.id) },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = salidaActionContentColor(
+                                        destructive = true,
+                                        colors = MaterialTheme.colorScheme,
+                                    ),
+                                ),
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(stringResource(R.string.salida_photo_delete))
+                                Text(
+                                    stringResource(R.string.salida_photo_delete),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }

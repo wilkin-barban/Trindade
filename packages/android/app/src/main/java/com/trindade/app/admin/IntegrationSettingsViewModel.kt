@@ -343,7 +343,10 @@ class IntegrationSettingsViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 isTesting = false,
                 message = describe(diagnosis, answer),
-                messageIsError = answer !is AeroErpClient.Probe.Answered,
+                // Sólo una cosa es éxito: que el ERP haya contestado y aceptado. Un rechazo (401 y su familia)
+                // también llega dentro de un `Answered`, y pintarlo de éxito decía «✅» sobre una senha mala:
+                // el operario salía de la tarjeta creyendo que la integración funcionaba.
+                messageIsError = !(answer is AeroErpClient.Probe.Answered && answer.test is AeroTestResult.Ok),
             )
         }
     }

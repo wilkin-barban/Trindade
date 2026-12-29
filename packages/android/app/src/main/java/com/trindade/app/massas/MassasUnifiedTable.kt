@@ -4,9 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -114,7 +114,8 @@ fun MassasUnifiedTable(
                         verifiedMissing = row.launchIds.any { it in state.verifiedMissingLaunchIds },
                         onVerify = { onVerify(row) },
                         canManagePending = canManagePending,
-                        sendEnabled = row.erpDispatchState == null && row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
+                        aeroReady = state.aeroReady,
+                        sendEnabled = state.aeroReady && row.erpDispatchState == null && row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
                         isAdmin = isAdmin,
                         canImport = canImport,
                         canCreate = canCreate,
@@ -183,6 +184,7 @@ private fun UnifiedRow(
     verifiedMissing: Boolean,
     onVerify: () -> Unit,
     canManagePending: Boolean,
+    aeroReady: Boolean,
     sendEnabled: Boolean,
     isAdmin: Boolean,
     canImport: Boolean,
@@ -237,7 +239,14 @@ private fun UnifiedRow(
             if (row.erpDispatchState == "uncertain") {
                 Text(stringResource(R.string.erp_uncertain_verify_first), style = MaterialTheme.typography.bodySmall)
             }
-            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            if (verifiedMissing) Text(stringResource(R.string.massas_erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            if (canManagePending && !aeroReady) {
+                Text(
+                    text = stringResource(R.string.erp_launch_needs_configuration),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             // Rejilla de acciones de la fila: dos columnas de igual ancho (weight 1f), en el orden de
             // lectura — Verificar no ERP | Enviar — y Editar | Excluir debajo, en MassasLaunchRowActions.
             // Antes cada acción era una pastilla suelta apilada en vertical y la tarjeta crecía una fila
