@@ -1,22 +1,22 @@
 package com.trindade.app.massas
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.trindade.app.network.MassaIndividualLaunch
@@ -233,7 +233,7 @@ private fun UnifiedRow(
         }
 
         if (!readOnly && row.state == MassasRowState.PENDING_ERP) {
-            if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
+            if (verifiedMissing) Text(stringResource(R.string.massas_erp_verify_missing), style = MaterialTheme.typography.bodySmall)
             RowAction(
                 label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
                 onClick = onVerify,
@@ -330,20 +330,26 @@ private fun ActionRow(
     }
 }
 
-/** A 44dp-high tap target that reads as a link, not as a filled button: the row is already dense. */
+/**
+ * Un botón con su caja, no un texto que se toca.
+ *
+ * La fila es densa, y por eso esta acción nació como un enlace; pero un enlace no se distingue de un rótulo, y
+ * el operario pasaba de largo por «Verificar» y «Enviar» sin ver que se podían apretar -- el incidente que
+ * trajo esta remediación lo dejó escrito. La caja es la de la familia de la grilla de Salida: contorno, 48 dp
+ * de alto táctil y el estado apagado que el propio botón pinta, sin color calculado a mano.
+ */
 @Composable
 private fun RowAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Box(
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
-            .padding(end = 4.dp)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.CenterStart,
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            maxLines = 1,
         )
     }
 }

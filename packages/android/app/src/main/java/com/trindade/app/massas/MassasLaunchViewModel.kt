@@ -873,7 +873,7 @@ class MassasLaunchViewModel @Inject constructor(
                             if (state.value.unifiedRows.any { id in it.launchIds && it.state == MassasRowState.PENDING_ERP }) {
                                 _state.value = state.value.copy(
                                     verifiedMissingLaunchIds = state.value.verifiedMissingLaunchIds + id,
-                                    resultDialogMessage = UiText.of(R.string.erp_verify_missing),
+                                    resultDialogMessage = UiText.of(R.string.massas_erp_verify_missing),
                                     resultDialogIsSuccess = false,
                                 )
                             } else {

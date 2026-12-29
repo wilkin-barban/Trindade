@@ -1228,4 +1228,5 @@
     <string name="erp_configure_access">Configurar acesso</string>
     <string name="erp_verify_unavailable">Não foi possível verificar este lançamento.</string>
     <string name="massas_erp_verify_found">O ERP já registrou este lançamento.</string>
+    <string name="massas_erp_verify_missing">O ERP não registrou este lançamento.</string>
 </resources>

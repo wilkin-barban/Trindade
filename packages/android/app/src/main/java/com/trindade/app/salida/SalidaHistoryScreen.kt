@@ -920,12 +920,24 @@ internal fun SalidaMovementCard(
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         // Sin `onDeletePhoto` la foto se muestra y no se toca: es lo que un día cerrado permite.
+                        // Con su caja, como las acciones de la grilla de abajo: un texto pelado al lado de la
+                        // foto no se leía como algo que se puede apretar.
                         onDeletePhoto?.let { delete ->
-                            TextButton(
+                            OutlinedButton(
                                 onClick = { delete(photo.id) },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = salidaActionContentColor(
+                                        destructive = true,
+                                        colors = MaterialTheme.colorScheme,
+                                    ),
+                                ),
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(stringResource(R.string.salida_photo_delete))
+                                Text(
+                                    stringResource(R.string.salida_photo_delete),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
@@ -934,8 +946,24 @@ internal fun SalidaMovementCard(
 
             if (verifiedMissing) Text(stringResource(R.string.erp_verify_missing), style = MaterialTheme.typography.bodySmall)
             if (onVerify != null) {
-                TextButton(onClick = onVerify, enabled = !verifying, modifier = Modifier.testTag("salida-verify-${movement.id}")) {
-                    Text(stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify))
+                // La misma caja que la grilla de acciones: esta es la verificación que el incidente encontró
+                // invisible, escrita como un enlace entre dos textos.
+                OutlinedButton(
+                    onClick = onVerify,
+                    enabled = !verifying,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = salidaActionContentColor(
+                            destructive = false,
+                            colors = MaterialTheme.colorScheme,
+                        ),
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("salida-verify-${movement.id}"),
+                ) {
+                    Text(
+                        stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
