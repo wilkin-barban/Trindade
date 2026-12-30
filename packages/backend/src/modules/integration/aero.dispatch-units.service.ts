@@ -28,7 +28,12 @@ import type { AeroMovementSide } from './aero.payloads.service.js';
  *   También bloquea el reenvío: reenviar duplicaría; una lectura completa
  *   posterior que no lo encuentra lo pasa a `verified_absent`.
  * - `failed`: rechazo cierto del ERP o viaje que provablemente no escribió.
- *   No bloquea: el reintento es seguro.
+ *   No bloquea: el reintento es seguro. Aun así, una lectura completa
+ *   posterior también lo resuelve contra el espejo, como a las inciertas:
+ *   sin asiento pasa a `verified_absent` (la prueba queda persistida en el
+ *   servidor, no solo derivada en la sesión del cliente) y con asiento
+ *   coincidente a `reconciled`. La lectura debe haber empezado tras el
+ *   fallo registrado (`resolved_at`) o ser del mismo viaje.
  * - `reconciled`: una lectura posterior encontró el asiento coincidente.
  *   Terminal, sin reenvío.
  * - `verified_absent`: una lectura completa posterior (día/lado correctos)
@@ -663,7 +668,8 @@ function loadSkippedSeatsBySnapshot(db: Database.Database): Map<number, AeroSkip
  * de la revisión 23 y la verificación posterior E+S trajo descartados del
  * lado E). Conservador:
  * - el snapshot es del día/lado de la unidad, empezó después de la
- *   incertidumbre (o es la auto-lectura del mismo viaje) y ninguno de sus
+ *   incertidumbre (o del fallo registrado, para las fallidas; o es la
+ *   auto-lectura del mismo viaje) y ninguno de sus
  *   asientos descartados podría ser el asiento de esta unidad (regla de la
  *   revisión 25: un descartado de otro producto/cantidad/operador no
  *   bloquea; uno ilegible o coincidente sí, y un snapshot sin identidad de
@@ -683,7 +689,7 @@ export function resolveDispatchUnitsFromStoredSnapshots(
   const units = db
     .prepare(
       `SELECT * FROM ${TABLE}
-        WHERE status IN ('uncertain', 'confirmed')
+        WHERE status IN ('uncertain', 'confirmed', 'failed')
           ${filter.date ? 'AND movement_date = ?' : ''}
           ${filter.kind ? 'AND kind = ?' : ''}
         ORDER BY id ASC`,
@@ -727,7 +733,7 @@ export function resolveDispatchUnitsFromStoredSnapshots(
   const update = db.prepare(
     `UPDATE ${TABLE}
         SET status = ?, resolved_at = ?, resolved_snapshot_id = ?, resolved_ent_lan = ?, updated_at = ?
-      WHERE id = ? AND status IN ('uncertain', 'confirmed')`,
+      WHERE id = ? AND status IN ('uncertain', 'confirmed', 'failed')`,
   );
   const absentUnits: AeroDispatchUnitRow[] = [];
 
@@ -744,7 +750,12 @@ export function resolveDispatchUnitsFromStoredSnapshots(
       if (absenceBlockedBySkippedSeats(knownSkipped, unknownSkipped, unit)) return false;
       if (snapshot.attempt_id === unit.attempt_id || snapshot.attempt_id === unit.read_attempt_id) return true;
       if (snapshot.source_started_at === null) return false;
-      const since = unit.uncertain_since ?? unit.armed_at;
+      // Para una fallida manda el instante en que el rechazo quedó
+      // registrado: la lectura debe haber empezado tras el desenlace.
+      const since =
+        unit.status === 'failed'
+          ? (unit.resolved_at ?? unit.uncertain_since ?? unit.armed_at)
+          : (unit.uncertain_since ?? unit.armed_at);
       return snapshot.source_started_at >= since;
     });
     if (eligible.length === 0) continue;
@@ -821,13 +832,16 @@ function seatFirstSeenBefore(
 }
 
 /**
- * Resuelve unidades inciertas/confirmadas contra una lectura ERP recién
- * ingerida. Solo una lectura posterior al intento prueba algo:
+ * Resuelve unidades inciertas/confirmadas/fallidas contra una lectura ERP
+ * recién ingerida. Solo una lectura posterior al intento prueba algo:
  * - la auto-lectura del mismo viaje (mismo attempt o read-attempt pareado)
  *   se ejecutó después de las escrituras por construcción;
  * - cualquier otra lectura debe haber empezado después de que la unidad se
  *   volvió incierta (`sourceStartedAt`: canje del ticket de lectura o
- *   emisión del read-attempt, nunca la hora de ingestión).
+ *   emisión del read-attempt, nunca la hora de ingestión);
+ * - para una unidad fallida manda el instante en que el rechazo quedó
+ *   registrado (`resolved_at`): la lectura debe haber empezado tras el
+ *   desenlace, o ser del mismo viaje.
  * Con asiento coincidente la unidad se concilia sin reenviar; sin asiento
  * la ausencia solo se declara si ningún descartado de la lectura podría
  * ser el asiento de la unidad (regla refinada de la revisión 25, ver
@@ -875,7 +889,7 @@ export function resolveDispatchUnitsFromSnapshot(
     .prepare(
       `SELECT * FROM ${TABLE}
         WHERE movement_date = ? AND side IN (${sidePlaceholders})
-          AND status IN ('uncertain', 'confirmed')
+          AND status IN ('uncertain', 'confirmed', 'failed')
         ORDER BY id ASC`,
     )
     .all(input.date, ...input.sides) as AeroDispatchUnitRow[];
@@ -900,7 +914,14 @@ export function resolveDispatchUnitsFromSnapshot(
       unit.status === 'confirmed' &&
       input.sourceStartedAt !== null &&
       input.sourceStartedAt >= unit.armed_at;
-    if (!sameTrip && !startedAfter && !confirmedAfter) continue;
+    // Una unidad fallida se resuelve con una lectura que empezó tras el
+    // rechazo registrado (`resolved_at`), o con la de su propio viaje: el
+    // espejo es la verdad y la prueba queda persistida en el servidor.
+    const failedAfter =
+      unit.status === 'failed' &&
+      input.sourceStartedAt !== null &&
+      input.sourceStartedAt >= (unit.resolved_at ?? unit.armed_at);
+    if (!sameTrip && !startedAfter && !confirmedAfter && !failedAfter) continue;
 
     const seat = [...input.seats]
       .sort((a, b) => a.ent_lan - b.ent_lan)
