@@ -217,6 +217,16 @@ export const UserSchema = z
     /** Solo estado: el Administrador nunca ve la credencial ERP del trabajador. */
     erp_credential_configured: z.boolean(),
     created_at: z.string(),
+    /** Si el usuario tiene historia operativa (reports, lanzamientos de massas o movimientos de salida). */
+    has_history: z.boolean(),
+    history_counts: z
+      .object({
+        reports: z.number().int().nonnegative(),
+        massa_launches: z.number().int().nonnegative(),
+        salida_movements: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+      })
+      .strict(),
   })
   .strict();
 

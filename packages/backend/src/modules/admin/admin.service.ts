@@ -565,13 +565,53 @@ export function updateTimeSlots(
 const USER_SELECT = `SELECT u.id, u.username, u.display_name, u.role_id, r.name AS role_name, u.is_active,
   u.must_change_password,
   EXISTS (SELECT 1 FROM aero_integration_settings v WHERE v.user_id = u.id AND v.password_ciphertext <> '') AS erp_credential_configured,
-  u.created_at
+  u.created_at,
+  (SELECT COUNT(*) FROM reports WHERE user_id = u.id) AS history_reports,
+  (SELECT COUNT(*) FROM massa_launches WHERE user_id = u.id) AS history_massa_launches,
+  (SELECT COUNT(*) FROM salida_movements WHERE user_id = u.id) AS history_salida_movements
   FROM users u JOIN roles r ON u.role_id = r.id`;
 
-type UserDbRow = Omit<UserRow, 'must_change_password' | 'erp_credential_configured'> & { must_change_password: number; erp_credential_configured: number };
+export interface UserHistoryCounts {
+  reports: number;
+  massa_launches: number;
+  salida_movements: number;
+  total: number;
+}
+
+type UserDbRow = Omit<UserRow, 'must_change_password' | 'erp_credential_configured' | 'has_history' | 'history_counts'> & {
+  must_change_password: number;
+  erp_credential_configured: number;
+  history_reports: number;
+  history_massa_launches: number;
+  history_salida_movements: number;
+};
+
+function historyCountsOf(row: Pick<UserDbRow, 'history_reports' | 'history_massa_launches' | 'history_salida_movements'>): UserHistoryCounts {
+  const reports = row.history_reports;
+  const massa_launches = row.history_massa_launches;
+  const salida_movements = row.history_salida_movements;
+  return { reports, massa_launches, salida_movements, total: reports + massa_launches + salida_movements };
+}
+
+export function getUserHistoryCounts(db: Database.Database, id: number): UserHistoryCounts {
+  const row = db.prepare(
+    `SELECT (SELECT COUNT(*) FROM reports WHERE user_id = ?) AS reports,
+            (SELECT COUNT(*) FROM massa_launches WHERE user_id = ?) AS massa_launches,
+            (SELECT COUNT(*) FROM salida_movements WHERE user_id = ?) AS salida_movements`,
+  ).get(id, id, id) as { reports: number; massa_launches: number; salida_movements: number };
+  return { ...row, total: row.reports + row.massa_launches + row.salida_movements };
+}
 
 function toUserRow(row: UserDbRow): UserRow {
-  return { ...row, must_change_password: row.must_change_password === 1, erp_credential_configured: row.erp_credential_configured === 1 };
+  const { history_reports, history_massa_launches, history_salida_movements, ...rest } = row;
+  const history_counts = historyCountsOf(row);
+  return {
+    ...rest,
+    must_change_password: row.must_change_password !== 0,
+    erp_credential_configured: row.erp_credential_configured !== 0,
+    has_history: history_counts.total > 0,
+    history_counts,
+  };
 }
 
 function getUser(db: Database.Database, id: number): UserRow {
@@ -677,12 +717,38 @@ export function deleteUser(db: Database.Database, id: number): boolean {
     .prepare('SELECT id, username FROM users WHERE id = ?')
     .get(id) as { id: number; username: string } | undefined;
   if (!existing) return false;
+
+  // La historia operativa (reports, lanzamientos de massas, movimientos de
+  // salida) es del trabajador y bloquea la exclusión: borrarla destruiría el
+  // registro de planta. La ruta traduce este error a
+  // `400 { error, code: 'USER_HAS_HISTORY', history_counts }`.
+  const historyCounts = getUserHistoryCounts(db, id);
+  if (historyCounts.total > 0) {
+    throw Object.assign(
+      new Error('Não é possível excluir o usuário pois ele possui histórico operacional (reports, lançamentos de massas ou movimentos de saída).'),
+      { statusCode: 400, code: 'USER_HAS_HISTORY', historyCounts },
+    );
+  }
+
   try {
     const deleteTransaction = db.transaction((userId: number) => {
+      // Referencias que se conservan anulando el autor.
       db.prepare('UPDATE audit_logs SET user_id = NULL WHERE user_id = ?').run(userId);
       db.prepare('UPDATE loading_schedules SET user_id = NULL WHERE user_id = ?').run(userId);
       db.prepare('UPDATE report_tasks SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
       db.prepare('UPDATE drivers SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
+      // Procedencia del espejo ERP y conteos: la fila se conserva, sin dueño
+      // (columnas nullable desde la revisión 27).
+      db.prepare('UPDATE aero_movement_snapshots SET user_id = NULL WHERE user_id = ?').run(userId);
+      db.prepare('UPDATE aero_dispatch_units SET user_id = NULL WHERE user_id = ?').run(userId);
+      db.prepare('UPDATE stock_counts SET user_id = NULL WHERE user_id = ?').run(userId);
+      // Efímeras del usuario: avisos, claves de idempotencia, claims de
+      // despacho e intentos de lectura no sobreviven a la cuenta.
+      db.prepare('DELETE FROM user_notifications WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM idempotency_keys WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM massa_launch_dispatches WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM salida_movement_dispatches WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM aero_movement_read_attempts WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM users WHERE id = ?').run(userId);
     });
 

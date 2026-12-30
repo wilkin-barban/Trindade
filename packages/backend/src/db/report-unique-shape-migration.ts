@@ -395,7 +395,23 @@ export function migrateReportUniqueAndShape(db: Database.Database): void {
         ),
       );
     }
-    const issues = schemaShapeIssues(observeSchemaShape(db));
+    // Revision 27 rebuilds `aero_movement_snapshots` and
+    // `aero_dispatch_units` with a nullable `user_id`. A database passing
+    // through this gate still carries the revision-20/23 NOT NULL shape of
+    // those two columns, and only that: the observed shape is normalized
+    // for exactly that nullability (on a copy), in either direction — a
+    // database may carry the NOT NULL shape the old migrations wrote or,
+    // if it was created from a newer `schema.sql`, the nullable one — and
+    // every other attribute of both columns and tables is still compared
+    // exactly. Revision 27 normalizes the real shape before
+    // the post-migration report holds the database to `schema.sql` again.
+    const observedAtRevision22 = structuredClone(observeSchemaShape(db));
+    for (const tableName of ['aero_movement_snapshots', 'aero_dispatch_units']) {
+      const table = observedAtRevision22.tables.find((candidate) => candidate.name === tableName);
+      const column = table?.columns.find((candidate) => candidate.name === 'user_id');
+      if (column) column.notNull = false;
+    }
+    const issues = schemaShapeIssues(observedAtRevision22);
     if (issues.length > 0) throw new SchemaShapeMigrationError(issues);
 
     stampSchemaVersion(db, 22);

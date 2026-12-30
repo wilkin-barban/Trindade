@@ -77,7 +77,7 @@ describe('Fase 2 migration 19->20', () => {
     db.close();
   });
 
-  it('DB19/DB20/DB21/DB22/DB23/DB24/DB25 classify outdated, DB26 current inventory', () => {
+  it('DB19/DB20/DB21/DB22/DB23/DB24/DB25/DB26 classify outdated, DB27 current inventory', () => {
     const report19 = classifySchema({ version: 19, integrity: 'ok', tables: [...requiredTablesFor(19)] });
     assert.equal(report19.verdict, 'outdated');
     assert.deepEqual(report19.missingTables, []);
@@ -105,9 +105,11 @@ describe('Fase 2 migration 19->20', () => {
     assert.equal(report27.verdict, 'outdated');
     assert.deepEqual(report27.missingTables, []);
     const report28 = classifySchema({ version: 28, integrity: 'ok', tables: [...requiredTablesFor(28)] });
-    assert.equal(report28.verdict, 'current');
+    assert.equal(report28.verdict, 'outdated');
     assert.deepEqual(report28.missingTables, []);
-  });
+    const report29 = classifySchema({ version: 29, integrity: 'ok', tables: [...requiredTablesFor(29)] });
+    assert.equal(report29.verdict, 'current');
+    assert.deepEqual(report29.missingTables, []);  });
 });
 
 describe('Fase 2 payloads/import/from-ticket', () => {
