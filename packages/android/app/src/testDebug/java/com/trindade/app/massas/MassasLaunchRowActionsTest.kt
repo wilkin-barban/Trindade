@@ -1,10 +1,17 @@
 package com.trindade.app.massas
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.trindade.app.network.MassaIndividualLaunch
 import com.trindade.app.ui.theme.TrindadeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,5 +84,65 @@ class MassasLaunchRowActionsTest {
 
         composeRule.onNodeWithText("Editar").assertDoesNotExist()
         composeRule.onNodeWithText("Excluir").assertDoesNotExist()
+    }
+
+    /**
+     * El desbloqueo del lanzamiento incierto es un botón de la rejilla, no un texto suelto.
+     *
+     * Colgaba de la etiqueta «Bloqueado pelo ERP» como un `TextButton` sin contorno, a la altura
+     * que su rótulo quisiera: en la tarjeta se veía fuera de la rejilla de acciones. Ahora ocupa
+     * la primera columna con el mismo dibujo que Editar | Excluir — media fila y 48 dp — y sigue
+     * disparando el desbloqueo del lanzamiento.
+     */
+    @Test
+    fun `an uncertain launch offers the override as a grid button in the first column`() {
+        var overrideLaunch: MassaIndividualLaunch? = null
+        composeRule.setContent {
+            TrindadeTheme {
+                Column(Modifier.width(300.dp)) {
+                    MassasLaunchRowActions(
+                        state = MassasRowState.PENDING_ERP,
+                        launch = launch(114).copy(erpDispatchState = "uncertain"),
+                        canEdit = { true },
+                        onEdit = {},
+                        onDelete = {},
+                        isAdmin = true,
+                        onLockedOverride = { overrideLaunch = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Bloqueado pelo ERP").assertIsDisplayed()
+        composeRule.onNodeWithText("Editar").assertDoesNotExist()
+        composeRule.onNodeWithText("Excluir").assertDoesNotExist()
+        val unlock = composeRule.onNodeWithTag("massas-override-114").fetchSemanticsNode().boundsInRoot
+        // La celda de la rejilla: media fila de 300 dp (menos el hueco de 8 entre columnas) y 48 dp.
+        assertEquals(146f * composeRule.density.density, unlock.width, 2f)
+        assertEquals(48f * composeRule.density.density, unlock.height, 2f)
+        composeRule.onNodeWithTag("massas-override-114").performClick()
+        composeRule.waitForIdle()
+        assertEquals(114, overrideLaunch?.id)
+    }
+
+    /** Sin el rol de administrador el bloqueo se anuncia igual, pero el desbloqueo no se dibuja. */
+    @Test
+    fun `an uncertain launch shows the lock without the override to a non admin`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                MassasLaunchRowActions(
+                    state = MassasRowState.PENDING_ERP,
+                    launch = launch(115).copy(erpDispatchState = "uncertain"),
+                    canEdit = { true },
+                    onEdit = {},
+                    onDelete = {},
+                    isAdmin = false,
+                    onLockedOverride = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Bloqueado pelo ERP").assertIsDisplayed()
+        composeRule.onNodeWithTag("massas-override-115").assertDoesNotExist()
     }
 }

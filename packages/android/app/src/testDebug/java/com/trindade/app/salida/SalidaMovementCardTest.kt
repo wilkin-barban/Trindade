@@ -1,6 +1,7 @@
 package com.trindade.app.salida
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -258,7 +259,7 @@ class SalidaMovementCardTest {
 
 
     @Test
-    fun `uncertain movement shows one panel and full width verify`() {
+    fun `uncertain movement shows one panel and verify in the grid`() {
         composeRule.setContent {
             TrindadeTheme {
                 SalidaMovementCard(
@@ -276,8 +277,40 @@ class SalidaMovementCardTest {
         composeRule.onNodeWithTag("salida-uncertain-panel-66").assertIsDisplayed()
         composeRule.onNodeWithText("Envio não confirmado").assertIsDisplayed()
         val verify = composeRule.onNodeWithTag("salida-verify-66").fetchSemanticsNode()
-        org.junit.Assert.assertTrue(verify.boundsInRoot.width > 300f)
+        val share = composeRule.onNodeWithTag("salida-share-66").fetchSemanticsNode()
+        // Verificar ocupa su columna de la grilla, la misma que cualquier otra acción: la fila del ERP
+        // ya no es un botón lleno sobre una grilla de otro estilo.
+        assertEquals(verify.boundsInRoot.width, share.boundsInRoot.width, 0.5f)
         composeRule.onNodeWithTag("salida-resend-66").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a movement waiting for verification shows resend disabled with its reason`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 70,
+                        erpUncertainItemIds = listOf(1),
+                        erpBlockedItemIds = listOf(1),
+                    ),
+                    onShare = {},
+                    onVerify = {},
+                    uncertain = true,
+                    resendGated = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("salida-verify-70").assertIsDisplayed()
+        // El botón no desaparece: está en su celda, apagado, y el motivo va debajo de él.
+        composeRule.onNodeWithTag("salida-resend-70").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("salida-resend-70-hint").assertIsDisplayed()
+        composeRule.onNodeWithText("Libera após verificar no ERP").assertIsDisplayed()
+        // Y ocupa la columna derecha de la fila: su borde izquierdo queda tras el de Verificar.
+        val verify = composeRule.onNodeWithTag("salida-verify-70").fetchSemanticsNode().boundsInRoot
+        val resend = composeRule.onNodeWithTag("salida-resend-70").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(resend.left > verify.left)
+        assertEquals(verify.width, resend.width, 0.5f)
     }
 
     @Test
@@ -307,7 +340,7 @@ class SalidaMovementCardTest {
     }
 
     @Test
-    fun `verified absent movement offers Enviar ao ERP full width`() {
+    fun `verified absent movement offers Enviar ao ERP in the grid`() {
         var sent = 0
         composeRule.setContent {
             TrindadeTheme {
@@ -325,7 +358,9 @@ class SalidaMovementCardTest {
         composeRule.onNodeWithTag("salida-verified-absent-66").assertIsDisplayed()
         composeRule.onNodeWithText("Enviar ao ERP").assertIsDisplayed()
         val send = composeRule.onNodeWithTag("salida-resend-66").fetchSemanticsNode()
-        org.junit.Assert.assertTrue(send.boundsInRoot.width > 300f)
+        val share = composeRule.onNodeWithTag("salida-share-66").fetchSemanticsNode()
+        // Tras la verificación, el envío vive en la misma grilla: su columna, ni más ni menos.
+        assertEquals(send.boundsInRoot.width, share.boundsInRoot.width, 0.5f)
         composeRule.onNodeWithTag("salida-resend-66").performClick()
         assertEquals(1, sent)
     }
@@ -463,13 +498,16 @@ class SalidaMovementCardTest {
     }
 
     /**
-     * Las cuatro acciones forman una grilla 2×2 de columnas iguales.
+     * Todas las acciones de la tarjeta forman una sola grilla de columnas iguales.
      *
      * En un FlowRow de anchos intrínsecos "Adicionar foto" y "Reenviar ao ERP" salían más anchos que sus pares y el
-     * conjunto se veía desalineado. Ahora son dos filas con dos botones de peso igual, con el mismo alto.
+     * conjunto se veía desalineado; después la fila del ERP guardó columnas fijas y las demás acciones iban
+     * pre-agrupadas por parejas, así que con cuatro botones el conjunto ocupaba tres filas con huecos. Ahora
+     * todas las acciones son una lista en orden de lectura partida en filas de dos: cuatro botones son dos
+     * filas de dos celdas iguales, sin huecos ni columnas fijas.
      */
     @Test
-    fun `send is full width and secondary actions keep equal columns`() {
+    fun `every action forms one grid of equal columns`() {
         composeRule.setContent {
             TrindadeTheme {
                 SalidaMovementCard(
@@ -487,16 +525,67 @@ class SalidaMovementCardTest {
         val resend = composeRule.onNodeWithTag("salida-resend-7").fetchSemanticsNode().boundsInRoot
         val delete = composeRule.onNodeWithTag("salida-delete-7").fetchSemanticsNode().boundsInRoot
 
-        // Misma fila y mismo ancho por par.
-        assertEquals(photo.top, share.top, 0.5f)
+        // Dos filas de dos: reenviar|foto arriba, compartir|excluir debajo, en ese orden de lectura.
+        assertEquals(resend.top, photo.top, 0.5f)
+        assertEquals(share.top, delete.top, 0.5f)
+        org.junit.Assert.assertTrue(photo.left > resend.left)
+        org.junit.Assert.assertTrue(delete.left > share.left)
+        org.junit.Assert.assertTrue(share.top > resend.bottom)
+        // Las columnas se repiten entre filas y todos los anchos son el de una celda.
+        assertEquals(resend.left, share.left, 0.5f)
+        assertEquals(photo.left, delete.left, 0.5f)
+        assertEquals(resend.width, photo.width, 0.5f)
         assertEquals(photo.width, share.width, 0.5f)
-        assertEquals(true, resend.width > delete.width)
-        assertEquals(true, delete.top > resend.bottom)
-        // Enviar es la acción principal: va antes de foto/compartir, a ancho completo y en el mismo borde.
-        assertEquals(true, photo.top > resend.bottom)
-        assertEquals(photo.left, resend.left, 0.5f)
+        assertEquals(share.width, delete.width, 0.5f)
         // Mismo alto mínimo en los cuatro.
         assertEquals(48f * composeRule.density.density, photo.height, 2f)
         assertEquals(photo.height, delete.height, 2f)
+        assertEquals(photo.height, resend.height, 2f)
+    }
+
+    /**
+     * Con la ausencia verificada y el desbloqueo ofrecido, los cuatro botones son dos filas de dos.
+     *
+     * Era el desajuste que se veía en el histórico: «Enviar ao ERP» solo en la columna derecha de la
+     * primera fila, foto|compartir en la segunda y el «Desbloqueio» solo en la izquierda de una tercera.
+     * En la rejilla única el desbloqueo cierra la segunda fila, en la columna derecha, con el mismo
+     * ancho y alto que cualquier otra celda, y sigue disparando su acción.
+     */
+    @Test
+    fun `verified absent movement aligns Desbloqueio in the same grid`() {
+        var override = 0
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 67,
+                        erpVerifiedAbsentItemIds = listOf(1),
+                    ),
+                    onAddPhoto = {},
+                    onShare = {},
+                    onResend = {},
+                    verifiedMissing = true,
+                    onLockedOverrideDelete = { override++ },
+                )
+            }
+        }
+
+        val send = composeRule.onNodeWithTag("salida-resend-67").fetchSemanticsNode().boundsInRoot
+        val photo = composeRule.onNodeWithTag("salida-photo-picker").fetchSemanticsNode().boundsInRoot
+        val share = composeRule.onNodeWithTag("salida-share-67").fetchSemanticsNode().boundsInRoot
+        val unlock = composeRule.onNodeWithTag("salida-delete-override-67").fetchSemanticsNode().boundsInRoot
+
+        // Fila uno: enviar|foto. Fila dos: compartir|desbloqueo. Columnas repetidas, celdas iguales.
+        assertEquals(send.top, photo.top, 0.5f)
+        assertEquals(share.top, unlock.top, 0.5f)
+        assertEquals(send.left, share.left, 0.5f)
+        assertEquals(photo.left, unlock.left, 0.5f)
+        assertEquals(send.width, unlock.width, 0.5f)
+        assertEquals(send.height, unlock.height, 2f)
+        org.junit.Assert.assertTrue(unlock.top > send.bottom)
+
+        composeRule.onNodeWithTag("salida-delete-override-67").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, override)
     }
 }

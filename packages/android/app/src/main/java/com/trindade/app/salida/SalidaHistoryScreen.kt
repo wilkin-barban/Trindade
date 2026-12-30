@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.graphics.asImageBitmap
@@ -441,6 +442,14 @@ fun SalidaHistoryScreen(
                     } else {
                         null
                     },
+                    // Sin reenvío ofrecido por falta de verificación, la celda no queda vacía: el botón
+                    // se enseña deshabilitado con su motivo, que es lo que esta marca dibuja en la tarjeta.
+                    resendGated = selected == today && salidaResendGated(
+                        movement, viewerUsername, viewerIsAdmin,
+                        verifiedMissing = movement.id in state.verifiedMissingMovementIds ||
+                            (movement.erpVerifiedAbsentItemIds.isNotEmpty() && !viewModel.isUncertain(movement)),
+                        uncertain = viewModel.isUncertain(movement),
+                    ),
                     onDelete = if (salidaOffersDelete(movement, viewerUsername, viewerIsAdmin)) {
                         { viewModel.requestDeleteMovement(movement) }
                     } else {
@@ -688,6 +697,25 @@ internal fun salidaNeedsVerifyBeforeResend(
     return uncertain || cardState == SalidaCardState.Unconfirmed || cardState == SalidaCardState.Failed
 }
 
+/**
+ * ¿Esta tarjeta enseña «Reenviar» deshabilitado a la espera de la verificación?
+ *
+ * Es la otra mitad de [salidaOffersResend]: cuando el reenvío no se ofrece porque falta la lectura
+ * completa del ERP, el botón no desaparece — queda en su celda, apagado y con el motivo debajo — para
+ * que el operario vea qué acción lo libera, que es «Verificar no ERP», en la celda de al lado. La
+ * audiencia es la misma del reenvío: el dueño del movimiento o un administrador.
+ */
+internal fun salidaResendGated(
+    movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
+    viewerUsername: String,
+    viewerIsAdmin: Boolean,
+    verifiedMissing: Boolean = false,
+    uncertain: Boolean = false,
+): Boolean {
+    if (!viewerIsAdmin && !movement.owns(viewerUsername)) return false
+    return salidaNeedsVerifyBeforeResend(movement, verifiedMissing, uncertain)
+}
+
 /** Last ERP attempt as plant time (America/Sao_Paulo); the raw value when it cannot be read. */
 internal fun salidaLastAttemptLabel(sentAt: String): String =
     runCatching {
@@ -835,13 +863,62 @@ internal fun salidaCardState(erpStatus: String?, reconciliationStatus: String?):
     }
 }
 
-/** Una acción de la grilla 2×2 de la tarjeta: su etiqueta, su tag y si es destructiva. */
+/** Una acción de la grilla de la tarjeta: su etiqueta, su tag, si es destructiva y si nace apagada. */
 private data class SalidaCardAction(
     val testTag: String,
     val label: String,
     val onClick: () -> Unit,
     val destructive: Boolean = false,
+    /** Apagada pero visible: la acción existe y su motivo va en [caption], no es una ausencia. */
+    val enabled: Boolean = true,
+    /** El motivo corto bajo el botón cuando nace apagado a la espera de otra acción. */
+    val caption: String? = null,
 )
+
+/**
+ * La celda de la grilla: el botón llenando su columna y, cuando la acción nace apagada, su motivo
+ * debajo en la misma celda. Un solo dibujo para todas las acciones de la tarjeta — las del ERP y las
+ * demás — para que ninguna fila invente su propio ancho ni su propio estilo.
+ */
+@Composable
+private fun SalidaGridCell(action: SalidaCardAction, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(
+            onClick = action.onClick,
+            enabled = action.enabled,
+            // El primario del tema es el rojo de la marca: usarlo acá pintaba de rojo las acciones. Sólo
+            // la destructiva es roja; las demás van en el tono neutro de la superficie, como los botones
+            // de las tarjetas de Masas.
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = salidaActionContentColor(
+                    destructive = action.destructive,
+                    colors = MaterialTheme.colorScheme,
+                ),
+            ),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag(action.testTag),
+        ) {
+            Text(
+                text = action.label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        action.caption?.let { caption ->
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(action.testTag + "-hint"),
+            )
+        }
+    }
+}
 
 /** Decodifica solo una versión muestreada: nunca reserva primero la imagen a resolución completa. */
 internal fun decodeSalidaThumbnail(bytes: ByteArray): android.graphics.Bitmap? {
@@ -923,6 +1000,12 @@ internal fun SalidaMovementCard(
     verifying: Boolean = false,
     verifiedMissing: Boolean = false,
     uncertain: Boolean = false,
+    /**
+     * El reenvío existe pero espera la verificación: la celda de «Reenviar» se dibuja deshabilitada,
+     * con el motivo debajo, en vez de no dibujarse. Sin esta marca la tarjeta no recibe botón alguno,
+     * que es lo que los días cerrados y las cuentas sin derecho siguen viendo.
+     */
+    resendGated: Boolean = false,
     /**
      * Retirar el borrador. La pantalla lo ofrece sólo cuando el servidor lo va a aceptar -- el propio operario o el
      * Administrador, y el ERP sin confirmar --; el servidor decide igual.
@@ -1143,110 +1226,91 @@ internal fun SalidaMovementCard(
                     }
                 }
             }
-            if (onVerify != null) {
-                Button(
-                    onClick = onVerify,
-                    enabled = !verifying,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-verify-${movement.id}"),
-                ) {
-                    Text(
-                        stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
-                        style = MaterialTheme.typography.titleSmall,
+            // Todas las acciones de la tarjeta forman UNA sola rejilla: una lista en el orden de
+            // lectura — verificar, enviar/reenviar, foto, compartir, excluir, desbloqueo — partida
+            // en filas de dos columnas iguales, cada botón llenando su celda de 48 dp con el mismo
+            // dibujo. Antes la fila del ERP guardaba columnas fijas con huecos y las demás acciones
+            // iban pre-agrupadas por parejas fijas (foto|compartir, excluir|desbloqueo): tras
+            // verificar, «Enviar ao ERP» flotaba solo en la columna derecha con la izquierda vacía,
+            // y el «Desbloqueio» colgaba solo en la izquierda de una tercera fila — cuatro botones
+            // repartidos en tres filas desparejadas —. Ahora la lista se reparte sin huecos: cuatro
+            // acciones son dos filas de dos, y una fila impar conserva el medio ancho de la rejilla.
+            // «Reenviar» a la espera de la verificación sigue en su celda, deshabilitado y con el
+            // motivo debajo, y queda junto a «Verificar no ERP» siempre que ambos están, que es el
+            // estado en el que el operario los compara.
+            val actions = listOfNotNull(
+                onVerify?.let { verify ->
+                    SalidaCardAction(
+                        testTag = "salida-verify-${movement.id}",
+                        label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                        onClick = verify,
+                        enabled = !verifying,
                     )
-                }
-            }
-            if (onResend != null) {
-                Button(
-                    onClick = onResend,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("salida-resend-${movement.id}"),
-                ) {
-                    Text(
-                        stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
-                        style = MaterialTheme.typography.titleSmall,
+                },
+                when {
+                    onResend != null -> SalidaCardAction(
+                        testTag = "salida-resend-${movement.id}",
+                        label = stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
+                        onClick = onResend,
                     )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            // FlowRow y no Row: tres acciones con nombre no entran en 390 dp y «Reenviar ao ERP» se partía en una
-            // columna de letras. Cada botón conserva sus 48 dp y baja a la línea siguiente cuando no entra.
-            // Cuatro acciones en una grilla 2×2 de columnas iguales: dos filas con `weight(1f)`, no un FlowRow
-            // de anchos intrínsecos, que dejaba "Adicionar foto"/"Reenviar ao ERP" más anchos que el resto. Orden:
-            // foto | compartilhar, reenviar | excluir. Cada botón mide lo mismo: 48 dp y la misma tipografía.
-            val actionRows = listOf(
-                listOfNotNull(
-                    onAddPhoto?.let { photo ->
-                        SalidaCardAction(
-                            testTag = "salida-photo-picker",
-                            label = stringResource(R.string.salida_photo_add),
-                            onClick = photo,
-                        )
-                    },
-                    onShare?.let { share ->
-                        SalidaCardAction(
-                            testTag = "salida-share-${movement.id}",
-                            label = stringResource(R.string.salida_share),
-                            onClick = share,
-                        )
-                    },
-                ),
-                listOfNotNull(
-                    onDelete?.let { delete ->
-                        SalidaCardAction(
-                            testTag = "salida-delete-${movement.id}",
-                            label = stringResource(R.string.salida_delete),
-                            onClick = delete,
-                            destructive = true,
-                        )
-                    },
-                    onLockedOverrideDelete?.let { override ->
-                        SalidaCardAction(
-                            testTag = "salida-delete-override-${movement.id}",
-                            label = stringResource(R.string.erp_locked_override_title),
-                            onClick = override,
-                            destructive = true,
-                        )
-                    },
-                ),
-            ).filter { it.isNotEmpty() }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                actionRows.forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        row.forEach { action ->
-                            OutlinedButton(
-                                onClick = action.onClick,
-                                // El primario del tema es el rojo de la marca: usarlo acá pintaba de rojo las cuatro
-                                // acciones. Sólo la destructiva es roja; las demás van en el tono neutro de la
-                                // superficie, como los botones de las tarjetas de Masas.
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = salidaActionContentColor(
-                                        destructive = action.destructive,
-                                        colors = MaterialTheme.colorScheme,
-                                    ),
-                                ),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag(action.testTag),
-                            ) {
-                                Text(
-                                    text = action.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                )
+                    resendGated -> SalidaCardAction(
+                        testTag = "salida-resend-${movement.id}",
+                        label = stringResource(R.string.salida_resend),
+                        onClick = {},
+                        enabled = false,
+                        caption = stringResource(R.string.salida_resend_blocked_hint),
+                    )
+                    else -> null
+                },
+                onAddPhoto?.let { photo ->
+                    SalidaCardAction(
+                        testTag = "salida-photo-picker",
+                        label = stringResource(R.string.salida_photo_add),
+                        onClick = photo,
+                    )
+                },
+                onShare?.let { share ->
+                    SalidaCardAction(
+                        testTag = "salida-share-${movement.id}",
+                        label = stringResource(R.string.salida_share),
+                        onClick = share,
+                    )
+                },
+                onDelete?.let { delete ->
+                    SalidaCardAction(
+                        testTag = "salida-delete-${movement.id}",
+                        label = stringResource(R.string.salida_delete),
+                        onClick = delete,
+                        destructive = true,
+                    )
+                },
+                onLockedOverrideDelete?.let { override ->
+                    SalidaCardAction(
+                        testTag = "salida-delete-override-${movement.id}",
+                        label = stringResource(R.string.erp_locked_override_title),
+                        onClick = override,
+                        destructive = true,
+                    )
+                },
+            )
+            if (actions.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actions.chunked(2).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            row.forEach { action ->
+                                SalidaGridCell(action = action, modifier = Modifier.weight(1f))
                             }
+                            // Una fila con una sola acción conserva el medio ancho de la rejilla: el
+                            // botón no se estira cuando falta su par (un día de solo lectura, por ejemplo).
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        // Una fila con un solo botón conserva el medio ancho de la grilla: el par no se estira
-                        // cuando falta la otra acción (un día de solo lectura, por ejemplo).
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }

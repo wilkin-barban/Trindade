@@ -145,6 +145,13 @@ class MassasLaunchViewModel @Inject constructor(
         val verifyingLaunchIds: Set<Int> = emptySet(),
         val verifiedMissingLaunchIds: Set<Int> = emptySet(),
         /**
+         * Lanzamientos cuyo item de la cola local persistida quedó incierto: el viaje pudo grabar en el
+         * ERP y la fila no lo sabe todavía. La tabla lo lee para dibujar «Enviar» deshabilitado con su
+         * motivo en vez de ofrecerlo activo y negarlo al tocar, que es lo que el desenlace hacía cuando
+         * la incertidumbre vivía solo en la cola y no en el estado del servidor (`erpDispatchState`).
+         */
+        val queueUncertainLaunchIds: Set<Int> = emptySet(),
+        /**
          * La temporal del operario recién creado desde un asiento, para mostrarla una sola vez en
          * su diálogo. Al cerrarlo se limpia: el servidor no la vuelve a entregar.
          */
@@ -1614,9 +1621,14 @@ class MassasLaunchViewModel @Inject constructor(
      * from promising zero pending launches while a restart is still owed three.
      */
     private fun refreshQueuedCount() {
-        val queued = aeroQueueStore.read()?.items?.size ?: 0
-        if (queued != state.value.queuedLaunches) {
-            _state.value = _state.value.copy(queuedLaunches = queued)
+        val items = aeroQueueStore.read()?.items.orEmpty()
+        val queued = items.size
+        val uncertainIds = items.filter { it.uncertain }.flatMap { it.launchIds }.toSet()
+        if (queued != state.value.queuedLaunches || uncertainIds != state.value.queueUncertainLaunchIds) {
+            _state.value = _state.value.copy(
+                queuedLaunches = queued,
+                queueUncertainLaunchIds = uncertainIds,
+            )
         }
     }
 
