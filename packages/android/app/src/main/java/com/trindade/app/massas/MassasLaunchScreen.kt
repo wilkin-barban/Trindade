@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -1231,10 +1232,12 @@ internal fun MassasLaunchRowActions(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) {
                     Text(
-                        stringResource(R.string.erp_locked_override_title),
+                        stringResource(R.string.erp_locked_override_short),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
@@ -1262,6 +1265,8 @@ internal fun MassasLaunchRowActions(
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             OutlinedButton(
@@ -1278,6 +1283,8 @@ internal fun MassasLaunchRowActions(
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

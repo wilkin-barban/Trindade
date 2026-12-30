@@ -1290,6 +1290,7 @@
     <string name="erp_locked_title">Bloqueado pelo ERP</string>
     <string name="erp_locked_body">Este registro já está em envio, enviado, parcial ou conciliado no ERP e não pode ser alterado nem excluído.</string>
     <string name="erp_locked_override_title">Desbloqueio administrativo</string>
+    <string name="erp_locked_override_short">Desbloqueio</string>
     <string name="erp_locked_override_body">Somente o Administrador pode forçar esta alteração. Informe o motivo; ele fica registrado.</string>
     <string name="erp_locked_override_reason">Motivo do desbloqueio</string>
     <string name="erp_locked_override_confirm">Forçar com motivo</string>

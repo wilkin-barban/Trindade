@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
 import com.trindade.app.network.MassaIndividualLaunch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -364,7 +365,14 @@ private fun GridActionButton(
         ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

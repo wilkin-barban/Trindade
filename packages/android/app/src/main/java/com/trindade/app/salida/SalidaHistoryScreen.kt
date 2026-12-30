@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.graphics.asImageBitmap
@@ -904,6 +905,8 @@ private fun SalidaGridCell(action: SalidaCardAction, modifier: Modifier = Modifi
                 text = action.label,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         action.caption?.let { caption ->
