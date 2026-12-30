@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { stampSchemaVersion } from './schema-version.js';
 
 /**
- * Revisión 26 → 27: `aero_movement_snapshots.user_id` y
+ * Revisión 28 → 29: `aero_movement_snapshots.user_id` y
  * `aero_dispatch_units.user_id` pasan a nullable.
  *
  * Ambas filas son procedencia del espejo ERP y del anti-duplicado: tienen que
@@ -18,7 +18,7 @@ import { stampSchemaVersion } from './schema-version.js';
  * Reentrar es un no-op: si `user_id` ya es nullable (instalación nueva o paso
  * interrumpido tras la rebuild) la tabla se deja como está.
  */
-export const MOVEMENT_SNAPSHOTS_REVISION27_DDL = `CREATE TABLE aero_movement_snapshots_revision27 (
+export const MOVEMENT_SNAPSHOTS_REVISION29_DDL = `CREATE TABLE aero_movement_snapshots_revision29 (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   source_kind   TEXT NOT NULL CHECK (source_kind IN ('bridge_ticket','android_read_attempt')),
   attempt_id    TEXT NOT NULL UNIQUE,
@@ -32,7 +32,7 @@ export const MOVEMENT_SNAPSHOTS_REVISION27_DDL = `CREATE TABLE aero_movement_sna
   created_at    TEXT NOT NULL
 )`;
 
-export const DISPATCH_UNITS_REVISION27_DDL = `CREATE TABLE aero_dispatch_units_revision27 (
+export const DISPATCH_UNITS_REVISION29_DDL = `CREATE TABLE aero_dispatch_units_revision29 (
   id                   INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt_id           TEXT    NOT NULL,
   unit_index           INTEGER NOT NULL,
@@ -115,16 +115,16 @@ export function migrateAeroUserReferences(db: Database.Database): void {
   rebuildWithNullableUserId(
     db,
     'aero_movement_snapshots',
-    'aero_movement_snapshots_revision27',
-    MOVEMENT_SNAPSHOTS_REVISION27_DDL,
+    'aero_movement_snapshots_revision29',
+    MOVEMENT_SNAPSHOTS_REVISION29_DDL,
     SNAPSHOT_COLUMNS,
     ['CREATE INDEX IF NOT EXISTS idx_aero_movement_snapshots_date ON aero_movement_snapshots(movement_date)'],
   );
   rebuildWithNullableUserId(
     db,
     'aero_dispatch_units',
-    'aero_dispatch_units_revision27',
-    DISPATCH_UNITS_REVISION27_DDL,
+    'aero_dispatch_units_revision29',
+    DISPATCH_UNITS_REVISION29_DDL,
     DISPATCH_UNIT_COLUMNS,
     [
       'CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_status_date_side ON aero_dispatch_units(status, movement_date, side)',
@@ -132,5 +132,5 @@ export function migrateAeroUserReferences(db: Database.Database): void {
       'CREATE INDEX IF NOT EXISTS idx_aero_dispatch_units_attempt ON aero_dispatch_units(attempt_id)',
     ],
   );
-  stampSchemaVersion(db, 27);
+  stampSchemaVersion(db, 29);
 }

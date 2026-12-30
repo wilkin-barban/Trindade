@@ -738,7 +738,7 @@ export function deleteUser(db: Database.Database, id: number): boolean {
       db.prepare('UPDATE report_tasks SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
       db.prepare('UPDATE drivers SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
       // Procedencia del espejo ERP y conteos: la fila se conserva, sin dueño
-      // (columnas nullable desde la revisión 27).
+      // (columnas nullable desde la revisión 29).
       db.prepare('UPDATE aero_movement_snapshots SET user_id = NULL WHERE user_id = ?').run(userId);
       db.prepare('UPDATE aero_dispatch_units SET user_id = NULL WHERE user_id = ?').run(userId);
       db.prepare('UPDATE stock_counts SET user_id = NULL WHERE user_id = ?').run(userId);
