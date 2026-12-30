@@ -111,8 +111,12 @@ function expectReadableCards(
   return rows.map((row) => row.buttons.map((b) => b.label));
 }
 
-/** Excluir/Eliminar no comparte fila: queda solo, a todo el ancho y separado de lo anterior. */
-function expectDestructiveSeparated(
+/**
+ * Excluir/Eliminar vive en la rejilla (rediseño del 30/12/2026): ocupa la celda que le toca,
+ * con el mismo ancho y el mismo alto que el primer botón de su tarjeta, y ya no es un bloque
+ * a todo el ancho. Lo destructivo se lee en el texto y el contorno, no en el tamaño.
+ */
+function expectDestructiveInGrid(
   rows: { card: Rect; buttons: MeasuredButton[] }[],
   where: string,
   removeLabel: string,
@@ -120,9 +124,19 @@ function expectDestructiveSeparated(
   for (const [index, row] of rows.entries()) {
     const destructive = row.buttons[row.buttons.length - 1];
     if (destructive.label !== removeLabel) continue;
-    const previous = row.buttons[row.buttons.length - 2];
-    expect(destructive.box.y - previous.box.bottom, `${where} tarjeta ${index + 1}: «${removeLabel}» va separado`).toBeGreaterThanOrEqual(12);
-    expect(destructive.box.width, `${where} tarjeta ${index + 1}: «${removeLabel}» a todo el ancho`).toBeGreaterThan(row.card.width - 40);
+    const first = row.buttons[0];
+    expect(
+      Math.abs(destructive.box.width - first.box.width),
+      `${where} tarjeta ${index + 1}: «${removeLabel}» con el ancho de su celda`,
+    ).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(destructive.box.height - first.box.height),
+      `${where} tarjeta ${index + 1}: «${removeLabel}» con el alto de sus hermanos`,
+    ).toBeLessThanOrEqual(2);
+    expect(
+      destructive.box.width,
+      `${where} tarjeta ${index + 1}: «${removeLabel}» no es un bloque a todo el ancho`,
+    ).toBeLessThan(row.card.width / 2);
   }
 }
 
@@ -214,12 +228,12 @@ for (const width of [390, 430]) {
         [t.edit, t.deactivate, t.remove],
         [t.edit, t.activate, t.remove],
       ]);
-      expectDestructiveSeparated(workers, `${width}px ${language} Funcionários`, t.remove);
+      expectDestructiveInGrid(workers, `${width}px ${language} Funcionários`, t.remove);
       await expectNoHorizontalOverflow(page, `${width}px ${language} Funcionários`);
       if (language === 'pt') await page.screenshot({ path: `test-results/admin-funcionarios-acciones-${width}.png`, fullPage: true });
 
       // Las demás tarjetas compartían el mismo patrón flex/nowrap/anywhere y reciben la misma
-      // rejilla, con el mismo piso de 48px y el destructivo separado cuando existe.
+      // rejilla, con el mismo piso de 48px y el destructivo en su celda cuando existe.
       const tabs: [string, string[][]][] = [
         ['categories', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
         ['tasks', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
@@ -231,7 +245,7 @@ for (const width of [390, 430]) {
         await expect(page.locator('table.responsive-card-table tbody tr')).toHaveCount(2);
         const rows = await measureCardRows(page);
         expect(expectReadableCards(rows, `${width}px ${language} ${tab}`)).toEqual(expected);
-        expectDestructiveSeparated(rows, `${width}px ${language} ${tab}`, t.remove);
+        expectDestructiveInGrid(rows, `${width}px ${language} ${tab}`, t.remove);
         await expectNoHorizontalOverflow(page, `${width}px ${language} ${tab}`);
       }
     }
