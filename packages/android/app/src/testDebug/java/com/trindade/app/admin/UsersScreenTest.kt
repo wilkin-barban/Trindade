@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.trindade.app.R
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.ui.components.AdminOutcome
 import com.trindade.app.ui.UiText
 import com.trindade.app.ui.theme.TrindadeTheme
@@ -68,6 +69,8 @@ class UsersScreenTest {
         mustChangePassword = mustChangePassword,
         erpCredentialConfigured = false,
         createdAt = createdAt,
+        hasHistory = false,
+        historyCounts = AdminUserHistoryCounts(0, 0, 0, 0),
     )
 
     private fun state(

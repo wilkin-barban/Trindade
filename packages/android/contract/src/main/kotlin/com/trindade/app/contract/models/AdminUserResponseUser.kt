@@ -23,6 +23,7 @@
 
 package com.trindade.app.contract.models
 
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -40,6 +41,8 @@ import kotlinx.serialization.Contextual
  * @param mustChangePassword 
  * @param erpCredentialConfigured 
  * @param createdAt 
+ * @param hasHistory 
+ * @param historyCounts 
  */
 @Serializable
 
@@ -70,7 +73,13 @@ data class AdminUserResponseUser (
     val erpCredentialConfigured: kotlin.Boolean,
 
     @SerialName(value = "created_at")
-    val createdAt: kotlin.String
+    val createdAt: kotlin.String,
+
+    @SerialName(value = "has_history")
+    val hasHistory: kotlin.Boolean,
+
+    @SerialName(value = "history_counts")
+    val historyCounts: AdminUserHistoryCounts
 
 ) {
 

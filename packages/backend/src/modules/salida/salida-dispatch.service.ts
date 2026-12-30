@@ -228,3 +228,11 @@ export function checkSalidaErpResultVerdict(
 
   return { ok: true };
 }
+
+/** Equivalente de `purgeExpiredDispatchClaims` de massas: borra los claims de salida vencidos. */
+export function purgeExpiredSalidaDispatchClaims(
+  db: Database.Database,
+  clock: SalidaDispatchClock = () => new Date(),
+): number {
+  return db.prepare('DELETE FROM salida_movement_dispatches WHERE expires_at <= ?').run(clock().toISOString()).changes;
+}

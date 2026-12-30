@@ -7193,6 +7193,37 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "has_history": {
+            "type": "boolean"
+          },
+          "history_counts": {
+            "type": "object",
+            "properties": {
+              "reports": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "massa_launches": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "salida_movements": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "reports",
+              "massa_launches",
+              "salida_movements",
+              "total"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -7204,7 +7235,9 @@
           "is_active",
           "must_change_password",
           "erp_credential_configured",
-          "created_at"
+          "created_at",
+          "has_history",
+          "history_counts"
         ],
         "additionalProperties": false
       },
@@ -7240,6 +7273,37 @@
               },
               "created_at": {
                 "type": "string"
+              },
+              "has_history": {
+                "type": "boolean"
+              },
+              "history_counts": {
+                "type": "object",
+                "properties": {
+                  "reports": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "massa_launches": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "salida_movements": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "reports",
+                  "massa_launches",
+                  "salida_movements",
+                  "total"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -7251,7 +7315,9 @@
               "is_active",
               "must_change_password",
               "erp_credential_configured",
-              "created_at"
+              "created_at",
+              "has_history",
+              "history_counts"
             ],
             "additionalProperties": false
           },
@@ -7298,6 +7364,37 @@
                 },
                 "created_at": {
                   "type": "string"
+                },
+                "has_history": {
+                  "type": "boolean"
+                },
+                "history_counts": {
+                  "type": "object",
+                  "properties": {
+                    "reports": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "massa_launches": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "salida_movements": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "reports",
+                    "massa_launches",
+                    "salida_movements",
+                    "total"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -7309,7 +7406,9 @@
                 "is_active",
                 "must_change_password",
                 "erp_credential_configured",
-                "created_at"
+                "created_at",
+                "has_history",
+                "history_counts"
               ],
               "additionalProperties": false
             }

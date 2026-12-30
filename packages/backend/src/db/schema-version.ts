@@ -64,6 +64,10 @@ import {
  *   block their launch forever), and repairs reconciled ENT_LAN assignments
  *   that pointed at seats first seen before the launch existed, reassigning
  *   chronologically and leaving a real duplicate seat unassigned.
+ * - 29: no new tables. Rebuilds `aero_movement_snapshots` and
+ *   `aero_dispatch_units` with a nullable `user_id`, so the ERP mirror
+ *   provenance and the durable dispatch units survive their author being
+ *   deleted (the deletion nulls the author instead of being blocked by it).
  * - 28: adds `aero_service_tokens`, the machine credential of the stock-balance
  *   ingest: one row per service token, holding only its SHA-256 hash, its single
  *   scope and its revocation.
@@ -73,13 +77,11 @@ import {
  *   saldo the server derives as their difference) and `aero_stock_lots` (the
  *   product's production lots as that reading carried them). The movements
  *   mirror never held the balance; this is the table the stock screen's ERP
- *   figure reads from now on.
- *
+ *   figure reads from now on. *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 28;
-
+export const SCHEMA_VERSION = 29;
 /**
  * The tables a database created by revision 1 must contain: the baseline the
  * versioning scheme was introduced with. A table added by a later revision is
@@ -264,6 +266,8 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
   // Revision 26 adds no table (it expires orphaned armed units and repairs
   // ENT_LAN traceability in place): 25 and 26 share the inventory.
+// Revision 29 adds no table either (it rebuilds two tables with a nullable
+  // user_id): 28 and 29 share the inventory.
   if (version >= 28) return SCHEMA_TABLES;
   // Revision 28 adds aero_service_tokens; asking a 27 database for it would
   // classify it incompatible and block the migration that creates it.
@@ -271,8 +275,7 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 27 adds the stock-balance mirror; asking a 25/26 database for
   // its tables would classify it incompatible and block the migration that
   // creates them. Revisions 25 and 26 share the inventory.
-  if (version >= 25) return TABLES_THROUGH_REVISION_TWENTY_SIX;
-  // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
+  if (version >= 25) return TABLES_THROUGH_REVISION_TWENTY_SIX;  // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
   // it would classify it incompatible and block the migration that creates it.
   if (version >= 24) return TABLES_THROUGH_REVISION_TWENTY_FOUR;
   // Revision 24 adds user_notifications; asking a 23 database for it would

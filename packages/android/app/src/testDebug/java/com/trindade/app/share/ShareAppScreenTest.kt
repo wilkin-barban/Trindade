@@ -30,6 +30,7 @@ import com.trindade.app.contract.models.AdminTaskResponse
 import com.trindade.app.contract.models.AdminTasksResponse
 import com.trindade.app.contract.models.AdminUserResponse
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.AdminUsersResponse
 import com.trindade.app.contract.models.AdminVehicleResponse
 import com.trindade.app.contract.models.AdminVehiclesResponse
@@ -266,7 +267,7 @@ private fun screenPreparedRelease() = PreparedRelease(
 )
 
 private class ScreenFakeAdminApi : AdminApi {
-    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, false, "now"))
+    private val rows = listOf(AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0)))
     override suspend fun users(): Response<AdminUsersResponse> = Response.success(AdminUsersResponse(rows))
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> =
         Response.success(AdminUserResponse(rows.first(), temporaryPassword = "TempDoServidor123"))

@@ -19,6 +19,7 @@ import { cleanupExpiredSalidaPhotos } from './modules/salida/salida.service.js';
 import { assertVaultKeyAtStartup } from './modules/integration/vault.crypto.js';
 import { registerApiRoutes } from './routes.js';
 import { purgeExpiredIdempotencyKeys } from './modules/idempotency/idempotency.service.js';
+import { purgeEphemeralUserData } from './modules/admin/ephemeral-purge.service.js';
 
 const config = loadRuntimeConfig();
 // The ERP vault key is a startup gate in production, exactly like JWT_SECRET: a deployment that cannot decrypt the
@@ -193,6 +194,24 @@ function runIdempotencyCleanup() {
 runIdempotencyCleanup();
 const idempotencyInterval = setInterval(runIdempotencyCleanup, 24 * 60 * 60 * 1000);
 idempotencyInterval.unref?.();
+
+// Datos efímeros por usuario (notificaciones viejas, claims de despacho
+// vencidos e intentos de lectura del espejo caducados): la purga devuelve los
+// conteos por grupo y solo se registra cuando borró algo.
+function runEphemeralUserDataCleanup() {
+  try {
+    const counts = purgeEphemeralUserData(db);
+    if (counts.total > 0) {
+      server.log.info({ counts }, 'Ephemeral user data cleanup finished');
+    }
+  } catch (err) {
+    server.log.warn({ err }, 'Ephemeral user data cleanup failed');
+  }
+}
+
+runEphemeralUserDataCleanup();
+const ephemeralUserDataInterval = setInterval(runEphemeralUserDataCleanup, 24 * 60 * 60 * 1000);
+ephemeralUserDataInterval.unref?.();
 
 // Start server
 const port = parseInt(process.env.PORT || '3000', 10);

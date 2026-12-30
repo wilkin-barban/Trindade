@@ -649,6 +649,9 @@ export async function adminRoutes(fastify: FastifyInstance) {
         return reply.send({ success: true });
       } catch (err: any) {
         if (err && err.statusCode === 400) {
+          if (err.code === 'USER_HAS_HISTORY' && err.historyCounts) {
+            return reply.status(400).send({ error: err.message, code: err.code, history_counts: err.historyCounts });
+          }
           return reply.status(400).send({ error: err.message });
         }
         throw err;

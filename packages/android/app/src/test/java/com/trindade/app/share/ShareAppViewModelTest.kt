@@ -12,6 +12,7 @@ import com.trindade.app.contract.models.AdminTaskResponse
 import com.trindade.app.contract.models.AdminTasksResponse
 import com.trindade.app.contract.models.AdminUserResponse
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.AdminUsersResponse
 import com.trindade.app.contract.models.AdminVehicleResponse
 import com.trindade.app.contract.models.AdminVehiclesResponse
@@ -67,8 +68,8 @@ import retrofit2.Response
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShareAppViewModelTest {
 
-    private val user1 = AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, false, "now")
-    private val user2 = AdminUserResponseUser(2, "joao.silva", "João Silva", 2, "Trabalhador", 1, false, false, "now")
+    private val user1 = AdminUserResponseUser(1, "ana.admin", "Ana Admin", 1, "Administrador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
+    private val user2 = AdminUserResponseUser(2, "joao.silva", "João Silva", 2, "Trabalhador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
     private val fixtureUsers = listOf(user1, user2)
 
     @Before
@@ -221,7 +222,7 @@ class ShareAppViewModelTest {
     @Test
     fun `a worker the company already has is not created again and shares nothing until reset`() {
         // The login the derivation produces for "Joao Silva" is joaosilva, and this plant already has it.
-        val known = AdminUserResponseUser(3, "joaosilva", "Joao Silva", 2, "Trabalhador", 1, false, false, "now")
+        val known = AdminUserResponseUser(3, "joaosilva", "Joao Silva", 2, "Trabalhador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
         val adminApi = FakeAdminApi(fixtureUsers + known)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
@@ -561,7 +562,7 @@ class ShareAppViewModelTest {
 
     @Test
     fun `existing user selector excludes Administrador and inactive accounts from reset`() {
-        val inactiveWorker = AdminUserResponseUser(3, "inativo", "Inativo", 2, "Trabalhador", 0, false, false, "now")
+        val inactiveWorker = AdminUserResponseUser(3, "inativo", "Inativo", 2, "Trabalhador", 0, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
         val adminApi = FakeAdminApi(fixtureUsers + inactiveWorker)
         val authRepo = AuthRepository(FakeAuthApi(role = "Administrador", userId = 1), FakeTokenStore("Administrador"), Json)
         val vm = ShareAppViewModel(authRepo, UsersRepository(adminApi))
@@ -604,6 +605,8 @@ private class FakeAdminApi(
             mustChangePassword = true,
             erpCredentialConfigured = false,
             createdAt = "now",
+                    hasHistory = false,
+                    historyCounts = AdminUserHistoryCounts(0, 0, 0, 0),
         )
         return Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
     }
