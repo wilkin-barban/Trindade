@@ -640,6 +640,7 @@ private class FakeAdminApi(
     }
     override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
+    override suspend fun deleteDriver(id: Int): Response<Unit> = Response.success(Unit)
     override suspend fun categories(): Response<AdminCategoriesResponse> = error("unused")
     override suspend fun createCategory(body: CreateAdminCategoryRequest): Response<AdminCategoryResponse> = error("unused")
     override suspend fun updateCategory(id: Int, body: JsonObject): Response<AdminCategoryResponse> = error("unused")

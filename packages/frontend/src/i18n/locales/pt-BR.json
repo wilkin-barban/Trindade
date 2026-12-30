@@ -382,6 +382,14 @@
       "check_assai": "Verificação Assaí",
       "check_normal": "Verificação normal"
     },
+    "drivers": {
+      "deleteBlockedHistory": "Possui cronogramas: não é possível excluir.",
+      "deleteBlockedCasa": "Motorista da casa: apenas um administrador pode excluir.",
+      "deleteHasHistory": "Não é possível excluir: possui {{details}}.",
+      "deleteHasHistoryHint": "Desative o motorista em vez de excluí-lo.",
+      "historySchedules_one": "{{count}} cronograma de carregamento",
+      "historySchedules_other": "{{count}} cronogramas de carregamento"
+    },
     "driverTypes": {
       "casa": "Próprio (Casa)",
       "fletero": "Terceirizado (Fletero)"

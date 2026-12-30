@@ -71,6 +71,12 @@ interface Task {
   temperature_readings: number;
 }
 
+/** The per-type history a driver carries, as the driver list and the `DRIVER_HAS_HISTORY` refusal report it. */
+interface DriverHistoryCounts {
+  loading_schedules: number;
+  total: number;
+}
+
 interface Driver {
   id: number;
   name: string;
@@ -79,6 +85,9 @@ interface Driver {
   driver_type: 'casa' | 'fletero';
   is_active: number;
   created_by_user_id: number | null;
+  /** True when the driver has loading schedules: history, so the server refuses the deletion. */
+  has_history?: boolean;
+  history_counts?: DriverHistoryCounts;
 }
 
 interface Vehicle {
@@ -302,6 +311,31 @@ function userHistoryDeleteMessage(
     : translate('admin.workers.deleteBlockedHistory');
   return `${detail} ${translate('admin.workers.deleteHasHistoryHint')}`;
 }
+
+/** The history counts a refused driver deletion carries, wherever the error exposed them. */
+function driverHistoryCountsOfError(err: unknown): DriverHistoryCounts | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const candidate = err as {
+    body?: { history_counts?: DriverHistoryCounts };
+    details?: { history_counts?: DriverHistoryCounts };
+  };
+  return candidate.body?.history_counts ?? candidate.details?.history_counts;
+}
+
+/**
+ * The sentence a `DRIVER_HAS_HISTORY` refusal shows: the real counts, by type, instead of the
+ * generic in-use line, plus the way out the server points to (deactivate instead).
+ */
+function driverHistoryDeleteMessage(
+  translate: (key: string, options?: Record<string, unknown>) => string,
+  counts: DriverHistoryCounts,
+): string {
+  const detail = counts.loading_schedules > 0
+    ? translate('admin.drivers.deleteHasHistory', {
+        details: translate('admin.drivers.historySchedules', { count: counts.loading_schedules }),
+      })
+    : translate('admin.drivers.deleteBlockedHistory');
+  return `${detail} ${translate('admin.drivers.deleteHasHistoryHint')}`;}
 
 // ---- Main Component ----
 
@@ -579,6 +613,16 @@ export function AdminDashboard() {
     return isAdmin || (isWorker && task.created_by_user_id === user.id);
   }
 
+  /**
+   * Who may delete this driver, mirroring the server rule: a fletero, any role that operates the
+   * panel; a casa driver, only an administrator. History blocks it for everyone, with the reason
+   * shown under the row.
+   */
+  function canDeleteDriver(driver: Driver) {
+    if (driver.has_history) return false;
+    return isAdmin || driver.driver_type === 'fletero';
+  }
+
   function canEditDriver(driver: Driver) {
     return isAdmin || (isWorker && driver.driver_type === 'fletero' && driver.created_by_user_id === user.id);
   }
@@ -641,7 +685,13 @@ export function AdminDashboard() {
         // are the truth the operator acts on, not the generic in-use sentence.
         const counts = historyCountsOfError(err);
         setError(counts ? userHistoryDeleteMessage(t, counts) : t('admin.workers.deleteBlockedHistory'));
-      } else if (err && err.status === 400) {
+      } else if (err && err.status === 400 && deleteEntity === 'drivers' && err.code === 'DRIVER_HAS_HISTORY') {
+        // The list may have been stale: the server counted the history at deletion time, and its
+        // counts are the truth the operator acts on, not the generic in-use sentence.
+        const counts = driverHistoryCountsOfError(err);
+        setError(counts ? driverHistoryDeleteMessage(t, counts) : t('admin.drivers.deleteBlockedHistory'));
+      } else if (err && err.status === 403 && deleteEntity === 'drivers' && err.code === 'DRIVER_CASA_ADMIN_ONLY') {
+        setError(t('admin.drivers.deleteBlockedCasa'));      } else if (err && err.status === 400) {
         setError(t('admin.deleteConstraintError'));
       } else {
         setError(t('ui.error'));
@@ -1804,7 +1854,32 @@ export function AdminDashboard() {
                               {d.is_active ? t('admin.deactivate') : t('admin.activate')}
                             </Button>
                           )}
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="admin-card-action-destructive"
+                            data-testid={`admin-driver-delete-${d.id}`}
+                            disabled={!canDeleteDriver(d)}
+                            onClick={() => triggerDelete('drivers', d.id, d.name)}
+                          >
+                            {t('ui.delete')}
+                          </Button>
                         </div>
+                        {d.has_history ? (
+                          <p
+                            className="mt-1 text-xs font-medium text-gray-700"
+                            data-testid={`admin-driver-delete-disabled-reason-${d.id}`}
+                          >
+                            {t('admin.drivers.deleteBlockedHistory')}
+                          </p>
+                        ) : d.driver_type === 'casa' && !isAdmin ? (
+                          <p
+                            className="mt-1 text-xs font-medium text-gray-700"
+                            data-testid={`admin-driver-delete-disabled-reason-${d.id}`}
+                          >
+                            {t('admin.drivers.deleteBlockedCasa')}
+                          </p>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

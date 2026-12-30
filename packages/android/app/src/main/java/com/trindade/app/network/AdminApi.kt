@@ -53,6 +53,9 @@ interface AdminApi {
     @PATCH("api/admin/drivers/{id}")
     suspend fun updateDriver(@Path("id") id: Int, @Body body: JsonObject): Response<AdminDriverResponse>
 
+    @DELETE("api/admin/drivers/{id}")
+    suspend fun deleteDriver(@Path("id") id: Int): Response<Unit>
+
     @POST("api/admin/tasks")
     suspend fun createTask(@Body body: CreateAdminTaskRequest): Response<AdminTaskResponse>
 

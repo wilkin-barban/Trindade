@@ -174,7 +174,22 @@ export const TaskSchema = z
  */
 export const TaskListItemSchema = TaskSchema.extend({ category_name: z.string() }).strict();
 
-/** A driver as `SELECT * FROM drivers` returns it. */
+/**
+ * How much history a driver carries, by the kind of reference that holds it. Only the loading
+ * schedules reference a driver today (`loading_schedules.driver_id`), and they are history: a
+ * schedule names the driver who was due at that slot, so deleting the driver would leave the
+ * cronograma pointing at nobody. The counts ride on the driver list so the panel can refuse the
+ * deletion up front, and on the refusal itself so the server's count at deletion time is the one
+ * the operator reads.
+ */
+export const DriverHistoryCountsSchema = z
+  .object({
+    loading_schedules: z.number().int(),
+    total: z.number().int(),
+  })
+  .strict();
+
+/** A driver as the admin queries return it: the row plus its history counts. */
 export const DriverSchema = z
   .object({
     id: z.number().int(),
@@ -185,6 +200,8 @@ export const DriverSchema = z
     is_active: z.number().int(),
     created_by_user_id: z.number().int().nullable(),
     created_at: z.string(),
+    has_history: z.boolean(),
+    history_counts: DriverHistoryCountsSchema,
   })
   .strict();
 
@@ -273,5 +290,6 @@ export const UserResponseSchema = z.object({ user: UserSchema, temporary_passwor
 export type CategoryRow = z.infer<typeof CategorySchema>;
 export type TaskRow = z.infer<typeof TaskSchema>;
 export type DriverRow = z.infer<typeof DriverSchema>;
+export type DriverHistoryCounts = z.infer<typeof DriverHistoryCountsSchema>;
 export type VehicleRow = z.infer<typeof VehicleSchema>;
 export type UserRow = z.infer<typeof UserSchema>;

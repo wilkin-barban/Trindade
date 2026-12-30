@@ -1050,6 +1050,10 @@
     <string name="admin_tasks_deleted">Tarefa excluída com sucesso.</string>
     <string name="admin_drivers_created">Motorista criado com sucesso.</string>
     <string name="admin_drivers_updated">Motorista atualizado com sucesso.</string>
+        <string name="drivers_error_has_history">Não foi possível excluir: o motorista tem cronogramas de carregamento vinculados (%1$d cronogramas; total %2$d). Desative o motorista em vez de excluí-lo.</string>
+    <string name="drivers_error_casa_admin_only">Apenas um administrador pode excluir um motorista da casa.</string>
+    <string name="drivers_delete_blocked_history">Tem cronogramas vinculados e não pode ser excluído.</string>
+    <string name="drivers_delete_blocked_casa">Motorista da casa: só um administrador pode excluir.</string>
     <string name="admin_drivers_deleted">Motorista excluído com sucesso.</string>
     <string name="admin_role_unknown">Função %1$d</string>
     <string name="admin_status_active">Ativo</string>

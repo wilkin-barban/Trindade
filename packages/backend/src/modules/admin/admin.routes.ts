@@ -362,6 +362,52 @@ export async function adminRoutes(fastify: FastifyInstance) {
     }
   );
 
+  // Exclusión de motoristas: la guarda es la del catálogo (Administrador y Trabalhador) porque un
+  // fletero lo puede excluir cualquier rol que opera el panel; el servicio impone la mitad de la
+  // regla que depende del motorista — uno de la casa solo lo excluye un Administrador
+  // (`DRIVER_CASA_ADMIN_ONLY`) — y bloquea con `DRIVER_HAS_HISTORY` y conteos cuando hay
+  // cronogramas, en la misma forma que la exclusión de trabajadores.
+  fastify.delete(
+    '/drivers/:id',
+    { preHandler: catalogGuard },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      const driverId = parseInt(id, 10);
+      if (isNaN(driverId)) {
+        return reply.status(400).send({ error: 'Invalid driver ID' });
+      }
+
+      try {
+        const deleted = service.deleteDriver(fastify.db, driverId, request.user?.role);
+        if (!deleted) {
+          return reply.status(404).send({ error: 'Driver not found' });
+        }
+      } catch (err: any) {
+        if (err && err.code === 'DRIVER_CASA_ADMIN_ONLY') {
+          return reply.status(403).send({ error: err.message, code: err.code });
+        }
+        if (err && err.code === 'DRIVER_HAS_HISTORY' && err.historyCounts) {
+          return reply.status(400).send({ error: err.message, code: err.code, history_counts: err.historyCounts });
+        }
+        if (err && err.statusCode === 400) {
+          return reply.status(400).send({ error: err.message });
+        }
+        throw err;
+      }
+
+      // Audit: driver deleted
+      auditLog(fastify.db, {
+        userId: request.user!.sub,
+        action: 'delete',
+        entityType: 'driver',
+        entityId: driverId,
+        ipAddress: request.ip,
+      });
+
+      return reply.send({ success: true });
+    }
+  );
+
   // ============================================================
   // Vehicles
   // ============================================================

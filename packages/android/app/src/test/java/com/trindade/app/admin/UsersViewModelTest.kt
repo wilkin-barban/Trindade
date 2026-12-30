@@ -805,6 +805,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
             UserWriteResult.Unreachable -> throw java.io.IOException("offline")
         }
     }
+    override suspend fun deleteDriver(id: Int): Response<Unit> = Response.success(Unit)
 
     private fun userResponse(): Response<AdminUserResponse> = when (val result = writeResult) {
         is UserWriteResult.Saved -> Response.success(

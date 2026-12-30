@@ -332,9 +332,8 @@ describe('admin responses match their declared schemas', () => {
     assert.strictEqual(updated.role_name, 'Trabalhador', 'the update envelope lost the role name');
   });
 
-  // The four delete handlers answer `{ success: true }` and the module declares no schema for it, so
-  // these parse the envelope the handlers send against the local strict schema above. `drivers` has
-  // no delete handler, which is why it has no test here.
+  // The delete handlers answer `{ success: true }` and the module declares no schema for it, so
+  // these parse the envelope the handlers send against the local strict schema above.
   it('deletes a category and answers with the success envelope', async () => {
     const { category } = expectMatch(
       CategoryResponseSchema,
@@ -368,6 +367,19 @@ describe('admin responses match their declared schemas', () => {
     );
 
     const { success } = expectMatch(DeleteResponseSchema, await adminSend('DELETE', `/api/admin/tasks/${task.id}`, 200));
+    assert.strictEqual(success, true, 'the delete envelope did not confirm the deletion');
+  });
+
+  it('deletes a driver and answers with the success envelope', async () => {
+    const { driver } = expectMatch(
+      DriverResponseSchema,
+      await adminSend('POST', '/api/admin/drivers', 201, {
+        name: 'Motorista de contrato descartável',
+        driver_type: 'fletero',
+      }),
+    );
+
+    const { success } = expectMatch(DeleteResponseSchema, await adminSend('DELETE', `/api/admin/drivers/${driver.id}`, 200));
     assert.strictEqual(success, true, 'the delete envelope did not confirm the deletion');
   });
 
