@@ -15,17 +15,22 @@ Solo lectura de verdad: todas las consultas pasan un guard que rechaza cualquier
 sea `SELECT` simple, y la lectura corre dentro de una transacción que **siempre hace rollback**
 (nunca `commit`), así que el agente no puede escribir ni dejar bloqueos vivos en la base del ERP.
 
-## Estado (2026-12-30): construido y probado en seco — NO instalado
+## Estado: construido y probado en seco — NO instalado
 
 - ✅ El código y sus tests con el Firebird simulado (`npm test`): el ciclo forma la instantánea,
   la publica con el token, y ante cualquier fallo no publica ni deja estado.
 - ✅ El endpoint de ingesta y su credencial están en el backend (PR de esta etapa), verificados en
   el banco desechable con la misma forma de payload que este agente manda.
-- ⛔ **La autenticación contra Firebird está EN PAUSA — premisa caída el 2026-12-30:** el diseño
-  original suponía un usuario de solo lectura `TRINDADE_SYNC` en el servidor del ERP, pero **no
-  se puede crear ese usuario**: la empresa solo pone la PC de Trindade y no da acceso de
-  administración al servidor Firebird. Hay una investigación en curso sobre qué vía de acceso a
-  Firebird queda con solo la PC. Hasta que concluya:
+- ✅ La captura del tráfico del 2026-12-30 confirmó el camino Firebird: servidor 2.5.8 en el puerto
+  3050, base `/aero32/aerosml/aerosml.gdb` en dialecto 1 con adjunto `ISO8859_1`, y las consultas
+  de stock de `src/queries.js` iguales a las que corre AeroSML; no hay ruta MySQL ni HTTP para los
+  saldos. El agente pide UTF8 al servidor para que Firebird translitere el texto (el driver
+  `node-firebird@1.1.x` decodifica strings como UTF8 y no expone el dialecto en el attach).
+- ⛔ **La autenticación contra Firebird sigue pendiente:** el diseño original suponía un usuario de
+  solo lectura `TRINDADE_SYNC` en el servidor del ERP, pero **no se puede crear ese usuario**: la
+  empresa solo pone la PC de Trindade y no da acceso de administración al servidor Firebird. La
+  captura no reemplaza una prueba de conexión con credenciales reales; hasta que la empresa dé
+  una credencial válida:
   - el agente recibe las credenciales por entorno (`FB_USER`/`FB_PASSWORD`) sin suponer ningún
     usuario concreto ni mecanismo;
   - **no se instala en la PC** y no se toca el servidor del ERP;
@@ -36,7 +41,7 @@ sea `SELECT` simple, y la lectura corre dentro de una transacción que **siempre
 1. Cargar en la PC las variables de entorno de máquina: `TRINDADE_SERVICE_TOKEN` (emitido en el
    servidor con `provision-service-token`, alcance `stock_snapshots:ingest`), `FB_DATABASE`
    (`/aero32/aerosml/aerosml.gdb`, la ruta que el propio cliente del ERP pide según la captura),
-   `FB_HOST`/`FB_PORT` y las credenciales que la investigación defina.
+   `FB_HOST`/`FB_PORT` y las credenciales que la empresa defina.
 2. Copiar esta carpeta a `C:\ProgramData\TrindadeEstoque`, correr `npm install`.
 3. Una pasada a mano (`node src/main.js --once`) y verificar en Trindade que la instantánea llegó
    con procedencia `in_situ_agent` y que los saldos cuadran con la pantalla Consulta Saldo del ERP
@@ -51,5 +56,9 @@ sea `SELECT` simple, y la lectura corre dentro de una transacción que **siempre
 | `TRINDADE_SERVICE_TOKEN` | El token de servicio de la ingesta (obligatoria) |
 | `FB_HOST` / `FB_PORT` | El servidor Firebird (por defecto `192.168.25.250:3050`) |
 | `FB_DATABASE` | La ruta de la base en el servidor (obligatoria) |
-| `FB_USER` / `FB_PASSWORD` | Las credenciales de lectura — **mecanismo en pausa**, ver arriba |
+| `FB_USER` / `FB_PASSWORD` | Las credenciales de lectura — **pendientes de la empresa**, ver arriba |
 | `PLANT_START_HOUR` / `PLANT_END_HOUR` / `PLANT_WEEKDAYS` | La ventana de planta (por defecto 06–18, lun–vie, America/Sao_Paulo) |
+
+No hay variables `FB_DIALECT` ni `FB_CHARSET`: `node-firebird@1.1.9` no envía el dialecto en el
+attach y fija la decodificación de strings en UTF8. La base del ERP es dialecto 1 y su cliente
+adjunta en `ISO8859_1`; el agente pide `UTF8` para que Firebird translitere el texto.

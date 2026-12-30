@@ -189,6 +189,11 @@ describe('la configuración del agente', () => {
     });
     assert.equal(config.apiUrl, 'http://127.0.0.1:9000');
   });
+
+  it('no expone dialecto ni charset que el lector Firebird no aplica', () => {
+    const config = loadConfig({ TRINDADE_SERVICE_TOKEN: 'trnd_svc_prueba', FB_DATABASE: 'C:\\db\\aerosml.gdb' });
+    assert.deepEqual(Object.keys(config.firebird).sort(), ['database', 'host', 'password', 'port', 'user']);
+  });
 });
 
 describe('el lector real: transacción que siempre se deshace y solo SELECT', () => {
@@ -267,6 +272,57 @@ describe('el lector real: transacción que siempre se deshace y solo SELECT', ()
 });
 
 describe('el lector con el Firebird simulado', () => {
+  it('pide UTF8 en el attach y no manda dialecto ni charset en el DPB', async () => {
+    let attachOptions;
+    const rowsFor = async (sql) => {
+      if (sql.includes('FROM SALDOESTOQUE')) return [['005000']];
+      if (sql.includes('PRO_ULCDTA')) return [detailRow()];
+      if (sql.includes('CUSTOMEDIO')) return [[null, 7.5, 7.5]];
+      return [];
+    };
+    const fakeFirebird = {
+      ISOLATION_READ_COMMITTED: 3,
+      attach(options, callback) {
+        attachOptions = options;
+        callback(null, {
+          transaction(_isolation, done) {
+            done(null, {
+              query(sql, _params, cb) {
+                rowsFor(sql).then((rows) => cb(null, rows), (err) => cb(err));
+              },
+              commit(cb) {
+                cb(null);
+              },
+              rollback(cb) {
+                cb(null);
+              },
+            });
+          },
+          detach(cb) {
+            cb(null);
+          },
+        });
+      },
+    };
+    const reader = await createFirebirdReader(
+      {
+        host: '192.168.25.250',
+        port: 3050,
+        database: '/aero32/aerosml/aerosml.gdb',
+        user: 'SYSDBA',
+        password: 'clave-de-prueba',
+      },
+      { firebirdModule: fakeFirebird },
+    );
+    await reader.readSnapshot('2026-12-30', '2026-12-30T13:00:00.000Z');
+    assert.equal(attachOptions.host, '192.168.25.250');
+    assert.equal(attachOptions.port, 3050);
+    assert.equal(attachOptions.database, '/aero32/aerosml/aerosml.gdb');
+    assert.equal(attachOptions.encoding, 'UTF8');
+    assert.equal('charset' in attachOptions, false);
+    assert.equal('dialect' in attachOptions, false);
+  });
+
   it('replaya la batería de consultas de la captura por producto', async () => {
     const calls = [];
     const query = async (sql, params) => {
@@ -287,7 +343,7 @@ describe('el lector con el Firebird simulado', () => {
     assert.deepEqual(detailCall.params, ['2026-12-30', '2026-12-30', '005000']);
   });
 
-  it('transcodifica el texto del ERP en el borde (WIN1252 como latin1, sin relleno)', () => {
+  it('transcodifica los buffers crudos del ERP en el borde (latin1, sin relleno)', () => {
     assert.equal(cleanErpText(Buffer.from('PRODUÇÃO   ', 'latin1')), 'PRODUÇÃO');
     assert.equal(cleanErpText('005000  '), '005000');
   });

@@ -12,12 +12,15 @@ import {
  *
  * La interfaz es lo que los tests simulan: `readSnapshot(today)` devuelve la lectura cruda ya
  * formada como el cuerpo de la ingesta (componentes por separado; el saldo lo deriva el servidor).
- * La implementación habla con Firebird 3050 como lo hace el cliente del ERP: SQL de dialecto 1 y
- * texto en WIN1252 que se transcodifica en este borde — ningún texto del ERP pasa de largo sin
- * convertirse, porque un nombre de producto con acento roto en el espejo es un dato roto.
+ * La implementación habla con Firebird 3050 como lo hace el cliente del ERP: las mismas consultas
+ * de stock contra /aero32/aerosml/aerosml.gdb (Firebird 2.5.8, dialecto 1). El cliente del ERP
+ * adjunta la base con charset ISO8859_1; acá se pide UTF8 al servidor para que Firebird
+ * translitere el texto, porque node-firebird@1.1.x decodifica los strings como UTF8 y no expone
+ * el dialecto en el DPB. Los buffers crudos del ERP se decodifican en el borde — ningún texto
+ * del ERP pasa de largo sin convertirse.
  *
- * ⚠ La autenticación contra Firebird está EN PAUSA (ver config.js): las credenciales llegan por
- * configuración y este módulo no supone ningún usuario concreto.
+ * ⚠ La autenticación contra Firebird sigue pendiente (ver config.js y README.md): las credenciales
+ * llegan por configuración y este módulo no supone ningún usuario concreto.
  */
 
 /**
@@ -35,7 +38,7 @@ export function assertSelectOnly(sql) {
   return sql;
 }
 
-/** Decodifica un valor que llega del ERP: los CHAR/VARCHAR pueden venir como Buffer en WIN1252. */
+/** Decodifica un valor que llega del ERP: los campos de bytes crudos pueden venir como Buffer. */
 export function decodeErpValue(value) {
   if (Buffer.isBuffer(value)) return value.toString('latin1');
   return value;
@@ -147,7 +150,9 @@ export async function createFirebirdReader(firebirdConfig, { firebirdModule } = 
     password: firebirdConfig.password,
     lowercase_keys: false,
     pageSize: 4096,
-    encoding: 'utf8',
+    // node-firebird 1.1.x decodifica los strings con UTF8 fijo; pedir UTF8 hace que Firebird
+    // translitere la base (cuyo cliente adjunta en ISO8859_1) sin romper los acentos.
+    encoding: 'UTF8',
   };
   const attach = () =>
     new Promise((resolve, reject) => {

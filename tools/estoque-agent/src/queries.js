@@ -1,11 +1,12 @@
 /**
  * Las consultas que el agente corre contra el ERP, tal como el propio ERP las corre.
  *
- * Salen de la captura del tráfico Firebird del 2026-12-30: son las consultas de las pantallas de
- * estoque de AeroSML en la pasada registrada, transcritas verbatim (solo se normalizan los saltos
- * de línea). El agente no inventa SQL contra la base de la empresa: lee con las mismas preguntas
- * que la aplicación de la empresa ya hace, y cualquier consulta nueva exige su propia captura que
- * la respalde.
+ * Salen de la captura del tráfico Firebird del 2026-12-30 (parcial-2026-12-30-0831.pcapng,
+ * servidor Firebird 2.5.8, base /aero32/aerosml/aerosml.gdb en dialecto 1): son las consultas de
+ * las pantallas de estoque de AeroSML en la pasada registrada, transcritas verbatim (solo se
+ * normalizan los saltos de línea). El agente no inventa SQL contra la base de la empresa: lee con
+ * las mismas preguntas que la aplicación de la empresa ya hace, y cualquier consulta nueva exige
+ * su propia captura que la respalde.
  */
 
 /** Los códigos con saldo: la tabla entera de SALDOESTOQUE es el universo de la lectura. */
