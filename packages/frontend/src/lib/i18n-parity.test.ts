@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The Spanish and Portuguese dictionaries have to say the same things.
@@ -69,5 +71,87 @@ describe('locale parity', () => {
         assert.ok((flat.get(key) ?? '').trim().length > 0, `${locale} is missing ${key}`);
       }
     }
+  });
+});
+
+/**
+ * Parity between the two dictionaries is not enough: a key that no dictionary defines renders raw on the
+ * screen in every language. That is how the dashboard ended up showing `reports.shareWhatsApp` and
+ * `loading.edit` — the keys were missing from both locales, so the parity test above could not see them.
+ *
+ * This scans the screens (pages, components and the lib helpers that hand keys to them) for the keys they
+ * actually ask for — direct `t('…')` calls and the `*Key` props that carry a key to a component — and
+ * requires each one to resolve in both languages. A key used with a count resolves through its plural
+ * forms, so a base key with `_one`/`_other` variants counts as defined.
+ */
+const SRC_ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+function sourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== '__e2e__') files.push(...sourceFiles(path));
+    } else if (['.ts', '.tsx'].includes(extname(entry.name)) && !entry.name.includes('.test.')) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+const KEY_PATTERNS = [
+  /\b(?:t|i18n\.t)\(\s*['"`]([a-zA-Z][a-zA-Z0-9_.]+)['"`]/g,
+  /\b(?:labelKey|titleKey|messageKey|operatorKey|descriptionKey|helpKey)\s*:\s*['"`]([a-zA-Z][a-zA-Z0-9_.]+)['"`]/g,
+];
+
+function usedKeys(): Map<string, string[]> {
+  const used = new Map<string, string[]>();
+  for (const file of sourceFiles(SRC_ROOT)) {
+    const text = readFileSync(file, 'utf8');
+    for (const pattern of KEY_PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        const key = match[1];
+        if (!key.includes('.')) continue;
+        const where = file.slice(SRC_ROOT.length);
+        const list = used.get(key) ?? [];
+        if (!list.includes(where)) list.push(where);
+        used.set(key, list);
+      }
+    }
+  }
+  return used;
+}
+
+function resolves(flat: Map<string, string>, key: string): boolean {
+  if (flat.has(key)) return true;
+  // Pluralised keys are stored only as their `_one`/`_other` forms and are always called with a count.
+  if (flat.has(`${key}_one`) && flat.has(`${key}_other`)) return true;
+  // A key that names a whole branch (for example `moduleHelp.<module>.sections`, read back with
+  // `returnObjects`) resolves to the entries under it.
+  for (const defined of flat.keys()) if (defined.startsWith(`${key}.`)) return true;
+  return false;
+}
+
+describe('keys used by the screens', () => {
+  it('resolves every key the screens ask for, in both languages', () => {
+    const used = usedKeys();
+    assert.ok(used.size > 500, `the scan only found ${used.size} keys: it is not reading the screens`);
+    for (const locale of LOCALES) {
+      const flat = dictionaries.get(locale)!;
+      const missing = [...used.entries()]
+        .filter(([key]) => !resolves(flat, key))
+        .map(([key, files]) => `${key} (used in ${files.join(', ')})`);
+      assert.deepEqual(missing, [], `keys used by a screen but missing in ${locale}`);
+    }
+  });
+
+  it('keeps the dashboard action labels that once rendered raw', () => {
+    // Regression: DashboardPage links asked for these two keys while neither locale defined them, so the
+    // home screen showed the key names themselves. Their wording mirrors the sibling keys that already
+    // existed: `salida.shareWhatsApp` for the share link and `loading.editEntry` for the edit link.
+    assert.equal(dictionaries.get('pt-BR')!.get('reports.shareWhatsApp'), 'Compartilhar por WhatsApp');
+    assert.equal(dictionaries.get('es')!.get('reports.shareWhatsApp'), 'Compartir por WhatsApp');
+    assert.equal(dictionaries.get('pt-BR')!.get('loading.edit'), 'Editar');
+    assert.equal(dictionaries.get('es')!.get('loading.edit'), 'Editar');
   });
 });
