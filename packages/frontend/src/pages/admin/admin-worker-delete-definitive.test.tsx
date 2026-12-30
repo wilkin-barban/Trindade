@@ -89,6 +89,21 @@ it("inactivo con historia: botón definitivo habilitado y diálogo con el resume
   expect(await screen.findByText("Usuário excluído definitivamente.")).toBeInTheDocument();
 });
 
+it("inactivo con historia: la tarjeta no pinta ningún «0» suelto bajo el botón definitivo", async () => {
+  const { container } = render(<AdminDashboard />);
+  await screen.findByTestId("admin-worker-delete-definitive-2");
+  // El motivo de bloqueo es solo del activo con historia: en esta tarjeta no existe.
+  expect(screen.queryByTestId("admin-worker-delete-disabled-reason-2")).toBeNull();
+  // Regresión del 30/12/2026: la condición del motivo encadenaba `w.is_active`
+  // (número 0/1) con `&&`, y para el inactivo la expresión valía 0, que React
+  // pintaba como texto suelto bajo «Excluir definitivamente». Ninguna celda
+  // puede llevar un nodo de texto que sea solo ese cero.
+  const strayZeros = Array.from(container.querySelectorAll("td"))
+    .flatMap((td) => Array.from(td.childNodes))
+    .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() === "0");
+  expect(strayZeros).toHaveLength(0);
+});
+
 it("activo con historia: sigue como el PR2, sin botón definitivo", async () => {
   render(<AdminDashboard />);
   const button = await screen.findByTestId("admin-worker-delete-4");
