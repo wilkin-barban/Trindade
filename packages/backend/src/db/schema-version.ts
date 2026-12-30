@@ -64,11 +64,18 @@ import {
  *   block their launch forever), and repairs reconciled ENT_LAN assignments
  *   that pointed at seats first seen before the launch existed, reassigning
  *   chronologically and leaving a real duplicate seat unassigned.
+ * - 27: adds the ERP stock-balance mirror — `aero_stock_snapshots` (one reading
+ *   of the ERP's balances, with provenance and the hash of its raw payload),
+ *   `aero_stock_balances` (one balance per product: EST_QUA, EST_OUT and the
+ *   saldo the server derives as their difference) and `aero_stock_lots` (the
+ *   product's production lots as that reading carried them). The movements
+ *   mirror never held the balance; this is the table the stock screen's ERP
+ *   figure reads from now on.
  *
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -202,9 +209,21 @@ const TABLES_THROUGH_REVISION_TWENTY_FOUR: readonly string[] = [
   ...REVISION_TWENTY_FOUR_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+/** Revision 27 añade el espejo de saldos de estoque del ERP: la lectura, sus saldos y sus lotes. */
+export const REVISION_TWENTY_SEVEN_TABLES = [
+  'aero_stock_balances',
+  'aero_stock_lots',
+  'aero_stock_snapshots',
+] as const;
+
+const TABLES_THROUGH_REVISION_TWENTY_SIX: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TWENTY_FOUR,
   ...REVISION_TWENTY_FIVE_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_SIX,
+  ...REVISION_TWENTY_SEVEN_TABLES,
 ].sort();
 
 /**
@@ -234,7 +253,11 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
   // Revision 26 adds no table (it expires orphaned armed units and repairs
   // ENT_LAN traceability in place): 25 and 26 share the inventory.
-  if (version >= 25) return SCHEMA_TABLES;
+  if (version >= 27) return SCHEMA_TABLES;
+  // Revision 27 adds the stock-balance mirror; asking a 25/26 database for
+  // its tables would classify it incompatible and block the migration that
+  // creates them. Revisions 25 and 26 share the inventory.
+  if (version >= 25) return TABLES_THROUGH_REVISION_TWENTY_SIX;
   // Revision 25 adds aero_movement_skipped_seats; asking a 24 database for
   // it would classify it incompatible and block the migration that creates it.
   if (version >= 24) return TABLES_THROUGH_REVISION_TWENTY_FOUR;

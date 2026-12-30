@@ -20,6 +20,7 @@ import {
 } from './aero.movements.service.js';
 import { movementLenses } from '../reports/receipts.service.js';
 import { aeroVaultRoutes } from './aero.vault.routes.js';
+import { aeroStockRoutes } from './aero.stock.routes.js';
 import { AERO_BRIDGE_ERROR_CODES } from './aero.vault.schema.js';
 import {
   claimLaunchesForDispatch,
@@ -138,6 +139,7 @@ function auditDispatchClaimWithoutGrant(
  */
 export async function aeroIntegrationRoutes(fastify: FastifyInstance) {
   await fastify.register(aeroVaultRoutes);
+  await fastify.register(aeroStockRoutes);
 
   fastify.post('/log', { preHandler: [fastify.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = AeroLogBodySchema.safeParse(request.body);

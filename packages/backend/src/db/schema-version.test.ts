@@ -16,6 +16,7 @@ import {
   REVISION_TWENTY_THREE_TABLES,
   REVISION_TWENTY_FOUR_TABLES,
   REVISION_TWENTY_FIVE_TABLES,
+  REVISION_TWENTY_SEVEN_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -114,6 +115,7 @@ describe('schema revision', () => {
         ...REVISION_TWENTY_THREE_TABLES,
         ...REVISION_TWENTY_FOUR_TABLES,
         ...REVISION_TWENTY_FIVE_TABLES,
+        ...REVISION_TWENTY_SEVEN_TABLES,
       ].sort(),
     );
   });
@@ -146,6 +148,9 @@ describe('schema revision', () => {
     assert.equal(requiredTablesFor(24).includes('user_notifications'), true);
     assert.equal(requiredTablesFor(24).includes('aero_movement_skipped_seats'), false);
     assert.equal(requiredTablesFor(25).includes('aero_movement_skipped_seats'), true);
+    // La 27 agrega el espejo de saldos de estoque: a una base 26 no se le puede exigir.
+    assert.equal(requiredTablesFor(26).includes('aero_stock_balances'), false);
+    assert.equal(requiredTablesFor(27).includes('aero_stock_balances'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {

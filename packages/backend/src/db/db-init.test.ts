@@ -66,6 +66,10 @@ describe('Database Initialization', () => {
       'user_notifications',
       // Revision 25: identidad de los asientos descartados del espejo.
       'aero_movement_skipped_seats',
+      // Revisión 27: el espejo de saldos de estoque (la lectura, sus saldos y sus lotes).
+      'aero_stock_snapshots',
+      'aero_stock_balances',
+      'aero_stock_lots',
     ];
 
     for (const table of expected) {

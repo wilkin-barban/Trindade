@@ -326,6 +326,69 @@ describe('EstoquePage', () => {
     expect(within(card3).queryByRole('button', { name: /entrada|sa[ií]da/i })).toBeNull();
   });
 
+  it('S7: with a balance reading, the ERP figure is the real saldo (not the day movement) and its sync time shows', async () => {
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/stock')) return stockDay;
+      if (path.startsWith('/integration/aero/stock-balances')) {
+        return {
+          snapshot: {
+            id: 1,
+            source: 'seed_capture',
+            capturedAt: '2026-12-30T11:26:00.000Z',
+            syncedAt: '2026-12-30T11:26:05.000Z',
+          },
+          balances: [
+            {
+              productCode: '001001',
+              productName: 'PRODUTO 1',
+              unit: 'UN',
+              estQua: 50,
+              estOut: 5,
+              saldo: 45,
+              avgCost: null,
+              valuedTotal: null,
+            },
+          ],
+        };
+      }
+      if (path.startsWith('/integration/aero/movements')) {
+        // The day net for 1001 would be 30; the balance reading (45) is the figure that must win.
+        return {
+          date: '2026-11-13',
+          movements: [
+            {
+              ent_lan: 1,
+              product_code: '001001',
+              product_desc: 'PRODUTO 1',
+              quantity: 30,
+              entry_date: '2026-11-13',
+              operator_name: 'WILKIN',
+              movement_type: 'E',
+            },
+          ],
+        };
+      }
+      return null;
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('estoque-card-1001')).toBeInTheDocument();
+    });
+    const card1 = screen.getByTestId('estoque-card-1001');
+    expect(within(card1).getByText(/ERP \(Saldo\)/i)).toBeInTheDocument();
+    expect(within(card1).getByText(/45\s*un/i)).toBeInTheDocument();
+    // Físico 50 − saldo 45 = +5, no el +20 que daría el movimiento del día.
+    expect(within(card1).getByTestId('delta-badge-1001')).toHaveTextContent(/\+5/);
+    expect(screen.getByTestId('estoque-balance-sync')).toBeInTheDocument();
+
+    // A product missing from the balance reading renders as pending, not as zero.
+    const card2 = screen.getByTestId('estoque-card-1002');
+    expect(within(card2).getByText(/pendente/i)).toBeInTheDocument();
+    expect(within(card2).getByTestId('delta-badge-1002')).toHaveTextContent('—');
+  });
+
   it('S4: estoque-sync-erp requests the bridge with callbackPath ending in /estoque and audits requested event', async () => {
     renderComponent();
 

@@ -3855,6 +3855,539 @@
         ],
         "additionalProperties": false
       },
+      "AeroStockBalancesResponse": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "seed_capture",
+                  "in_situ_agent"
+                ]
+              },
+              "rawHash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "capturedAt": {
+                "type": "string"
+              },
+              "syncedAt": {
+                "type": "string"
+              },
+              "balanceRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lotRows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "rawHash",
+              "capturedAt",
+              "syncedAt",
+              "balanceRows",
+              "lotRows"
+            ]
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string"
+                },
+                "productName": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "estQua": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "estOut": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "saldo": {
+                  "type": "number"
+                },
+                "avgCost": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "valuedTotal": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "productCode",
+                "productName",
+                "unit",
+                "estQua",
+                "estOut",
+                "saldo",
+                "avgCost",
+                "valuedTotal"
+              ]
+            }
+          }
+        },
+        "required": [
+          "snapshot",
+          "balances"
+        ]
+      },
+      "AeroStockBalanceResponse": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "seed_capture",
+                  "in_situ_agent"
+                ]
+              },
+              "rawHash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "capturedAt": {
+                "type": "string"
+              },
+              "syncedAt": {
+                "type": "string"
+              },
+              "balanceRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lotRows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "rawHash",
+              "capturedAt",
+              "syncedAt",
+              "balanceRows",
+              "lotRows"
+            ]
+          },
+          "balance": {
+            "type": "object",
+            "properties": {
+              "productCode": {
+                "type": "string"
+              },
+              "productName": {
+                "type": "string"
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "estQua": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "estOut": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "saldo": {
+                "type": "number"
+              },
+              "avgCost": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "valuedTotal": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "productCode",
+              "productName",
+              "unit",
+              "estQua",
+              "estOut",
+              "saldo",
+              "avgCost",
+              "valuedTotal"
+            ]
+          }
+        },
+        "required": [
+          "snapshot",
+          "balance"
+        ]
+      },
+      "AeroStockListingResponse": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "seed_capture",
+                  "in_situ_agent"
+                ]
+              },
+              "rawHash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "capturedAt": {
+                "type": "string"
+              },
+              "syncedAt": {
+                "type": "string"
+              },
+              "balanceRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lotRows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "rawHash",
+              "capturedAt",
+              "syncedAt",
+              "balanceRows",
+              "lotRows"
+            ]
+          },
+          "listing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string"
+                },
+                "productName": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "estQua": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "estOut": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "saldo": {
+                  "type": "number"
+                },
+                "avgCost": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "valuedTotal": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "productCode",
+                "productName",
+                "unit",
+                "estQua",
+                "estOut",
+                "saldo",
+                "avgCost",
+                "valuedTotal"
+              ]
+            }
+          },
+          "totalValue": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "snapshot",
+          "listing",
+          "totalValue"
+        ]
+      },
+      "AeroStockLotsResponse": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "seed_capture",
+                  "in_situ_agent"
+                ]
+              },
+              "rawHash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "capturedAt": {
+                "type": "string"
+              },
+              "syncedAt": {
+                "type": "string"
+              },
+              "balanceRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lotRows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "rawHash",
+              "capturedAt",
+              "syncedAt",
+              "balanceRows",
+              "lotRows"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string"
+                },
+                "lotCode": {
+                  "type": "string"
+                },
+                "lotType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "quantity": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "balance": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "madeOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expiresOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "productCode",
+                "lotCode",
+                "lotType",
+                "quantity",
+                "balance",
+                "madeOn",
+                "expiresOn"
+              ]
+            }
+          },
+          "totalBalance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "snapshot",
+          "code",
+          "lots",
+          "totalBalance"
+        ]
+      },
+      "AeroStockMovementsResponse": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "seatKind": {
+            "type": "string",
+            "enum": [
+              "ENT_LAN"
+            ]
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entLan": {
+                  "type": "integer"
+                },
+                "productCode": {
+                  "type": "string"
+                },
+                "productDesc": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "entryDate": {
+                  "type": "string"
+                },
+                "operatorName": {
+                  "type": "string"
+                },
+                "movementType": {
+                  "type": "string",
+                  "enum": [
+                    "E",
+                    "S"
+                  ]
+                },
+                "syncedAt": {
+                  "type": "string"
+                },
+                "seatKind": {
+                  "type": "string",
+                  "enum": [
+                    "ENT_LAN"
+                  ]
+                }
+              },
+              "required": [
+                "entLan",
+                "productCode",
+                "productDesc",
+                "quantity",
+                "entryDate",
+                "operatorName",
+                "movementType",
+                "syncedAt",
+                "seatKind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "date",
+          "seatKind",
+          "movements"
+        ]
+      },
       "AeroMovementsSavedResponse": {
         "type": "object",
         "properties": {
@@ -14615,6 +15148,284 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-balances": {
+      "get": {
+        "summary": "Read the company ERP's stock balances from the latest mirrored reading",
+        "description": "A snapshot, not an authority: the balance lives in Aero32 (SALDOESTOQUE, EST_QUA - EST_OUT) and this endpoint only serves the copy the last reading left behind, with its `syncedAt` and provenance. Any signed-in operator may read it. Before any reading exists the answer is a null snapshot and an empty list, never zeros. Answers 503 until an operator runs `db:migrate` on a database created before revision 27.",
+        "tags": [
+          "integration"
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest balance reading and its balances",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockBalancesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-balances/{code}": {
+      "get": {
+        "summary": "Read one product's mirrored ERP balance by code",
+        "description": "The code matches with or without the ERP zero padding (`005000` and `5000` are the same product). A product the latest reading does not carry answers 404: absence from the reading is not a zero balance.",
+        "tags": [
+          "integration"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "code",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The product balance of the latest reading",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockBalanceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No balance for this product in the latest reading",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-listing": {
+      "get": {
+        "summary": "Read the valued listing of the latest ERP balance reading",
+        "description": "The balances of the latest reading ordered by valued total (average cost x EST_QUA, the product the ERP itself prints in its valued listing), with the summed total of the valued rows.",
+        "tags": [
+          "integration"
+        ],
+        "responses": {
+          "200": {
+            "description": "The valued listing of the latest reading",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockListingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-lots": {
+      "get": {
+        "summary": "Read one product's production lots from the latest ERP balance reading",
+        "description": "The lots the latest reading carried for the product, with the sum of their balances. The lots are the ERP traceability rows (RASTREAMENTO_LOTE); their sum is reported as the reading carried it and is not the stock balance.",
+        "tags": [
+          "integration"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "code",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lots of the product in the latest reading",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockLotsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-movements": {
+      "get": {
+        "summary": "Read one day's ERP movement seats for the stock module, labeled as ENT_LAN seats",
+        "description": "The same mirrored seats `GET /movements` serves, labeled with their kind: every row is an ENT_LAN seat of the ERP, copied by the mirror, never a movement of Trindade itself.",
+        "tags": [
+          "integration"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true,
+            "name": "date",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The day's seats, labeled as ENT_LAN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockMovementsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The date is missing or not YYYY-MM-DD",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
                 }
               }
             }
