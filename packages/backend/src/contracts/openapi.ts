@@ -198,6 +198,10 @@ import {
   AeroStockMovementsResponseSchema,
 } from '../modules/integration/aero.stock.schema.js';
 import {
+  AeroStockIngestResponseSchema,
+  StockSnapshotIngestBodySchema,
+} from '../modules/integration/aero.stock-ingest.schema.js';
+import {
   HealthResponseSchema,
   PaginationSchema,
   SuccessResponseSchema,
@@ -475,6 +479,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AeroStockListingResponse', AeroStockListingResponseSchema);
   registerComponent(registry, 'AeroStockLotsResponse', AeroStockLotsResponseSchema);
   registerComponent(registry, 'AeroStockMovementsResponse', AeroStockMovementsResponseSchema);
+  registerComponent(registry, 'AeroStockSnapshotIngestRequest', StockSnapshotIngestBodySchema);
+  registerComponent(registry, 'AeroStockIngestResponse', AeroStockIngestResponseSchema);
   registerComponent(registry, 'AeroMovementsSavedResponse', AeroMovementsSavedResponseSchema);
   registerComponent(registry, 'AeroMovementsReadAttemptRequest', AeroMovementsReadAttemptBodySchema);
   registerComponent(registry, 'AeroMovementsReadAttemptResponse', AeroMovementsReadAttemptResponseSchema);
@@ -2401,6 +2407,29 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: jsonResponse('The date is missing or not YYYY-MM-DD', AeroErrorResponseSchema),
       401: UNAUTHORIZED,
       503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/integration/aero/stock-snapshots',
+    summary: 'Ingest one ERP stock-balance reading from the in-situ agent (service token)',
+    description:
+      'The one machine write of the balance mirror. It does not take a user JWT: the caller is the ' +
+      'in-situ agent that reads the ERP on the company PC, and it authenticates with the dedicated ' +
+      'service token (only its SHA-256 hash is stored; its scope is this single POST). The body is the ' +
+      'raw reading — components, never a computed saldo: the server derives EST_QUA - EST_OUT, stores ' +
+      'the snapshot with the hash of the raw payload and the `in_situ_agent` provenance, and files any ' +
+      'ENT_LAN seats the reading carries into the movements mirror without duplicating seats the ' +
+      'bridge already brought.',
+    tags: ['integration'],
+    request: jsonRequest(StockSnapshotIngestBodySchema),
+    responses: {
+      201: jsonResponse('The stored snapshot', AeroStockIngestResponseSchema),
+      400: jsonResponse('The reading failed validation', AeroErrorResponseSchema),
+      401: jsonResponse('Service token missing, unknown or revoked', AeroErrorResponseSchema),
+      403: jsonResponse('The service token lacks the ingest scope', AeroErrorResponseSchema),
+      503: jsonResponse('The service token table has not been migrated yet', AeroErrorResponseSchema),
     },
   });
 

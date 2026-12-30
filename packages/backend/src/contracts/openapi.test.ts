@@ -64,6 +64,7 @@ const EXPECTED_PATHS = [
   '/api/integration/aero/stock-listing',
   '/api/integration/aero/stock-lots',
   '/api/integration/aero/stock-movements',
+  '/api/integration/aero/stock-snapshots',
   '/api/loading/drivers',
   '/api/loading/export',
   '/api/loading/schedules',
