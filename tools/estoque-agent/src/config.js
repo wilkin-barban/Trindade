@@ -17,7 +17,7 @@ export function loadConfig(env = process.env) {
   }
   return {
     /** La base pública de la API de Trindade (sin barra final). */
-    apiUrl: (env.TRINDADE_API_URL || 'https://rmasolucoes.duckdns.org').replace(/\/+$/, ''),
+    apiUrl: (env.TRINDADE_API_URL || 'https://trindademasas.duckdns.org').replace(/\/+$/, ''),
     /** El token de servicio de la ingesta (alcance stock_snapshots:ingest). Solo vive aquí. */
     serviceToken: env.TRINDADE_SERVICE_TOKEN,
     firebird: {

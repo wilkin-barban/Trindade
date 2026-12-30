@@ -20,6 +20,21 @@ import {
  * configuración y este módulo no supone ningún usuario concreto.
  */
 
+/**
+ * El guard de solo lectura: todo lo que el agente manda al Firebird del ERP tiene que ser un SELECT
+ * simple. La librería 1.x no expone la marca read-only en la transacción, así que la garantía se
+ * arma con dos piezas — este guard rechaza cualquier sentencia que no sea SELECT, y la transacción
+ * se deshace siempre (rollback, nunca commit): nada de lo que el agente ejecute puede quedar escrito
+ * ni dejar bloqueos vivos en la base de la empresa.
+ */
+export function assertSelectOnly(sql) {
+  if (typeof sql !== 'string' || !/^\s*select\b/i.test(sql) || sql.includes(';')) {
+    const preview = typeof sql === 'string' ? sql.slice(0, 80) : String(sql);
+    throw new Error(`consulta rechazada: el lector del ERP solo ejecuta SELECT simple (${preview})`);
+  }
+  return sql;
+}
+
 /** Decodifica un valor que llega del ERP: los CHAR/VARCHAR pueden venir como Buffer en WIN1252. */
 export function decodeErpValue(value) {
   if (Buffer.isBuffer(value)) return value.toString('latin1');
@@ -95,7 +110,7 @@ export function buildSnapshot({ detailRows, avgCostByCode, lotsByCode, movementR
 export class FirebirdErpReader {
   constructor(firebirdConfig, query) {
     this.config = firebirdConfig;
-    this.query = query;
+    this.query = (sql, params) => query(assertSelectOnly(sql), params);
   }
 
   async readSnapshot(today, capturedAt) {
@@ -122,8 +137,8 @@ export class FirebirdErpReader {
  * Construye el lector real sobre node-firebird. La librería se carga aquí y solo aquí: el resto
  * del agente (y todos los tests) vive sin ella.
  */
-export async function createFirebirdReader(firebirdConfig) {
-  const Firebird = (await import('node-firebird')).default;
+export async function createFirebirdReader(firebirdConfig, { firebirdModule } = {}) {
+  const Firebird = firebirdModule ?? (await import('node-firebird')).default;
   const options = {
     host: firebirdConfig.host,
     port: firebirdConfig.port,
@@ -138,15 +153,35 @@ export async function createFirebirdReader(firebirdConfig) {
     new Promise((resolve, reject) => {
       Firebird.attach(options, (err, db) => (err ? reject(err) : resolve(db)));
     });
-  const query = (db) => (sql, params) =>
+  const openTransaction = (db) =>
     new Promise((resolve, reject) => {
-      db.query(sql, params, (err, result) => (err ? reject(err) : resolve(result ?? [])));
+      db.transaction(Firebird.ISOLATION_READ_COMMITTED, (err, transaction) =>
+        err ? reject(err) : resolve(transaction),
+      );
+    });
+  const query = (transaction) => (sql, params) =>
+    new Promise((resolve, reject) => {
+      transaction.query(sql, params, (err, result) => (err ? reject(err) : resolve(result ?? [])));
     });
   return {
     async readSnapshot(today, capturedAt) {
       const db = await attach();
       try {
-        return await new FirebirdErpReader(firebirdConfig, query(db)).readSnapshot(today, capturedAt);
+        const transaction = await openTransaction(db);
+        let outcome;
+        let failure;
+        try {
+          outcome = await new FirebirdErpReader(firebirdConfig, query(transaction)).readSnapshot(
+            today,
+            capturedAt,
+          );
+        } catch (err) {
+          failure = err;
+        }
+        // La transacción se deshace siempre: el lector nunca confirma nada en la base del ERP.
+        await new Promise((resolve) => transaction.rollback(() => resolve()));
+        if (failure) throw failure;
+        return outcome;
       } finally {
         await new Promise((resolve) => db.detach(() => resolve()));
       }

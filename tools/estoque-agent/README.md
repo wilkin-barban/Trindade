@@ -11,6 +11,10 @@ nunca un saldo calculado.
 Sin estado propio: si la lectura falla no publica nada; si la publicación falla, la próxima
 pasada vuelve a leer el ERP tal como esté. Nada se escribe en disco fuera del log de la tarea.
 
+Solo lectura de verdad: todas las consultas pasan un guard que rechaza cualquier sentencia que no
+sea `SELECT` simple, y la lectura corre dentro de una transacción que **siempre hace rollback**
+(nunca `commit`), así que el agente no puede escribir ni dejar bloqueos vivos en la base del ERP.
+
 ## Estado (2026-12-30): construido y probado en seco — NO instalado
 
 - ✅ El código y sus tests con el Firebird simulado (`npm test`): el ciclo forma la instantánea,
@@ -43,7 +47,7 @@ pasada vuelve a leer el ERP tal como esté. Nada se escribe en disco fuera del l
 
 | Variable | Qué es |
 |---|---|
-| `TRINDADE_API_URL` | Base de la API (por defecto `https://rmasolucoes.duckdns.org`) |
+| `TRINDADE_API_URL` | Base de la API (por defecto `https://trindademasas.duckdns.org`) |
 | `TRINDADE_SERVICE_TOKEN` | El token de servicio de la ingesta (obligatoria) |
 | `FB_HOST` / `FB_PORT` | El servidor Firebird (por defecto `192.168.25.250:3050`) |
 | `FB_DATABASE` | La ruta de la base en el servidor (obligatoria) |
