@@ -526,3 +526,43 @@ CREATE TABLE IF NOT EXISTS user_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read ON user_notifications(user_id, read_at);
+
+-- Revision 27: the ERP stock-balance mirror. The movements mirror holds the day's ENT_LAN seats
+-- but never the balance; the ERP keeps it in SALDOESTOQUE as EST_QUA − EST_OUT. A reading lands
+-- as one snapshot header (when the ERP was read, where it came from, the hash of its raw payload)
+-- plus its balance rows and, when the reading carries them, the products' production lots.
+CREATE TABLE IF NOT EXISTS aero_stock_snapshots (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  source       TEXT NOT NULL CHECK (source IN ('seed_capture', 'in_situ_agent')),
+  raw_hash     TEXT,
+  captured_at  TEXT NOT NULL,
+  synced_at    TEXT NOT NULL,
+  balance_rows INTEGER NOT NULL DEFAULT 0,
+  lot_rows     INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS aero_stock_balances (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  snapshot_id  INTEGER NOT NULL REFERENCES aero_stock_snapshots(id) ON DELETE CASCADE,
+  product_code TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  unit         TEXT,
+  est_qua      REAL,
+  est_out      REAL,
+  saldo        REAL NOT NULL,
+  avg_cost     REAL,
+  valued_total REAL,
+  UNIQUE(snapshot_id, product_code)
+);
+CREATE INDEX IF NOT EXISTS idx_aero_stock_balances_snapshot ON aero_stock_balances(snapshot_id);
+CREATE TABLE IF NOT EXISTS aero_stock_lots (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  snapshot_id  INTEGER NOT NULL REFERENCES aero_stock_snapshots(id) ON DELETE CASCADE,
+  product_code TEXT NOT NULL,
+  lot_code     TEXT NOT NULL,
+  lot_type     TEXT,
+  quantity     REAL,
+  balance      REAL,
+  made_on      TEXT,
+  expires_on   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_aero_stock_lots_snapshot_product ON aero_stock_lots(snapshot_id, product_code);

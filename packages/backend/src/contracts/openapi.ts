@@ -191,6 +191,13 @@ import {
   AeroMovementsSavedResponseSchema,
 } from '../modules/integration/aero.movements.schema.js';
 import {
+  AeroStockBalanceResponseSchema,
+  AeroStockBalancesResponseSchema,
+  AeroStockListingResponseSchema,
+  AeroStockLotsResponseSchema,
+  AeroStockMovementsResponseSchema,
+} from '../modules/integration/aero.stock.schema.js';
+import {
   HealthResponseSchema,
   PaginationSchema,
   SuccessResponseSchema,
@@ -463,6 +470,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AeroMovement', AeroMovementSchema);
   registerComponent(registry, 'AeroMovementsBody', AeroMovementsBodySchema);
   registerComponent(registry, 'AeroMovementsListResponse', AeroMovementsListResponseSchema);
+  registerComponent(registry, 'AeroStockBalancesResponse', AeroStockBalancesResponseSchema);
+  registerComponent(registry, 'AeroStockBalanceResponse', AeroStockBalanceResponseSchema);
+  registerComponent(registry, 'AeroStockListingResponse', AeroStockListingResponseSchema);
+  registerComponent(registry, 'AeroStockLotsResponse', AeroStockLotsResponseSchema);
+  registerComponent(registry, 'AeroStockMovementsResponse', AeroStockMovementsResponseSchema);
   registerComponent(registry, 'AeroMovementsSavedResponse', AeroMovementsSavedResponseSchema);
   registerComponent(registry, 'AeroMovementsReadAttemptRequest', AeroMovementsReadAttemptBodySchema);
   registerComponent(registry, 'AeroMovementsReadAttemptResponse', AeroMovementsReadAttemptResponseSchema);
@@ -2303,6 +2315,92 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: jsonResponse('The date is missing or not YYYY-MM-DD', AeroErrorResponseSchema),
       401: UNAUTHORIZED,
       503: jsonResponse('The mirror table has not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/stock-balances',
+    summary: "Read the company ERP's stock balances from the latest mirrored reading",
+    description:
+      'A snapshot, not an authority: the balance lives in Aero32 (SALDOESTOQUE, EST_QUA - EST_OUT) and ' +
+      'this endpoint only serves the copy the last reading left behind, with its `syncedAt` and provenance. ' +
+      'Any signed-in operator may read it. Before any reading exists the answer is a null snapshot and an ' +
+      'empty list, never zeros. Answers 503 until an operator runs `db:migrate` on a database created ' +
+      'before revision 27.',
+    tags: ['integration'],
+    responses: {
+      200: jsonResponse('The latest balance reading and its balances', AeroStockBalancesResponseSchema),
+      401: UNAUTHORIZED,
+      503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/stock-balances/{code}',
+    summary: "Read one product's mirrored ERP balance by code",
+    description:
+      'The code matches with or without the ERP zero padding (`005000` and `5000` are the same product). ' +
+      'A product the latest reading does not carry answers 404: absence from the reading is not a zero balance.',
+    tags: ['integration'],
+    request: { params: z.object({ code: z.string().min(1) }) },
+    responses: {
+      200: jsonResponse('The product balance of the latest reading', AeroStockBalanceResponseSchema),
+      400: jsonResponse('The code is missing', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      404: jsonResponse('No balance for this product in the latest reading', AeroErrorResponseSchema),
+      503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/stock-listing',
+    summary: "Read the valued listing of the latest ERP balance reading",
+    description:
+      'The balances of the latest reading ordered by valued total (average cost x EST_QUA, the product ' +
+      'the ERP itself prints in its valued listing), with the summed total of the valued rows.',
+    tags: ['integration'],
+    responses: {
+      200: jsonResponse('The valued listing of the latest reading', AeroStockListingResponseSchema),
+      401: UNAUTHORIZED,
+      503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/stock-lots',
+    summary: "Read one product's production lots from the latest ERP balance reading",
+    description:
+      'The lots the latest reading carried for the product, with the sum of their balances. The lots are ' +
+      'the ERP traceability rows (RASTREAMENTO_LOTE); their sum is reported as the reading carried it and ' +
+      'is not the stock balance.',
+    tags: ['integration'],
+    request: { query: z.object({ code: z.string().min(1) }) },
+    responses: {
+      200: jsonResponse('The lots of the product in the latest reading', AeroStockLotsResponseSchema),
+      400: jsonResponse('The code is missing', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/integration/aero/stock-movements',
+    summary: "Read one day's ERP movement seats for the stock module, labeled as ENT_LAN seats",
+    description:
+      'The same mirrored seats `GET /movements` serves, labeled with their kind: every row is an ENT_LAN ' +
+      'seat of the ERP, copied by the mirror, never a movement of Trindade itself.',
+    tags: ['integration'],
+    request: { query: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }) },
+    responses: {
+      200: jsonResponse("The day's seats, labeled as ENT_LAN", AeroStockMovementsResponseSchema),
+      400: jsonResponse('The date is missing or not YYYY-MM-DD', AeroErrorResponseSchema),
+      401: UNAUTHORIZED,
+      503: jsonResponse('The balance mirror tables have not been migrated yet', AeroErrorResponseSchema),
     },
   });
 

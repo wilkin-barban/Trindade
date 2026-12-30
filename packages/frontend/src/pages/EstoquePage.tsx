@@ -32,6 +32,7 @@ import {
   loadAeroPendingAttempt,
   saveAeroPendingAttempt,
 } from '../lib/aero-pending-attempt';
+import { readAeroStockBalances, type AeroStockBalances } from '../lib/aero-stock';
 import type { StockDay, StockProduct } from '../lib/stock';
 import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
 
@@ -78,6 +79,7 @@ function EstoqueScreen() {
   const [loading, setLoading] = useState(true);
   const [stock, setStock] = useState<StockDay | null>(null);
   const [snapshot, setSnapshot] = useState<AeroMovementSnapshot | null>(null);
+  const [balances, setBalances] = useState<AeroStockBalances | null>(null);
   const [syncing, setSyncing] = useState(false);
   const syncStarting = useRef(false);
   const processingCallback = useRef(false);
@@ -89,11 +91,13 @@ function EstoqueScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [stockRes, mirrorRes] = await Promise.all([
+      const [stockRes, mirrorRes, balancesRes] = await Promise.all([
         api.get<StockDay>(`/stock?date=${today}`),
         api.get<unknown>(`/integration/aero/movements?date=${today}`).catch(() => null),
+        api.get<unknown>(`/integration/aero/stock-balances`).catch(() => null),
       ]);
       setStock(stockRes);
+      setBalances(readAeroStockBalances(balancesRes));
       const read = readAeroMovementsSnapshot(mirrorRes);
       // Un espejo de otro día no es el saldo de hoy: se trata como no sincronizado en vez de restar días distintos.
       setSnapshot(read && read.date === today ? read : null);
@@ -371,6 +375,11 @@ function EstoqueScreen() {
                 {t('estoque.lastSync', { time: lastSyncLabel(snapshot.syncedAt) })}
               </p>
             )}
+            {balances?.syncedAt && (
+              <p className="mt-1 text-xs text-gray-500" data-testid="estoque-balance-sync">
+                {t('estoque.balanceSync', { time: lastSyncLabel(balances.syncedAt) })}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -414,15 +423,24 @@ function EstoqueScreen() {
         ) : (
           <div className="space-y-4">
             {stock?.products.map((product) => {
-              // ERP metric per product: net ERP day movement for the product code = sum of quantity for 'E' minus sum for 'S'.
+              // ERP metric per product: the real book balance (EST_QUA − EST_OUT) from the balance
+              // mirror when a balance reading exists — that is the figure the count is reconciled
+              // against. The day-movement net below stays only as the fallback for a plant whose
+              // balances were never read: mixing the two silently would compare the count against
+              // two different things on different days, so the balance wins whenever it exists and
+              // a product missing from the reading renders as pending, not as zero.
               // Compare codes with code.replace(/^0+/, '') on both sides, because the ERP pads with zeros.
-              // If the mirror was never synced (readAeroMovementsSnapshot returns null or the day has no snapshot),
-              // the ERP metric renders as a pending state, not as zero.
+              // If neither mirror was ever synced, the ERP metric renders as a pending state, not as zero.
               const normalizedCode = product.code.replace(/^0+/, '');
+              const balance = balances?.byCodeKey.get(normalizedCode) ?? null;
               const hasMirror = snapshot !== null;
 
               let erpUnits: number | null = null;
-              if (hasMirror) {
+              if (balance) {
+                erpUnits = balance.saldo;
+              } else if (balances) {
+                erpUnits = null;
+              } else if (hasMirror) {
                 const matches = snapshot.movements.filter(
                   (m) => m.productCode.replace(/^0+/, '') === normalizedCode,
                 );
@@ -490,7 +508,7 @@ function EstoqueScreen() {
 
                     <div className="rounded-lg bg-gray-50 p-2.5">
                       <div className="text-xs text-gray-500 font-medium">
-                        {t('estoque.erp')}
+                        {balance ? t('estoque.erpBalance') : t('estoque.erp')}
                       </div>
                       <div className="mt-1 text-sm font-semibold text-gray-900">
                         {erpUnits !== null ? (

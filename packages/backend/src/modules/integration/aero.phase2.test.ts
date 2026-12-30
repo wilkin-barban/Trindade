@@ -99,8 +99,11 @@ describe('Fase 2 migration 19->20', () => {
     assert.equal(report25.verdict, 'outdated');
     assert.deepEqual(report25.missingTables, []);
     const report26 = classifySchema({ version: 26, integrity: 'ok', tables: [...requiredTablesFor(26)] });
-    assert.equal(report26.verdict, 'current');
+    assert.equal(report26.verdict, 'outdated');
     assert.deepEqual(report26.missingTables, []);
+    const report27 = classifySchema({ version: 27, integrity: 'ok', tables: [...requiredTablesFor(27)] });
+    assert.equal(report27.verdict, 'current');
+    assert.deepEqual(report27.missingTables, []);
   });
 });
 
