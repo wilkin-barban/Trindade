@@ -24,7 +24,9 @@ test.describe('diseño D2 en el teléfono', () => {
     const table = page.locator('table.responsive-card-table').first();
     await expect(table).toBeVisible({ timeout: 15000 });
     const rowDisplay = await table.locator('tbody tr').first().evaluate((el) => getComputedStyle(el).display);
-    expect(rowDisplay).toBe('block');
+    // Tarjeta, no fila de tabla: antes era block; con el rediseño del 30/12/2026 la fila es un
+    // flex que ordena cabecera, línea secundaria, metadatos y acciones dentro de la tarjeta.
+    expect(['block', 'flex']).toContain(rowDisplay);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: 'test-results/design-d2-admin-390.png' });
