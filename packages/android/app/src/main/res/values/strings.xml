@@ -594,6 +594,11 @@
     <string name="users_error_has_history">Não foi possível excluir: o usuário tem histórico vinculado (%1$d relatórios, %2$d lançamentos de massas, %3$d movimentos de saída; total %4$d). Desative o usuário em vez de excluí-lo.</string>
     <string name="users_delete_blocked_history_active">Tem histórico vinculado e não pode ser excluído. Desative-o primeiro.</string>
     <string name="users_delete_blocked_history">Tem histórico vinculado e não pode ser excluído.</string>
+    <string name="users_definitive_delete_action">Excluir definitivamente</string>
+    <string name="users_definitive_delete_confirm_title">Excluir definitivamente?</string>
+    <string name="users_definitive_delete_confirm_body">O usuário “%1$s” tem histórico vinculado: %2$d lançamentos de massas, %3$d relatórios e %4$d movimentos de saída ficarão atribuídos ao nome dele como registro histórico. A conta e as credenciais serão apagadas. É irreversível.</string>
+    <string name="users_definitive_deleted">Usuário excluído definitivamente.</string>
+    <string name="users_error_must_be_deactivated">Não foi possível excluir definitivamente: o usuário está ativo. Desative-o primeiro.</string>
 
     <string name="audit_error_invalid_user_id">O ID do usuário deve ser um número inteiro positivo.</string>
     <string name="admin_error_unreachable">Sem conexão com o servidor. Verifique a rede e tente de novo.</string>

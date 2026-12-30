@@ -375,6 +375,60 @@ class UsersApiPayloadTest {
     }
 
     @Test(timeout = 5000L)
+    fun `deleteUserDefinitive sends delete to the definitive path and parses success`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"success":true,"history_counts":{"reports":3,"massa_launches":2,"salida_movements":1,"total":6}}"""),
+            )
+
+            val response = runBlocking { wireApi(server).deleteUserDefinitive(USER_ID) }
+
+            val sent = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "Timed out waiting for request" }
+            assertEquals("DELETE", sent.method)
+            assertEquals("/api/admin/users/$USER_ID/definitive", sent.path)
+            assertEquals(200, response.code())
+            assertTrue(response.isSuccessful)
+            val body = response.body()
+            assertNotNull(body)
+            assertEquals("true", body!!["success"]?.jsonPrimitive?.content)
+            assertTrue(body.containsKey("history_counts"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
+    fun `deleteUserDefinitive 400 exposes the USER_MUST_BE_DEACTIVATED error body`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(400)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"user is active","code":"USER_MUST_BE_DEACTIVATED"}"""),
+            )
+
+            val response = runBlocking { wireApi(server).deleteUserDefinitive(USER_ID) }
+
+            val sent = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "Timed out waiting for request" }
+            assertEquals("DELETE", sent.method)
+            assertEquals("/api/admin/users/$USER_ID/definitive", sent.path)
+            assertEquals(400, response.code())
+            assertFalse(response.isSuccessful)
+            val errorBody = response.errorBody()?.string().orEmpty()
+            assertTrue(errorBody.contains("\"USER_MUST_BE_DEACTIVATED\""))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
     fun `resetUserPassword posts without body and parses the temporary on wire`() {
         val server = MockWebServer()
         server.start()

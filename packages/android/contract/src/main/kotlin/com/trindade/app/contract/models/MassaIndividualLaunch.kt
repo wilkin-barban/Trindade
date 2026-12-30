@@ -68,7 +68,7 @@ data class MassaIndividualLaunch (
     val units: kotlin.Int,
 
     @SerialName(value = "user_id")
-    val userId: kotlin.Int,
+    val userId: kotlin.Int?,
 
     @SerialName(value = "username")
     val username: kotlin.String,

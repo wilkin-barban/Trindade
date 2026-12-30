@@ -638,6 +638,7 @@ private class FakeAdminApi(
         val user = rows.find { it.id == id } ?: rows.first()
         return Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
     }
+    override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     override suspend fun categories(): Response<AdminCategoriesResponse> = error("unused")
     override suspend fun createCategory(body: CreateAdminCategoryRequest): Response<AdminCategoryResponse> = error("unused")

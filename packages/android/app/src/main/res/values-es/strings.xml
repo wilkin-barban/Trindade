@@ -602,6 +602,11 @@
     <string name="users_error_has_history">No se pudo eliminar: el usuario tiene historial vinculado (%1$d informes, %2$d lanzamientos de masas, %3$d movimientos de salida; total %4$d). Desactiva el usuario en lugar de eliminarlo.</string>
     <string name="users_delete_blocked_history_active">Tiene historial vinculado y no puede eliminarse. Desactívalo primero.</string>
     <string name="users_delete_blocked_history">Tiene historial vinculado y no puede eliminarse.</string>
+    <string name="users_definitive_delete_action">Eliminar definitivamente</string>
+    <string name="users_definitive_delete_confirm_title">¿Eliminar definitivamente?</string>
+    <string name="users_definitive_delete_confirm_body">El usuario “%1$s” tiene historial vinculado: %2$d lanzamientos de masas, %3$d informes y %4$d movimientos de salida quedarán atribuidos a su nombre como registro histórico. La cuenta y las credenciales se borrarán. Es irreversible.</string>
+    <string name="users_definitive_deleted">Usuario eliminado definitivamente.</string>
+    <string name="users_error_must_be_deactivated">No se pudo eliminar definitivamente: el usuario está activo. Desactívalo primero.</string>
 
     <string name="audit_error_invalid_user_id">El ID de usuario debe ser un número entero positivo.</string>
     <string name="admin_error_unreachable">Sin conexión con el servidor. Verifique la red e intente de nuevo.</string>

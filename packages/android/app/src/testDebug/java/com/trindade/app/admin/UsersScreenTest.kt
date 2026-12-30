@@ -92,6 +92,7 @@ class UsersScreenTest {
         roleId: Int = 2,
         isActive: Int = 1,
         deleteTarget: AdminUserResponseUser? = null,
+        definitiveDeleteTarget: AdminUserResponseUser? = null,
         resetTarget: AdminUserResponseUser? = null,
         temporaryPassword: TemporaryPasswordNotice? = null,
         outcome: AdminOutcome? = null,
@@ -107,6 +108,7 @@ class UsersScreenTest {
         roleId = roleId,
         isActive = isActive,
         deleteTarget = deleteTarget,
+        definitiveDeleteTarget = definitiveDeleteTarget,
         resetTarget = resetTarget,
         temporaryPassword = temporaryPassword,
         error = error,
@@ -128,6 +130,9 @@ class UsersScreenTest {
         onRequestDelete: (AdminUserResponseUser) -> Unit = {},
         onConfirmDelete: () -> Unit = {},
         onDismissDelete: () -> Unit = {},
+        onRequestDefinitiveDelete: (AdminUserResponseUser) -> Unit = {},
+        onConfirmDefinitiveDelete: () -> Unit = {},
+        onDismissDefinitiveDelete: () -> Unit = {},
         onDismissOutcome: () -> Unit = {},
         onRequestResetPassword: (AdminUserResponseUser) -> Unit = {},
         onConfirmResetPassword: () -> Unit = {},
@@ -149,6 +154,9 @@ class UsersScreenTest {
                 onRequestDelete = onRequestDelete,
                 onConfirmDelete = onConfirmDelete,
                 onDismissDelete = onDismissDelete,
+                onRequestDefinitiveDelete = onRequestDefinitiveDelete,
+                onConfirmDefinitiveDelete = onConfirmDefinitiveDelete,
+                onDismissDefinitiveDelete = onDismissDefinitiveDelete,
                 onDismissOutcome = onDismissOutcome,
                 onRequestResetPassword = onRequestResetPassword,
                 onConfirmResetPassword = onConfirmResetPassword,
@@ -627,7 +635,8 @@ class UsersScreenTest {
             .performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun `inactive user with history shows disabled delete button with history reason`() {
+    @Test fun `inactive user with history offers definitive delete instead of the blocked normal one`() {
+        var requested: AdminUserResponseUser? = null
         render(
             state(
                 currentUserId = 1,
@@ -636,11 +645,69 @@ class UsersScreenTest {
                     user(2, "worker2", "Worker Two", roleId = 2, isActive = 0, hasHistory = true),
                 ),
             ),
+            onRequestDefinitiveDelete = { requested = it },
         )
 
-        composeRule.onNodeWithText("Excluir").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(copy(R.string.users_definitive_delete_action))
+            .performScrollTo().assertIsEnabled().performClick()
+        assertEquals(2, requested?.id)
+        // Ni el botón normal ni el motivo genérico de bloqueo se ofrecen para esta fila.
+        composeRule.onNodeWithText("Excluir").assertDoesNotExist()
         composeRule.onNodeWithText(copy(R.string.users_delete_blocked_history))
-            .performScrollTo().assertIsDisplayed()
+            .assertDoesNotExist()
+    }
+
+    @Test fun `definitive delete dialog shows the counts by type and the irreversibility warning`() {
+        var confirmed = 0
+        val target = user(
+            2, "worker2", "Worker Two", roleId = 2, isActive = 0,
+            hasHistory = true,
+            historyCounts = com.trindade.app.contract.models.AdminUserHistoryCounts(1, 6, 2, 9),
+        )
+        render(
+            state(
+                currentUserId = 1,
+                users = listOf(
+                    user(1, "admin1", "Admin One", roleId = 1, isActive = 1),
+                    target,
+                ),
+                definitiveDeleteTarget = target,
+            ),
+            onConfirmDefinitiveDelete = { confirmed++ },
+        )
+
+        val expectedBody = copy(
+            R.string.users_definitive_delete_confirm_body, "worker2", 6, 1, 2,
+        )
+        composeRule.onNodeWithText(copy(R.string.users_definitive_delete_confirm_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
+        assertTrue(expectedBody.contains("6"))
+        assertTrue(expectedBody.contains("irreversível"))
+        composeRule.onNode(
+            hasAnyAncestor(isDialog()) and hasText(copy(R.string.users_definitive_delete_action)) and hasClickAction(),
+        ).performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test fun `definitive delete dialog is hidden for an active user with history`() {
+        val target = user(
+            2, "worker2", "Worker Two", roleId = 2, isActive = 1,
+            hasHistory = true,
+            historyCounts = com.trindade.app.contract.models.AdminUserHistoryCounts(1, 6, 2, 9),
+        )
+        render(
+            state(
+                currentUserId = 1,
+                users = listOf(
+                    user(1, "admin1", "Admin One", roleId = 1, isActive = 1),
+                    target,
+                ),
+                definitiveDeleteTarget = target,
+            ),
+        )
+
+        composeRule.onNodeWithText(copy(R.string.users_definitive_delete_confirm_title))
+            .assertDoesNotExist()
     }
 
     @Test fun `history refusal error renders exactly once`() {

@@ -23,7 +23,7 @@
 
 package com.trindade.app.contract.models
 
-import com.trindade.app.contract.models.ReportListItemUser
+import com.trindade.app.contract.models.UserOptionsResponseUsersInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -39,7 +39,7 @@ import kotlinx.serialization.Contextual
 data class UserOptionsResponse (
 
     @SerialName(value = "users")
-    val users: kotlin.collections.List<ReportListItemUser>
+    val users: kotlin.collections.List<UserOptionsResponseUsersInner>
 
 ) {
 

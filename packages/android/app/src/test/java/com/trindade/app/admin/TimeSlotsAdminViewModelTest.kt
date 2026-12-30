@@ -159,6 +159,7 @@ class TimeSlotsAdminViewModelTest {
         override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("unused")
         override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("unused")
         override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
+        override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
         override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     }
 

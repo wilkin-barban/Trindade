@@ -513,6 +513,98 @@ class UsersViewModelTest {
         assertEquals(0, api.deletes)
     }
 
+    @Test fun `canDeleteDefinitive only for inactive user with history and not self`() {
+        val inactiveHistory = user(
+            103, "historico", "Con Historia", 2, "Trabalhador", 0,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val activeHistory = user(
+            104, "activo", "Activo", 2, "Trabalhador", 1,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val api = UserAdminApi(rows = fixtureUsers + inactiveHistory + activeHistory)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+
+        assertTrue(model.state.value.canDeleteDefinitive(inactiveHistory))
+        assertFalse(model.state.value.canDeleteDefinitive(activeHistory))
+        assertFalse(model.state.value.canDeleteDefinitive(inactiveUser))
+        assertFalse(model.state.value.canDeleteDefinitive(adminUser))
+        // La normal sigue cerrada para quien tiene historia.
+        assertFalse(model.state.value.canDelete(inactiveHistory))
+
+        // Un rol no administrador no puede ni pedirla.
+        val workerApi = UserAdminApi(rows = fixtureUsers + inactiveHistory)
+        val workerModel = viewModel(workerApi, role = "Trabalhador", userId = 101)
+        workerModel.load()
+        assertFalse(workerModel.state.value.canDeleteDefinitive(inactiveHistory))
+        workerModel.requestDefinitiveDelete(inactiveHistory)
+        assertNull(workerModel.state.value.definitiveDeleteTarget)
+    }
+
+    @Test fun `confirm definitive delete calls the definitive endpoint and reports success`() {
+        val inactiveHistory = user(
+            103, "historico", "Con Historia", 2, "Trabalhador", 0,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val api = UserAdminApi(rows = fixtureUsers + inactiveHistory)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+
+        model.requestDefinitiveDelete(inactiveHistory)
+        assertEquals(inactiveHistory, model.state.value.definitiveDeleteTarget)
+        model.confirmDefinitiveDelete()
+
+        assertEquals(1, api.definitiveDeletes)
+        assertEquals(103, api.lastDefinitiveDeleteId)
+        assertEquals(0, api.deletes)
+        assertNull(model.state.value.definitiveDeleteTarget)
+        val outcome = model.state.value.outcome
+        assertNotNull(outcome)
+        assertEquals(true, outcome?.isSuccess)
+        assertEquals(R.string.users_definitive_deleted, outcome?.message?.resId)
+        assertNull(model.state.value.error)
+    }
+
+    @Test fun `definitive delete refused with USER_MUST_BE_DEACTIVATED shows its message on a single surface`() {
+        val inactiveHistory = user(
+            103, "historico", "Con Historia", 2, "Trabalhador", 0,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val api = UserAdminApi(rows = fixtureUsers + inactiveHistory)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+        // La lista lo trajo inactivo, pero el servidor lo ve activo: manda su código.
+        api.writeResult = UserWriteResult.Refused(400, UsersRepository.USER_MUST_BE_DEACTIVATED_CODE)
+        model.requestDefinitiveDelete(inactiveHistory)
+        model.confirmDefinitiveDelete()
+
+        assertEquals(1, api.definitiveDeletes)
+        assertEquals(R.string.users_error_must_be_deactivated, model.state.value.error?.resId)
+        assertEquals(400, model.state.value.refusedStatus)
+        assertNull("El rechazo no debe duplicarse en el modal de resultado", model.state.value.outcome)
+    }
+
+    @Test fun `cancel definitive delete clears the target without calling the endpoint`() {
+        val inactiveHistory = user(
+            103, "historico", "Con Historia", 2, "Trabalhador", 0,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val api = UserAdminApi(rows = fixtureUsers + inactiveHistory)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+        model.requestDefinitiveDelete(inactiveHistory)
+        model.cancelDefinitiveDelete()
+        assertNull(model.state.value.definitiveDeleteTarget)
+        model.confirmDefinitiveDelete()
+        assertEquals(0, api.definitiveDeletes)
+    }
+
     @Test fun `delete refused with history shows detailed message on a single surface`() {
         val counts = AdminUserHistoryCounts(3, 2, 1, 6)
         val historyUser = user(103, "historico", "Con Historia", 2, "Trabalhador", 0)
@@ -641,6 +733,8 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     var creates = 0
     var updates = 0
     var deletes = 0
+    var definitiveDeletes = 0
+    var lastDefinitiveDeleteId: Int? = null
     var resets = 0
     var lastResetId: Int? = null
     var lastCreateBody: JsonObject? = null
@@ -677,6 +771,22 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
         resets++
         lastResetId = id
         return userResponse()
+    }
+    override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> {
+        definitiveDeletes++
+        lastDefinitiveDeleteId = id
+        return when (val result = writeResult) {
+            is UserWriteResult.Saved -> Response.success(JsonObject(emptyMap()))
+            is UserWriteResult.Refused -> {
+                val body = if (result.code != null) {
+                    """{"error":"refused","code":"${result.code}"}"""
+                } else {
+                    ""
+                }
+                Response.error(result.status, body.toResponseBody(null))
+            }
+            UserWriteResult.Unreachable -> throw java.io.IOException("offline")
+        }
     }
     override suspend fun deleteUser(id: Int): Response<Unit> {
         deletes++

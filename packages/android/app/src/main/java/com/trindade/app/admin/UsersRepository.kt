@@ -58,8 +58,20 @@ class UsersRepository @Inject constructor(private val api: AdminApi) {
         return parseRefused(response.code(), response.errorBody()?.string())
     }
 
+    /**
+     * Exclusión definitiva: mismo patrón que [delete] — el rechazo conserva su código
+     * (`USER_MUST_BE_DEACTIVATED` cuando la cuenta sigue activa) vía [parseRefused].
+     */
+    suspend fun deleteDefinitive(id: Int): UserWriteResult {
+        val response = runCatchingCancellable { api.deleteUserDefinitive(id) }.getOrNull()
+            ?: return UserWriteResult.Unreachable
+        if (response.isSuccessful) return UserWriteResult.Saved()
+        return parseRefused(response.code(), response.errorBody()?.string())
+    }
+
     companion object {
         const val USER_HAS_HISTORY_CODE = "USER_HAS_HISTORY"
+        const val USER_MUST_BE_DEACTIVATED_CODE = "USER_MUST_BE_DEACTIVATED"
 
         /**
          * Lee el cuerpo de error de un DELETE rechazado. Sin cuerpo, sin JSON o sin el código

@@ -61,7 +61,7 @@ data class SalidaCreateResponseMovement (
     val movementDate: kotlin.String,
 
     @SerialName(value = "user_id")
-    val userId: kotlin.Int,
+    val userId: kotlin.Int?,
 
     @SerialName(value = "username")
     val username: kotlin.String,

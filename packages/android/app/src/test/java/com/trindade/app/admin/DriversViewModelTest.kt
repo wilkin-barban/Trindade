@@ -425,6 +425,7 @@ private class DriverApi(var rows: List<AdminDriverResponseDriver> = emptyList())
     override suspend fun createUser(body: JsonObject): Response<AdminUserResponse> = error("user API is not used by driver tests")
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = error("user API is not used by driver tests")
     override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
+    override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("user API is not used by driver tests")
 }
 

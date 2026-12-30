@@ -98,4 +98,12 @@ interface AdminApi {
 
     @DELETE("api/admin/users/{id}")
     suspend fun deleteUser(@Path("id") id: Int): Response<Unit>
+
+    /**
+     * Exclusión definitiva de un trabajador desactivado: la cuenta se borra y la historia
+     * queda atribuida a la instantánea del nombre. La respuesta es el JSON de éxito con los
+     * conteos (`{success, history_counts}`), sin modelo generado propio que consumir aquí.
+     */
+    @DELETE("api/admin/users/{id}/definitive")
+    suspend fun deleteUserDefinitive(@Path("id") id: Int): Response<JsonObject>
 }
