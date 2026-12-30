@@ -828,4 +828,241 @@ describe('anti-duplicado por incertidumbre ERP', () => {
     });
     assert.deepEqual(retry.refused, [{ launchId: ticketLaunch, reason: 'uncertain' }]);
   });
+
+  it('fallida cierta de Masas: la lectura completa posterior sin asiento persiste verified_absent', async () => {
+    const launchId = launch('1045', 2);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    // El ERP rechaza con certeza (senha recusada): desenlace failed.
+    const stored = await storeResult(ticket, {
+      launch: [{ success: false, message: 'Senha recusada pelo ERP' }],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'failed');
+
+    // Sin lectura posterior la prueba no existe en el servidor: sigue
+    // failed y el DTO de Masas no nombra ningún estado bloqueante.
+    const dayBefore = await app.inject({
+      method: 'GET',
+      url: `/api/massas-launch?date=${today}`,
+      headers,
+    });
+    assert.equal(dayBefore.statusCode, 200, dayBefore.body);
+    const dtoBefore = (
+      dayBefore.json().launches as Array<{ id: number; erp_dispatch_state: string | null }>
+    ).find((row) => row.id === launchId);
+    assert.equal(dtoBefore?.erp_dispatch_state, null);
+
+    // Verificar: lectura completa del día/lado correcto, sin el asiento.
+    const { snapshotId } = await verifyRead('E', []);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+    const row = db
+      .prepare(
+        'SELECT resolved_snapshot_id, resolved_ent_lan FROM aero_dispatch_units WHERE attempt_id = ?',
+      )
+      .get(attemptId) as { resolved_snapshot_id: number | null; resolved_ent_lan: number | null };
+    assert.equal(row.resolved_snapshot_id, snapshotId);
+    assert.equal(row.resolved_ent_lan, null);
+
+    // El contrato del DTO no cambia: verified_absent no es bloqueante y
+    // erp_dispatch_state solo nombra bloqueantes.
+    const day = await app.inject({ method: 'GET', url: `/api/massas-launch?date=${today}`, headers });
+    const dto = (day.json().launches as Array<{ id: number; erp_dispatch_state: string | null }>).find(
+      (row) => row.id === launchId,
+    );
+    assert.equal(dto?.erp_dispatch_state, null);
+  });
+
+  it('fallida cierta de Masas: si la lectura posterior trae el asiento, concilia y bloquea del todo', async () => {
+    const launchId = launch('1192', 1);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [{ success: false, message: 'Senha recusada pelo ERP' }],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'failed');
+
+    const unit = db
+      .prepare('SELECT product_code, quantity, operator_names FROM aero_dispatch_units WHERE attempt_id = ?')
+      .get(attemptId) as { product_code: string; quantity: number; operator_names: string };
+    const operator = (JSON.parse(unit.operator_names) as string[])[0];
+    await verifyRead('E', [
+      {
+        ENT_LAN: 37123,
+        PRO_COD: unit.product_code,
+        PRO_DES: 'ITEM DO ENVIO FALHADO',
+        PRO_QTD: unit.quantity,
+        ENT_DTA: today,
+        ENT_USU: operator,
+        ENTSAI: 'E',
+      },
+    ]);
+    assert.equal(unitStatus(attemptId), 'reconciled');
+    const resolvedEntLan = db
+      .prepare('SELECT resolved_ent_lan FROM aero_dispatch_units WHERE attempt_id = ?')
+      .pluck()
+      .get(attemptId);
+    assert.equal(resolvedEntLan, 37123);
+
+    // Conciliada: bloqueada del todo, con código de ya-en-ERP.
+    expireMassasClaim(launchId);
+    const retry = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(retry.statusCode, 409, retry.body);
+    assert.equal(retry.json().code, 'AERO_BRIDGE_ALREADY_SENT');
+  });
+
+  it('fallida cierta de Masas: un descartado que podría ser su asiento no prueba la ausencia; la lectura limpia sí', async () => {
+    const launchId = launch('1616', 2);
+    const issued = await issueTicket({ action: 'entrada', launchGroups: [[launchId]] });
+    assert.equal(issued.statusCode, 201, issued.body);
+    const { ticket, attemptId } = issued.json() as { ticket: string; attemptId: string };
+    assert.equal((await redeem(ticket)).statusCode, 200);
+    const stored = await storeResult(ticket, {
+      launch: [{ success: false, message: 'Senha recusada pelo ERP' }],
+      read: { success: false, code: 'erp_timeout', message: 'timeout' },
+    });
+    assert.equal(stored.statusCode, 200, stored.body);
+    assert.equal(unitStatus(attemptId), 'failed');
+
+    // El descartado coincide con la unidad en producto, cantidad y
+    // operador (solo falta la descripción): la lectura es incompleta
+    // para esta fila y la ausencia no se declara (revisión 25).
+    const unit = db
+      .prepare('SELECT product_code, quantity, operator_names FROM aero_dispatch_units WHERE attempt_id = ?')
+      .get(attemptId) as { product_code: string; quantity: number; operator_names: string };
+    const operator = (JSON.parse(unit.operator_names) as string[])[0];
+    await verifyRead('E', [
+      {
+        ENT_LAN: 39996,
+        PRO_COD: unit.product_code,
+        PRO_DES: '',
+        PRO_QTD: unit.quantity,
+        ENT_DTA: today,
+        ENT_USU: operator,
+        ENTSAI: 'E',
+      },
+    ]);
+    assert.equal(unitStatus(attemptId), 'failed');
+
+    // Una lectura limpia posterior sí prueba la ausencia y la persiste.
+    await verifyRead('E', []);
+    assert.equal(unitStatus(attemptId), 'verified_absent');
+  });
+
+  it('Salida: item fallido verificado ausente queda persistido y el DTO lo nombra al reabrir', async () => {
+    const { movementId, itemIds } = salidaMovement(1);
+    const claim = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(claim.statusCode, 200, claim.body);
+    const { attemptId } = claim.json() as { attemptId: string };
+
+    // El ERP rechaza el envío (senha errada): desenlace por item failed,
+    // el escenario del PR #31 que solo se resolvía en sesión.
+    const verdict = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/erp-result`,
+      headers,
+      payload: {
+        status: 'failed',
+        message: 'Senha recusada pelo ERP',
+        attemptId,
+        sentItemIds: [],
+        failedItemIds: itemIds,
+        uncertainItemIds: [],
+      },
+    });
+    assert.equal(verdict.statusCode, 200, verdict.body);
+    assert.equal(unitStatus(attemptId, 0), 'failed');
+
+    // Al reabrir (DTO fresco del servidor) el item no consta verificado:
+    // la prueba todavía no existe en el servidor.
+    const listBefore = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    assert.equal(listBefore.statusCode, 200, listBefore.body);
+    const dtoBefore = (
+      listBefore.json().movements as Array<{ id: number; erp_verified_absent_item_ids: number[] }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dtoBefore?.erp_verified_absent_item_ids, []);
+
+    // Verificar con lectura completa S sin coincidencia: persiste.
+    await verifyRead('S', []);
+    assert.equal(unitStatus(attemptId, 0), 'verified_absent');
+
+    const list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    const dto = (
+      list.json().movements as Array<{ id: number; erp_verified_absent_item_ids: number[] }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_verified_absent_item_ids, itemIds);
+  });
+
+  it('fallida de Salida: un snapshot guardado completo posterior al fallo prueba la ausencia; uno incompleto no', async () => {
+    const { movementId, itemIds } = salidaMovement(1);
+    const claim = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/dispatch-claim`,
+      headers,
+      payload: { itemIds },
+    });
+    assert.equal(claim.statusCode, 200, claim.body);
+    const { attemptId } = claim.json() as { attemptId: string };
+    const verdict = await app.inject({
+      method: 'POST',
+      url: `/api/salida/${movementId}/erp-result`,
+      headers,
+      payload: {
+        status: 'failed',
+        message: 'Senha recusada pelo ERP',
+        attemptId,
+        sentItemIds: [],
+        failedItemIds: itemIds,
+        uncertainItemIds: [],
+      },
+    });
+    assert.equal(verdict.statusCode, 200, verdict.body);
+    assert.equal(unitStatus(attemptId, 0), 'failed');
+
+    const now = new Date().toISOString();
+    const insertSnapshot = (attempt: string, skipped: number) => {
+      db.prepare(
+        `INSERT INTO aero_movement_read_attempts
+           (attempt_id, user_id, movement_date, sides, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(attempt, fixtures.admin.id, today, JSON.stringify(['S']), now, now, now);
+      db.prepare(
+        `INSERT INTO aero_movement_snapshots
+           (source_kind, attempt_id, user_id, movement_date, sides, saved_count, skipped_count, created_at)
+         VALUES ('android_read_attempt', ?, ?, ?, ?, 0, ?, ?)`,
+      ).run(attempt, fixtures.admin.id, today, JSON.stringify(['S']), skipped, now);
+    };
+
+    // Snapshot posterior al fallo pero incompleto (descartados contados
+    // sin identidad): no prueba nada, la unidad sigue failed.
+    insertSnapshot('stored-failed-incomplete', 5);
+    let list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    let dto = (
+      list.json().movements as Array<{ id: number; erp_verified_absent_item_ids: number[] }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_verified_absent_item_ids, []);
+    assert.equal(unitStatus(attemptId, 0), 'failed');
+
+    // Snapshot completo posterior al fallo: la ausencia queda persistida
+    // y el DTO la sirve sin re-verificar (vía almacenada).
+    insertSnapshot('stored-failed-complete', 0);
+    list = await app.inject({ method: 'GET', url: `/api/salida?date=${today}`, headers });
+    dto = (
+      list.json().movements as Array<{ id: number; erp_verified_absent_item_ids: number[] }>
+    ).find((row) => row.id === movementId);
+    assert.deepEqual(dto?.erp_verified_absent_item_ids, itemIds);
+    assert.equal(unitStatus(attemptId, 0), 'verified_absent');
+  });
 });
