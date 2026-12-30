@@ -1516,8 +1516,8 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'List drivers',
     description:
       `${ADMINISTRATOR_OR_WORKER} A Trabalhador is shown only the active drivers; an Administrador ` +
-      'sees every driver, active or not. Unlike every other admin resource, drivers have no delete ' +
-      'route: a driver is deactivated instead.',
+      'sees every driver, active or not. Each driver carries `has_history` and `history_counts`: the ' +
+      'loading schedules that reference them, which are what blocks a deletion.',
     tags: ['admin'],
     responses: {
       200: jsonResponse('The drivers, active and -- for an Administrador -- inactive', AdminDriversResponseSchema),
@@ -1560,6 +1560,27 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
       400: errorResponse('The identifier is not a number, or the body failed validation'),
       401: UNAUTHORIZED,
       403: errorResponse('A Trabalhador tried to edit a driver'),
+      404: errorResponse('No such driver'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/admin/drivers/{id}',
+    summary: 'Delete a driver',
+    description:
+      `${ADMINISTRATOR_OR_WORKER} Either role may delete a ` +
+      '`fletero` driver; a `casa` driver belongs to the administrator alone, and a Trabalhador is ' +
+      'refused with 403 `DRIVER_CASA_ADMIN_ONLY`. A driver with loading schedules is refused ' +
+      'with 400 `DRIVER_HAS_HISTORY` and the `history_counts`, because a schedule names the ' +
+      'driver who was due at that slot; deactivating is the alternative the refusal points to.',
+    tags: ['admin'],
+    request: { params: ADMIN_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The driver was deleted', SuccessResponseSchema),
+      400: errorResponse('The identifier is not a number, or the driver has loading schedules (`DRIVER_HAS_HISTORY`, with `history_counts`)'),
+      401: UNAUTHORIZED,
+      403: errorResponse('A Trabalhador tried to delete a casa driver (`DRIVER_CASA_ADMIN_ONLY`)'),
       404: errorResponse('No such driver'),
     },
   });

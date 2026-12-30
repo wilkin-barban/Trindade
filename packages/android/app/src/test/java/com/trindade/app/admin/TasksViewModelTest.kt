@@ -501,6 +501,7 @@ private class CatalogApi(
     override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("user API is not used by task tests")
+    override suspend fun deleteDriver(id: Int): Response<Unit> = Response.success(Unit)
 }
 
 private class ProfileApi(role: String) : AuthApi {

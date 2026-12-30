@@ -3,6 +3,7 @@ package com.trindade.app.admin
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -43,7 +44,9 @@ class DriversScreenTest {
         owner: Int?,
         type: AdminDriverResponseDriver.DriverType = AdminDriverResponseDriver.DriverType.fletero,
         active: Int = 1,
-    ) = AdminDriverResponseDriver(id, "Motorista $id", "ABC$id", null, type, active, owner, "2026-01-01")
+        hasHistory: Boolean = false,
+    ) = AdminDriverResponseDriver(id, "Motorista $id", "ABC$id", null, type, active, owner, "2026-01-01",
+        hasHistory, com.trindade.app.contract.models.AdminDriverHistoryCounts(if (hasHistory) 2 else 0, if (hasHistory) 2 else 0))
 
     private fun state(
         role: String = DriversViewModel.ADMIN,
@@ -72,6 +75,7 @@ class DriversScreenTest {
         onRefresh: () -> Unit = {},
         onBack: () -> Unit = {},
         onDismissOutcome: () -> Unit = {},
+        onDelete: (AdminDriverResponseDriver) -> Unit = {},
     ) = composeRule.setContent {
         TrindadeTheme {
             DriversScreen(
@@ -79,10 +83,48 @@ class DriversScreenTest {
                 onNameChange = onNameChange,
                 onPhoneChange = onPhoneChange,
                 onDriverTypeChange = onDriverTypeChange, onSave = onSave, onCancel = onCancel,
-                onEdit = onEdit, onToggle = onToggle,
+                onEdit = onEdit, onToggle = onToggle, onDelete = onDelete,
                 onDismissOutcome = onDismissOutcome,
             )
         }
+    }
+
+    @Test fun `delete shows confirmation and confirm invokes onDelete`() {
+        var deleted = 0
+        render(state(), onDelete = { deleted++ })
+
+        composeRule.onAllNodesWithText("Excluir")[0].performScrollTo().performClick()
+        // The dialog confirm button carries the same label as the row buttons (one per driver
+        // on screen); the dialog is composed last, so its button is the last node.
+        val deleteNodes = composeRule.onAllNodesWithText("Excluir")
+        deleteNodes[deleteNodes.fetchSemanticsNodes().size - 1].performClick()
+        assertEquals(1, deleted)
+    }
+
+    @Test fun `driver with history shows delete disabled with its reason`() {
+        render(state(drivers = listOf(driver(1, 7, hasHistory = true))))
+
+        composeRule.onNodeWithText("Excluir").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Tem cronogramas vinculados e não pode ser excluído.")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `worker sees a casa driver delete disabled with its reason and a fletero enabled`() {
+        render(
+            state(
+                role = DriversViewModel.WORKER,
+                drivers = listOf(
+                    driver(1, 7),
+                    driver(2, 8, type = AdminDriverResponseDriver.DriverType.casa),
+                ),
+            ),
+        )
+
+        val deletes = composeRule.onAllNodesWithText("Excluir")
+        deletes[0].performScrollTo().assertIsEnabled()
+        deletes[1].performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Motorista da casa: só um administrador pode excluir.")
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `admin sees driver details and active toggle`() {
@@ -154,7 +196,14 @@ class DriversScreenTest {
         composeRule.onAllNodesWithText("Somente leitura").assertCountEquals(4)
         composeRule.onNodeWithText("Tipo do motorista").assertDoesNotExist()
         composeRule.onNodeWithText("Desativar").assertDoesNotExist()
-        composeRule.onNodeWithText("Excluir").assertDoesNotExist()
+        // Excluir no es de solo lectura para el trabajador: la regla de Wilkin le deja excluir
+        // fleteros (los dos primeros) y le bloquea el de la casa (el tercero), con el motivo.
+        val deletes = composeRule.onAllNodesWithText("Excluir")
+        deletes.assertCountEquals(3)
+        deletes[0].assertIsEnabled()
+        deletes[2].assertIsNotEnabled()
+        composeRule.onNodeWithText("Motorista da casa: só um administrador pode excluir.")
+            .assertIsDisplayed()
         assertEquals(0, typeChanges)
     }
 

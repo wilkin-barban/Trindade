@@ -188,8 +188,8 @@ async function mockAdminLists(page: Page): Promise<void> {
   await page.route('**/api/admin/drivers**', (route) =>
     route.fulfill(json({
       drivers: [
-        { id: 21, name: 'Motorista Ativo', license_plate: null, phone: '11999990000', driver_type: 'casa', is_active: 1, created_by_user_id: null },
-        { id: 22, name: 'Motorista Inativo', license_plate: null, phone: null, driver_type: 'fletero', is_active: 0, created_by_user_id: null },
+        { id: 21, name: 'Motorista Ativo', license_plate: null, phone: '11999990000', driver_type: 'casa', is_active: 1, created_by_user_id: null, has_history: false, history_counts: { loading_schedules: 0, total: 0 } },
+        { id: 22, name: 'Motorista Inativo', license_plate: null, phone: null, driver_type: 'fletero', is_active: 0, created_by_user_id: null, has_history: false, history_counts: { loading_schedules: 0, total: 0 } },
       ],
     })),
   );
@@ -237,7 +237,7 @@ for (const width of [390, 430]) {
       const tabs: [string, string[][]][] = [
         ['categories', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
         ['tasks', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
-        ['drivers', [[t.edit, t.deactivate], [t.edit, t.activate]]],
+        ['drivers', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
         ['vehicles', [[t.edit, t.deactivate, t.remove], [t.edit, t.activate, t.remove]]],
       ];
       for (const [tab, expected] of tabs) {

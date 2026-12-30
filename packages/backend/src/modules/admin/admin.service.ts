@@ -12,6 +12,7 @@ import type {
   CategoryRow,
   TaskRow,
   DriverRow,
+  DriverHistoryCounts,
   VehicleRow,
   CreateUserBody,
   UpdateUserBody,
@@ -338,10 +339,39 @@ export function deleteTask(db: Database.Database, id: number): boolean {
 // Drivers
 // ============================================================
 
+const DRIVER_SELECT = `SELECT d.id, d.name, d.license_plate, d.phone, d.driver_type, d.is_active,
+  d.created_by_user_id, d.created_at,
+  (SELECT COUNT(*) FROM loading_schedules WHERE driver_id = d.id) AS history_loading_schedules
+  FROM drivers d`;
+
+type DriverDbRow = Omit<DriverRow, 'has_history' | 'history_counts'> & {
+  history_loading_schedules: number;
+};
+
+function driverHistoryCountsOf(row: Pick<DriverDbRow, 'history_loading_schedules'>): DriverHistoryCounts {
+  const loading_schedules = row.history_loading_schedules;
+  return { loading_schedules, total: loading_schedules };
+}
+
+export function getDriverHistoryCounts(db: Database.Database, id: number): DriverHistoryCounts {
+  const row = db
+    .prepare('SELECT COUNT(*) AS loading_schedules FROM loading_schedules WHERE driver_id = ?')
+    .get(id) as { loading_schedules: number };
+  return { loading_schedules: row.loading_schedules, total: row.loading_schedules };
+}
+
+function toDriverRow(row: DriverDbRow): DriverRow {
+  const { history_loading_schedules, ...rest } = row;
+  const history_counts = driverHistoryCountsOf(row);
+  return { ...rest, has_history: history_counts.total > 0, history_counts };
+}
+
+function getDriver(db: Database.Database, id: number): DriverRow {
+  return toDriverRow(db.prepare(`${DRIVER_SELECT} WHERE d.id = ?`).get(id) as DriverDbRow);
+}
+
 export function listDrivers(db: Database.Database): DriverRow[] {
-  return db
-    .prepare('SELECT * FROM drivers ORDER BY name ASC')
-    .all() as DriverRow[];
+  return (db.prepare(`${DRIVER_SELECT} ORDER BY d.name ASC`).all() as DriverDbRow[]).map(toDriverRow);
 }
 
 /**
@@ -384,9 +414,7 @@ export function createDriver(
       createdByUserId
     );
 
-  return db
-    .prepare('SELECT * FROM drivers WHERE id = ?')
-    .get(result.lastInsertRowid as number) as DriverRow;
+  return getDriver(db, result.lastInsertRowid as number);
 }
 
 export function updateDriver(
@@ -433,14 +461,58 @@ export function updateDriver(
     params.push(data.is_active);
   }
 
-  if (updates.length === 0) return existing as DriverRow;
+  if (updates.length === 0) return getDriver(db, id);
 
   params.push(id);
   db.prepare(`UPDATE drivers SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
-  return db
-    .prepare('SELECT * FROM drivers WHERE id = ?')
-    .get(id) as DriverRow;
+  return getDriver(db, id);
+}
+
+/**
+ * Exclusión de un motorista, con la regla de roles de Wilkin (30/12/2026): un fletero lo puede
+ * excluir cualquier rol que opera el panel; uno de la casa, solo un Administrador. La regla vive
+ * aquí, en el servidor, y las apps solo la reflejan. Devuelve `false` si el motorista no existe.
+ *
+ * Los cronogramas (`loading_schedules.driver_id`) son historia y bloquean la exclusión con
+ * `DRIVER_HAS_HISTORY` y los conteos por tipo, en la misma forma que `USER_HAS_HISTORY` en la
+ * exclusión de trabajadores: borrar el motorista dejaría los cronogramas sin nombre. Sin historia,
+ * el DELETE es limpio: ninguna otra tabla referencia a `drivers`.
+ */
+export function deleteDriver(
+  db: Database.Database,
+  id: number,
+  actorRole: string | undefined
+): boolean {
+  const existing = db
+    .prepare('SELECT id, driver_type FROM drivers WHERE id = ?')
+    .get(id) as { id: number; driver_type: 'casa' | 'fletero' } | undefined;
+  if (!existing) return false;
+
+  if (existing.driver_type === 'casa' && actorRole !== 'Administrador') {
+    throw Object.assign(
+      new Error('Apenas um administrador pode excluir um motorista da casa.'),
+      { statusCode: 403, code: 'DRIVER_CASA_ADMIN_ONLY' }
+    );
+  }
+
+  const historyCounts = getDriverHistoryCounts(db, id);
+  if (historyCounts.total > 0) {
+    throw Object.assign(
+      new Error('Não é possível excluir o motorista pois ele possui cronogramas de carregamento.'),
+      { statusCode: 400, code: 'DRIVER_HAS_HISTORY', historyCounts }
+    );
+  }
+
+  try {
+    db.prepare('DELETE FROM drivers WHERE id = ?').run(id);
+  } catch (err: any) {
+    if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
+      throw Object.assign(new Error('Não é possível excluir o motorista pois ele possui registros relacionados.'), { statusCode: 400 });
+    }
+    throw err;
+  }
+  return true;
 }
 
 // ============================================================

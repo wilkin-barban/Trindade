@@ -111,6 +111,9 @@ open class FakeAdminApi(
     override suspend fun deleteUser(id: Int): Response<Unit> =
         Response.success(Unit)
 
+    override suspend fun deleteDriver(id: Int): Response<Unit> =
+        Response.success(Unit)
+
     companion object {
         val EMPTY_BODY = "".toResponseBody("application/json".toMediaType())
 

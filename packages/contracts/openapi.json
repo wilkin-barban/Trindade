@@ -6847,6 +6847,25 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "has_history": {
+            "type": "boolean"
+          },
+          "history_counts": {
+            "type": "object",
+            "properties": {
+              "loading_schedules": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "loading_schedules",
+              "total"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -6857,7 +6876,9 @@
           "driver_type",
           "is_active",
           "created_by_user_id",
-          "created_at"
+          "created_at",
+          "has_history",
+          "history_counts"
         ],
         "additionalProperties": false
       },
@@ -6903,6 +6924,25 @@
               },
               "created_at": {
                 "type": "string"
+              },
+              "has_history": {
+                "type": "boolean"
+              },
+              "history_counts": {
+                "type": "object",
+                "properties": {
+                  "loading_schedules": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "loading_schedules",
+                  "total"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -6913,7 +6953,9 @@
               "driver_type",
               "is_active",
               "created_by_user_id",
-              "created_at"
+              "created_at",
+              "has_history",
+              "history_counts"
             ],
             "additionalProperties": false
           }
@@ -6967,6 +7009,25 @@
                 },
                 "created_at": {
                   "type": "string"
+                },
+                "has_history": {
+                  "type": "boolean"
+                },
+                "history_counts": {
+                  "type": "object",
+                  "properties": {
+                    "loading_schedules": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "loading_schedules",
+                    "total"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -6977,7 +7038,9 @@
                 "driver_type",
                 "is_active",
                 "created_by_user_id",
-                "created_at"
+                "created_at",
+                "has_history",
+                "history_counts"
               ],
               "additionalProperties": false
             }
@@ -12690,7 +12753,7 @@
     "/api/admin/drivers": {
       "get": {
         "summary": "List drivers",
-        "description": "Admits Administrador and Trabalhador: those are the only two roles this API defines, so the only refusal from the guard is a missing or invalid token, with 401. A Trabalhador is shown only the active drivers; an Administrador sees every driver, active or not. Unlike every other admin resource, drivers have no delete route: a driver is deactivated instead.",
+        "description": "Admits Administrador and Trabalhador: those are the only two roles this API defines, so the only refusal from the guard is a missing or invalid token, with 401. A Trabalhador is shown only the active drivers; an Administrador sees every driver, active or not. Each driver carries `has_history` and `history_counts`: the loading schedules that reference them, which are what blocks a deletion.",
         "tags": [
           "admin"
         ],
@@ -12835,6 +12898,75 @@
           },
           "403": {
             "description": "A Trabalhador tried to edit a driver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such driver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a driver",
+        "description": "Admits Administrador and Trabalhador: those are the only two roles this API defines, so the only refusal from the guard is a missing or invalid token, with 401. Either role may delete a `fletero` driver; a `casa` driver belongs to the administrator alone, and a Trabalhador is refused with 403 `DRIVER_CASA_ADMIN_ONLY`. A driver with loading schedules is refused with 400 `DRIVER_HAS_HISTORY` and the `history_counts`, because a schedule names the driver who was due at that slot; deactivating is the alternative the refusal points to.",
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The driver was deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The identifier is not a number, or the driver has loading schedules (`DRIVER_HAS_HISTORY`, with `history_counts`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A Trabalhador tried to delete a casa driver (`DRIVER_CASA_ADMIN_ONLY`)",
             "content": {
               "application/json": {
                 "schema": {

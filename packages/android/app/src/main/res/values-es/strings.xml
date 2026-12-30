@@ -1057,6 +1057,10 @@
     <string name="admin_tasks_deleted">Tarea eliminada con éxito.</string>
     <string name="admin_drivers_created">Conductor creado con éxito.</string>
     <string name="admin_drivers_updated">Conductor actualizado con éxito.</string>
+        <string name="drivers_error_has_history">No fue posible eliminar: el conductor tiene cronogramas de carga vinculados (%1$d cronogramas; total %2$d). Desactiva el conductor en vez de eliminarlo.</string>
+    <string name="drivers_error_casa_admin_only">Solo un administrador puede eliminar un conductor de la casa.</string>
+    <string name="drivers_delete_blocked_history">Tiene cronogramas vinculados y no puede ser eliminado.</string>
+    <string name="drivers_delete_blocked_casa">Conductor de la casa: solo un administrador puede eliminarlo.</string>
     <string name="admin_drivers_deleted">Conductor eliminado con éxito.</string>
     <string name="admin_role_unknown">Rol %1$d</string>
     <string name="admin_status_active">Activo</string>

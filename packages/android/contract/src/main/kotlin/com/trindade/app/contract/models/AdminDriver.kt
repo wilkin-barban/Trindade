@@ -23,6 +23,7 @@
 
 package com.trindade.app.contract.models
 
+import com.trindade.app.contract.models.AdminDriverHistoryCounts
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -39,6 +40,8 @@ import kotlinx.serialization.Contextual
  * @param isActive 
  * @param createdByUserId 
  * @param createdAt 
+ * @param hasHistory 
+ * @param historyCounts 
  */
 @Serializable
 
@@ -66,7 +69,13 @@ data class AdminDriver (
     val createdByUserId: kotlin.Int?,
 
     @SerialName(value = "created_at")
-    val createdAt: kotlin.String
+    val createdAt: kotlin.String,
+
+    @SerialName(value = "has_history")
+    val hasHistory: kotlin.Boolean,
+
+    @SerialName(value = "history_counts")
+    val historyCounts: AdminDriverHistoryCounts
 
 ) {
 

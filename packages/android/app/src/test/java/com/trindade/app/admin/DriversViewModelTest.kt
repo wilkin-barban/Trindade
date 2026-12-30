@@ -18,6 +18,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 
 class DriversViewModelTest {
@@ -345,6 +347,56 @@ class DriversViewModelTest {
         assertFalse(model.state.value.loading)
     }
 
+    @Test fun `delete policy - fletero by any role, casa only admin, history blocks everyone`() {
+        val fletero = driver(1, 42)
+        val casa = driver(2, 42, "casa")
+        val withHistory = driver(3, 42, hasHistory = true)
+
+        val workerApi = DriverApi(rows = listOf(fletero, casa, withHistory))
+        val worker = viewModel(workerApi, role = "Trabalhador")
+        worker.load()
+        assertTrue(worker.state.value.canDelete(fletero))
+        assertFalse(worker.state.value.canDelete(casa))
+        assertFalse(worker.state.value.canDelete(withHistory))
+        worker.delete(casa)
+        worker.delete(withHistory)
+        assertEquals(0, workerApi.deletes)
+        worker.delete(fletero)
+        assertEquals(1, workerApi.deletes)
+
+        val adminApi = DriverApi(rows = listOf(fletero, casa, withHistory))
+        val admin = viewModel(adminApi, role = "Administrador")
+        admin.load()
+        assertTrue(admin.state.value.canDelete(fletero))
+        assertTrue(admin.state.value.canDelete(casa))
+        assertFalse(admin.state.value.canDelete(withHistory))
+        admin.delete(casa)
+        assertEquals(1, adminApi.deletes)
+    }
+
+    @Test fun `delete refused with history shows the counts in the single inline error`() {
+        val api = DriverApi(rows = listOf(driver(1, 42)))
+        api.deleteErrorBody = """{"error":"x","code":"DRIVER_HAS_HISTORY","history_counts":{"loading_schedules":2,"total":2}}"""
+        val model = viewModel(api, role = "Administrador")
+        model.load()
+        model.delete(model.state.value.drivers[0])
+        assertEquals(400, model.state.value.refusedStatus)
+        assertNotNull(model.state.value.error)
+        assertNull(model.state.value.outcome)
+    }
+
+    @Test fun `delete refused for a casa driver shows the admin-only message`() {
+        val api = DriverApi(rows = listOf(driver(1, 42)))
+        api.deleteErrorBody = """{"error":"x","code":"DRIVER_CASA_ADMIN_ONLY"}"""
+        api.deleteStatus = 403
+        val model = viewModel(api, role = "Administrador")
+        model.load()
+        model.delete(model.state.value.drivers[0])
+        assertEquals(403, model.state.value.refusedStatus)
+        assertEquals(DriversViewModel.CASA_ADMIN_ONLY, model.state.value.error)
+        assertNull(model.state.value.outcome)
+    }
+
     private fun viewModel(api: DriverApi, role: String = "Administrador") = DriversViewModel(
         DriversRepository(api), AuthRepository(DriverProfileApi(role), DriverStore(), Json),
     )
@@ -356,9 +408,11 @@ class DriversViewModelTest {
         active: Int = 1,
         phone: String? = null,
         licensePlate: String? = null,
+        hasHistory: Boolean = false,
     ) = AdminDriverResponseDriver(id, "Driver$id", licensePlate, phone,
         if (type == "casa") AdminDriverResponseDriver.DriverType.casa else AdminDriverResponseDriver.DriverType.fletero,
-        active, owner, "now")
+        active, owner, "now", hasHistory,
+        com.trindade.app.contract.models.AdminDriverHistoryCounts(if (hasHistory) 2 else 0, if (hasHistory) 2 else 0))
 }
 
 private class DriverApi(var rows: List<AdminDriverResponseDriver> = emptyList()) : AdminApi {
@@ -374,7 +428,8 @@ private class DriverApi(var rows: List<AdminDriverResponseDriver> = emptyList())
     var deferredRead: CompletableDeferred<List<AdminDriverResponseDriver>>? = null
     var failDrivers = false
     var writeResult: DriverWriteResult = DriverWriteResult.Saved(
-        AdminDriverResponseDriver(5, "Ana", null, null, AdminDriverResponseDriver.DriverType.fletero, 1, 42, "now"),
+        AdminDriverResponseDriver(5, "Ana", null, null, AdminDriverResponseDriver.DriverType.fletero, 1, 42, "now",
+            false, com.trindade.app.contract.models.AdminDriverHistoryCounts(0, 0)),
     )
     override suspend fun drivers(): Response<AdminDriversResponse> {
         reads++
@@ -427,6 +482,15 @@ private class DriverApi(var rows: List<AdminDriverResponseDriver> = emptyList())
     override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> = error("unused")
     override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("user API is not used by driver tests")
+    var deletes = 0
+    var deleteErrorBody: String? = null
+    var deleteStatus: Int = 400
+    override suspend fun deleteDriver(id: Int): Response<Unit> {
+        deletes++
+        val body = deleteErrorBody
+        return if (body == null) Response.success(Unit)
+        else Response.error(deleteStatus, body.toResponseBody("application/json".toMediaType()))
+    }
 }
 
 private class DriverProfileApi(role: String) : AuthApi {

@@ -131,6 +131,34 @@ class DriversRepositoryTest {
         }
     }
 
+    @Test fun `delete hits the driver route and parses the history refusal`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(json("{}"))
+            server.enqueue(json("""{"error":"x","code":"DRIVER_HAS_HISTORY","history_counts":{"loading_schedules":3,"total":3}}""", 400))
+            val repository = repository(server)
+
+            assertEquals(DriverDeleteResult.Deleted, repository.delete(1))
+            val refused = repository.delete(1) as DriverDeleteResult.Refused
+            assertEquals(400, refused.status)
+            assertEquals("DRIVER_HAS_HISTORY", refused.code)
+            assertEquals(3, refused.historyCounts?.loadingSchedules)
+            assertEquals(3, refused.historyCounts?.total)
+
+            val first = server.takeRequest()
+            assertEquals("DELETE", first.method)
+            assertEquals("/api/admin/drivers/1", first.path)
+            assertEquals("DELETE", server.takeRequest().method)
+        }
+    }
+
+    @Test fun `parseRefused keeps a casa refusal code and stays generic without a body`() {
+        val casa = DriversRepository.parseRefused(403, """{"error":"x","code":"DRIVER_CASA_ADMIN_ONLY"}""")
+        assertEquals("DRIVER_CASA_ADMIN_ONLY", casa.code)
+        assertNull(casa.historyCounts)
+        assertEquals(DriverDeleteResult.Refused(500), DriversRepository.parseRefused(500, null))
+        assertEquals(DriverDeleteResult.Refused(400), DriversRepository.parseRefused(400, "not json"))
+    }
+
     private fun repository(server: MockWebServer) = DriversRepository(
         Retrofit.Builder().baseUrl(server.url("/"))
             .addConverterFactory(Json { ignoreUnknownKeys = true }.asConverterFactory("application/json".toMediaType()))
@@ -141,6 +169,6 @@ class DriversRepositoryTest {
         .setResponseCode(code).setBody(body).addHeader("Content-Type", "application/json")
 
     private companion object {
-        const val driver = """{"id":1,"name":"Ana","license_plate":null,"phone":null,"driver_type":"fletero","is_active":1,"created_by_user_id":8,"created_at":"2026-01-01"}"""
+        const val driver = """{"id":1,"name":"Ana","license_plate":null,"phone":null,"driver_type":"fletero","is_active":1,"created_by_user_id":8,"created_at":"2026-01-01","has_history":false,"history_counts":{"loading_schedules":0,"total":0}}"""
     }
 }

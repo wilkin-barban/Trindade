@@ -47,6 +47,14 @@ class DriversViewModel @Inject constructor(
         val canCreate: Boolean get() = isAdmin
         fun canEdit(driver: AdminDriverResponseDriver): Boolean = isAdmin
         fun canToggle(driver: AdminDriverResponseDriver): Boolean = isAdmin
+
+        /**
+         * La regla de Wilkin (30/12/2026), reflejada del servidor: un fletero lo excluye
+         * cualquier rol que opera el panel; uno de la casa, solo el administrador. Con historia
+         * (cronogramas) no lo excluye nadie: el botón queda deshabilitado con el motivo.
+         */
+        fun canDelete(driver: AdminDriverResponseDriver): Boolean =
+            !driver.hasHistory && (isAdmin || driver.driverType == AdminDriverResponseDriver.DriverType.fletero)
     }
 
     private val _state = MutableStateFlow(UiState())
@@ -142,6 +150,45 @@ class DriversViewModel @Inject constructor(
         }
     }
 
+    fun delete(driver: AdminDriverResponseDriver) {
+        val current = _state.value
+        if (current.loading || !current.canDelete(driver) || current.saving) return
+        _state.update { it.copy(saving = true, error = null, refusedStatus = null) }
+        viewModelScope.launch {
+            when (val result = repository.delete(driver.id)) {
+                DriverDeleteResult.Deleted -> {
+                    _state.update {
+                        it.copy(saving = false, outcome = AdminOutcome(isSuccess = true, message = DELETED))
+                    }
+                    load()
+                }
+                // Un rechazo se anuncia UNA sola vez, en la línea de error de la pantalla: el
+                // modal de resultado queda para los éxitos, que no tienen otra superficie.
+                is DriverDeleteResult.Refused -> _state.update {
+                    it.copy(saving = false, error = refusedMessage(result), refusedStatus = result.status, outcome = null)
+                }
+                DriverDeleteResult.Unreachable -> _state.update {
+                    it.copy(saving = false, error = UNREACHABLE, refusedStatus = null, outcome = null)
+                }
+            }
+        }
+    }
+
+    /**
+     * El rechazo con historia trae su propio mensaje, con el detalle por tipo y la salida
+     * (desactivar); el de la casa en manos de un trabajador trae el suyo. Cualquier otro
+     * rechazo sigue genérico.
+     */
+    private fun refusedMessage(result: DriverDeleteResult.Refused): UiText {
+        val counts = result.historyCounts
+        return when {
+            result.code == DriversRepository.DRIVER_HAS_HISTORY_CODE && counts != null ->
+                UiText.of(R.string.drivers_error_has_history, counts.loadingSchedules, counts.total)
+            result.code == DriversRepository.DRIVER_CASA_ADMIN_ONLY_CODE -> CASA_ADMIN_ONLY
+            else -> REFUSED
+        }
+    }
+
     private fun write(successMessage: UiText, call: suspend () -> DriverWriteResult) {
         val current = _state.value
         if (current.loading || current.saving) return
@@ -196,6 +243,7 @@ class DriversViewModel @Inject constructor(
         val NAME = UiText.of(R.string.drivers_error_name)
         val DRIVER_TYPE = UiText.of(R.string.drivers_error_type)
         val REFUSED = UiText.of(R.string.drivers_error_refused)
+        val CASA_ADMIN_ONLY = UiText.of(R.string.drivers_error_casa_admin_only)
         val UNREACHABLE = UiText.of(R.string.admin_error_unreachable)
     }
 }

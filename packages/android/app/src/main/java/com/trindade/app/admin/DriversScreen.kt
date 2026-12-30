@@ -31,6 +31,7 @@ import com.trindade.app.R
 import com.trindade.app.contract.models.AdminDriverResponseDriver
 import com.trindade.app.ui.BrazilianPhoneVisualTransformation
 import com.trindade.app.ui.components.AdminChoiceChip
+import com.trindade.app.ui.components.AdminDestructiveButton
 import com.trindade.app.ui.components.AdminSearchField
 import com.trindade.app.ui.components.matchesSearchQuery
 import com.trindade.app.ui.components.AdminConfirmDialog
@@ -55,6 +56,7 @@ fun DriversScreen(
     onCancel: () -> Unit,
     onEdit: (AdminDriverResponseDriver) -> Unit,
     onToggle: (AdminDriverResponseDriver) -> Unit,
+    onDelete: (AdminDriverResponseDriver) -> Unit = {},
     onDismissOutcome: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -154,6 +156,46 @@ fun DriversScreen(
                                 },
                                 text = if (driver.isActive == 1) stringResource(R.string.drivers_deactivate) else stringResource(R.string.drivers_activate),
                             )
+                        }
+                    }
+                    // Excluir: con historia o (para el trabajador) con un motorista de la casa,
+                    // el botón no desaparece: queda deshabilitado y con el motivo debajo, como
+                    // en la exclusión de usuarios. Desaparecerlo dejaba al operador sin saber
+                    // que la acción existe ni por qué no puede usarla con esta fila.
+                    val deleteBlockedByHistory = driver.hasHistory
+                    val deleteBlockedByCasa = !deleteBlockedByHistory && !state.isAdmin &&
+                        driver.driverType == AdminDriverResponseDriver.DriverType.casa
+                    if (state.role != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AdminDestructiveButton(
+                                onClick = {
+                                    pendingConfirmation = AdminConfirmation(
+                                        title = context.getString(R.string.admin_action_delete),
+                                        message = context.getString(R.string.admin_dialog_delete_body, driver.name),
+                                        confirmLabel = context.getString(R.string.admin_action_delete),
+                                        isDestructive = true,
+                                        onConfirm = {
+                                            pendingConfirmation = null
+                                            onDelete(driver)
+                                        },
+                                    )
+                                },
+                                enabled = !state.saving && state.canDelete(driver),
+                                text = stringResource(R.string.admin_action_delete),
+                            )
+                            if (deleteBlockedByHistory) {
+                                Text(
+                                    text = stringResource(R.string.drivers_delete_blocked_history),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (deleteBlockedByCasa) {
+                                Text(
+                                    text = stringResource(R.string.drivers_delete_blocked_casa),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -262,6 +304,7 @@ fun DriversRoute(
         onCancel = viewModel::cancelEdit,
         onEdit = viewModel::edit,
         onToggle = viewModel::toggle,
+        onDelete = viewModel::delete,
         onDismissOutcome = viewModel::dismissOutcome,
         modifier = modifier,
     )

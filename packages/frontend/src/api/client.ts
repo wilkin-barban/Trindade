@@ -281,9 +281,8 @@ export class ApiClientError extends Error {
      * The parsed response body, when there was one.
      *
      * `details` only carries the body's `details` field, so a refusal whose facts live at the top level of
-     * the payload -- `history_counts` on `USER_HAS_HISTORY` -- lost them on the way to the screen. The whole
-     * body travels now, unchanged, so a caller can read the fields its code promises.
-     */
+     * the payload -- `history_counts` on `USER_HAS_HISTORY` or `DRIVER_HAS_HISTORY` -- lost them on the way to the screen. The whole
+     * body travels now, unchanged, so a caller can read the fields its code promises.     */
     public body?: unknown
   ) {
     super(message);

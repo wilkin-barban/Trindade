@@ -623,7 +623,13 @@ describe('Admin Routes', () => {
       url: `/api/admin/drivers/${casaDriver}`,
       headers: { authorization: `Bearer ${workerToken}` },
     });
-    assert.strictEqual(deleteCasaRes.statusCode, 404);
+    // Regla de Wilkin (30/12/2026): un motorista de la casa solo lo excluye un Administrador.
+    assert.strictEqual(deleteCasaRes.statusCode, 403);
+    assert.strictEqual(JSON.parse(deleteCasaRes.body).code, 'DRIVER_CASA_ADMIN_ONLY');
+    assert.ok(
+      db.prepare('SELECT id FROM drivers WHERE id = ?').get(casaDriver),
+      'a refused delete must not have removed the row'
+    );
   });
 
   // ============================================================
@@ -794,7 +800,7 @@ describe('Admin Routes', () => {
     assert.strictEqual(JSON.parse(res2.body).driver.is_active, 1);
   });
 
-  it('worker can create a fletero driver but can neither edit nor delete one', async () => {
+  it('worker can create a fletero driver, cannot edit one, and can delete a fletero (not a casa)', async () => {
     const casaRes = await app.inject({
       method: 'POST',
       url: '/api/admin/drivers',
@@ -848,12 +854,18 @@ describe('Admin Routes', () => {
     });
     assert.strictEqual(legacyEditRes.statusCode, 403);
 
+    // Regla de Wilkin (30/12/2026): un fletero sin historia si lo puede excluir un Trabalhador.
     const deleteRes = await app.inject({
       method: 'DELETE',
       url: `/api/admin/drivers/${driver.id}`,
       headers: { authorization: `Bearer ${workerToken}` },
     });
-    assert.strictEqual(deleteRes.statusCode, 404);
+    assert.strictEqual(deleteRes.statusCode, 200);
+    assert.strictEqual(
+      db.prepare('SELECT id FROM drivers WHERE id = ?').get(driver.id),
+      undefined,
+      'the fletero delete must have removed the row'
+    );
   });
 
   // ============================================================
