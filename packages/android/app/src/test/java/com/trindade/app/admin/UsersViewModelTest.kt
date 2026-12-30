@@ -10,6 +10,7 @@ import com.trindade.app.contract.models.AdminTaskResponse
 import com.trindade.app.contract.models.AdminTasksResponse
 import com.trindade.app.contract.models.AdminUserResponse
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.AdminUsersResponse
 import com.trindade.app.contract.models.AdminVehicleResponse
 import com.trindade.app.contract.models.AdminVehiclesResponse
@@ -573,7 +574,7 @@ class UsersViewModelTest {
         roleId: Int,
         roleName: String,
         active: Int,
-    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, false, "now")
+    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
 }
 
 private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) : AdminApi {
@@ -590,7 +591,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     var firstRead: CompletableDeferred<List<AdminUserResponseUser>>? = null
     var failRead = false
     var writeResult: UserWriteResult = UserWriteResult.Saved(
-        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, false, false, "now")
+        AdminUserResponseUser(10, "newuser", "New User", 2, "Trabalhador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
     )
 
     override suspend fun users(): Response<AdminUsersResponse> {
@@ -631,7 +632,7 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
     private fun userResponse(): Response<AdminUserResponse> = when (val result = writeResult) {
         is UserWriteResult.Saved -> Response.success(
             AdminUserResponse(
-                result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, false, false, "now"),
+                result.user ?: rows.firstOrNull() ?: AdminUserResponseUser(1, "A", "B", 2, "Trabalhador", 1, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0)),
                 temporaryPassword = result.temporaryPassword,
             )
         )

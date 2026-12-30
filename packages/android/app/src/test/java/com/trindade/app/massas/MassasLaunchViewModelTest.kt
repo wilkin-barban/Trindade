@@ -16,6 +16,7 @@ import com.trindade.app.aero.AeroWriteResult
 import com.trindade.app.auth.TokenStore
 import com.trindade.app.contract.models.AdminUserResponse
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.AdminUsersResponse
 import com.trindade.app.network.AdminApi
 import com.trindade.app.network.AeroMovementsStoredDay
@@ -2188,6 +2189,8 @@ class MassasLaunchViewModelTest {
                     mustChangePassword = false,
                     erpCredentialConfigured = false,
                     createdAt = "now",
+                    hasHistory = false,
+                    historyCounts = AdminUserHistoryCounts(0, 0, 0, 0),
                 )
                 return retrofit2.Response.success(AdminUserResponse(user, temporaryPassword = "TempDoServidor123"))
             }
