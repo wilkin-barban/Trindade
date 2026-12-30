@@ -4388,6 +4388,210 @@
           "movements"
         ]
       },
+      "AeroStockSnapshotIngestRequest": {
+        "type": "object",
+        "properties": {
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "productName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 16
+                },
+                "estQua": {
+                  "type": "number"
+                },
+                "estOut": {
+                  "type": "number"
+                },
+                "avgCost": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "productCode",
+                "productName",
+                "estQua",
+                "estOut"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 5000
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "lotCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "lotType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8
+                },
+                "quantity": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "balance": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "madeOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "expiresOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              },
+              "required": [
+                "productCode",
+                "lotCode"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20000
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "movementDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "entLan": {
+                  "type": "integer"
+                },
+                "productCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "productDesc": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "entryDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "operatorName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "movementType": {
+                  "type": "string",
+                  "enum": [
+                    "E",
+                    "S"
+                  ]
+                }
+              },
+              "required": [
+                "movementDate",
+                "entLan",
+                "productCode",
+                "productDesc",
+                "quantity",
+                "entryDate",
+                "operatorName",
+                "movementType"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 10000
+          }
+        },
+        "required": [
+          "capturedAt",
+          "balances"
+        ],
+        "additionalProperties": false
+      },
+      "AeroStockIngestResponse": {
+        "type": "object",
+        "properties": {
+          "snapshotId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "balances": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lots": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "movements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rawHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "balances",
+          "lots",
+          "movements",
+          "rawHash"
+        ]
+      },
       "AeroMovementsSavedResponse": {
         "type": "object",
         "properties": {
@@ -15422,6 +15626,76 @@
           },
           "503": {
             "description": "The balance mirror tables have not been migrated yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/aero/stock-snapshots": {
+      "post": {
+        "summary": "Ingest one ERP stock-balance reading from the in-situ agent (service token)",
+        "description": "The one machine write of the balance mirror. It does not take a user JWT: the caller is the in-situ agent that reads the ERP on the company PC, and it authenticates with the dedicated service token (only its SHA-256 hash is stored; its scope is this single POST). The body is the raw reading — components, never a computed saldo: the server derives EST_QUA - EST_OUT, stores the snapshot with the hash of the raw payload and the `in_situ_agent` provenance, and files any ENT_LAN seats the reading carries into the movements mirror without duplicating seats the bridge already brought.",
+        "tags": [
+          "integration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroStockSnapshotIngestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroStockIngestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The reading failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Service token missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The service token lacks the ingest scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroLogError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service token table has not been migrated yet",
             "content": {
               "application/json": {
                 "schema": {

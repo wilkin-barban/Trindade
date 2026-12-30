@@ -566,3 +566,15 @@ CREATE TABLE IF NOT EXISTS aero_stock_lots (
   expires_on   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_aero_stock_lots_snapshot_product ON aero_stock_lots(snapshot_id, product_code);
+
+-- Revision 28: the machine credential of the stock-balance ingest. One row per service token;
+-- only the SHA-256 hash of the token lives here, with its single scope and its revocation.
+CREATE TABLE IF NOT EXISTS aero_service_tokens (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  name         TEXT NOT NULL UNIQUE,
+  token_hash   TEXT NOT NULL UNIQUE,
+  scope        TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at   TEXT
+);

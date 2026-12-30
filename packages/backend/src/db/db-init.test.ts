@@ -70,6 +70,8 @@ describe('Database Initialization', () => {
       'aero_stock_snapshots',
       'aero_stock_balances',
       'aero_stock_lots',
+      // Revisión 28: los tokens de servicio de la ingesta de saldos.
+      'aero_service_tokens',
     ];
 
     for (const table of expected) {

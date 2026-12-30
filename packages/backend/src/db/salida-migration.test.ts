@@ -134,7 +134,8 @@ describe('schema revision 11', () => {
     // La 27 agrega el espejo de saldos: ni la 25 ni la 26 lo exigen, y el inventario completo es el de la 27.
     assert.equal(requiredTablesFor(25).includes('aero_stock_balances'), false);
     assert.equal(requiredTablesFor(26).includes('aero_stock_balances'), false);
-    assert.deepEqual([...requiredTablesFor(27)].sort(), [...SCHEMA_TABLES].sort());
+    assert.equal(requiredTablesFor(27).includes('aero_service_tokens'), false);
+    assert.deepEqual([...requiredTablesFor(28)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

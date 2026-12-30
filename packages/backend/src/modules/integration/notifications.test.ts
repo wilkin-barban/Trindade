@@ -463,8 +463,8 @@ describe('migración revisión 24 (user_notifications)', () => {
 
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(SCHEMA_VERSION, 27);
-    assert.equal(db.pragma('user_version', { simple: true }), 27);
+    assert.equal(SCHEMA_VERSION, 28);
+    assert.equal(db.pragma('user_version', { simple: true }), 28);
     const columns = (db.prepare('PRAGMA table_info(user_notifications)').all() as { name: string }[]).map(
       (column) => column.name,
     );
