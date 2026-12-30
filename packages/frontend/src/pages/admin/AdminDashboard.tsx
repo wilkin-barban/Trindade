@@ -280,7 +280,8 @@ function historyCountsOfError(err: unknown): UserHistoryCounts | undefined {
  * in-use line. Each type is its own pluralised key, so «1 relatório» and «6 lançamentos de massas»
  * both read correctly in either language.
  */
-function userHistoryDeleteMessage(
+/** El detalle por tipo de la historia («6 lançamentos de massas, 1 relatório, 2 saídas»). */
+function historyCountsDetails(
   translate: (key: string, options?: Record<string, unknown>) => string,
   counts: UserHistoryCounts,
 ): string {
@@ -288,8 +289,16 @@ function userHistoryDeleteMessage(
   if (counts.massa_launches > 0) parts.push(translate('admin.workers.historyMassaLaunches', { count: counts.massa_launches }));
   if (counts.reports > 0) parts.push(translate('admin.workers.historyReports', { count: counts.reports }));
   if (counts.salida_movements > 0) parts.push(translate('admin.workers.historySalidaMovements', { count: counts.salida_movements }));
-  const detail = parts.length > 0
-    ? translate('admin.workers.deleteHasHistory', { details: parts.join(', ') })
+  return parts.join(', ');
+}
+
+function userHistoryDeleteMessage(
+  translate: (key: string, options?: Record<string, unknown>) => string,
+  counts: UserHistoryCounts,
+): string {
+  const details = historyCountsDetails(translate, counts);
+  const detail = details.length > 0
+    ? translate('admin.workers.deleteHasHistory', { details })
     : translate('admin.workers.deleteBlockedHistory');
   return `${detail} ${translate('admin.workers.deleteHasHistoryHint')}`;
 }
@@ -415,6 +424,7 @@ export function AdminDashboard() {
 
   // Delete confirmation state
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [definitiveTarget, setDefinitiveTarget] = useState<User | null>(null);
   const [deleteEntity, setDeleteEntity] = useState<'categories' | 'tasks' | 'drivers' | 'vehicles' | 'users' | ''>('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [deleteLabel, setDeleteLabel] = useState('');
@@ -642,6 +652,32 @@ export function AdminDashboard() {
       setDeleteEntity('');
       setDeleteId(null);
       setDeleteLabel('');
+    }
+  }
+
+  async function confirmDefinitiveDelete() {
+    if (!definitiveTarget) return;
+    const target = definitiveTarget;
+    const guard = actionGuards(`admin-delete-definitive:${target.id}`);
+    if (!guard.tryAcquire()) return;
+    setError('');
+    setSuccess('');
+    try {
+      await api.del(`/admin/users/${target.id}/definitive`);
+      setSuccess(t('admin.workers.deleteDefinitiveSuccess'));
+      reloadData();
+    } catch (err: any) {
+      if (err && err.status === 400 && err.code === 'USER_MUST_BE_DEACTIVATED') {
+        // La lista puede estar desactualizada: el servidor manda, y su mensaje es el que se muestra.
+        setError(err.message || t('admin.workers.deleteDefinitiveMustDeactivate'));
+      } else if (err && err.status === 400) {
+        setError(t('admin.deleteConstraintError'));
+      } else {
+        setError(t('ui.error'));
+      }
+    } finally {
+      guard.release();
+      setDefinitiveTarget(null);
     }
   }
 
@@ -1937,30 +1973,40 @@ export function AdminDashboard() {
                                         {t('admin.workers.erpReset')}
                                       </Button>
                                     )}
-                                    <Button
-                                      size="sm"
-                                      variant="destructive"
-                                      className="admin-card-action-destructive"
-                                      data-testid={`admin-worker-delete-${w.id}`}
-                                      disabled={Boolean(w.has_history)}
-                                      onClick={() => triggerDelete('users', w.id, w.username)}
-                                    >
-                                      {t('ui.delete')}
-                                    </Button>
+                                    {w.has_history && !w.is_active ? (
+                                      <Button
+                                        size="sm"
+                                        variant="destructive"
+                                        className="admin-card-action-destructive"
+                                        data-testid={`admin-worker-delete-definitive-${w.id}`}
+                                        onClick={() => setDefinitiveTarget(w)}
+                                      >
+                                        {t('admin.workers.deleteDefinitive')}
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="sm"
+                                        variant="destructive"
+                                        className="admin-card-action-destructive"
+                                        data-testid={`admin-worker-delete-${w.id}`}
+                                        disabled={Boolean(w.has_history)}
+                                        onClick={() => triggerDelete('users', w.id, w.username)}
+                                      >
+                                        {t('ui.delete')}
+                                      </Button>
+                                    )}
                                   </>
                                 )}
                               </>
                             );
                           })()}
                         </div>
-                        {w.has_history && w.id !== user.id && (
+                        {w.has_history && w.is_active && w.id !== user.id && (
                           <p
                             className="mt-1 text-xs font-medium text-gray-700"
                             data-testid={`admin-worker-delete-disabled-reason-${w.id}`}
                           >
-                            {w.is_active
-                              ? t('admin.workers.deleteBlockedActiveHistory')
-                              : t('admin.workers.deleteBlockedHistory')}
+                            {t('admin.workers.deleteBlockedActiveHistory')}
                           </p>
                         )}
                       </td>
@@ -2071,6 +2117,47 @@ export function AdminDashboard() {
                 onClick={confirmDelete}
               >
                 {t('ui.deletePermanently') || t('ui.delete')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Definitive delete confirmation: its own dialog, with the history the name snapshot will keep. */}
+      {definitiveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div
+            className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl border"
+            data-testid="admin-worker-delete-definitive-dialog"
+          >
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              {t('admin.workers.deleteDefinitiveTitle')}
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              {t('admin.workers.deleteDefinitiveBody', {
+                details: historyCountsDetails(
+                  t,
+                  definitiveTarget.history_counts ?? { reports: 0, massa_launches: 0, salida_movements: 0, total: 0 },
+                ),
+              })}
+              <span className="block mt-2 font-medium text-gray-800">"{definitiveTarget.display_name}"</span>
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDefinitiveTarget(null)}
+              >
+                {t('ui.cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={confirmDefinitiveDelete}
+              >
+                {t('admin.workers.deleteDefinitive')}
               </Button>
             </div>
           </div>
