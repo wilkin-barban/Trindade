@@ -23,7 +23,7 @@ export const MassaIndividualLaunchSchema = z
     product_name: z.string(),
     boxes: z.number().int(),
     units: z.number().int(),
-    user_id: z.number().int(),
+    user_id: z.number().int().nullable(),
     username: z.string(),
     display_name: z.string(),
     /** The ERP seat this launch was imported from; null for a launch typed here. */

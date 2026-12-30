@@ -411,6 +411,33 @@ export function migrateReportUniqueAndShape(db: Database.Database): void {
       const column = table?.columns.find((candidate) => candidate.name === 'user_id');
       if (column) column.notNull = false;
     }
+    // Revision 28 rebuilds `reports`, `massa_launches` and
+    // `salida_movements` with a nullable `user_id` and a new
+    // `user_name_snapshot` column. A database passing through this gate
+    // still carries the NOT NULL shape without the snapshot column, and
+    // only that: the observed shape is normalized for exactly that
+    // nullability and that one missing column (on the copy), in either
+    // direction — a database may carry the NOT NULL shape the old
+    // migrations wrote or, if it was created from a newer `schema.sql`,
+    // the nullable one with the snapshot already present — and every
+    // other attribute of those columns and tables is still compared
+    // exactly. Revision 28 normalizes the real shape before the
+    // post-migration report holds the database to `schema.sql` again.
+    for (const tableName of ['reports', 'massa_launches', 'salida_movements']) {
+      const table = observedAtRevision22.tables.find((candidate) => candidate.name === tableName);
+      if (!table) continue;
+      const column = table.columns.find((candidate) => candidate.name === 'user_id');
+      if (column) column.notNull = false;
+      if (!table.columns.some((candidate) => candidate.name === 'user_name_snapshot')) {
+        table.columns.push({
+          name: 'user_name_snapshot',
+          type: 'TEXT',
+          notNull: false,
+          defaultValue: null,
+          primaryKey: 0,
+        });
+      }
+    }
     const issues = schemaShapeIssues(observedAtRevision22);
     if (issues.length > 0) throw new SchemaShapeMigrationError(issues);
 

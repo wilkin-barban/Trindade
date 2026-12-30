@@ -463,9 +463,8 @@ describe('migración revisión 24 (user_notifications)', () => {
 
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated');
-    assert.equal(SCHEMA_VERSION, 29);
-    assert.equal(db.pragma('user_version', { simple: true }), 29);    const columns = (db.prepare('PRAGMA table_info(user_notifications)').all() as { name: string }[]).map(
-      (column) => column.name,
+    assert.equal(SCHEMA_VERSION, 30);
+    assert.equal(db.pragma('user_version', { simple: true }), 30);      (column) => column.name,
     );
     assert.deepEqual(columns, [
       'id',

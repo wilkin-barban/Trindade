@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS report_templates (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS reports (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id         INTEGER NOT NULL REFERENCES users(id),
+  user_id         INTEGER REFERENCES users(id),
+  user_name_snapshot TEXT,
   turno           TEXT    NOT NULL CHECK(turno IN ('tarde','noite')),
   report_date     TEXT    NOT NULL,          -- YYYY-MM-DD
   notes           TEXT,
@@ -261,7 +262,8 @@ CREATE TABLE IF NOT EXISTS massa_launches (
   launch_date     TEXT NOT NULL,
   product_code    TEXT NOT NULL,
   boxes           INTEGER NOT NULL,
-  user_id         INTEGER NOT NULL REFERENCES users(id),
+  user_id         INTEGER REFERENCES users(id),
+  user_name_snapshot TEXT,
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL,
   -- Revision 9: the ERP seat this launch was imported from. NULL for a launch typed by hand.
@@ -424,7 +426,8 @@ CREATE INDEX IF NOT EXISTS idx_aero_bridge_tickets_expires ON aero_bridge_ticket
 CREATE TABLE IF NOT EXISTS salida_movements (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   movement_date TEXT    NOT NULL,
-  user_id       INTEGER NOT NULL REFERENCES users(id),
+  user_id       INTEGER REFERENCES users(id),
+  user_name_snapshot TEXT,
   created_at    TEXT    NOT NULL,
   erp_status    TEXT NULL,
   erp_message   TEXT NULL,

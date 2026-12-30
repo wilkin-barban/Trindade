@@ -32,7 +32,7 @@ export interface MassaIndividualLaunch {
   product_name: string;
   boxes: number;
   units: number;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   /** The ERP seat this launch was imported from, or null when it was typed here. */
@@ -57,7 +57,7 @@ interface RawLaunchRow {
   launch_date: string;
   product_code: string;
   boxes: number;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   ent_lan: number | null;
@@ -98,13 +98,13 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
         l.product_code,
         l.boxes,
         l.user_id,
-        u.username,
-        u.display_name,
+        COALESCE(u.username, l.user_name_snapshot) AS username,
+        COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
         l.ent_lan,
         l.created_at,
         l.updated_at
       FROM massa_launches l
-      JOIN users u ON u.id = l.user_id
+      LEFT JOIN users u ON u.id = l.user_id
       WHERE l.launch_date = ?
       ORDER BY l.id ASC`,
     )
@@ -274,13 +274,13 @@ export function createMassaLaunches(
       l.product_code,
       l.boxes,
       l.user_id,
-      u.username,
-      u.display_name,
+      COALESCE(u.username, l.user_name_snapshot) AS username,
+      COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
       l.ent_lan,
       l.created_at,
       l.updated_at
     FROM massa_launches l
-    JOIN users u ON u.id = l.user_id
+    LEFT JOIN users u ON u.id = l.user_id
     WHERE l.id = ?`,
   );
 
@@ -463,13 +463,13 @@ export function updateMassaLaunch(
         l.product_code,
         l.boxes,
         l.user_id,
-        u.username,
-        u.display_name,
+        COALESCE(u.username, l.user_name_snapshot) AS username,
+        COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
         l.ent_lan,
         l.created_at,
         l.updated_at
       FROM massa_launches l
-      JOIN users u ON u.id = l.user_id
+      LEFT JOIN users u ON u.id = l.user_id
       WHERE l.id = ?`,
     )
     .get(params.id) as RawLaunchRow;

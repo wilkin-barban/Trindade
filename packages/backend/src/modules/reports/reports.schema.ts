@@ -171,7 +171,7 @@ export const CategoryResponseSchema = z
   .strict();
 
 export const ReportUserSchema = z
-  .object({ id: z.number().int(), display_name: z.string() })
+  .object({ id: z.number().int().nullable(), display_name: z.string() })
   .strict();
 
 export const ReportListItemSchema = z

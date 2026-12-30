@@ -909,8 +909,7 @@ describe('phase three backend', () => {
         fresh.pragma('user_version = 20');
         const result = migrateDatabase(fresh);
         assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-        assert.equal(fresh.pragma('user_version', { simple: true }), 29);        const table = fresh.prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'",
+        assert.equal(fresh.pragma('user_version', { simple: true }), 30);          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'",
         ).get();
         assert.ok(table, 'tabla creada');
         // Idempotente: segunda corrida no hace nada.

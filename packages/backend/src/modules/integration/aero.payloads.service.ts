@@ -78,7 +78,7 @@ interface LaunchRow {
   launch_date: string;
   product_code: string;
   boxes: number;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   ent_lan: number | null;
@@ -111,8 +111,8 @@ export function buildMassasPayloadPlan(
   const placeholders = allIds.map(() => '?').join(',');
   const rows = db.prepare(
     `SELECT l.id, l.launch_date, l.product_code, l.boxes, l.user_id, l.ent_lan,
-            u.username, u.display_name
-       FROM massa_launches l JOIN users u ON u.id = l.user_id
+            COALESCE(u.username, l.user_name_snapshot) AS username, COALESCE(u.display_name, l.user_name_snapshot) AS display_name
+       FROM massa_launches l LEFT JOIN users u ON u.id = l.user_id
       WHERE l.id IN (${placeholders})`,
   ).all(...allIds) as LaunchRow[];
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -180,7 +180,7 @@ export function buildMassasPayloadPlan(
 interface SalidaMovementRow {
   id: number;
   movement_date: string;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
 }
@@ -205,8 +205,8 @@ export function buildSalidaPayloadPlan(
     throw invalid('Informe de 1 a 8 itens da baixa, sem repetir');
   }
   const movement = db.prepare(
-    `SELECT m.id, m.movement_date, m.user_id, u.username, u.display_name
-       FROM salida_movements m JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
+    `SELECT m.id, m.movement_date, m.user_id, COALESCE(u.username, m.user_name_snapshot) AS username, COALESCE(u.display_name, m.user_name_snapshot) AS display_name
+       FROM salida_movements m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
   ).get(movementId) as SalidaMovementRow | undefined;
   if (!movement) throw notFound('Movimento não encontrado');
   if (!actor.isAdmin && movement.user_id !== actor.userId) {

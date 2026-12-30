@@ -65,6 +65,7 @@ import {
   UpdateTimeSlotsSchema,
   UpdateUserSchema as UpdateAdminUserSchema,
   UpdateVehicleSchema as UpdateAdminVehicleSchema,
+  DefinitiveDeleteResponseSchema,
   UserResponseSchema as AdminUserResponseSchema,
   UserSchema as AdminUserSchema,
   UsersResponseSchema as AdminUsersResponseSchema,
@@ -561,6 +562,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'AdminUser', AdminUserSchema);
   registerComponent(registry, 'AdminUserResponse', AdminUserResponseSchema);
   registerComponent(registry, 'AdminUsersResponse', AdminUsersResponseSchema);
+  registerComponent(registry, 'DefinitiveDeleteResponse', DefinitiveDeleteResponseSchema);
   registerComponent(registry, 'CreateAdminUserRequest', CreateAdminUserSchema);
   registerComponent(registry, 'UpdateAdminUserRequest', UpdateAdminUserSchema);
   registerComponent(registry, 'UpdateTimeSlotsRequest', UpdateTimeSlotsSchema);
@@ -1748,6 +1750,29 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     responses: {
       200: jsonResponse('The user was deleted', SuccessResponseSchema),
       400: errorResponse('The identifier is not a number, or the user is referenced elsewhere'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Administrador only, or an administrator deleting their own account'),
+      404: errorResponse('No such user'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/admin/users/{id}/definitive',
+    summary: 'Definitively delete a deactivated user, anonymizing its history',
+    description:
+      `${ADMINISTRATOR_ONLY} ` +
+      'Only a deactivated user may be deleted this way; an active one is refused with ' +
+      '`400 { code: USER_MUST_BE_DEACTIVATED }`. The account is erased completely and its ' +
+      'operational history (reports, massa launches, salida movements) is kept untouched, ' +
+      'with its authorship replaced by a snapshot of the display name (`user_id` becomes null). ' +
+      'The response carries the history counts as they were before the deletion. An ' +
+      'administrator may not delete their own account; that is refused with 403.',
+    tags: ['admin'],
+    request: { params: ADMIN_ID_PARAMS },
+    responses: {
+      200: jsonResponse('The user was definitively deleted; its history stays under the name snapshot', DefinitiveDeleteResponseSchema),
+      400: errorResponse('The identifier is not a number, or the user is still active (USER_MUST_BE_DEACTIVATED)'),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only, or an administrator deleting their own account'),
       404: errorResponse('No such user'),

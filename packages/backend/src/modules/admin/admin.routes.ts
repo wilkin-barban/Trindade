@@ -658,4 +658,52 @@ export async function adminRoutes(fastify: FastifyInstance) {
       }
     }
   );
+
+  fastify.delete(
+    '/users/:id/definitive',
+    { preHandler: adminGuard },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      const userId = parseInt(id, 10);
+      if (isNaN(userId)) {
+        return reply.status(400).send({ error: 'Invalid user ID' });
+      }
+
+      try {
+        if (userId === request.user!.sub) {
+          return reply.status(403).send({
+            error: 'Não é possível excluir seu próprio usuário. Atualize apenas seus dados e senha.',
+          });
+        }
+
+        const result = service.deleteUserDefinitive(fastify.db, userId);
+        if (!result) {
+          return reply.status(404).send({ error: 'User not found' });
+        }
+
+        auditLog(fastify.db, {
+          userId: request.user!.sub,
+          action: 'delete',
+          entityType: 'user',
+          entityId: userId,
+          ipAddress: request.ip,
+          details: {
+            definitive: true,
+            removed_user_name: result.removed_user_name,
+            history_counts: result.history_counts,
+          },
+        });
+
+        return reply.send({ success: true, history_counts: result.history_counts });
+      } catch (err: any) {
+        if (err && err.statusCode === 400) {
+          if (err.code === 'USER_MUST_BE_DEACTIVATED') {
+            return reply.status(400).send({ error: err.message, code: err.code });
+          }
+          return reply.status(400).send({ error: err.message });
+        }
+        throw err;
+      }
+    }
+  );
 }

@@ -280,9 +280,9 @@ export function listReportHistory(db: Database.Database, query: HistoryQuery, ac
   const pageSize = query.pageSize;
   const offset = (page - 1) * pageSize;
   const rows = db.prepare(`
-    SELECT r.id, r.user_id, r.turno, r.report_date, r.notes, r.created_at, r.updated_at, r.is_active, u.display_name
+    SELECT r.id, r.user_id, r.turno, r.report_date, r.notes, r.created_at, r.updated_at, r.is_active, COALESCE(u.display_name, r.user_name_snapshot) AS display_name
     FROM reports r
-    JOIN users u ON r.user_id = u.id
+    LEFT JOIN users u ON r.user_id = u.id
     ${whereSql}
     ORDER BY r.created_at DESC, r.id DESC
     LIMIT ? OFFSET ?

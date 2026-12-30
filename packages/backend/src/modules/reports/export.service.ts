@@ -109,7 +109,7 @@ export function generateWhatsAppText(
 
   const report = db
     .prepare(
-      `SELECT r.id, r.turno, r.report_date, r.notes, r.created_at, u.display_name
+      `SELECT r.id, r.turno, r.report_date, r.notes, r.created_at, COALESCE(u.display_name, r.user_name_snapshot) AS display_name
        FROM reports r
        LEFT JOIN users u ON r.user_id = u.id
        WHERE r.id = ?`

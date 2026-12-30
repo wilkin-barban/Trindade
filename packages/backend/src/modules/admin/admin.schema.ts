@@ -199,6 +199,16 @@ export const VehicleSchema = z
   })
   .strict();
 
+/** Los conteos de historia operativa de un usuario, por tipo y en total. */
+export const UserHistoryCountsSchema = z
+  .object({
+    reports: z.number().int().nonnegative(),
+    massa_launches: z.number().int().nonnegative(),
+    salida_movements: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  })
+  .strict();
+
 /**
  * A user as `listUsers` and the user mutations return it.
  *
@@ -219,14 +229,20 @@ export const UserSchema = z
     created_at: z.string(),
     /** Si el usuario tiene historia operativa (reports, lanzamientos de massas o movimientos de salida). */
     has_history: z.boolean(),
-    history_counts: z
-      .object({
-        reports: z.number().int().nonnegative(),
-        massa_launches: z.number().int().nonnegative(),
-        salida_movements: z.number().int().nonnegative(),
-        total: z.number().int().nonnegative(),
-      })
-      .strict(),
+    history_counts: UserHistoryCountsSchema,
+  })
+  .strict();
+
+
+/**
+ * La respuesta de la exclusión definitiva: el éxito y los conteos de la
+ * historia que quedó atribuida a la instantánea del nombre, calculados
+ * antes de borrar la cuenta.
+ */
+export const DefinitiveDeleteResponseSchema = z
+  .object({
+    success: z.literal(true),
+    history_counts: UserHistoryCountsSchema,
   })
   .strict();
 

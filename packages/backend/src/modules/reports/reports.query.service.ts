@@ -84,7 +84,7 @@ function narrowTaskType(value: string): TaskType {
 
 interface ReportRow {
   id: number;
-  user_id: number;
+  user_id: number | null;
   turno: string;
   report_date: string;
   notes: string | null;
@@ -101,9 +101,9 @@ export function getReport(
   const row = db
     .prepare(
       `SELECT r.id, r.user_id, r.turno, r.report_date, r.notes,
-              r.created_at, r.updated_at, r.is_active, u.display_name
+              r.created_at, r.updated_at, r.is_active, COALESCE(u.display_name, r.user_name_snapshot) AS display_name
        FROM reports r
-       JOIN users u ON r.user_id = u.id
+       LEFT JOIN users u ON r.user_id = u.id
        WHERE r.id = ?`
     )
     .get(reportId) as ReportRow | undefined;
@@ -161,9 +161,9 @@ export function listReports(
 
   const sql = `
     SELECT r.id, r.user_id, r.turno, r.report_date, r.notes,
-           r.created_at, r.updated_at, u.display_name
+           r.created_at, r.updated_at, COALESCE(u.display_name, r.user_name_snapshot) AS display_name
     FROM reports r
-    JOIN users u ON r.user_id = u.id
+    LEFT JOIN users u ON r.user_id = u.id
     WHERE ${dateFilter}
     ORDER BY r.report_date DESC, r.created_at DESC
   `;
