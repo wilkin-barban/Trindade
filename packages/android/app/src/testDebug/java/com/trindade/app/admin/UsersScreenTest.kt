@@ -59,6 +59,8 @@ class UsersScreenTest {
         isActive: Int = 1,
         mustChangePassword: Boolean = false,
         createdAt: String = "2026-01-01",
+        hasHistory: Boolean = false,
+        historyCounts: com.trindade.app.contract.models.AdminUserHistoryCounts = com.trindade.app.contract.models.AdminUserHistoryCounts(0, 0, 0, 0),
     ) = AdminUserResponseUser(
         id = id,
         username = username,
@@ -69,8 +71,8 @@ class UsersScreenTest {
         mustChangePassword = mustChangePassword,
         erpCredentialConfigured = false,
         createdAt = createdAt,
-        hasHistory = false,
-        historyCounts = AdminUserHistoryCounts(0, 0, 0, 0),
+        hasHistory = hasHistory,
+        historyCounts = historyCounts,
     )
 
     private fun state(
@@ -92,6 +94,7 @@ class UsersScreenTest {
         deleteTarget: AdminUserResponseUser? = null,
         resetTarget: AdminUserResponseUser? = null,
         temporaryPassword: TemporaryPasswordNotice? = null,
+        outcome: AdminOutcome? = null,
     ) = UsersViewModel.UiState(
         loading = loading,
         saving = saving,
@@ -108,6 +111,7 @@ class UsersScreenTest {
         temporaryPassword = temporaryPassword,
         error = error,
         refusedStatus = refusedStatus,
+        outcome = outcome,
     )
 
     private fun render(
@@ -359,7 +363,7 @@ class UsersScreenTest {
             onConfirmDelete = { confirmed++ },
         )
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "worker2")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "worker2")
         composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
         composeRule.onNode(hasAnyAncestor(isDialog()) and hasText(copy(R.string.admin_action_delete)) and hasClickAction()).performClick()
         assertEquals(1, confirmed)
@@ -373,7 +377,7 @@ class UsersScreenTest {
             ),
         )
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "admin1")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "admin1")
         composeRule.onNodeWithText(expectedBody).assertDoesNotExist()
     }
 
@@ -385,7 +389,7 @@ class UsersScreenTest {
             ),
         )
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "worker2")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "worker2")
         composeRule.onNodeWithText(expectedBody).assertDoesNotExist()
     }
 
@@ -405,7 +409,7 @@ class UsersScreenTest {
         assertEquals(1, requested)
         assertEquals(2, target?.id)
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "worker2")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "worker2")
         composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
         composeRule.onNode(hasAnyAncestor(isDialog()) and hasText(copy(R.string.admin_action_delete)) and hasClickAction()).performClick()
         assertEquals(1, confirmed)
@@ -425,7 +429,7 @@ class UsersScreenTest {
         composeRule.onNodeWithText("Excluir").performScrollTo().performClick()
         assertEquals(1, requested)
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "worker2")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "worker2")
         composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
         composeRule.onNodeWithText("Cancelar").performClick()
         assertEquals(1, dismissed)
@@ -458,7 +462,7 @@ class UsersScreenTest {
         assertEquals(0, confirmed)
         assertEquals(0, dismissed)
 
-        val expectedBody = copy(R.string.admin_dialog_delete_body, "worker2")
+        val expectedBody = copy(R.string.users_delete_confirm_body, "worker2")
         composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
 
         composeRule.onNodeWithText("Cancelar").performClick()
@@ -601,6 +605,54 @@ class UsersScreenTest {
 
         composeRule.onNodeWithText("Confirmar").performClick()
         assertEquals(1, toggled)
+    }
+
+    @Test fun `user with history shows disabled delete button with its reason`() {
+        render(
+            state(
+                currentUserId = 1,
+                users = listOf(
+                    user(1, "admin1", "Admin One", roleId = 1, isActive = 1),
+                    user(
+                        2, "worker2", "Worker Two", roleId = 2, isActive = 1,
+                        hasHistory = true,
+                        historyCounts = com.trindade.app.contract.models.AdminUserHistoryCounts(3, 2, 1, 6),
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Excluir").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(copy(R.string.users_delete_blocked_history_active))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `inactive user with history shows disabled delete button with history reason`() {
+        render(
+            state(
+                currentUserId = 1,
+                users = listOf(
+                    user(1, "admin1", "Admin One", roleId = 1, isActive = 1),
+                    user(2, "worker2", "Worker Two", roleId = 2, isActive = 0, hasHistory = true),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Excluir").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(copy(R.string.users_delete_blocked_history))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `history refusal error renders exactly once`() {
+        render(
+            state(
+                error = UiText.of(R.string.users_error_has_history, 3, 2, 1, 6),
+                outcome = null,
+            ),
+        )
+
+        composeRule.onAllNodesWithText(copy(R.string.users_error_has_history, 3, 2, 1, 6))
+            .assertCountEquals(1)
     }
 
     @Test

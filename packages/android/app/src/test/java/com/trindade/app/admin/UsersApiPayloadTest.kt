@@ -60,7 +60,7 @@ class UsersApiPayloadTest {
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z","has_history":false,"history_counts":{"reports":0,"massa_launches":0,"salida_movements":0,"total":0}}]}"""),
+                    .setBody("""{"users":[{"id":1,"username":"admin","display_name":"Admin","role_id":1,"role_name":"Administrador","is_active":1,"must_change_password":true,"erp_credential_configured":false,"created_at":"2026-01-01T00:00:00Z","has_history":true,"history_counts":{"reports":3,"massa_launches":2,"salida_movements":1,"total":6}}]}"""),
             )
 
             val response = runBlocking { wireApi(server).users() }
@@ -81,6 +81,11 @@ class UsersApiPayloadTest {
             assertEquals("Administrador", first?.roleName)
             assertEquals(1, first?.isActive)
             assertEquals("2026-01-01T00:00:00Z", first?.createdAt)
+            assertEquals(true, first?.hasHistory)
+            assertEquals(3, first?.historyCounts?.reports)
+            assertEquals(2, first?.historyCounts?.massaLaunches)
+            assertEquals(1, first?.historyCounts?.salidaMovements)
+            assertEquals(6, first?.historyCounts?.total)
         } finally {
             server.shutdown()
         }
@@ -340,6 +345,30 @@ class UsersApiPayloadTest {
             assertEquals(403, response.code())
             assertFalse(response.isSuccessful)
             assertNull(response.body())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
+    fun `deleteUser 400 exposes the USER_HAS_HISTORY error body`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(400)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"user has history","code":"USER_HAS_HISTORY","history_counts":{"reports":3,"massa_launches":2,"salida_movements":1,"total":6}}"""),
+            )
+
+            val response = runBlocking { wireApi(server).deleteUser(USER_ID) }
+
+            assertEquals(400, response.code())
+            assertFalse(response.isSuccessful)
+            val errorBody = response.errorBody()?.string().orEmpty()
+            assertTrue(errorBody.contains("\"USER_HAS_HISTORY\""))
+            assertTrue(errorBody.contains("\"history_counts\""))
         } finally {
             server.shutdown()
         }

@@ -176,6 +176,27 @@ class UsersRepositoryTest {
         }
     }
 
+    @Test fun `delete refusal with USER_HAS_HISTORY body carries code and counts`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"error":"user has history","code":"USER_HAS_HISTORY","history_counts":{"reports":3,"massa_launches":2,"salida_movements":1,"total":6}}""", 400))
+            server.enqueue(json("""{"error":"other refusal"}""", 400))
+            server.enqueue(MockResponse().setResponseCode(400))
+            val repository = repository(server)
+
+            val withHistory = repository.delete(1) as UserWriteResult.Refused
+            assertEquals(400, withHistory.status)
+            assertEquals(UsersRepository.USER_HAS_HISTORY_CODE, withHistory.code)
+            assertEquals(3, withHistory.historyCounts?.reports)
+            assertEquals(2, withHistory.historyCounts?.massaLaunches)
+            assertEquals(1, withHistory.historyCounts?.salidaMovements)
+            assertEquals(6, withHistory.historyCounts?.total)
+
+            // Sin el código USER_HAS_HISTORY no hay detalle que afirmar: rechazo genérico.
+            assertEquals(UserWriteResult.Refused(400), repository.delete(1))
+            assertEquals(UserWriteResult.Refused(400), repository.delete(1))
+        }
+    }
+
     @Test fun `disconnected user writes and reads are handled`() = runBlocking {
         MockWebServer().use { server ->
             repeat(4) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }

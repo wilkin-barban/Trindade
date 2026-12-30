@@ -9,6 +9,7 @@ import com.trindade.app.contract.models.AdminDriversResponse
 import com.trindade.app.contract.models.AdminTaskResponse
 import com.trindade.app.contract.models.AdminTasksResponse
 import com.trindade.app.contract.models.AdminUserResponse
+import com.trindade.app.R
 import com.trindade.app.contract.models.AdminUserResponseUser
 import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.AdminUsersResponse
@@ -468,7 +469,7 @@ class UsersViewModelTest {
         assertEquals(2, api.reads)
     }
 
-    @Test fun `saved write sets success outcome, refused sets failure, dismissOutcome clears it`() {
+    @Test fun `saved write sets success outcome, refused stays only on the inline error`() {
         val api = UserAdminApi(rows = fixtureUsers)
         val model = viewModel(api, role = "Administrador", userId = 42)
         model.load()
@@ -477,10 +478,9 @@ class UsersViewModelTest {
 
         api.writeResult = UserWriteResult.Refused(400)
         model.save()
-        val failureOutcome = model.state.value.outcome
-        assertNotNull(failureOutcome)
-        assertEquals(false, failureOutcome?.isSuccess)
-        assertEquals(UsersViewModel.REFUSED.resId, failureOutcome?.message?.resId)
+        // Una sola superficie: el error va en línea y el modal de resultado no se dispara.
+        assertEquals(UsersViewModel.REFUSED.resId, model.state.value.error?.resId)
+        assertNull(model.state.value.outcome)
 
         model.dismissOutcome()
         assertNull(model.state.value.outcome)
@@ -493,6 +493,60 @@ class UsersViewModelTest {
         assertEquals(UsersViewModel.CREATED.resId, successOutcome?.message?.resId)
 
         model.dismissOutcome()
+        assertNull(model.state.value.outcome)
+    }
+
+    @Test fun `user with history cannot be deleted and delete is never requested`() {
+        val historyUser = user(
+            103, "historico", "Con Historia", 2, "Trabalhador", 0,
+            hasHistory = true,
+            historyCounts = AdminUserHistoryCounts(3, 2, 1, 6),
+        )
+        val api = UserAdminApi(rows = fixtureUsers + historyUser)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+
+        assertFalse(model.state.value.canDelete(historyUser))
+        model.requestDelete(historyUser)
+        assertNull(model.state.value.deleteTarget)
+        model.confirmDelete()
+        assertEquals(0, api.deletes)
+    }
+
+    @Test fun `delete refused with history shows detailed message on a single surface`() {
+        val counts = AdminUserHistoryCounts(3, 2, 1, 6)
+        val historyUser = user(103, "historico", "Con Historia", 2, "Trabalhador", 0)
+        val api = UserAdminApi(rows = fixtureUsers + historyUser)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+        // La fila llegó sin historia en el listado, pero el servidor la tiene: el 400 manda.
+        api.writeResult = UserWriteResult.Refused(400, UsersRepository.USER_HAS_HISTORY_CODE, counts)
+        model.requestDelete(historyUser)
+        model.confirmDelete()
+
+        assertEquals(1, api.deletes)
+        val error = model.state.value.error
+        assertEquals(R.string.users_error_has_history, error?.resId)
+        assertEquals(listOf(3, 2, 1, 6), error?.args)
+        assertEquals(400, model.state.value.refusedStatus)
+        assertNull("El rechazo no debe duplicarse en el modal de resultado", model.state.value.outcome)
+    }
+
+    @Test fun `delete refused without history code stays generic and unreachable stays single-surface`() {
+        val api = UserAdminApi(rows = fixtureUsers)
+        val model = viewModel(api, role = "Administrador", userId = 42)
+        model.load()
+
+        api.writeResult = UserWriteResult.Refused(400)
+        model.requestDelete(workerUser)
+        model.confirmDelete()
+        assertEquals(UsersViewModel.REFUSED.resId, model.state.value.error?.resId)
+        assertNull(model.state.value.outcome)
+
+        api.writeResult = UserWriteResult.Unreachable
+        model.requestDelete(inactiveUser)
+        model.confirmDelete()
+        assertEquals(UsersViewModel.UNREACHABLE.resId, model.state.value.error?.resId)
         assertNull(model.state.value.outcome)
     }
 
@@ -574,7 +628,12 @@ class UsersViewModelTest {
         roleId: Int,
         roleName: String,
         active: Int,
-    ) = AdminUserResponseUser(id, username, displayName, roleId, roleName, active, false, false, "now", false, AdminUserHistoryCounts(0, 0, 0, 0))
+        hasHistory: Boolean = false,
+        historyCounts: AdminUserHistoryCounts = AdminUserHistoryCounts(0, 0, 0, 0),
+    ) = AdminUserResponseUser(
+        id, username, displayName, roleId, roleName, active, false, false, "now",
+        hasHistory = hasHistory, historyCounts = historyCounts,
+    )
 }
 
 private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) : AdminApi {
@@ -624,7 +683,15 @@ private class UserAdminApi(var rows: List<AdminUserResponseUser> = emptyList()) 
         lastDeleteId = id
         return when (val result = writeResult) {
             is UserWriteResult.Saved -> Response.success(Unit)
-            is UserWriteResult.Refused -> Response.error(result.status, "".toResponseBody(null))
+            is UserWriteResult.Refused -> {
+                val counts = result.historyCounts
+                val body = if (result.code != null && counts != null) {
+                    """{"error":"user has history","code":"${result.code}","history_counts":{"reports":${counts.reports},"massa_launches":${counts.massaLaunches},"salida_movements":${counts.salidaMovements},"total":${counts.total}}}"""
+                } else {
+                    ""
+                }
+                Response.error(result.status, body.toResponseBody(null))
+            }
             UserWriteResult.Unreachable -> throw java.io.IOException("offline")
         }
     }
