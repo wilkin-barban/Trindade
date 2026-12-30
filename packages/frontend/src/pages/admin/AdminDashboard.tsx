@@ -2076,7 +2076,11 @@ export function AdminDashboard() {
                             );
                           })()}
                         </div>
-                        {w.has_history && w.is_active && w.id !== user.id && (
+                        {/* Ojo: `is_active` es un número (0/1). Encadenarlo tal cual con `&&`
+                            hacía que React pintara el propio 0 como texto bajo el botón
+                            definitivo del inactivo con historia (el «0» suelto del 30/12/2026);
+                            por eso el operando va convertido a booleano. */}
+                        {w.has_history && Boolean(w.is_active) && w.id !== user.id && (
                           <p
                             className="mt-1 text-xs font-medium text-gray-700"
                             data-testid={`admin-worker-delete-disabled-reason-${w.id}`}
