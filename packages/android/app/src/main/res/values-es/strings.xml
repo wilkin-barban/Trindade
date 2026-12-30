@@ -1335,6 +1335,7 @@
     <string name="salida_verified_absent_title">No está en el ERP</string>
     <string name="salida_verified_absent_body">La verificación completa no encontró esta salida. Ya puedes enviar este mismo movimiento.</string>
     <string name="salida_send_erp">Enviar al ERP</string>
+    <string name="salida_resend_blocked_hint">Se libera tras verificar en el ERP</string>
     <string name="salida_verify_incomplete">La lectura del ERP quedó incompleta (%2$d asiento(s) ilegible(s)) y no prueba que %1$s no entró. Verifica de nuevo antes de enviar.</string>
 
     <!-- D4: credito, turno, busqueda admin, progreso del reporte y claves de auditoria traducidas. -->

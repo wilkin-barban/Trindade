@@ -1,6 +1,7 @@
 package com.trindade.app.salida
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -258,7 +259,7 @@ class SalidaMovementCardTest {
 
 
     @Test
-    fun `uncertain movement shows one panel and full width verify`() {
+    fun `uncertain movement shows one panel and verify in the grid`() {
         composeRule.setContent {
             TrindadeTheme {
                 SalidaMovementCard(
@@ -276,8 +277,40 @@ class SalidaMovementCardTest {
         composeRule.onNodeWithTag("salida-uncertain-panel-66").assertIsDisplayed()
         composeRule.onNodeWithText("Envio não confirmado").assertIsDisplayed()
         val verify = composeRule.onNodeWithTag("salida-verify-66").fetchSemanticsNode()
-        org.junit.Assert.assertTrue(verify.boundsInRoot.width > 300f)
+        val share = composeRule.onNodeWithTag("salida-share-66").fetchSemanticsNode()
+        // Verificar ocupa su columna de la grilla, la misma que cualquier otra acción: la fila del ERP
+        // ya no es un botón lleno sobre una grilla de otro estilo.
+        assertEquals(verify.boundsInRoot.width, share.boundsInRoot.width, 0.5f)
         composeRule.onNodeWithTag("salida-resend-66").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a movement waiting for verification shows resend disabled with its reason`() {
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaMovementCard(
+                    movement = movement(emptyList()).copy(
+                        id = 70,
+                        erpUncertainItemIds = listOf(1),
+                        erpBlockedItemIds = listOf(1),
+                    ),
+                    onShare = {},
+                    onVerify = {},
+                    uncertain = true,
+                    resendGated = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("salida-verify-70").assertIsDisplayed()
+        // El botón no desaparece: está en su celda, apagado, y el motivo va debajo de él.
+        composeRule.onNodeWithTag("salida-resend-70").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("salida-resend-70-hint").assertIsDisplayed()
+        composeRule.onNodeWithText("Libera após verificar no ERP").assertIsDisplayed()
+        // Y ocupa la columna derecha de la fila: su borde izquierdo queda tras el de Verificar.
+        val verify = composeRule.onNodeWithTag("salida-verify-70").fetchSemanticsNode().boundsInRoot
+        val resend = composeRule.onNodeWithTag("salida-resend-70").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(resend.left > verify.left)
+        assertEquals(verify.width, resend.width, 0.5f)
     }
 
     @Test
@@ -307,7 +340,7 @@ class SalidaMovementCardTest {
     }
 
     @Test
-    fun `verified absent movement offers Enviar ao ERP full width`() {
+    fun `verified absent movement offers Enviar ao ERP in the grid`() {
         var sent = 0
         composeRule.setContent {
             TrindadeTheme {
@@ -325,7 +358,9 @@ class SalidaMovementCardTest {
         composeRule.onNodeWithTag("salida-verified-absent-66").assertIsDisplayed()
         composeRule.onNodeWithText("Enviar ao ERP").assertIsDisplayed()
         val send = composeRule.onNodeWithTag("salida-resend-66").fetchSemanticsNode()
-        org.junit.Assert.assertTrue(send.boundsInRoot.width > 300f)
+        val share = composeRule.onNodeWithTag("salida-share-66").fetchSemanticsNode()
+        // Tras la verificación, el envío vive en la misma grilla: su columna, ni más ni menos.
+        assertEquals(send.boundsInRoot.width, share.boundsInRoot.width, 0.5f)
         composeRule.onNodeWithTag("salida-resend-66").performClick()
         assertEquals(1, sent)
     }
@@ -463,13 +498,15 @@ class SalidaMovementCardTest {
     }
 
     /**
-     * Las cuatro acciones forman una grilla 2×2 de columnas iguales.
+     * Todas las acciones de la tarjeta forman una sola grilla de columnas iguales.
      *
      * En un FlowRow de anchos intrínsecos "Adicionar foto" y "Reenviar ao ERP" salían más anchos que sus pares y el
-     * conjunto se veía desalineado. Ahora son dos filas con dos botones de peso igual, con el mismo alto.
+     * conjunto se veía desalineado; después «Reenviar» fue un botón lleno a ancho completo sobre la grilla, dos
+     * lenguajes en una tarjeta. Ahora la fila del ERP abre la misma grilla que las demás acciones: dos columnas
+     * de peso igual, cada botón llenando su celda y el mismo alto en todos.
      */
     @Test
-    fun `send is full width and secondary actions keep equal columns`() {
+    fun `every action forms one grid of equal columns`() {
         composeRule.setContent {
             TrindadeTheme {
                 SalidaMovementCard(
@@ -490,13 +527,15 @@ class SalidaMovementCardTest {
         // Misma fila y mismo ancho por par.
         assertEquals(photo.top, share.top, 0.5f)
         assertEquals(photo.width, share.width, 0.5f)
-        assertEquals(true, resend.width > delete.width)
-        assertEquals(true, delete.top > resend.bottom)
-        // Enviar es la acción principal: va antes de foto/compartir, a ancho completo y en el mismo borde.
-        assertEquals(true, photo.top > resend.bottom)
-        assertEquals(photo.left, resend.left, 0.5f)
+        // Reenviar comparte la grilla: el ancho de su columna es el de cualquier otra celda, y su columna
+        // es la derecha de la fila del ERP, que abre el conjunto.
+        assertEquals(resend.width, photo.width, 0.5f)
+        org.junit.Assert.assertTrue(resend.left > photo.left)
+        org.junit.Assert.assertTrue(photo.top > resend.bottom)
+        org.junit.Assert.assertTrue(delete.top > photo.bottom)
         // Mismo alto mínimo en los cuatro.
         assertEquals(48f * composeRule.density.density, photo.height, 2f)
         assertEquals(photo.height, delete.height, 2f)
+        assertEquals(photo.height, resend.height, 2f)
     }
 }

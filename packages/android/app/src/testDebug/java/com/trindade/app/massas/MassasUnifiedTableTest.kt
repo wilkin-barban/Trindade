@@ -197,6 +197,54 @@ class MassasUnifiedTableTest {
         sendButtons()[1].assertIsEnabled()
     }
 
+    /**
+     * La incertidumbre de la cola local también apaga «Enviar» en el dibujo, no solo al tocar.
+     *
+     * El desenlace ya negaba el envío de una fila cuya cola quedó incierta, pero el botón se dibujaba
+     * activo y la negativa llegaba en un diálogo tras el toque: un botón que parece listo y no lo está.
+     * Ahora el estado persistido de la cola llega a la tabla y la fila nace con «Enviar» deshabilitado
+     * y el motivo al lado, el mismo que enseña la incertidumbre del servidor.
+     */
+    @Test
+    fun `una fila incierta en la cola local dibuja Enviar deshabilitado con su motivo`() {
+        val launch = MassaIndividualLaunch(
+            id = 5, launchDate = "2026-10-30", date = "2026-10-30", productCode = "1192",
+            productName = "MASSA PASTEL", boxes = 2, units = 20, userId = 1,
+            username = "jefferson", displayName = "Jefferson",
+        )
+        draw(
+            MassasLaunchViewModel.UiState(
+                dayView = day(listOf(launch)),
+                aeroSettings = com.trindade.app.aero.AeroSettings(username = "ana", password = "pw"),
+                queueUncertainLaunchIds = setOf(5),
+            ),
+        )
+
+        composeRule.onNodeWithText(string(R.string.massas_action_send)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.erp_uncertain_verify_first)).assertIsDisplayed()
+        composeRule.onNodeWithText("Verificar no ERP").assertIsDisplayed()
+    }
+
+    /** Con la ausencia probada, la misma fila recupera «Enviar»: la verificación es lo que lo libera. */
+    @Test
+    fun `la fila incierta verificada ausente vuelve a ofrecer Enviar`() {
+        val launch = MassaIndividualLaunch(
+            id = 5, launchDate = "2026-10-30", date = "2026-10-30", productCode = "1192",
+            productName = "MASSA PASTEL", boxes = 2, units = 20, userId = 1,
+            username = "jefferson", displayName = "Jefferson",
+        )
+        draw(
+            MassasLaunchViewModel.UiState(
+                dayView = day(listOf(launch)),
+                aeroSettings = com.trindade.app.aero.AeroSettings(username = "ana", password = "pw"),
+                queueUncertainLaunchIds = setOf(5),
+                verifiedMissingLaunchIds = setOf(5),
+            ),
+        )
+
+        composeRule.onNodeWithText(string(R.string.massas_action_send)).assertIsEnabled()
+    }
+
     private fun string(resId: Int, vararg args: Any): String =
         androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
             .getString(resId, *args)

@@ -98,4 +98,47 @@ class SalidaMovementOwnershipTest {
         assertFalse(salidaOffersResend(mine, "wilkin", viewerIsAdmin = false, isPending = false))
         assertFalse(salidaOffersResend(mine, "wilkin", viewerIsAdmin = true, isPending = false))
     }
+
+    /**
+     * Mientras el reenvío espera la verificación, el botón se enseña deshabilitado en su celda.
+     *
+     * La audiencia es la del reenvío — dueño o administrador — y el estado que lo enciende es el que
+     * pide verificar: incierto, fallido o enviado sin confirmación. Con la ausencia ya probada el botón
+     * pasa a ofrecerse (es la otra función), y un pendiente que nunca salió no espera nada: no hay
+     * intento anterior que verificar.
+     */
+    @Test
+    fun `the gated resend shows disabled to the owner or an administrator while verification is missing`() {
+        val failed = movement("wilkin").copy(
+            erp = SalidaMovementErp(
+                status = SalidaMovementErp.Status.failed,
+                message = "deadlock",
+                sentAt = "2026-11-19T10:00:00.000Z",
+            ),
+        )
+        val unconfirmed = movement("wilkin").copy(
+            erp = SalidaMovementErp(
+                status = SalidaMovementErp.Status.sent,
+                message = null,
+                sentAt = "2026-11-19T10:00:00.000Z",
+            ),
+        )
+
+        assertTrue(salidaResendGated(failed, "wilkin", viewerIsAdmin = false))
+        assertTrue(salidaResendGated(failed, "ana", viewerIsAdmin = true))
+        assertTrue(salidaResendGated(unconfirmed, "wilkin", viewerIsAdmin = false))
+        assertTrue(
+            salidaResendGated(
+                movement("wilkin"), "wilkin", viewerIsAdmin = false, uncertain = true,
+            ),
+        )
+        // Quien no podría reenviar tampoco ve el botón apagado: no es su acción en ningún estado.
+        assertFalse(salidaResendGated(failed, "ana", viewerIsAdmin = false))
+        // Con la ausencia probada, el reenvío se ofrece y la celda apagada desaparece.
+        assertFalse(
+            salidaResendGated(failed, "wilkin", viewerIsAdmin = false, verifiedMissing = true),
+        )
+        // Un pendiente que nunca se intentó no espera verificación: su envío es el primero.
+        assertFalse(salidaResendGated(movement("wilkin"), "wilkin", viewerIsAdmin = false))
+    }
 }

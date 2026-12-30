@@ -112,10 +112,13 @@ fun MassasUnifiedTable(
                         readOnly = state.isReadOnly,
                         verifying = row.launchIds.any { it in state.verifyingLaunchIds },
                         verifiedMissing = row.launchIds.any { it in state.verifiedMissingLaunchIds },
+                        queueUncertain = row.launchIds.any { it in state.queueUncertainLaunchIds },
                         onVerify = { onVerify(row) },
                         canManagePending = canManagePending,
                         aeroReady = state.aeroReady,
-                        sendEnabled = state.aeroReady && row.erpDispatchState == null && row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
+                        sendEnabled = state.aeroReady && row.erpDispatchState == null &&
+                            (row.launchIds.none { it in state.queueUncertainLaunchIds } || row.launchIds.any { it in state.verifiedMissingLaunchIds }) &&
+                            row.launchIds.none { it in state.sendingLaunchIds || (it in state.dispatchedLaunchIds && it !in state.verifiedMissingLaunchIds) || it in state.verifyingLaunchIds },
                         isAdmin = isAdmin,
                         canImport = canImport,
                         canCreate = canCreate,
@@ -182,6 +185,7 @@ private fun UnifiedRow(
     readOnly: Boolean,
     verifying: Boolean,
     verifiedMissing: Boolean,
+    queueUncertain: Boolean = false,
     onVerify: () -> Unit,
     canManagePending: Boolean,
     aeroReady: Boolean,
@@ -236,7 +240,10 @@ private fun UnifiedRow(
         }
 
         if (!readOnly && row.state == MassasRowState.PENDING_ERP) {
-            if (row.erpDispatchState == "uncertain") {
+            // El motivo de «Enviar» deshabilitado se dice junto a los botones, y la incertidumbre manda
+            // venga del servidor (`erpDispatchState`) o de la cola local persistida: en ambos casos el
+            // viaje pudo grabar y la respuesta es verificar, no reenviar a ciegas.
+            if (row.erpDispatchState == "uncertain" || (queueUncertain && !verifiedMissing)) {
                 Text(stringResource(R.string.erp_uncertain_verify_first), style = MaterialTheme.typography.bodySmall)
             }
             if (verifiedMissing) Text(stringResource(R.string.massas_erp_verify_missing), style = MaterialTheme.typography.bodySmall)
