@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
-import { api, ApiClientError, markPasswordChangedNotice } from '../../api/client';
+import { api, ApiClientError, markPasswordChangedNotice, type UserHistoryCounts } from '../../api/client';
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
@@ -97,6 +97,9 @@ interface User {
   is_active: number;
   /** True while the server-issued temporary password is still in force for this account. */
   must_change_password?: boolean;
+  /** True when the account carries history (reports, massas launches, salida movements): it cannot be deleted. */
+  has_history?: boolean;
+  history_counts?: UserHistoryCounts;
   erp_credential_configured?: boolean;
 }
 
@@ -259,6 +262,36 @@ function Badge({ active, activeLabel, inactiveLabel }: { active: number; activeL
       {active ? activeLabel : inactiveLabel}
     </span>
   );
+}
+
+/** The history counts a refused user deletion carries, wherever the error exposed them. */
+function historyCountsOfError(err: unknown): UserHistoryCounts | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const candidate = err as {
+    historyCounts?: UserHistoryCounts;
+    body?: { history_counts?: UserHistoryCounts };
+    details?: { history_counts?: UserHistoryCounts };
+  };
+  return candidate.historyCounts ?? candidate.body?.history_counts ?? candidate.details?.history_counts;
+}
+
+/**
+ * The sentence a `USER_HAS_HISTORY` refusal shows: the real counts, by type, instead of the generic
+ * in-use line. Each type is its own pluralised key, so «1 relatório» and «6 lançamentos de massas»
+ * both read correctly in either language.
+ */
+function userHistoryDeleteMessage(
+  translate: (key: string, options?: Record<string, unknown>) => string,
+  counts: UserHistoryCounts,
+): string {
+  const parts: string[] = [];
+  if (counts.massa_launches > 0) parts.push(translate('admin.workers.historyMassaLaunches', { count: counts.massa_launches }));
+  if (counts.reports > 0) parts.push(translate('admin.workers.historyReports', { count: counts.reports }));
+  if (counts.salida_movements > 0) parts.push(translate('admin.workers.historySalidaMovements', { count: counts.salida_movements }));
+  const detail = parts.length > 0
+    ? translate('admin.workers.deleteHasHistory', { details: parts.join(', ') })
+    : translate('admin.workers.deleteBlockedHistory');
+  return `${detail} ${translate('admin.workers.deleteHasHistoryHint')}`;
 }
 
 // ---- Main Component ----
@@ -593,7 +626,12 @@ export function AdminDashboard() {
       setSuccess(t('admin.deleteSuccess'));
       reloadData();
     } catch (err: any) {
-      if (err && err.status === 400) {
+      if (err && err.status === 400 && deleteEntity === 'users' && err.code === 'USER_HAS_HISTORY') {
+        // The list may have been stale: the server counted the history at deletion time, and its counts
+        // are the truth the operator acts on, not the generic in-use sentence.
+        const counts = historyCountsOfError(err);
+        setError(counts ? userHistoryDeleteMessage(t, counts) : t('admin.workers.deleteBlockedHistory'));
+      } else if (err && err.status === 400) {
         setError(t('admin.deleteConstraintError'));
       } else {
         setError(t('ui.error'));
@@ -1903,6 +1941,8 @@ export function AdminDashboard() {
                                       size="sm"
                                       variant="destructive"
                                       className="admin-card-action-destructive"
+                                      data-testid={`admin-worker-delete-${w.id}`}
+                                      disabled={Boolean(w.has_history)}
                                       onClick={() => triggerDelete('users', w.id, w.username)}
                                     >
                                       {t('ui.delete')}
@@ -1913,6 +1953,16 @@ export function AdminDashboard() {
                             );
                           })()}
                         </div>
+                        {w.has_history && w.id !== user.id && (
+                          <p
+                            className="mt-1 text-xs font-medium text-gray-700"
+                            data-testid={`admin-worker-delete-disabled-reason-${w.id}`}
+                          >
+                            {w.is_active
+                              ? t('admin.workers.deleteBlockedActiveHistory')
+                              : t('admin.workers.deleteBlockedHistory')}
+                          </p>
+                        )}
                       </td>
                     </tr>
                   ))}

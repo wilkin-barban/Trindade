@@ -628,3 +628,33 @@ test('session rotation and cookie renewal', async (t) => {
 
   resetEnvironment();
 });
+
+test("a USER_HAS_HISTORY refusal keeps its code and its history counts on the error", async () => {
+  resetEnvironment();
+  setAccessToken("valid-access-token");
+  const historyCounts = { reports: 1, massa_launches: 6, salida_movements: 2, total: 9 };
+
+  globalThis.fetch = async (input, init) => {
+    record(input, init);
+    return json(
+      { error: "Este usuário possui histórico e não pode ser excluído.", code: "USER_HAS_HISTORY", history_counts: historyCounts },
+      400,
+    );
+  };
+
+  await assert.rejects(
+    async () => {
+      await api.del("/admin/users/7");
+    },
+    (err: any) => {
+      assert.equal(err.name, "ApiClientError");
+      assert.equal(err.status, 400);
+      assert.equal(err.code, "USER_HAS_HISTORY");
+      assert.deepEqual(err.historyCounts, historyCounts);
+      assert.deepEqual(err.body.history_counts, historyCounts);
+      return true;
+    },
+  );
+
+  resetEnvironment();
+});

@@ -240,7 +240,31 @@ export async function logoutSession(): Promise<void> {
   }
 }
 
+/** The per-type history a user carries, as `GET /api/admin/users` and the `USER_HAS_HISTORY` refusal report it. */
+export interface UserHistoryCounts {
+  reports: number;
+  massa_launches: number;
+  salida_movements: number;
+  total: number;
+}
+
+function readUserHistoryCounts(source: unknown): UserHistoryCounts | undefined {
+  if (!source || typeof source !== 'object') return undefined;
+  const raw = (source as { history_counts?: unknown }).history_counts;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const counts = raw as Record<string, unknown>;
+  const numbers = ['reports', 'massa_launches', 'salida_movements', 'total'].map((key) =>
+    typeof counts[key] === 'number' ? (counts[key] as number) : NaN,
+  );
+  if (numbers.some((value) => Number.isNaN(value))) return undefined;
+  const [reports, massa_launches, salida_movements, total] = numbers;
+  return { reports, massa_launches, salida_movements, total };
+}
+
 export class ApiClientError extends Error {
+  /** The history counts of a `USER_HAS_HISTORY` refusal, read from the parsed body when it carries them. */
+  public readonly historyCounts?: UserHistoryCounts;
+
   constructor(
     public status: number,
     message: string,
@@ -252,10 +276,19 @@ export class ApiClientError extends Error {
      * 400 or 409 -- and the sentence is written by the server in the language of the request. The code is
      * the field that survives both.
      */
-    public code?: string
+    public code?: string,
+    /**
+     * The parsed response body, when there was one.
+     *
+     * `details` only carries the body's `details` field, so a refusal whose facts live at the top level of
+     * the payload -- `history_counts` on `USER_HAS_HISTORY` -- lost them on the way to the screen. The whole
+     * body travels now, unchanged, so a caller can read the fields its code promises.
+     */
+    public body?: unknown
   ) {
     super(message);
     this.name = 'ApiClientError';
+    this.historyCounts = readUserHistoryCounts(body) ?? readUserHistoryCounts(details);
   }
 }
 
@@ -342,6 +375,7 @@ async function request<T>(
         mappedKey ? i18n.t(mappedKey) : rawError || i18n.t('api.unauthorized'),
         data && data.details,
         REAUTH_FAILED_CODE,
+        data,
       );
     }
     if (!isTokenlessPath(path)) {
@@ -365,7 +399,7 @@ async function request<T>(
     const mappedKey = resolveApiErrorKey(401, rawError);
     const message = mappedKey ? i18n.t(mappedKey) : (rawError || i18n.t('api.unauthorized'));
 
-    throw new ApiClientError(401, message, data && data.details);
+    throw new ApiClientError(401, message, data && data.details, undefined, data);
   }
 
   if (!response.ok) {
@@ -382,7 +416,7 @@ async function request<T>(
       handlePasswordChangeRequiredRedirect();
     }
 
-    throw new ApiClientError(response.status, message, data && data.details, rawCode || undefined);
+    throw new ApiClientError(response.status, message, data && data.details, rawCode || undefined, data);
   }
 
   return data as T;
@@ -485,7 +519,7 @@ export const api = {
       const mappedKey = resolveApiErrorKey(401, rawError);
       const message = mappedKey ? i18n.t(mappedKey) : (rawError || i18n.t('api.unauthorized'));
 
-      throw new ApiClientError(401, message, data && data.details);
+      throw new ApiClientError(401, message, data && data.details, undefined, data);
     }
 
     if (!response.ok) {
@@ -502,7 +536,8 @@ export const api = {
         response.status,
         message,
         data && data.details,
-        rawCode || undefined
+        rawCode || undefined,
+        data
       );
     }
 
