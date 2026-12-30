@@ -13,6 +13,7 @@ export const AERO_STOCK_INGEST_ERROR_CODES = {
   FORBIDDEN_SCOPE: 'AERO_STOCK_INGEST_FORBIDDEN_SCOPE',
   INVALID_SNAPSHOT: 'AERO_STOCK_INGEST_INVALID_SNAPSHOT',
   NOT_MIGRATED: 'AERO_STOCK_INGEST_NOT_MIGRATED',
+  RATE_LIMITED: 'AERO_STOCK_INGEST_RATE_LIMITED',
 } as const;
 
 /** El único alcance que existe: publicar instantáneas de saldo. Nada más se concede con esta credencial. */

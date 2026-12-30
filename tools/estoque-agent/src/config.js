@@ -2,12 +2,12 @@
  * La configuración del agente, toda por variables de entorno: el agente no guarda estado ni
  * configuración en archivos propios, así que lo que no venga del entorno no existe para él.
  *
- * ⚠ AUTENTICACIÓN FIREBIRD EN PAUSA (premisa del 2026-12-30): no se puede crear el usuario
- * TRINDADE_SYNC en el servidor del ERP — la empresa solo pone la PC de Trindade — y hay una
- * investigación en curso sobre qué vía de acceso a Firebird queda con solo la PC. Este módulo
- * recibe las credenciales por entorno (FB_USER / FB_PASSWORD) sin suponer qué usuario será ni
- * cómo se obtendrá: el mecanismo definitivo se cierra cuando la investigación concluya, y hasta
- * entonces el agente NO se instala.
+ * ⚠ AUTENTICACIÓN FIREBIRD PENDIENTE: la captura del tráfico del 2026-12-30 confirma que el ERP
+ * habla Firebird 2.5.8 directo (puerto 3050, base /aero32/aerosml/aerosml.gdb, dialecto 1,
+ * charset ISO8859_1) y que no hay ruta MySQL ni HTTP para los saldos. La empresa solo pone la PC
+ * de Trindade y no da administración del servidor para crear un usuario de solo lectura, así que
+ * este módulo recibe FB_USER / FB_PASSWORD por entorno sin suponer usuario ni mecanismo; el
+ * agente NO se instala hasta que exista una credencial válida.
  */
 export function loadConfig(env = process.env) {
   const required = ['TRINDADE_SERVICE_TOKEN', 'FB_DATABASE'];
@@ -17,7 +17,7 @@ export function loadConfig(env = process.env) {
   }
   return {
     /** La base pública de la API de Trindade (sin barra final). */
-    apiUrl: (env.TRINDADE_API_URL || 'https://rmasolucoes.duckdns.org').replace(/\/+$/, ''),
+    apiUrl: (env.TRINDADE_API_URL || 'https://trindademasas.duckdns.org').replace(/\/+$/, ''),
     /** El token de servicio de la ingesta (alcance stock_snapshots:ingest). Solo vive aquí. */
     serviceToken: env.TRINDADE_SERVICE_TOKEN,
     firebird: {
@@ -27,10 +27,6 @@ export function loadConfig(env = process.env) {
       database: env.FB_DATABASE,
       user: env.FB_USER || '',
       password: env.FB_PASSWORD || '',
-      /** La base del ERP es de dialecto 1 (lo fijó la calibración de la captura). */
-      dialect: Number(env.FB_DIALECT || 1),
-      /** El texto del ERP viene en WIN1252; se transcodifica en el borde (firebird.js). */
-      charset: env.FB_CHARSET || 'WIN1252',
     },
     /** Horario de planta en America/Sao_Paulo: fuera de esta ventana el ciclo no lee ni publica. */
     plantHours: {

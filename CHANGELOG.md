@@ -14,6 +14,35 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Backend, web y agente: saldo real del ERP en Estoque (revisiones 27-28)
+
+- Saldo real del ERP en `/estoque` (PR #37): migración 27 con `aero_stock_snapshots`,
+  `aero_stock_balances` y `aero_stock_lots`; lecturas JWT `GET /api/integration/aero/stock-balances`,
+  `/stock-balances/:code`, `/stock-listing`, `/stock-lots` y `/stock-movements`. La página lee la
+  última instantánea, muestra «ERP (Saldo)» y «Saldo del ERP sincronizado: {hora}», y un producto
+  ausente de la lectura queda pendiente (nunca cero); sin lectura se mantiene el neto del día del
+  espejo como respaldo declarado. OpenAPI y contrato Android regenerados.
+- Ingesta por token de servicio (PR #38): migración 28 con `aero_service_tokens` (solo hash
+  SHA-256, alcance `stock_snapshots:ingest`) y `POST /api/integration/aero/stock-snapshots` sin
+  JWT. El cliente publica `EST_QUA` y `EST_OUT`; el servidor deriva `saldo = EST_QUA − EST_OUT`
+  y `valorado = costo medio × EST_QUA`, rechaza un `saldo` enviado por el cliente (400) y guarda
+  el hash del cuerpo, el momento de captura, el de sincronización y la procedencia `in_situ_agent`.
+- Agente in situ (`tools/estoque-agent/`, construido y probado en seco, **no instalado**): lee el
+  Firebird 2.5.8 del ERP (base `/aero32/aerosml/aerosml.gdb`, dialecto 1) con las consultas SELECT
+  de la captura del 30/12/2026 dentro de una transacción que siempre hace rollback, ciclo sin estado
+  (si la lectura falla no publica) y publica solo con la lectura no vacía. Pide UTF8 al servidor
+  para que Firebird translitere el texto que el cliente del ERP adjunta en ISO8859_1; la
+  configuración ya no expone dialecto/charset que el driver no aplica. Su URL por defecto es la API
+  de producción y las credenciales llegan por entorno.
+- Remediación de la verificación: instantánea, saldos, lotes y movimientos se confirman en una sola
+  transacción; `last_used_at` de la credencial se marca solo tras una ingesta exitosa; `rawHash`
+  es el SHA-256 de los bytes JSON recibidos; cada token admite 30 publicaciones por minuto (429 con
+  `Retry-After` y código `AERO_STOCK_INGEST_RATE_LIMITED`); la sugerencia de cuadre dice «saldo
+  del ERP» y el lector `aero-stock.ts` tiene su propia suite.
+- Verificación: backend 1262/1262 (186 suites), `test:node` del frontend 863/863 (207 suites),
+  `EstoquePage` 8/8, `tsc --noEmit` sin errores, agente 14/14. Sin verificar: conexión real a
+  Firebird (el agente no está instalado) y migración 27-28 en la base de producción.
+
 ### Web: los botones de desbloqueo se ven como botones y nunca desbordan
 
 - Pedido de Wilkin (22/12/2026) con capturas de su iPhone: en Salida, «Desbloqueio
