@@ -22,9 +22,9 @@ S6 — «Menores:» no hay test dedicado de `packages/frontend/src/lib/aero-stoc
 - [x] T2 — Backend: una sola transacción para snapshot+saldos+lotes+movimientos y `last_used_at` solo tras validar e ingerir, con test de fallo parcial (S2). Inline. Commit: 526bac05.
 - [x] T3 — Backend: hash SHA-256 de los bytes crudos del POST en la cabecera, con test que discrimina contra el JSON normalizado (S3). Inline. Commit: 526bac05.
 - [x] T4 — Agente: transacción Firebird que solo admite SELECT y siempre hace rollback, con guard SQL y lectura por transacción, con tests (S4). Inline. Commit: 51587bce.
-- [x] T5 — Documentación: esta ficha, entrada en CHANGELOG, nota de supersesión en `odd/tasks/modulo-estoque-conciliacion-erp.md` y textos i18n «saldo del ERP» (S5). Inline. Commit: 2f2087ee.
+- [x] T5 — Documentación: esta ficha, entrada en CHANGELOG, nota de supersesión en `odd/tasks/modulo-estoque-conciliacion-erp.md` y textos i18n «saldo del ERP» (S5). Inline. Commit: 1c21a5e3.
 - [x] T6 — Frontend: test dedicado de `aero-stock.ts`; backend: rate limit por token en la ingesta con test 429 (S6). Inline. Commits: c5a6866a (test), 526bac05 (rate limit).
-- [ ] T7 — Verificación: suites enfocadas y completas y typecheck hechos (L5); análisis de solo lectura de la PC bloqueado: el sshd de la PC rechaza la clave por el túnel 2223 (L6) (S1-S6). Inline. Commit: 2f2087ee.
+- [ ] T7 — Verificación: suites enfocadas y completas y typecheck hechos (L5); análisis de solo lectura de la PC bloqueado: el sshd de la PC rechaza la clave por el túnel 2223 (L6) (S1-S6). Inline. Commit: 1c21a5e3.
 
 ## Log
 
