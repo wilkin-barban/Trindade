@@ -57,7 +57,8 @@ class UsersViewModel @Inject constructor(
 
         fun canEdit(user: AdminUserResponseUser): Boolean = isAdmin
         fun canToggle(user: AdminUserResponseUser): Boolean = isAdmin && user.id != currentUserId
-        fun canDelete(user: AdminUserResponseUser): Boolean = isAdmin && user.id != currentUserId
+        fun canDelete(user: AdminUserResponseUser): Boolean =
+            isAdmin && user.id != currentUserId && !user.hasHistory
 
         /** Restablecer es de filas ajenas: la propia contraseña se cambia desde el perfil. */
         fun canResetPassword(user: AdminUserResponseUser): Boolean =
@@ -313,12 +314,16 @@ class UsersViewModel @Inject constructor(
                 }
                 load()
             }
+            // Un rechazo se anuncia UNA sola vez, en la línea de error de la pantalla: antes el
+            // mismo genérico salía en línea y en el modal de resultado a la vez. El modal queda
+            // para los éxitos, que no tienen otra superficie. Lo mismo para Unreachable, que
+            // compartía el defecto.
             is UserWriteResult.Refused -> _state.update {
                 it.copy(
                     saving = false,
-                    error = REFUSED,
+                    error = refusedMessage(result),
                     refusedStatus = result.status,
-                    outcome = AdminOutcome(isSuccess = false, message = REFUSED),
+                    outcome = null,
                 )
             }
             UserWriteResult.Unreachable -> _state.update {
@@ -326,9 +331,28 @@ class UsersViewModel @Inject constructor(
                     saving = false,
                     error = UNREACHABLE,
                     refusedStatus = null,
-                    outcome = AdminOutcome(isSuccess = false, message = UNREACHABLE),
+                    outcome = null,
                 )
             }
+        }
+    }
+
+    /**
+     * El rechazo con historia trae su propio mensaje, con el detalle por tipo y la salida
+     * (desactivar): es el único rechazo con código conocido; cualquier otro sigue genérico.
+     */
+    private fun refusedMessage(result: UserWriteResult.Refused): UiText {
+        val counts = result.historyCounts
+        return if (result.code == UsersRepository.USER_HAS_HISTORY_CODE && counts != null) {
+            UiText.of(
+                R.string.users_error_has_history,
+                counts.reports,
+                counts.massaLaunches,
+                counts.salidaMovements,
+                counts.total,
+            )
+        } else {
+            REFUSED
         }
     }
 

@@ -2,6 +2,7 @@ package com.trindade.app.admin
 
 import com.trindade.app.contract.models.AdminUserResponse
 import com.trindade.app.contract.models.AdminUserResponseUser
+import com.trindade.app.contract.models.AdminUserHistoryCounts
 import com.trindade.app.contract.models.CreateAdminUserRequest
 import com.trindade.app.contract.models.UpdateAdminUserRequest
 import com.trindade.app.network.AdminApi
@@ -11,7 +12,10 @@ import javax.inject.Singleton
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.Response
 
 /** A failed read is null, not an empty list; write refusals keep their HTTP status. */
@@ -48,7 +52,31 @@ class UsersRepository @Inject constructor(private val api: AdminApi) {
     suspend fun delete(id: Int): UserWriteResult {
         val response = runCatchingCancellable { api.deleteUser(id) }.getOrNull()
             ?: return UserWriteResult.Unreachable
-        return if (response.isSuccessful) UserWriteResult.Saved() else UserWriteResult.Refused(response.code())
+        if (response.isSuccessful) return UserWriteResult.Saved()
+        // El cuerpo del rechazo trae la verdad cuando existe: con historia el servidor responde
+        // 400 USER_HAS_HISTORY con los conteos, y descartarlo dejaba solo un genérico sin causa.
+        return parseRefused(response.code(), response.errorBody()?.string())
+    }
+
+    companion object {
+        const val USER_HAS_HISTORY_CODE = "USER_HAS_HISTORY"
+
+        /**
+         * Lee el cuerpo de error de un DELETE rechazado. Sin cuerpo, sin JSON o sin el código
+         * USER_HAS_HISTORY, el rechazo queda genérico: el detalle solo se afirma cuando el
+         * servidor lo escribió, nunca se inventa en el cliente.
+         */
+        fun parseRefused(status: Int, errorBody: String?): UserWriteResult.Refused {
+            if (errorBody.isNullOrBlank()) return UserWriteResult.Refused(status)
+            val root = runCatching { Json.parseToJsonElement(errorBody).jsonObject }.getOrNull()
+                ?: return UserWriteResult.Refused(status)
+            val code = root["code"]?.jsonPrimitive?.contentOrNull
+            if (code != USER_HAS_HISTORY_CODE) return UserWriteResult.Refused(status, code = code)
+            val counts = root["history_counts"]?.let { element ->
+                runCatching { Json.decodeFromJsonElement<AdminUserHistoryCounts>(element) }.getOrNull()
+            }
+            return UserWriteResult.Refused(status, code = code, historyCounts = counts)
+        }
     }
 
     private suspend fun write(call: suspend () -> Response<AdminUserResponse>): UserWriteResult {
@@ -70,7 +98,16 @@ sealed interface UserWriteResult {
         val user: AdminUserResponseUser? = null,
         val temporaryPassword: String? = null,
     ) : UserWriteResult
-    data class Refused(val status: Int) : UserWriteResult
+    /**
+     * [code] e [historyCounts] solo vienen cuando el cuerpo del rechazo los trajo (hoy, el
+     * DELETE de un usuario con historia); en cualquier otro rechazo quedan nulos y manda el
+     * mensaje genérico de siempre.
+     */
+    data class Refused(
+        val status: Int,
+        val code: String? = null,
+        val historyCounts: AdminUserHistoryCounts? = null,
+    ) : UserWriteResult
     data object Unreachable : UserWriteResult
 }
 

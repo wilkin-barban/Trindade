@@ -187,15 +187,36 @@ fun UsersScreen(
                                 text = stringResource(R.string.admin_users_reset_password),
                             )
                         }
-                        if (state.canDelete(user)) {
-                            AdminDestructiveButton(
-                                onClick = {
-                                    onRequestDelete(user)
-                                    localDeleteTarget = user
-                                },
-                                enabled = !state.saving,
-                                text = stringResource(R.string.admin_action_delete),
-                            )
+                        // Con historia el botón no desaparece: queda deshabilitado y con el
+                        // motivo debajo, como el «Libera após verificar no ERP» de Salida/Massas.
+                        // Desaparecerlo dejaba al operador sin saber que la acción existe ni por
+                        // qué no puede usarla con esta fila.
+                        val deleteBlockedByHistory =
+                            state.isAdmin && user.id != state.currentUserId && user.hasHistory
+                        if (state.canDelete(user) || deleteBlockedByHistory) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AdminDestructiveButton(
+                                    onClick = {
+                                        onRequestDelete(user)
+                                        localDeleteTarget = user
+                                    },
+                                    enabled = !state.saving && !deleteBlockedByHistory,
+                                    text = stringResource(R.string.admin_action_delete),
+                                )
+                                if (deleteBlockedByHistory) {
+                                    Text(
+                                        text = stringResource(
+                                            if (user.isActive == 1) {
+                                                R.string.users_delete_blocked_history_active
+                                            } else {
+                                                R.string.users_delete_blocked_history
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -215,8 +236,8 @@ fun UsersScreen(
     val deleteConfirmation = targetToDelete?.let { user ->
         val name = user.username.ifBlank { user.displayName }
         AdminConfirmation(
-            title = stringResource(R.string.admin_action_delete),
-            message = stringResource(R.string.admin_dialog_delete_body, name),
+            title = stringResource(R.string.users_delete_confirm_title),
+            message = stringResource(R.string.users_delete_confirm_body, name),
             confirmLabel = stringResource(R.string.admin_action_delete),
             isDestructive = true,
             onConfirm = {
