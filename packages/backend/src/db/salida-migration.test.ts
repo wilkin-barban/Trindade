@@ -131,7 +131,10 @@ describe('schema revision 11', () => {
     // La 22 agrega solo un índice; `aero_dispatch_units` entra en la 23 (anti-duplicado).
     assert.equal(requiredTablesFor(22).includes('aero_dispatch_units'), false);
     assert.equal(requiredTablesFor(24).includes('aero_movement_skipped_seats'), false);
-    assert.deepEqual([...requiredTablesFor(25)].sort(), [...SCHEMA_TABLES].sort());
+    // La 27 agrega el espejo de saldos: ni la 25 ni la 26 lo exigen, y el inventario completo es el de la 27.
+    assert.equal(requiredTablesFor(25).includes('aero_stock_balances'), false);
+    assert.equal(requiredTablesFor(26).includes('aero_stock_balances'), false);
+    assert.deepEqual([...requiredTablesFor(27)].sort(), [...SCHEMA_TABLES].sort());
   });
 
   it('classifies a healthy revision-10 database as outdated, never incompatible', () => {

@@ -17,6 +17,7 @@ import { migrateDispatchUnits } from './dispatch-units-migration.js';
 import { migrateNotifications } from './notifications-migration.js';
 import { migrateSkippedSeats } from './skipped-seats-migration.js';
 import { migrateDispatchAudit } from './dispatch-audit-migration.js';
+import { migrateStockBalances } from './stock-balances-migration.js';
 import {
   DuplicateActiveReportsError,
   SchemaShapeMigrationError,
@@ -342,6 +343,7 @@ export function migrateDatabase(db: Database.Database): MigrateResult {
     { to: 24, apply: () => migrateNotifications(db) },
     { to: 25, apply: () => migrateSkippedSeats(db) },
     { to: 26, apply: () => migrateDispatchAudit(db) },
+    { to: 27, apply: () => migrateStockBalances(db) },
   ];
 
   try {

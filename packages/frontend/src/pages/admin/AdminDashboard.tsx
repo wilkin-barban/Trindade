@@ -1079,8 +1079,10 @@ export function AdminDashboard() {
     <div>
       <h3 className="text-lg font-semibold text-gray-800 mb-4">{isWorker ? t('admin.limitedTitle') : t('admin.title')}</h3>
 
-      {/* Tabs */}
-      <div className="flex overflow-x-auto flex-nowrap gap-2 mb-4 border-b pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+      {/* Tabs: en el teléfono la fila se desplaza y el degradado del borde derecho avisa de que
+          hay más pestañas fuera de cuadro; el relleno derecho deja ver la última entera al llegar. */}
+      <div className="relative mb-4">
+        <div className="flex overflow-x-auto flex-nowrap gap-2 border-b pb-2 -mx-4 pl-4 pr-12 sm:mx-0 sm:px-0 scrollbar-none">
         {TABS.map((tab) => (
           <button
             key={tab.key}
@@ -1104,6 +1106,8 @@ export function AdminDashboard() {
             {t(tab.labelKey)}
           </button>
         ))}
+        </div>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-r from-transparent to-gray-50 sm:hidden" />
       </div>
 
       {error && (
@@ -1518,12 +1522,12 @@ export function AdminDashboard() {
       )}
 
       {/* Data tables */}
-      <Card className={activeTab === 'integration' ? 'hidden' : undefined}>
-        <CardContent className="pt-4">
+      <Card className={`admin-list-shell${activeTab === 'integration' ? ' hidden' : ''}`}>
+        <CardContent className="admin-list-content pt-4">
           {/* Categories */}
           {activeTab === 'categories' && (
             <div className="overflow-x-auto w-full">
-              <table className="responsive-card-table w-full text-sm min-w-[650px]">
+              <table className="responsive-card-table admin-entity-table w-full text-sm min-w-[650px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.namePtBr')}</th>
@@ -1537,9 +1541,9 @@ export function AdminDashboard() {
                 <tbody>
                   {visibleCategories.map((cat) => (
                     <tr key={cat.id} className="border-b last:border-0 hover:bg-gray-50">
-                      <td className="py-2 pr-2">{cat.name_pt}</td>
-                      <td className="py-2 pr-2">{cat.name_es}</td>
-                      <td className="py-2 pr-2 text-xs">
+                      <td className={`py-2 pr-2 ${isSpanish ? 'admin-card-secondary' : 'admin-card-title'}`} data-label={t('admin.table.namePtBr')}>{cat.name_pt}</td>
+                      <td className={`py-2 pr-2 ${isSpanish ? 'admin-card-title' : 'admin-card-secondary'}`} data-label={t('admin.table.nameEs')}>{cat.name_es}</td>
+                      <td className="admin-card-meta py-2 pr-2 text-xs" data-label={t('admin.table.type')}>
                         {cat.category_type === 'temperature'
                           ? (t('admin.taskTypes.temperature') || 'Temperatura')
                           : cat.category_type === 'check_assai'
@@ -1548,8 +1552,8 @@ export function AdminDashboard() {
                           ? (t('admin.taskTypes.check_normal') || 'Check Normal')
                           : (t('admin.taskTypes.check') || 'Check')}
                       </td>
-                      <td className="py-2 pr-2">{cat.sort_order}</td>
-                      <td className="py-2 pr-2">
+                      <td className="admin-card-meta admin-card-meta-last py-2 pr-2" data-label={t('admin.table.order')}>{cat.sort_order}</td>
+                      <td className="admin-card-status py-2 pr-2">
                         <Badge active={cat.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
@@ -1591,7 +1595,7 @@ export function AdminDashboard() {
           {/* Tasks */}
           {activeTab === 'tasks' && (
             <div className="overflow-x-auto w-full">
-              <table className="responsive-card-table w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table admin-entity-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.category')}</th>
@@ -1614,9 +1618,9 @@ export function AdminDashboard() {
 
                     return (
                       <tr key={task.id} className="border-b last:border-0 hover:bg-gray-50">
-                        <td className="py-2 pr-2 text-xs text-gray-500">{categoryName}</td>
-                        <td className="py-2 pr-2">{taskName}</td>
-                        <td className="py-2 pr-2 text-xs">
+                        <td className="admin-card-secondary py-2 pr-2 text-xs text-gray-500" data-label={t('admin.table.category')}>{categoryName}</td>
+                        <td className="admin-card-title py-2 pr-2">{taskName}</td>
+                        <td className={`py-2 pr-2 text-xs ${task.task_type === 'temperature' ? 'admin-card-meta' : 'admin-card-meta admin-card-meta-last'}`} data-label={t('admin.table.type')}>
                           {task.task_type === 'temperature'
                             ? (t('admin.taskTypes.temperature') || 'Temperatura')
                             : task.task_type === 'check_assai'
@@ -1625,8 +1629,8 @@ export function AdminDashboard() {
                             ? (t('admin.taskTypes.check_normal') || 'Check Normal')
                             : (t('admin.taskTypes.check') || 'Check')}
                         </td>
-                        <td className="py-2 pr-2 text-xs">{task.task_type === 'temperature' ? task.temperature_readings : '—'}</td>
-                        <td className="py-2 pr-2">
+                        <td className={`py-2 pr-2 text-xs ${task.task_type === 'temperature' ? 'admin-card-meta admin-card-meta-last' : 'admin-card-mobile-hidden'}`} data-label={t('admin.table.temperatureReadings')}>{task.task_type === 'temperature' ? task.temperature_readings : '—'}</td>
+                        <td className="admin-card-status py-2 pr-2">
                           <Badge active={task.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                         </td>
                         <td className="py-2">
@@ -1677,7 +1681,7 @@ export function AdminDashboard() {
           {/* Drivers */}
           {activeTab === 'drivers' && (
             <div className="overflow-x-auto w-full">
-              <table className="responsive-card-table w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table admin-entity-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1691,17 +1695,17 @@ export function AdminDashboard() {
                 <tbody>
                   {visibleDrivers.map((d) => (
                     <tr key={d.id} className="border-b last:border-0 hover:bg-gray-50">
-                      <td className="py-2 pr-2">{d.id}</td>
-                      <td className="py-2 pr-2">{d.name}</td>
+                      <td className={`py-2 pr-2 ${d.phone ? 'admin-card-meta' : 'admin-card-meta admin-card-meta-last'}`} data-label={t('admin.table.id')}>{d.id}</td>
+                      <td className="admin-card-title py-2 pr-2">{d.name}</td>
                       {/* Blank when nobody has the number yet, which is what the column is for: the
                           difference between a driver the operator can reach and one they cannot. */}
-                      <td className="py-2 pr-2">{d.phone || ''}</td>
-                      <td className="py-2 pr-2 text-xs">
+                      <td className={`py-2 pr-2 ${d.phone ? 'admin-card-meta' : 'admin-card-mobile-hidden'}`} data-label={t('admin.table.phone')}>{d.phone || ''}</td>
+                      <td className="admin-card-meta admin-card-meta-last py-2 pr-2 text-xs" data-label={t('admin.table.type')}>
                         {d.driver_type === 'casa'
                           ? (t('admin.driverTypes.casa') || 'Casa')
                           : (t('admin.driverTypes.fletero') || 'Fletero')}
                       </td>
-                      <td className="py-2 pr-2">
+                      <td className="admin-card-status py-2 pr-2">
                         <Badge active={d.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
@@ -1741,7 +1745,7 @@ export function AdminDashboard() {
           {/* Vehicles */}
           {activeTab === 'vehicles' && (
             <div className="overflow-x-auto w-full">
-              <table className="responsive-card-table w-full text-sm min-w-[550px]">
+              <table className="responsive-card-table admin-entity-table w-full text-sm min-w-[550px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.table.id')}</th>
@@ -1754,10 +1758,10 @@ export function AdminDashboard() {
                 <tbody>
                   {visibleVehicles.map((v) => (
                     <tr key={v.id} className="border-b last:border-0 hover:bg-gray-50">
-                      <td className="py-2 pr-2">{v.id}</td>
-                      <td className="py-2 pr-2">{v.description}</td>
-                      <td className="py-2 pr-2">{v.license_plate}</td>
-                      <td className="py-2 pr-2">
+                      <td className="admin-card-meta py-2 pr-2" data-label={t('admin.table.id')}>{v.id}</td>
+                      <td className="admin-card-title py-2 pr-2">{v.description}</td>
+                      <td className="admin-card-meta admin-card-meta-last py-2 pr-2" data-label={t('admin.table.plate')}>{v.license_plate}</td>
+                      <td className="admin-card-status py-2 pr-2">
                         <Badge active={v.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                       </td>
                       <td className="py-2">
@@ -1823,7 +1827,7 @@ export function AdminDashboard() {
           {/* Workers */}
           {activeTab === 'workers' && (
             <div className="overflow-x-auto w-full">
-              <table className="responsive-card-table w-full text-sm min-w-[600px]">
+              <table className="responsive-card-table admin-entity-table w-full text-sm min-w-[600px]">
                 <thead>
                   <tr className="border-b text-left text-xs text-gray-500 uppercase">
                     <th className="py-2 pr-2">{t('admin.workers.table.username')}</th>
@@ -1836,12 +1840,12 @@ export function AdminDashboard() {
                 <tbody>
                   {visibleWorkers.map((w) => (
                     <tr key={w.id} className="border-b last:border-0 hover:bg-gray-50">
-                      <td className="py-2 pr-2">{w.username}</td>
-                      <td className="py-2 pr-2">{w.display_name}</td>
-                      <td className="py-2 pr-2">
+                      <td className="admin-card-secondary py-2 pr-2" data-label={t('admin.workers.table.username')}>{w.username}</td>
+                      <td className="admin-card-title py-2 pr-2">{w.display_name}</td>
+                      <td className="admin-card-meta admin-card-meta-last py-2 pr-2" data-label={t('admin.workers.table.role')}>
                         {w.role_id === ROLE_ID.admin ? t('admin.workers.form.roleAdmin') : t('admin.workers.form.roleWorker')}
                       </td>
-                      <td className="py-2 pr-2">
+                      <td className="admin-card-status py-2 pr-2">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge active={w.is_active} activeLabel={t('admin.statusActive')} inactiveLabel={t('admin.statusInactive')} />
                           <span

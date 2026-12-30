@@ -236,7 +236,7 @@ export function saveAeroMovementSnapshot(
       }
     }
     // La misma transacción que guarda el espejo resuelve las unidades
-    // inciertas/confirmadas de este día/lado contra esta lectura exacta.
+    // inciertas/confirmadas/fallidas de este día/lado contra esta lectura exacta.
     resolveDispatchUnitsFromSnapshot(db, {
       snapshotId: id,
       attemptId: args.attemptId,
