@@ -1206,23 +1206,38 @@ internal fun MassasLaunchRowActions(
         // conciliado por unidad, o nacido de un asiento importado
         // (`entLan`): el asiento ya está en el ERP y el bloqueo es absoluto,
         // sin botón de desbloqueo para nadie.
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(R.string.erp_locked_title),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.error,
-            )
-            if (isAdmin && launch.erpDispatchState == "uncertain") {
-                TextButton(
+        Text(
+            text = stringResource(R.string.erp_locked_title),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.error,
+        )
+        if (isAdmin && launch.erpDispatchState == "uncertain") {
+            // El desbloqueo vive en la rejilla de acciones de la fila, con el mismo dibujo que
+            // Editar | Excluir — botón con contorno de 48 dp llenando su columna — y no como un
+            // botón de texto suelto junto a la etiqueta de bloqueo: así queda alineado con el
+            // resto de acciones de la tarjeta y ocupa la columna de cualquier otra acción.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
                     onClick = { onLockedOverride(launch) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("massas-override-${launch.id}"),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        .testTag("massas-override-${launch.id}"),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) {
                     Text(
                         stringResource(R.string.erp_locked_override_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     } else if (canEdit(launch)) {

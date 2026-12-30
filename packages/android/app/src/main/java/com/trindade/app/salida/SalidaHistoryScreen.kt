@@ -1223,112 +1223,91 @@ internal fun SalidaMovementCard(
                     }
                 }
             }
-            // Las acciones secundarias de la tarjeta, en filas de dos columnas iguales bajo la fila del
-            // ERP (que se dibuja con ellas en la misma grilla, más abajo): foto | compartilhar y
-            // excluir | desbloqueo. Cada botón mide lo mismo: 48 dp y la misma tipografía.
-            val actionRows = listOf(
-                listOfNotNull(
-                    onAddPhoto?.let { photo ->
-                        SalidaCardAction(
-                            testTag = "salida-photo-picker",
-                            label = stringResource(R.string.salida_photo_add),
-                            onClick = photo,
-                        )
-                    },
-                    onShare?.let { share ->
-                        SalidaCardAction(
-                            testTag = "salida-share-${movement.id}",
-                            label = stringResource(R.string.salida_share),
-                            onClick = share,
-                        )
-                    },
-                ),
-                listOfNotNull(
-                    onDelete?.let { delete ->
-                        SalidaCardAction(
-                            testTag = "salida-delete-${movement.id}",
-                            label = stringResource(R.string.salida_delete),
-                            onClick = delete,
-                            destructive = true,
-                        )
-                    },
-                    onLockedOverrideDelete?.let { override ->
-                        SalidaCardAction(
-                            testTag = "salida-delete-override-${movement.id}",
-                            label = stringResource(R.string.erp_locked_override_title),
-                            onClick = override,
-                            destructive = true,
-                        )
-                    },
-                ),
-            ).filter { it.isNotEmpty() }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // La fila del ERP abre la grilla, con el patrón de la tabla de Masas: dos columnas de
-                // igual ancho, cada botón llenando su celda y el mismo dibujo para todas las acciones de
-                // la tarjeta. Antes «Verificar» y «Reenviar» eran dos botones llenos a ancho completo
-                // apilados sobre esta grilla — dos lenguajes en una tarjeta — y el conjunto se leía
-                // desalineado. Las columnas son fijas: Verificar a la izquierda y Reenviar a la derecha,
-                // cada una en su columna aunque la otra falte. Y «Reenviar» ya no desaparece cuando
-                // espera la verificación: su celda lo muestra deshabilitado, con el motivo debajo, hasta
-                // que la lectura completa pruebe la ausencia.
-                if (onVerify != null || onResend != null || resendGated) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        if (onVerify != null) {
-                            SalidaGridCell(
-                                action = SalidaCardAction(
-                                    testTag = "salida-verify-${movement.id}",
-                                    label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
-                                    onClick = onVerify,
-                                    enabled = !verifying,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
+            // Todas las acciones de la tarjeta forman UNA sola rejilla: una lista en el orden de
+            // lectura — verificar, enviar/reenviar, foto, compartir, excluir, desbloqueo — partida
+            // en filas de dos columnas iguales, cada botón llenando su celda de 48 dp con el mismo
+            // dibujo. Antes la fila del ERP guardaba columnas fijas con huecos y las demás acciones
+            // iban pre-agrupadas por parejas fijas (foto|compartir, excluir|desbloqueo): tras
+            // verificar, «Enviar ao ERP» flotaba solo en la columna derecha con la izquierda vacía,
+            // y el «Desbloqueio» colgaba solo en la izquierda de una tercera fila — cuatro botones
+            // repartidos en tres filas desparejadas —. Ahora la lista se reparte sin huecos: cuatro
+            // acciones son dos filas de dos, y una fila impar conserva el medio ancho de la rejilla.
+            // «Reenviar» a la espera de la verificación sigue en su celda, deshabilitado y con el
+            // motivo debajo, y queda junto a «Verificar no ERP» siempre que ambos están, que es el
+            // estado en el que el operario los compara.
+            val actions = listOfNotNull(
+                onVerify?.let { verify ->
+                    SalidaCardAction(
+                        testTag = "salida-verify-${movement.id}",
+                        label = stringResource(if (verifying) R.string.erp_verifying else R.string.erp_verify),
+                        onClick = verify,
+                        enabled = !verifying,
+                    )
+                },
+                when {
+                    onResend != null -> SalidaCardAction(
+                        testTag = "salida-resend-${movement.id}",
+                        label = stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
+                        onClick = onResend,
+                    )
+                    resendGated -> SalidaCardAction(
+                        testTag = "salida-resend-${movement.id}",
+                        label = stringResource(R.string.salida_resend),
+                        onClick = {},
+                        enabled = false,
+                        caption = stringResource(R.string.salida_resend_blocked_hint),
+                    )
+                    else -> null
+                },
+                onAddPhoto?.let { photo ->
+                    SalidaCardAction(
+                        testTag = "salida-photo-picker",
+                        label = stringResource(R.string.salida_photo_add),
+                        onClick = photo,
+                    )
+                },
+                onShare?.let { share ->
+                    SalidaCardAction(
+                        testTag = "salida-share-${movement.id}",
+                        label = stringResource(R.string.salida_share),
+                        onClick = share,
+                    )
+                },
+                onDelete?.let { delete ->
+                    SalidaCardAction(
+                        testTag = "salida-delete-${movement.id}",
+                        label = stringResource(R.string.salida_delete),
+                        onClick = delete,
+                        destructive = true,
+                    )
+                },
+                onLockedOverrideDelete?.let { override ->
+                    SalidaCardAction(
+                        testTag = "salida-delete-override-${movement.id}",
+                        label = stringResource(R.string.erp_locked_override_title),
+                        onClick = override,
+                        destructive = true,
+                    )
+                },
+            )
+            if (actions.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actions.chunked(2).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            row.forEach { action ->
+                                SalidaGridCell(action = action, modifier = Modifier.weight(1f))
+                            }
+                            // Una fila con una sola acción conserva el medio ancho de la rejilla: el
+                            // botón no se estira cuando falta su par (un día de solo lectura, por ejemplo).
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        when {
-                            onResend != null -> SalidaGridCell(
-                                action = SalidaCardAction(
-                                    testTag = "salida-resend-${movement.id}",
-                                    label = stringResource(if (verifiedMissing) R.string.salida_send_erp else R.string.salida_resend),
-                                    onClick = onResend,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                            resendGated -> SalidaGridCell(
-                                action = SalidaCardAction(
-                                    testTag = "salida-resend-${movement.id}",
-                                    label = stringResource(R.string.salida_resend),
-                                    onClick = {},
-                                    enabled = false,
-                                    caption = stringResource(R.string.salida_resend_blocked_hint),
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                            else -> Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-                actionRows.forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        row.forEach { action ->
-                            SalidaGridCell(action = action, modifier = Modifier.weight(1f))
-                        }
-                        // Una fila con un solo botón conserva el medio ancho de la grilla: el par no se estira
-                        // cuando falta la otra acción (un día de solo lectura, por ejemplo).
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
