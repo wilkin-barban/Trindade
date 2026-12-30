@@ -785,7 +785,7 @@ export interface DefinitiveDeleteResult {
  * y la historia operativa se conserva intacta — importes, fechas y estado
  * de conciliación no cambian — con la autoría convertida en instantánea:
  * `user_name_snapshot = display_name` y `user_id = NULL` (columnas de la
- * revisión 28). Todo en una transacción, y los conteos de historia se
+ * revisión 30). Todo en una transacción, y los conteos de historia se
  * calculan ANTES de tocar nada, porque son los que la confirmación y la
  * auditoría declaran.
  *

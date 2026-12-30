@@ -13,7 +13,7 @@ const seed = readFileSync(join(import.meta.dirname, 'seed.sql'), 'utf8');
 /**
  * Forma de la revisión 27 de las tres tablas de historia: idéntica a la de
  * `schema.sql` salvo el `NOT NULL` de `user_id` y la ausencia de
- * `user_name_snapshot`, que es lo que la 28 cambia.
+ * `user_name_snapshot`, que es lo que la 30 cambia.
  */
 function makeRevisionTwentySevenShape(db: Database.Database): void {
   db.pragma('foreign_keys = OFF');
@@ -61,7 +61,7 @@ function makeRevisionTwentySevenShape(db: Database.Database): void {
   db.pragma('foreign_keys = ON');
 }
 
-describe('revisión 28 (user_id nullable + user_name_snapshot en la historia)', () => {
+describe('revisión 30 (user_id nullable + user_name_snapshot en la historia)', () => {
   it('migra una base en 27 conservando todas las filas y la forma final coincide con schema.sql', () => {
     const db = new Database(':memory:');
     db.exec(schema);
@@ -85,8 +85,8 @@ describe('revisión 28 (user_id nullable + user_name_snapshot en la historia)', 
     assert.equal(readSchemaReport(db).version, 27);
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-    assert.equal(SCHEMA_VERSION, 28);
-    assert.equal(db.pragma('user_version', { simple: true }), 28);
+    assert.equal(SCHEMA_VERSION, 30);
+    assert.equal(db.pragma('user_version', { simple: true }), 30);
     assert.equal(readSchemaReport(db).verdict, 'current');
 
     // Las filas sobreviven intactas, con su autor y sin instantánea todavía.

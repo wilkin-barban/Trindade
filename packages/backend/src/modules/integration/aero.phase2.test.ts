@@ -112,7 +112,9 @@ describe('Fase 2 migration 19->20', () => {
     assert.deepEqual(report29.missingTables, []);
     const report30 = classifySchema({ version: 30, integrity: 'ok', tables: [...requiredTablesFor(30)] });
     assert.equal(report30.verdict, 'current');
-    assert.deepEqual(report30.missingTables, []);});
+    assert.deepEqual(report30.missingTables, []);
+  });
+});
 
 describe('Fase 2 payloads/import/from-ticket', () => {
   let app: Awaited<ReturnType<typeof buildTestApp>>['app'];

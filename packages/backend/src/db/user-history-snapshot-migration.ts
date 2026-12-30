@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { stampSchemaVersion } from './schema-version.js';
 
 /**
- * Revisión 27 → 28: `reports.user_id`, `massa_launches.user_id` y
+ * Revisión 29 → 30: `reports.user_id`, `massa_launches.user_id` y
  * `salida_movements.user_id` pasan a nullable y las tres tablas ganan
  * `user_name_snapshot TEXT` (nullable).
  *
@@ -27,7 +27,7 @@ import { stampSchemaVersion } from './schema-version.js';
  * rebuild de esa tabla) la tabla se deja como está.
  */
 
-export const REPORTS_REVISION28_DDL = `CREATE TABLE reports_revision28 (
+export const REPORTS_REVISION30_DDL = `CREATE TABLE reports_revision30 (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id         INTEGER REFERENCES users(id),
   turno           TEXT    NOT NULL CHECK(turno IN ('tarde','noite')),
@@ -40,7 +40,7 @@ export const REPORTS_REVISION28_DDL = `CREATE TABLE reports_revision28 (
   user_name_snapshot TEXT
 )`;
 
-export const MASSA_LAUNCHES_REVISION28_DDL = `CREATE TABLE massa_launches_revision28 (
+export const MASSA_LAUNCHES_REVISION30_DDL = `CREATE TABLE massa_launches_revision30 (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   launch_date     TEXT NOT NULL,
   product_code    TEXT NOT NULL,
@@ -52,7 +52,7 @@ export const MASSA_LAUNCHES_REVISION28_DDL = `CREATE TABLE massa_launches_revisi
   user_name_snapshot TEXT
 )`;
 
-export const SALIDA_MOVEMENTS_REVISION28_DDL = `CREATE TABLE salida_movements_revision28 (
+export const SALIDA_MOVEMENTS_REVISION30_DDL = `CREATE TABLE salida_movements_revision30 (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   movement_date TEXT    NOT NULL,
   user_id       INTEGER REFERENCES users(id),
@@ -132,8 +132,8 @@ export function migrateUserHistorySnapshots(db: Database.Database): void {
   rebuildWithSnapshot(
     db,
     'reports',
-    'reports_revision28',
-    REPORTS_REVISION28_DDL,
+    'reports_revision30',
+    REPORTS_REVISION30_DDL,
     REPORTS_COLUMNS,
     [
       'CREATE INDEX IF NOT EXISTS idx_reports_date ON reports(report_date)',
@@ -145,8 +145,8 @@ export function migrateUserHistorySnapshots(db: Database.Database): void {
   rebuildWithSnapshot(
     db,
     'massa_launches',
-    'massa_launches_revision28',
-    MASSA_LAUNCHES_REVISION28_DDL,
+    'massa_launches_revision30',
+    MASSA_LAUNCHES_REVISION30_DDL,
     MASSA_LAUNCHES_COLUMNS,
     [
       'CREATE INDEX IF NOT EXISTS idx_massa_launches_date ON massa_launches(launch_date)',
@@ -156,10 +156,10 @@ export function migrateUserHistorySnapshots(db: Database.Database): void {
   rebuildWithSnapshot(
     db,
     'salida_movements',
-    'salida_movements_revision28',
-    SALIDA_MOVEMENTS_REVISION28_DDL,
+    'salida_movements_revision30',
+    SALIDA_MOVEMENTS_REVISION30_DDL,
     SALIDA_MOVEMENTS_COLUMNS,
     ['CREATE INDEX IF NOT EXISTS idx_salida_movements_date ON salida_movements(movement_date)'],
   );
-  stampSchemaVersion(db, 28);
+  stampSchemaVersion(db, 30);
 }

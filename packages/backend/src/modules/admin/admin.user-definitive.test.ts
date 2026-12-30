@@ -14,7 +14,7 @@ import { listReports } from '../reports/reports.query.service.js';
  * Exclusión definitiva con anonimización (PR4): solo trabajadores
  * desactivados; la cuenta desaparece y la historia queda intacta con la
  * autoría en la instantánea del nombre (`user_name_snapshot`, `user_id`
- * NULL, revisión 28).
+ * NULL, revisión 30).
  */
 describe('Admin user definitive deletion (anonymization)', () => {
   let app: FastifyInstance;

@@ -20,7 +20,9 @@ import { migrateDispatchAudit } from './dispatch-audit-migration.js';
 import { migrateStockBalances } from './stock-balances-migration.js';
 import { migrateServiceTokens } from './service-tokens-migration.js';
 import { migrateAeroUserReferences } from './aero-user-reference-migration.js';
-import { migrateUserHistorySnapshots } from './user-history-snapshot-migration.js';  DuplicateActiveReportsError,
+import { migrateUserHistorySnapshots } from './user-history-snapshot-migration.js';
+import {
+  DuplicateActiveReportsError,
   SchemaShapeMigrationError,
   duplicateActiveReports,
   legacyDriftIssues,
