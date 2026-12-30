@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,9 @@ fun UsersScreen(
     onRequestDelete: (AdminUserResponseUser) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
     onDismissDelete: () -> Unit = {},
+    onRequestDefinitiveDelete: (AdminUserResponseUser) -> Unit = {},
+    onConfirmDefinitiveDelete: () -> Unit = {},
+    onDismissDefinitiveDelete: () -> Unit = {},
     onDismissOutcome: () -> Unit = {},
     onRequestResetPassword: (AdminUserResponseUser) -> Unit = {},
     onConfirmResetPassword: () -> Unit = {},
@@ -78,6 +82,7 @@ fun UsersScreen(
     var showForm by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var localDeleteTarget by remember { mutableStateOf<AdminUserResponseUser?>(null) }
+    var localDefinitiveTarget by remember { mutableStateOf<AdminUserResponseUser?>(null) }
     var pendingConfirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -103,7 +108,21 @@ fun UsersScreen(
             }
         }
 
-        state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
+        state.error?.let { error ->
+            // USER_HAS_HISTORY compone sus conteos con plurals: «1 relatório», no «1 relatórios».
+            val text = if (error.resId == R.string.users_error_has_history && error.args.size == 4) {
+                stringResource(
+                    R.string.users_error_has_history,
+                    pluralStringResource(R.plurals.users_history_reports, (error.args[0] as Number).toInt(), (error.args[0] as Number).toInt()),
+                    pluralStringResource(R.plurals.users_history_launches, (error.args[1] as Number).toInt(), (error.args[1] as Number).toInt()),
+                    pluralStringResource(R.plurals.users_history_salida_movements, (error.args[2] as Number).toInt(), (error.args[2] as Number).toInt()),
+                    (error.args[3] as Number).toInt(),
+                )
+            } else {
+                error.resolve()
+            }
+            Text(text, color = MaterialTheme.colorScheme.error)
+        }
 
         if (state.isAdmin) {
             AdminPrimaryButton(
@@ -187,12 +206,26 @@ fun UsersScreen(
                                 text = stringResource(R.string.admin_users_reset_password),
                             )
                         }
+                        // Inactivo con historia: la salida es la exclusión definitiva, con su
+                        // propio botón habilitado y su propio diálogo. Activo con historia: el
+                        // botón queda deshabilitado y con el motivo debajo, como el «Libera após
+                        // verificar no ERP» de Salida/Massas.
+                        if (state.canDeleteDefinitive(user)) {
+                            AdminDestructiveButton(
+                                onClick = {
+                                    onRequestDefinitiveDelete(user)
+                                    localDefinitiveTarget = user
+                                },
+                                enabled = !state.saving,
+                                text = stringResource(R.string.users_definitive_delete_action),
+                            )
+                        }
                         // Con historia el botón no desaparece: queda deshabilitado y con el
                         // motivo debajo, como el «Libera após verificar no ERP» de Salida/Massas.
                         // Desaparecerlo dejaba al operador sin saber que la acción existe ni por
                         // qué no puede usarla con esta fila.
                         val deleteBlockedByHistory =
-                            state.isAdmin && user.id != state.currentUserId && user.hasHistory
+                            state.isAdmin && user.id != state.currentUserId && user.hasHistory && !state.canDeleteDefinitive(user)
                         if (state.canDelete(user) || deleteBlockedByHistory) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 AdminDestructiveButton(
@@ -376,6 +409,35 @@ fun UsersScreen(
         }
     }
 
+    val targetDefinitive = (state.definitiveDeleteTarget ?: localDefinitiveTarget)?.takeIf { state.canDeleteDefinitive(it) }
+    val definitiveConfirmation = targetDefinitive?.let { user ->
+        val name = user.username.ifBlank { user.displayName }
+        val counts = user.historyCounts
+        AdminConfirmation(
+            title = stringResource(R.string.users_definitive_delete_confirm_title),
+            message = stringResource(
+                R.string.users_definitive_delete_confirm_body,
+                name,
+                pluralStringResource(R.plurals.users_history_launches, counts.massaLaunches, counts.massaLaunches),
+                pluralStringResource(R.plurals.users_history_reports, counts.reports, counts.reports),
+                pluralStringResource(R.plurals.users_history_salida_movements, counts.salidaMovements, counts.salidaMovements),
+            ),
+            confirmLabel = stringResource(R.string.users_definitive_delete_action),
+            isDestructive = true,
+            onConfirm = {
+                localDefinitiveTarget = null
+                onConfirmDefinitiveDelete()
+            },
+        )
+    }
+    AdminConfirmDialog(
+        confirmation = definitiveConfirmation,
+        onDismiss = {
+            localDefinitiveTarget = null
+            onDismissDefinitiveDelete()
+        },
+    )
+
     AdminConfirmDialog(
         confirmation = deleteConfirmation ?: pendingConfirmation,
         onDismiss = {
@@ -478,6 +540,9 @@ fun UsersRoute(
         onRequestDelete = viewModel::requestDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::cancelDelete,
+        onRequestDefinitiveDelete = viewModel::requestDefinitiveDelete,
+        onConfirmDefinitiveDelete = viewModel::confirmDefinitiveDelete,
+        onDismissDefinitiveDelete = viewModel::cancelDefinitiveDelete,
         onDismissOutcome = viewModel::dismissOutcome,
         onRequestResetPassword = viewModel::requestResetPassword,
         onConfirmResetPassword = viewModel::confirmResetPassword,

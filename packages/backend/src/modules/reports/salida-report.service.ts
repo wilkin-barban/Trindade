@@ -42,7 +42,7 @@ export const SalidaReportDayViewSchema = z
 export type SalidaReportDayView = z.infer<typeof SalidaReportDayViewSchema>;
 
 interface RawMovementItemRow {
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   product_code: string;
@@ -74,18 +74,21 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
 
   const rows = db
     .prepare(
-      `SELECT m.user_id, u.username, u.display_name,
+      `SELECT m.user_id, COALESCE(u.username, m.user_name_snapshot) AS username, COALESCE(u.display_name, m.user_name_snapshot) AS display_name,
               i.product_code, i.product_name, i.block, i.quantity
          FROM salida_movements m
-         JOIN users u ON u.id = m.user_id
+         LEFT JOIN users u ON u.id = m.user_id
          JOIN salida_movement_items i ON i.movement_id = m.id
         WHERE m.movement_date = ?
         ORDER BY m.id ASC, i.position ASC`,
     )
     .all(date) as RawMovementItemRow[];
 
+  // La llave es la cuenta cuando existe; tras una exclusión definitiva la
+  // cuenta ya no está y la autoría es la instantánea del nombre, así que las
+  // filas anonimizadas se agrupan por ese nombre.
   const operatorMap = new Map<
-    number,
+    string,
     {
       name: string;
       username: string;
@@ -94,14 +97,15 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
   >();
 
   for (const row of rows) {
-    let op = operatorMap.get(row.user_id);
+    const operatorKey = row.user_id !== null ? `id:${row.user_id}` : `snapshot:${(row.display_name || row.username || '').trim()}`;
+    let op = operatorMap.get(operatorKey);
     if (!op) {
       op = {
         name: (row.display_name || row.username).trim(),
         username: row.username,
         products: new Map(),
       };
-      operatorMap.set(row.user_id, op);
+      operatorMap.set(operatorKey, op);
     }
 
     const existingProduct = op.products.get(row.product_code);
@@ -161,7 +165,7 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
     .prepare('SELECT id, username, display_name FROM users WHERE is_active = 1 ORDER BY id')
     .all() as OperatorCandidate[];
 
-  const erpOnlyIds = new Set<number>();
+  const erpOnlyIds = new Set<string>();
   for (const seat of seats) {
     const userId = matchOperatorUserId(candidates, seat.operator_name);
     if (userId === null) continue;
@@ -169,7 +173,8 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
     const key = [codeKey(seat.product_code), Math.round(seat.quantity * 1000) / 1000, userId].join('|');
     if (localKeys.has(key)) continue;
 
-    let op = operatorMap.get(userId);
+    const operatorKey = `id:${userId}`;
+    let op = operatorMap.get(operatorKey);
     if (!op) {
       const account = candidates.find((candidate) => candidate.id === userId)!;
       op = {
@@ -177,10 +182,10 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
         username: account.username,
         products: new Map(),
       };
-      operatorMap.set(userId, op);
+      operatorMap.set(operatorKey, op);
       // La insignia dice «só ERP» cuando la persona entra al reporte únicamente por el libro de la empresa: si ya
       // había lanzado desde la tableta, no es sólo del ERP.
-      erpOnlyIds.add(userId);
+      erpOnlyIds.add(operatorKey);
     }
     const existing = op.products.get(seat.product_code);
     if (existing) existing.units += seat.quantity;
@@ -198,7 +203,7 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
   }
 
   const operators: SalidaReportOperator[] = [...operatorMap.entries()]
-    .map(([userId, op]) => {
+    .map(([operatorKey, op]) => {
       const products = [...op.products.values()];
       const units = products.reduce((sum, p) => sum + p.units, 0);
       return {
@@ -206,7 +211,7 @@ export function salidaReportDayView(db: Database.Database, date: string): Salida
         username: op.username,
         units,
         products,
-        erpOnly: erpOnlyIds.has(userId),
+        erpOnly: erpOnlyIds.has(operatorKey),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.username.localeCompare(b.username));

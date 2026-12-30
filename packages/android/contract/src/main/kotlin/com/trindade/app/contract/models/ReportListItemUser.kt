@@ -39,7 +39,7 @@ import kotlinx.serialization.Contextual
 data class ReportListItemUser (
 
     @SerialName(value = "id")
-    val id: kotlin.Int,
+    val id: kotlin.Int?,
 
     @SerialName(value = "display_name")
     val displayName: kotlin.String

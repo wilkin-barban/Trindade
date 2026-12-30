@@ -32,7 +32,7 @@ export interface MassaIndividualLaunch {
   product_name: string;
   boxes: number;
   units: number;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   /** The ERP seat this launch was imported from, or null when it was typed here. */
@@ -57,7 +57,7 @@ interface RawLaunchRow {
   launch_date: string;
   product_code: string;
   boxes: number;
-  user_id: number;
+  user_id: number | null;
   username: string;
   display_name: string;
   ent_lan: number | null;
@@ -98,13 +98,13 @@ export function massasLaunchDayView(db: Database.Database, date: string): Massas
         l.product_code,
         l.boxes,
         l.user_id,
-        u.username,
-        u.display_name,
+        COALESCE(u.username, l.user_name_snapshot) AS username,
+        COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
         l.ent_lan,
         l.created_at,
         l.updated_at
       FROM massa_launches l
-      JOIN users u ON u.id = l.user_id
+      LEFT JOIN users u ON u.id = l.user_id
       WHERE l.launch_date = ?
       ORDER BY l.id ASC`,
     )
@@ -274,13 +274,13 @@ export function createMassaLaunches(
       l.product_code,
       l.boxes,
       l.user_id,
-      u.username,
-      u.display_name,
+      COALESCE(u.username, l.user_name_snapshot) AS username,
+      COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
       l.ent_lan,
       l.created_at,
       l.updated_at
     FROM massa_launches l
-    JOIN users u ON u.id = l.user_id
+    LEFT JOIN users u ON u.id = l.user_id
     WHERE l.id = ?`,
   );
 
@@ -463,13 +463,13 @@ export function updateMassaLaunch(
         l.product_code,
         l.boxes,
         l.user_id,
-        u.username,
-        u.display_name,
+        COALESCE(u.username, l.user_name_snapshot) AS username,
+        COALESCE(u.display_name, l.user_name_snapshot) AS display_name,
         l.ent_lan,
         l.created_at,
         l.updated_at
       FROM massa_launches l
-      JOIN users u ON u.id = l.user_id
+      LEFT JOIN users u ON u.id = l.user_id
       WHERE l.id = ?`,
     )
     .get(params.id) as RawLaunchRow;
@@ -590,9 +590,13 @@ export function massasLaunchHistory(db: Database.Database, input: { days?: numbe
   }>;
 
   // Los operarios se cuentan por día y no por producto: uno que lanzó dos productos es una persona, no dos.
+  // La identidad es la cuenta cuando existe y el nombre en instantánea tras una exclusión definitiva:
+  // COUNT(DISTINCT user_id) ignora los NULL y un día entero anonimizado contaba 0 operarios.
   const operatorsByDate = new Map<string, number>();
   for (const row of db
-    .prepare('SELECT launch_date, COUNT(DISTINCT user_id) AS operators FROM massa_launches GROUP BY launch_date')
+    .prepare(
+      "SELECT launch_date, COUNT(DISTINCT COALESCE('id:' || user_id, 'snapshot:' || COALESCE(user_name_snapshot, ''))) AS operators FROM massa_launches GROUP BY launch_date",
+    )
     .all() as Array<{ launch_date: string; operators: number }>) {
     operatorsByDate.set(row.launch_date, row.operators);
   }

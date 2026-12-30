@@ -274,6 +274,7 @@ private class ScreenFakeAdminApi : AdminApi {
     override suspend fun updateUser(id: Int, body: JsonObject): Response<AdminUserResponse> = Response.success(AdminUserResponse(rows.first()))
     override suspend fun resetUserPassword(id: Int): Response<AdminUserResponse> =
         Response.success(AdminUserResponse(rows.first(), temporaryPassword = "TempDoServidor123"))
+    override suspend fun deleteUserDefinitive(id: Int): Response<JsonObject> = error("unused")
     override suspend fun deleteUser(id: Int): Response<Unit> = error("unused")
     override suspend fun categories(): Response<AdminCategoriesResponse> = error("unused")
     override suspend fun createCategory(body: CreateAdminCategoryRequest): Response<AdminCategoryResponse> = error("unused")

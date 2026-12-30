@@ -200,6 +200,24 @@ describe('massas launch service', () => {
     });
   });
 
+  it('counts anonymized operators in the history by their snapshot name', () => {
+    // Tras una exclusión definitiva user_id queda NULL y la autoría es user_name_snapshot:
+    // COUNT(DISTINCT user_id) ignoraba los NULL y el día contaba 0 operarios.
+    const day = '2031-06-15';
+    const now = new Date().toISOString();
+    const insert = db.prepare(
+      'INSERT INTO massa_launches (launch_date, product_code, boxes, user_id, user_name_snapshot, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    insert.run(day, '1045', 1, null, 'Gabriel Teste', now, now);
+    insert.run(day, '1192', 2, null, 'Gabriel Teste', now, now);
+    insert.run(day, '1045', 1, null, 'Maria Teste', now, now);
+    insert.run(day, '1045', 1, userAliceId, null, now, now);
+
+    const history = massasLaunchHistory(db);
+    const entry = history.find((candidate) => candidate.date === day);
+    assert.equal(entry?.operatorsCount, 3, 'Gabriel (instantánea), Maria (instantánea) y Alice (cuenta)');
+  });
+
   it('keeps the seat an imported launch came from and attributes it to that seat\'s operator', () => {
     // The seat says VICTOR; the request arrives signed by whoever pressed Importar. The launch has to carry
     // both facts, or the day shows VICTOR's boxes under the importer's name and never reconciles.

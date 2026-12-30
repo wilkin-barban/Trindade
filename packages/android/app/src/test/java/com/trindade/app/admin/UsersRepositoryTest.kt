@@ -197,6 +197,24 @@ class UsersRepositoryTest {
         }
     }
 
+    @Test fun `definitive delete hits its endpoint and parses the deactivation code`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"success":true,"history_counts":{"reports":3,"massa_launches":2,"salida_movements":1,"total":6}}"""))
+            server.enqueue(json("""{"error":"user is active","code":"USER_MUST_BE_DEACTIVATED"}""", 400))
+            val repository = repository(server)
+
+            assertEquals(UserWriteResult.Saved(), repository.deleteDefinitive(7))
+            val sent = server.takeRequest()
+            assertEquals("DELETE", sent.method)
+            assertEquals("/api/admin/users/7/definitive", sent.path)
+
+            val refused = repository.deleteDefinitive(7) as UserWriteResult.Refused
+            assertEquals(400, refused.status)
+            assertEquals(UsersRepository.USER_MUST_BE_DEACTIVATED_CODE, refused.code)
+            assertEquals("/api/admin/users/7/definitive", server.takeRequest().path)
+        }
+    }
+
     @Test fun `disconnected user writes and reads are handled`() = runBlocking {
         MockWebServer().use { server ->
             repeat(4) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }

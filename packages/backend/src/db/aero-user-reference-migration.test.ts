@@ -88,9 +88,8 @@ describe('revisión 29 (user_id nullable en snapshots y dispatch units)', () => 
     assert.equal(readSchemaReport(db).version, 26);
     const result = migrateDatabase(db);
     assert.equal(result.outcome, 'migrated', JSON.stringify(result));
-    assert.equal(SCHEMA_VERSION, 29);
-    assert.equal(db.pragma('user_version', { simple: true }), 29);
-    assert.equal(readSchemaReport(db).verdict, 'current');
+    assert.equal(SCHEMA_VERSION, 30);
+    assert.equal(db.pragma('user_version', { simple: true }), 30);    assert.equal(readSchemaReport(db).verdict, 'current');
 
     // Las filas sobreviven con su autor intacto.
     assert.deepEqual(db.prepare('SELECT user_id, saved_count FROM aero_movement_snapshots').all(), [

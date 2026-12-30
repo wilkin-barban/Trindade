@@ -38,7 +38,8 @@ data class MassaIndividualLaunch(
     @SerialName("product_name") val productName: String = "",
     val boxes: Int,
     val units: Int,
-    @SerialName("user_id") val userId: Int,
+    /** Autor del lanzamiento; null tras una exclusión definitiva (la autoría vive en display_name). */
+    @SerialName("user_id") val userId: Int? = null,
     val username: String = "",
     @SerialName("display_name") val displayName: String = "",
     /** El asiento del ERP del que salió este lanzamiento; nulo cuando se cargó acá a mano. */

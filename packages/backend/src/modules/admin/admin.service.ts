@@ -732,24 +732,7 @@ export function deleteUser(db: Database.Database, id: number): boolean {
 
   try {
     const deleteTransaction = db.transaction((userId: number) => {
-      // Referencias que se conservan anulando el autor.
-      db.prepare('UPDATE audit_logs SET user_id = NULL WHERE user_id = ?').run(userId);
-      db.prepare('UPDATE loading_schedules SET user_id = NULL WHERE user_id = ?').run(userId);
-      db.prepare('UPDATE report_tasks SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
-      db.prepare('UPDATE drivers SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
-      // Procedencia del espejo ERP y conteos: la fila se conserva, sin dueño
-      // (columnas nullable desde la revisión 29).
-      db.prepare('UPDATE aero_movement_snapshots SET user_id = NULL WHERE user_id = ?').run(userId);
-      db.prepare('UPDATE aero_dispatch_units SET user_id = NULL WHERE user_id = ?').run(userId);
-      db.prepare('UPDATE stock_counts SET user_id = NULL WHERE user_id = ?').run(userId);
-      // Efímeras del usuario: avisos, claves de idempotencia, claims de
-      // despacho e intentos de lectura no sobreviven a la cuenta.
-      db.prepare('DELETE FROM user_notifications WHERE user_id = ?').run(userId);
-      db.prepare('DELETE FROM idempotency_keys WHERE user_id = ?').run(userId);
-      db.prepare('DELETE FROM massa_launch_dispatches WHERE user_id = ?').run(userId);
-      db.prepare('DELETE FROM salida_movement_dispatches WHERE user_id = ?').run(userId);
-      db.prepare('DELETE FROM aero_movement_read_attempts WHERE user_id = ?').run(userId);
-      db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+      clearUserEphemeralReferences(db, userId);      db.prepare('DELETE FROM users WHERE id = ?').run(userId);
     });
 
     deleteTransaction(id);
@@ -760,4 +743,90 @@ export function deleteUser(db: Database.Database, id: number): boolean {
     throw err;
   }
   return true;
+}
+
+/**
+ * Todo lo que la exclusión de una cuenta hace con las referencias del
+ * usuario fuera de la historia operativa, compartido por la exclusión
+ * normal y la definitiva: las referencias que se conservan pierden el
+ * autor (autor a NULL) y las efímeras se borran. Debe llamarse dentro de
+ * la transacción de la exclusión; el `DELETE FROM users` queda en cada
+ * camino porque la definitiva antes tiene que anonimizar la historia.
+ */
+function clearUserEphemeralReferences(db: Database.Database, userId: number): void {
+  // Referencias que se conservan anulando el autor.
+  db.prepare('UPDATE audit_logs SET user_id = NULL WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE loading_schedules SET user_id = NULL WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE report_tasks SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
+  db.prepare('UPDATE drivers SET created_by_user_id = NULL WHERE created_by_user_id = ?').run(userId);
+  // Procedencia del espejo ERP y conteos: la fila se conserva, sin dueño
+  // (columnas nullable desde la revisión 29).
+  db.prepare('UPDATE aero_movement_snapshots SET user_id = NULL WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE aero_dispatch_units SET user_id = NULL WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE stock_counts SET user_id = NULL WHERE user_id = ?').run(userId);
+  // Efímeras del usuario: avisos, claves de idempotencia, claims de
+  // despacho e intentos de lectura no sobreviven a la cuenta.
+  db.prepare('DELETE FROM user_notifications WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM idempotency_keys WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM massa_launch_dispatches WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM salida_movement_dispatches WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM aero_movement_read_attempts WHERE user_id = ?').run(userId);
+}
+
+export interface DefinitiveDeleteResult {
+  history_counts: UserHistoryCounts;
+  removed_user_name: string;
+}
+
+/**
+ * Exclusión definitiva con anonimización (decisión de Wilkin del
+ * 30/12/2026): solo para trabajadores DESACTIVADOS. La cuenta desaparece
+ * por completo (con la misma limpieza de efímeras de la exclusión normal)
+ * y la historia operativa se conserva intacta — importes, fechas y estado
+ * de conciliación no cambian — con la autoría convertida en instantánea:
+ * `user_name_snapshot = display_name` y `user_id = NULL` (columnas de la
+ * revisión 30). Todo en una transacción, y los conteos de historia se
+ * calculan ANTES de tocar nada, porque son los que la confirmación y la
+ * auditoría declaran.
+ *
+ * Devuelve null si el usuario no existe. Un usuario activo se rechaza con
+ * `400 { code: 'USER_MUST_BE_DEACTIVATED' }`: primero hay que desactivarlo.
+ * Un desactivado sin historia también funciona por esta vía (conteos a
+ * cero), aunque la UI le ofrece la exclusión normal.
+ */
+export function deleteUserDefinitive(db: Database.Database, id: number): DefinitiveDeleteResult | null {
+  const existing = db
+    .prepare('SELECT id, display_name, is_active FROM users WHERE id = ?')
+    .get(id) as { id: number; display_name: string; is_active: number } | undefined;
+  if (!existing) return null;
+
+  if (existing.is_active === 1) {
+    throw Object.assign(
+      new Error('Não é possível excluir definitivamente um usuário ativo. Desative o usuário antes da exclusão definitiva.'),
+      { statusCode: 400, code: 'USER_MUST_BE_DEACTIVATED' },
+    );
+  }
+
+  const historyCounts = getUserHistoryCounts(db, id);
+
+  try {
+    const deleteTransaction = db.transaction((userId: number) => {
+      // La historia se conserva: solo cambia la autoría, a la instantánea
+      // del nombre, antes de que la cuenta desaparezca.
+      for (const table of ['reports', 'massa_launches', 'salida_movements'] as const) {
+        db.prepare(`UPDATE ${table} SET user_name_snapshot = ?, user_id = NULL WHERE user_id = ?`)
+          .run(existing.display_name, userId);
+      }
+      clearUserEphemeralReferences(db, userId);
+      db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    });
+
+    deleteTransaction(id);
+  } catch (err: any) {
+    if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
+      throw Object.assign(new Error('Não é possível excluir o usuário pois ele possui registros relacionados.'), { statusCode: 400 });
+    }
+    throw err;
+  }
+  return { history_counts: historyCounts, removed_user_name: existing.display_name };
 }

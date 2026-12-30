@@ -237,6 +237,31 @@ class MassasLogicTest {
     }
 
     @Test
+    fun anonymizedLaunches_areNotEditableAndGroupBySnapshotName() {
+        val anonGabriel = MassaIndividualLaunch(
+            id = 11, productCode = "1045", productName = "MASSA CASEIRA",
+            boxes = 2, units = 20, userId = null, username = "Gabriel Teste", displayName = "Gabriel Teste",
+        )
+        val anonMaria = MassaIndividualLaunch(
+            id = 12, productCode = "1045", productName = "MASSA CASEIRA",
+            boxes = 1, units = 10, userId = null, username = "Maria Teste", displayName = "Maria Teste",
+        )
+        val own = MassaIndividualLaunch(
+            id = 13, productCode = "1045", productName = "MASSA CASEIRA",
+            boxes = 3, units = 30, userId = 5, username = "ana", displayName = "Ana",
+        )
+        // Un anonimizado no es «del usuario actual» para ninguna comparación de propiedad.
+        assertFalse(canEditOrDeleteLaunch(launchUserId = null, currentUserId = 5))
+        assertFalse(canEditOrDeleteLaunch(launchUserId = anonGabriel.userId, currentUserId = 5))
+        // Dos anonimizados distintos no colapsan en un solo operador «null»: se agrupan por la instantánea.
+        val view = MassasLaunchDayView(date = "2026-12-30", launches = listOf(anonGabriel, anonMaria, own))
+        val totals = buildWorkerTotals(view)
+        assertEquals(listOf("Ana", "Gabriel Teste", "Maria Teste"), totals.map { it.name })
+        assertEquals(listOf(5, null, null), totals.map { it.userId })
+        assertEquals(listOf("Ana", "Gabriel Teste", "Maria Teste"), extractOperators(listOf(anonGabriel, anonMaria, own)).map { it.name })
+    }
+
+    @Test
     fun operatorFilteringAndSubtotal_behavesExpectedly() {
         val launches = listOf(
             MassaIndividualLaunch(

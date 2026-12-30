@@ -124,7 +124,7 @@ export const SalidaMovementSchema = z
   .object({
     id: z.number().int(),
     movement_date: z.string(),
-    user_id: z.number().int(),
+    user_id: z.number().int().nullable(),
     username: z.string(),
     display_name: z.string(),
     created_at: z.string(),

@@ -56,7 +56,7 @@ const PUBLIC_TOKEN_BYTES = 16;
 interface MovementRow {
   id: number;
   movement_date: string;
-  user_id: number;
+  user_id: number | null;
   created_at: string;
   username: string;
   display_name: string;
@@ -176,10 +176,10 @@ function readMovementsOfDate(
 ): SalidaMovement[] {
   const movements = db
     .prepare(
-      `SELECT m.id, m.movement_date, m.user_id, m.created_at, u.username, u.display_name,
+      `SELECT m.id, m.movement_date, m.user_id, m.created_at, COALESCE(u.username, m.user_name_snapshot) AS username, COALESCE(u.display_name, m.user_name_snapshot) AS display_name,
               m.erp_status, m.erp_message, m.erp_sent_at
          FROM salida_movements m
-         JOIN users u ON u.id = m.user_id
+         LEFT JOIN users u ON u.id = m.user_id
         WHERE m.movement_date = ?
         ORDER BY m.id ASC`,
     )

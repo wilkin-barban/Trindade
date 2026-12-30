@@ -31,12 +31,12 @@ describe('la observación que ata un ticket con sus lanzamientos', () => {
         CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT);
         CREATE TABLE massa_launches (
           id INTEGER PRIMARY KEY, launch_date TEXT, product_code TEXT, boxes INTEGER,
-          user_id INTEGER, ent_lan INTEGER
+          user_id INTEGER, ent_lan INTEGER, user_name_snapshot TEXT
         );
         INSERT INTO users VALUES (1, 'wilkin', 'Wilkin');
       `);
       const insert = db.prepare(
-        "INSERT INTO massa_launches VALUES (?, '2026-12-15', '1045', 1, 1, NULL)",
+        "INSERT INTO massa_launches VALUES (?, '2026-12-15', '1045', 1, 1, NULL, NULL)",
       );
       for (const id of ids) insert.run(id);
       const plan = buildMassasPayloadPlan(db, [ids], { userId: 1, isAdmin: false });

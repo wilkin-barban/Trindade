@@ -35,6 +35,8 @@ class UsersViewModel @Inject constructor(
         val roleId: Int = DEFAULT_ROLE_ID,
         val isActive: Int = 1,
         val deleteTarget: AdminUserResponseUser? = null,
+        /** La fila cuya exclusión definitiva espera confirmación: solo inactiva y con historia. */
+        val definitiveDeleteTarget: AdminUserResponseUser? = null,
         /** La fila cuyo restablecimiento espera confirmación: la contraseña actual deja de valer. */
         val resetTarget: AdminUserResponseUser? = null,
         /**
@@ -59,6 +61,14 @@ class UsersViewModel @Inject constructor(
         fun canToggle(user: AdminUserResponseUser): Boolean = isAdmin && user.id != currentUserId
         fun canDelete(user: AdminUserResponseUser): Boolean =
             isAdmin && user.id != currentUserId && !user.hasHistory
+
+        /**
+         * La definitiva es solo para la historia que la normal no puede tocar, y solo con la
+         * cuenta ya desactivada: activa con historia primero se desactiva (y la pantalla lo
+         * dice), e inactiva sin historia va por la exclusión normal.
+         */
+        fun canDeleteDefinitive(user: AdminUserResponseUser): Boolean =
+            isAdmin && user.id != currentUserId && user.isActive == 0 && user.hasHistory
 
         /** Restablecer es de filas ajenas: la propia contraseña se cambia desde el perfil. */
         fun canResetPassword(user: AdminUserResponseUser): Boolean =
@@ -181,6 +191,25 @@ class UsersViewModel @Inject constructor(
         _state.update { it.copy(deleteTarget = null) }
     }
 
+    fun requestDefinitiveDelete(user: AdminUserResponseUser) {
+        val current = _state.value
+        if (current.loading || current.saving || !current.canDeleteDefinitive(user)) return
+        _state.update { it.copy(definitiveDeleteTarget = user, error = null, refusedStatus = null) }
+    }
+
+    fun cancelDefinitiveDelete() {
+        _state.update { it.copy(definitiveDeleteTarget = null) }
+    }
+
+    fun confirmDefinitiveDelete() {
+        val current = _state.value
+        if (current.loading || current.saving) return
+        val target = current.definitiveDeleteTarget ?: return
+        if (!current.canDeleteDefinitive(target)) return
+        _state.update { it.copy(definitiveDeleteTarget = null) }
+        write(DELETED_DEFINITIVE) { repository.deleteDefinitive(target.id) }
+    }
+
     fun confirmDelete() {
         val current = _state.value
         if (current.loading || current.saving) return
@@ -294,6 +323,7 @@ class UsersViewModel @Inject constructor(
                         roleId = DEFAULT_ROLE_ID,
                         isActive = 1,
                         deleteTarget = null,
+                        definitiveDeleteTarget = null,
                         resetTarget = null,
                         // La temporal reemplaza al aviso de éxito: es el dato que hay que entregar,
                         // y dos diálogos seguidos es como se cierra el primero sin leer el segundo.
@@ -342,6 +372,9 @@ class UsersViewModel @Inject constructor(
      * (desactivar): es el único rechazo con código conocido; cualquier otro sigue genérico.
      */
     private fun refusedMessage(result: UserWriteResult.Refused): UiText {
+        if (result.code == UsersRepository.USER_MUST_BE_DEACTIVATED_CODE) {
+            return UiText.of(R.string.users_error_must_be_deactivated)
+        }
         val counts = result.historyCounts
         return if (result.code == UsersRepository.USER_HAS_HISTORY_CODE && counts != null) {
             UiText.of(
@@ -366,6 +399,7 @@ class UsersViewModel @Inject constructor(
         val CREATED = UiText.of(R.string.admin_users_created)
         val UPDATED = UiText.of(R.string.admin_users_updated)
         val DELETED = UiText.of(R.string.admin_users_deleted)
+        val DELETED_DEFINITIVE = UiText.of(R.string.users_definitive_deleted)
         val PASSWORD_RESET = UiText.of(R.string.admin_users_password_reset)
         val USERNAME = UiText.of(R.string.users_error_username)
         val DISPLAY_NAME = UiText.of(R.string.users_error_display_name)

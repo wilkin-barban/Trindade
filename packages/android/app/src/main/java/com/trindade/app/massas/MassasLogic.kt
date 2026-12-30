@@ -218,7 +218,8 @@ data class MassaWorkerProductLine(
 )
 
 data class MassaWorkerTotals(
-    val userId: Int,
+    /** Cuenta del autor; null cuando el lanzamiento quedó anonimizado (se agrupa por el nombre en instantánea). */
+    val userId: Int?,
     val name: String,
     val products: List<MassaWorkerProductLine>,
 )
@@ -292,13 +293,17 @@ fun buildWorkerTotals(view: MassasLaunchDayView): List<MassaWorkerTotals> {
         val products: LinkedHashMap<String, MassaWorkerProductLine>,
     )
 
-    val byUser = linkedMapOf<Int, Accumulator>()
+    // La llave es la cuenta cuando existe; tras una exclusión definitiva la autoría es la instantánea
+    // del nombre, así que los anonimizados se agrupan por ese nombre y no colapsan en un solo «null».
+    val byUser = linkedMapOf<Any, Accumulator>()
 
     for (launch in view.launches) {
         val name = launch.displayName.trim().takeIf { it.isNotEmpty() }
             ?: launch.username.trim().takeIf { it.isNotEmpty() }
-            ?: "Operador ${launch.userId}"
-        val accumulator = byUser.getOrPut(launch.userId) { Accumulator(name, linkedMapOf()) }
+            ?: launch.userId?.let { "Operador $it" }
+            ?: "Operador"
+        val key: Any = launch.userId ?: "snapshot:${name.lowercase()}"
+        val accumulator = byUser.getOrPut(key) { Accumulator(name, linkedMapOf()) }
         if (name.isNotEmpty()) accumulator.name = name
 
         val current = accumulator.products[launch.productCode]
@@ -310,9 +315,9 @@ fun buildWorkerTotals(view: MassasLaunchDayView): List<MassaWorkerTotals> {
         )
     }
 
-    return byUser.map { (userId, accumulator) ->
+    return byUser.map { (key, accumulator) ->
         MassaWorkerTotals(
-            userId = userId,
+            userId = key as? Int,
             name = accumulator.name,
             products = sortByCatalogOrder(
                 accumulator.products.values.filter { it.totalUnits > 0 },
@@ -353,12 +358,14 @@ fun shouldPollMassas(
  * role and the authorship instead of adding to them.
  */
 fun canEditOrDeleteLaunch(
-    launchUserId: Int,
+    launchUserId: Int?,
     currentUserId: Int?,
     isToday: Boolean = true,
     isReconciled: Boolean = false,
 ): Boolean {
     if (!isToday) return false
+    // Un lanzamiento anonimizado no es de nadie: su autor ya no tiene cuenta con la que comparar.
+    if (launchUserId == null) return false
     if (currentUserId == null) return false
     // Un lanzamiento conciliado ya está en el ERP: editarlo o borrarlo acá rompería la conciliación del día.
     if (isReconciled) return false
@@ -366,7 +373,8 @@ fun canEditOrDeleteLaunch(
 }
 
 data class MassaOperator(
-    val id: Int,
+    /** Cuenta del operador; null cuando sus lanzamientos quedaron anonimizados (la identidad es el nombre). */
+    val id: Int?,
     val name: String,
 )
 
@@ -378,10 +386,12 @@ fun extractOperators(launches: List<MassaIndividualLaunch>): List<MassaOperator>
         .map { launch ->
             val name = launch.displayName.trim().takeIf { it.isNotEmpty() }
                 ?: launch.username.trim().takeIf { it.isNotEmpty() }
-                ?: "Operador ${launch.userId}"
+                ?: launch.userId?.let { "Operador $it" }
+                ?: "Operador"
             MassaOperator(launch.userId, name)
         }
-        .distinctBy { it.id }
+        // Dos anonimizados distintos comparten userId null: se distinguen por el nombre en instantánea.
+        .distinctBy { it.id?.let { id -> "id:$id" } ?: "snapshot:${it.name.lowercase()}" }
         .sortedBy { it.name.lowercase() }
 }
 

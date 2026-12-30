@@ -973,6 +973,23 @@ class MassasLaunchViewModelTest {
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `a day with an anonymized launch loads and shows the snapshot name`() = runTest {
+        // El día tras una exclusión definitiva: user_id null y la autoría solo en la instantánea.
+        // Antes la deserialización del día entero fallaba y la pantalla no cargaba.
+        val anon = launch(id = 77, userId = null, username = "Gabriel Teste", displayName = "Gabriel Teste")
+        val repo = DayRepository(massasApi, view = dayWith(anon))
+        val testVm = newViewModel(repo)
+        testVm.loadDay(MassasLaunchViewModel.saopauloToday())
+        testScheduler.runCurrent()
+        val rows = testVm.state.value.unifiedRows
+        assertEquals(1, rows.size)
+        assertEquals("Gabriel Teste", rows[0].operatorName)
+        assertNull(rows[0].ownerUserId)
+        assertFalse("un anonimizado no se edita desde el cliente", testVm.canEdit(anon))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `a quick date with nothing produced opens an empty past day and refuses writes`() = runTest {
         val fakeRepo = FakeMassasRepository(massasApi)
         val testVm = newViewModel(fakeRepo)
@@ -1306,7 +1323,7 @@ class MassasLaunchViewModelTest {
         displayName: String = "Wilkin",
         productCode: String = "1045",
         productName: String = "MASSA CASEIRA",
-        userId: Int = 1,
+        userId: Int? = 1,
     ) = MassaIndividualLaunch(
         id = id,
         launchDate = MassasLaunchViewModel.saopauloToday(),

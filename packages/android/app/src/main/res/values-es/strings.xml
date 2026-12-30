@@ -599,9 +599,26 @@
     <string name="users_error_password_too_short">La contraseña debe tener al menos 15 caracteres visibles.</string>
     <string name="users_error_password_too_many_bytes">La contraseña no debe superar los 72 bytes.</string>
     <string name="users_error_refused">El servidor rechazó esta operación de usuario.</string>
-    <string name="users_error_has_history">No se pudo eliminar: el usuario tiene historial vinculado (%1$d informes, %2$d lanzamientos de masas, %3$d movimientos de salida; total %4$d). Desactiva el usuario en lugar de eliminarlo.</string>
+    <string name="users_error_has_history">No se pudo eliminar: el usuario tiene historial vinculado (%1$s, %2$s, %3$s; total %4$d). Desactiva el usuario en lugar de eliminarlo.</string>
+    <plurals name="users_history_reports">
+        <item quantity="one">%1$d informe</item>
+        <item quantity="other">%1$d informes</item>
+    </plurals>
+    <plurals name="users_history_launches">
+        <item quantity="one">%1$d lanzamiento de masas</item>
+        <item quantity="other">%1$d lanzamientos de masas</item>
+    </plurals>
+    <plurals name="users_history_salida_movements">
+        <item quantity="one">%1$d movimiento de salida</item>
+        <item quantity="other">%1$d movimientos de salida</item>
+    </plurals>
     <string name="users_delete_blocked_history_active">Tiene historial vinculado y no puede eliminarse. Desactívalo primero.</string>
     <string name="users_delete_blocked_history">Tiene historial vinculado y no puede eliminarse.</string>
+    <string name="users_definitive_delete_action">Eliminar definitivamente</string>
+    <string name="users_definitive_delete_confirm_title">¿Eliminar definitivamente?</string>
+    <string name="users_definitive_delete_confirm_body">El usuario “%1$s” tiene historial vinculado: %2$s, %3$s y %4$s quedarán atribuidos a su nombre como registro histórico. La cuenta y las credenciales se borrarán. Es irreversible.</string>
+    <string name="users_definitive_deleted">Usuario eliminado definitivamente.</string>
+    <string name="users_error_must_be_deactivated">No se pudo eliminar definitivamente: el usuario está activo. Desactívalo primero.</string>
 
     <string name="audit_error_invalid_user_id">El ID de usuario debe ser un número entero positivo.</string>
     <string name="admin_error_unreachable">Sin conexión con el servidor. Verifique la red e intente de nuevo.</string>
