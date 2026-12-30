@@ -590,9 +590,13 @@ export function massasLaunchHistory(db: Database.Database, input: { days?: numbe
   }>;
 
   // Los operarios se cuentan por día y no por producto: uno que lanzó dos productos es una persona, no dos.
+  // La identidad es la cuenta cuando existe y el nombre en instantánea tras una exclusión definitiva:
+  // COUNT(DISTINCT user_id) ignora los NULL y un día entero anonimizado contaba 0 operarios.
   const operatorsByDate = new Map<string, number>();
   for (const row of db
-    .prepare('SELECT launch_date, COUNT(DISTINCT user_id) AS operators FROM massa_launches GROUP BY launch_date')
+    .prepare(
+      "SELECT launch_date, COUNT(DISTINCT COALESCE('id:' || user_id, 'snapshot:' || COALESCE(user_name_snapshot, ''))) AS operators FROM massa_launches GROUP BY launch_date",
+    )
     .all() as Array<{ launch_date: string; operators: number }>) {
     operatorsByDate.set(row.launch_date, row.operators);
   }

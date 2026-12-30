@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -107,7 +108,21 @@ fun UsersScreen(
             }
         }
 
-        state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
+        state.error?.let { error ->
+            // USER_HAS_HISTORY compone sus conteos con plurals: «1 relatório», no «1 relatórios».
+            val text = if (error.resId == R.string.users_error_has_history && error.args.size == 4) {
+                stringResource(
+                    R.string.users_error_has_history,
+                    pluralStringResource(R.plurals.users_history_reports, (error.args[0] as Number).toInt(), (error.args[0] as Number).toInt()),
+                    pluralStringResource(R.plurals.users_history_launches, (error.args[1] as Number).toInt(), (error.args[1] as Number).toInt()),
+                    pluralStringResource(R.plurals.users_history_salida_movements, (error.args[2] as Number).toInt(), (error.args[2] as Number).toInt()),
+                    (error.args[3] as Number).toInt(),
+                )
+            } else {
+                error.resolve()
+            }
+            Text(text, color = MaterialTheme.colorScheme.error)
+        }
 
         if (state.isAdmin) {
             AdminPrimaryButton(
@@ -403,9 +418,9 @@ fun UsersScreen(
             message = stringResource(
                 R.string.users_definitive_delete_confirm_body,
                 name,
-                counts.massaLaunches,
-                counts.reports,
-                counts.salidaMovements,
+                pluralStringResource(R.plurals.users_history_launches, counts.massaLaunches, counts.massaLaunches),
+                pluralStringResource(R.plurals.users_history_reports, counts.reports, counts.reports),
+                pluralStringResource(R.plurals.users_history_salida_movements, counts.salidaMovements, counts.salidaMovements),
             ),
             confirmLabel = stringResource(R.string.users_definitive_delete_action),
             isDestructive = true,

@@ -50,6 +50,8 @@ class UsersScreenTest {
     /** One string this screen draws, looked up rather than typed. */
     private fun copy(id: Int, vararg formatArgs: Any): String = context.getString(id, *formatArgs)
 
+    private fun plural(id: Int, count: Int): String = context.resources.getQuantityString(id, count, count)
+
     private fun user(
         id: Int,
         username: String = "user$id",
@@ -677,7 +679,10 @@ class UsersScreenTest {
         )
 
         val expectedBody = copy(
-            R.string.users_definitive_delete_confirm_body, "worker2", 6, 1, 2,
+            R.string.users_definitive_delete_confirm_body, "worker2",
+            plural(R.plurals.users_history_launches, 6),
+            plural(R.plurals.users_history_reports, 1),
+            plural(R.plurals.users_history_salida_movements, 2),
         )
         composeRule.onNodeWithText(copy(R.string.users_definitive_delete_confirm_title)).assertIsDisplayed()
         composeRule.onNodeWithText(expectedBody).assertIsDisplayed()
@@ -718,7 +723,15 @@ class UsersScreenTest {
             ),
         )
 
-        composeRule.onAllNodesWithText(copy(R.string.users_error_has_history, 3, 2, 1, 6))
+        val expectedError = copy(
+            R.string.users_error_has_history,
+            plural(R.plurals.users_history_reports, 3),
+            plural(R.plurals.users_history_launches, 2),
+            plural(R.plurals.users_history_salida_movements, 1),
+            6,
+        )
+        assertTrue(expectedError.contains("1 movimento de saída"))
+        composeRule.onAllNodesWithText(expectedError)
             .assertCountEquals(1)
     }
 

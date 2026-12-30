@@ -591,12 +591,24 @@
     <string name="users_error_password_too_short">A senha deve ter pelo menos 15 caracteres visíveis.</string>
     <string name="users_error_password_too_many_bytes">A senha não deve ultrapassar 72 bytes.</string>
     <string name="users_error_refused">O servidor recusou esta operação de usuário.</string>
-    <string name="users_error_has_history">Não foi possível excluir: o usuário tem histórico vinculado (%1$d relatórios, %2$d lançamentos de massas, %3$d movimentos de saída; total %4$d). Desative o usuário em vez de excluí-lo.</string>
+    <string name="users_error_has_history">Não foi possível excluir: o usuário tem histórico vinculado (%1$s, %2$s, %3$s; total %4$d). Desative o usuário em vez de excluí-lo.</string>
+    <plurals name="users_history_reports">
+        <item quantity="one">%1$d relatório</item>
+        <item quantity="other">%1$d relatórios</item>
+    </plurals>
+    <plurals name="users_history_launches">
+        <item quantity="one">%1$d lançamento de massas</item>
+        <item quantity="other">%1$d lançamentos de massas</item>
+    </plurals>
+    <plurals name="users_history_salida_movements">
+        <item quantity="one">%1$d movimento de saída</item>
+        <item quantity="other">%1$d movimentos de saída</item>
+    </plurals>
     <string name="users_delete_blocked_history_active">Tem histórico vinculado e não pode ser excluído. Desative-o primeiro.</string>
     <string name="users_delete_blocked_history">Tem histórico vinculado e não pode ser excluído.</string>
     <string name="users_definitive_delete_action">Excluir definitivamente</string>
     <string name="users_definitive_delete_confirm_title">Excluir definitivamente?</string>
-    <string name="users_definitive_delete_confirm_body">O usuário “%1$s” tem histórico vinculado: %2$d lançamentos de massas, %3$d relatórios e %4$d movimentos de saída ficarão atribuídos ao nome dele como registro histórico. A conta e as credenciais serão apagadas. É irreversível.</string>
+    <string name="users_definitive_delete_confirm_body">O usuário “%1$s” tem histórico vinculado: %2$s, %3$s e %4$s ficarão atribuídos ao nome dele como registro histórico. A conta e as credenciais serão apagadas. É irreversível.</string>
     <string name="users_definitive_deleted">Usuário excluído definitivamente.</string>
     <string name="users_error_must_be_deactivated">Não foi possível excluir definitivamente: o usuário está ativo. Desative-o primeiro.</string>
 
