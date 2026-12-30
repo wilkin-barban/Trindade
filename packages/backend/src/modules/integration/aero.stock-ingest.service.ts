@@ -17,9 +17,10 @@ import {
  * `revoked_at`; desde ese instante el token no autentica más.
  *
  * La ingesta es la misma escritura que usa la siembra del prototipo (`recordStockSnapshot`), con la
- * procedencia que le toca (`in_situ_agent`) y el hash del payload crudo tal como llegó: el servidor
- * deriva el saldo de los componentes, y lo que el agente mandó queda atado a la instantánea por su
- * hash, no por su palabra.
+ * procedencia que le toca (`in_situ_agent`) y el hash SHA-256 de los bytes crudos del cuerpo tal
+ * como llegaron por HTTP: el servidor deriva el saldo de los componentes, y lo que el agente mandó
+ * queda atado a la instantánea por su hash, no por su palabra. Instantánea, saldos, lotes y
+ * movimientos se escriben en una sola transacción: si una parte falla no queda nada a medias.
  */
 
 export interface ServiceTokenRecord {
@@ -118,8 +119,6 @@ export function verifyServiceToken(
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' };
   if (row.scope !== requiredScope) return { ok: false, reason: 'scope' };
-  db.prepare('UPDATE aero_service_tokens SET last_used_at = ? WHERE id = ?')
-    .run(new Date().toISOString(), row.id);
   return {
     ok: true,
     record: {
@@ -133,6 +132,42 @@ export function verifyServiceToken(
   };
 }
 
+/** Marca la credencial como usada; se llama solo después de que la instantánea se ingirió bien. */
+export function touchServiceToken(db: Database.Database, id: number): void {
+  db.prepare('UPDATE aero_service_tokens SET last_used_at = ? WHERE id = ?')
+    .run(new Date().toISOString(), id);
+}
+
+const STOCK_INGEST_RATE_WINDOW_MS = 60_000;
+const STOCK_INGEST_RATE_MAX_PER_WINDOW = 30;
+const ingestRateBuckets = new Map<number, { windowStart: number; count: number }>();
+
+/**
+ * El techo de publicaciones por token de servicio: un token legítimo publica cada cinco minutos,
+ * así que treinta por minuto no estorba a nadie y corta un bucle descontrolado o un token filtrado.
+ * La ventana es en memoria y por proceso, igual que el limitador de registro de la API.
+ */
+export function checkStockIngestRateLimit(
+  tokenId: number,
+  now: number = Date.now(),
+): { allowed: boolean; retryAfterSeconds: number } {
+  const bucket = ingestRateBuckets.get(tokenId);
+  const fresh = !bucket || now - bucket.windowStart >= STOCK_INGEST_RATE_WINDOW_MS;
+  const windowStart = fresh ? now : bucket.windowStart;
+  const count = fresh ? 0 : bucket.count;
+  if (count >= STOCK_INGEST_RATE_MAX_PER_WINDOW) {
+    const remainingMs = windowStart + STOCK_INGEST_RATE_WINDOW_MS - now;
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
+  }
+  ingestRateBuckets.set(tokenId, { windowStart, count: count + 1 });
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+/** Solo para tests: vacía las ventanas en memoria entre casos. */
+export function resetStockIngestRateLimit(): void {
+  ingestRateBuckets.clear();
+}
+
 /**
  * Guarda la instantánea que el agente publicó: saldos con el saldo derivado en el servidor, lotes
  * tal como vinieron y — si la lectura los trae — los asientos ENT_LAN del día al espejo de
@@ -142,60 +177,63 @@ export function verifyServiceToken(
 export function ingestStockSnapshot(
   db: Database.Database,
   body: StockSnapshotIngestBody,
+  options: { rawHash: string },
 ): { snapshotId: number; balances: number; lots: number; movements: number; rawHash: string } {
-  const { snapshotId, rawHash } = recordStockSnapshot(db, {
-    source: 'in_situ_agent',
-    capturedAt: body.capturedAt,
-    balances: body.balances.map((balance) => ({
-      productCode: balance.productCode,
-      productName: balance.productName,
-      unit: balance.unit ?? null,
-      estQua: balance.estQua,
-      estOut: balance.estOut,
-      avgCost: balance.avgCost ?? null,
-    })),
-    lots: (body.lots ?? []).map((lot) => ({
-      productCode: lot.productCode,
-      lotCode: lot.lotCode,
-      lotType: lot.lotType ?? null,
-      quantity: lot.quantity ?? null,
-      balance: lot.balance ?? null,
-      madeOn: lot.madeOn ?? null,
-      expiresOn: lot.expiresOn ?? null,
-    })),
-    rawPayload: body,
-  });
+  return db
+    .transaction(() => {
+      const { snapshotId, rawHash } = recordStockSnapshot(db, {
+        source: 'in_situ_agent',
+        capturedAt: body.capturedAt,
+        balances: body.balances.map((balance) => ({
+          productCode: balance.productCode,
+          productName: balance.productName,
+          unit: balance.unit ?? null,
+          estQua: balance.estQua,
+          estOut: balance.estOut,
+          avgCost: balance.avgCost ?? null,
+        })),
+        lots: (body.lots ?? []).map((lot) => ({
+          productCode: lot.productCode,
+          lotCode: lot.lotCode,
+          lotType: lot.lotType ?? null,
+          quantity: lot.quantity ?? null,
+          balance: lot.balance ?? null,
+          madeOn: lot.madeOn ?? null,
+          expiresOn: lot.expiresOn ?? null,
+        })),
+        rawHash: options.rawHash,
+      });
 
-  let movements = 0;
-  if (body.movements && body.movements.length > 0) {
-    const insert = db.prepare(
-      `INSERT OR IGNORE INTO aero_movements
-         (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    db.transaction(() => {
-      for (const movement of body.movements ?? []) {
-        const result = insert.run(
-          movement.movementDate,
-          movement.entLan,
-          movement.productCode,
-          movement.productDesc,
-          movement.quantity,
-          movement.entryDate,
-          movement.operatorName,
-          movement.movementType,
-          body.capturedAt,
+      let movements = 0;
+      if (body.movements && body.movements.length > 0) {
+        const insert = db.prepare(
+          `INSERT OR IGNORE INTO aero_movements
+             (movement_date, ent_lan, product_code, product_desc, quantity, entry_date, operator_name, movement_type, synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
-        movements += Number(result.changes);
+        for (const movement of body.movements ?? []) {
+          const result = insert.run(
+            movement.movementDate,
+            movement.entLan,
+            movement.productCode,
+            movement.productDesc,
+            movement.quantity,
+            movement.entryDate,
+            movement.operatorName,
+            movement.movementType,
+            body.capturedAt,
+          );
+          movements += Number(result.changes);
+        }
       }
-    }).immediate();
-  }
 
-  return {
-    snapshotId,
-    balances: body.balances.length,
-    lots: body.lots?.length ?? 0,
-    movements,
-    rawHash: rawHash ?? '',
-  };
+      return {
+        snapshotId,
+        balances: body.balances.length,
+        lots: body.lots?.length ?? 0,
+        movements,
+        rawHash: rawHash ?? '',
+      };
+    })
+    .immediate();
 }

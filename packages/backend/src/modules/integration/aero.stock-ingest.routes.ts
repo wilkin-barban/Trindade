@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { apiError } from '../../utils/api-error.js';
 import {
@@ -6,10 +7,16 @@ import {
   StockSnapshotIngestBodySchema,
 } from './aero.stock-ingest.schema.js';
 import {
+  checkStockIngestRateLimit,
   ingestStockSnapshot,
   serviceTokensTableExists,
+  touchServiceToken,
   verifyServiceToken,
 } from './aero.stock-ingest.service.js';
+
+interface RawBodyRequest extends FastifyRequest {
+  rawBody?: Buffer;
+}
 
 /**
  * La ingesta de saldos del agente in situ: el único POST de máquina del espejo.
@@ -19,8 +26,21 @@ import {
  * POST. Un JWT de operario no publica saldos y el token de servicio no hace nada más en toda la
  * API: cada credencial queda encerrada en su camino. El cuerpo se valida entero antes de tocar la
  * base, y el saldo lo deriva el servidor de los componentes — el agente manda la lectura cruda.
+ *
+ * El parser JSON de este plugin encapsulado guarda los bytes crudos que llegaron por la red: el
+ * hash de la instantánea es el de esos bytes, no el de una re-serialización del objeto parseado.
  */
 export async function aeroStockIngestRoutes(fastify: FastifyInstance) {
+  // Encapsulado en este plugin: los demás parsers JSON de la API no se enteran.
+  fastify.addContentTypeParser('application/json', { parseAs: 'buffer' }, (request, body, done) => {
+    (request as RawBodyRequest).rawBody = body as Buffer;
+    try {
+      done(null, JSON.parse((body as Buffer).toString('utf8')));
+    } catch (err) {
+      done(err as Error, undefined);
+    }
+  });
+
   fastify.post(
     '/stock-snapshots',
     { bodyLimit: 8 * 1024 * 1024 },
@@ -55,6 +75,18 @@ export async function aeroStockIngestRoutes(fastify: FastifyInstance) {
           ),
         );
       }
+      const limit = checkStockIngestRateLimit(verdict.record.id);
+      if (!limit.allowed) {
+        return reply
+          .header('retry-after', String(limit.retryAfterSeconds))
+          .status(429)
+          .send(
+            apiError(
+              'Muitas publicações de instantânea em pouco tempo',
+              AERO_STOCK_INGEST_ERROR_CODES.RATE_LIMITED,
+            ),
+          );
+      }
       const parsed = StockSnapshotIngestBodySchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send(
@@ -65,7 +97,12 @@ export async function aeroStockIngestRoutes(fastify: FastifyInstance) {
           ),
         );
       }
-      const result = ingestStockSnapshot(fastify.db, parsed.data);
+      const rawBytes = (request as RawBodyRequest).rawBody;
+      const rawHash = createHash('sha256')
+        .update(rawBytes ?? Buffer.from(JSON.stringify(request.body)))
+        .digest('hex');
+      const result = ingestStockSnapshot(fastify.db, parsed.data, { rawHash });
+      touchServiceToken(fastify.db, verdict.record.id);
       return reply.status(201).send(result);
     },
   );
