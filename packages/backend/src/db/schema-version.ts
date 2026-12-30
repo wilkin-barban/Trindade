@@ -64,6 +64,9 @@ import {
  *   block their launch forever), and repairs reconciled ENT_LAN assignments
  *   that pointed at seats first seen before the launch existed, reassigning
  *   chronologically and leaving a real duplicate seat unassigned.
+ * - 28: adds `aero_service_tokens`, the machine credential of the stock-balance
+ *   ingest: one row per service token, holding only its SHA-256 hash, its single
+ *   scope and its revocation.
  * - 27: adds the ERP stock-balance mirror — `aero_stock_snapshots` (one reading
  *   of the ERP's balances, with provenance and the hash of its raw payload),
  *   `aero_stock_balances` (one balance per product: EST_QUA, EST_OUT and the
@@ -75,7 +78,7 @@ import {
  * Databases created before versioning carry `user_version = 0` and are reported as
  * `unversioned`; nothing about them is assumed, and no startup path rewrites them.
  */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 /**
  * The tables a database created by revision 1 must contain: the baseline the
@@ -221,9 +224,17 @@ const TABLES_THROUGH_REVISION_TWENTY_SIX: readonly string[] = [
   ...REVISION_TWENTY_FIVE_TABLES,
 ].sort();
 
-export const SCHEMA_TABLES: readonly string[] = [
+/** Revision 28 añade los tokens de servicio de la ingesta de saldos. */
+export const REVISION_TWENTY_EIGHT_TABLES = ['aero_service_tokens'] as const;
+
+const TABLES_THROUGH_REVISION_TWENTY_SEVEN: readonly string[] = [
   ...TABLES_THROUGH_REVISION_TWENTY_SIX,
   ...REVISION_TWENTY_SEVEN_TABLES,
+].sort();
+
+export const SCHEMA_TABLES: readonly string[] = [
+  ...TABLES_THROUGH_REVISION_TWENTY_SEVEN,
+  ...REVISION_TWENTY_EIGHT_TABLES,
 ].sort();
 
 /**
@@ -253,7 +264,10 @@ export function requiredTablesFor(version: number): readonly string[] {
   // Revision 18 drops `massa_tablet_acks`; a 17 database still carries it, so its inventory keeps asking for it.
   // Revision 26 adds no table (it expires orphaned armed units and repairs
   // ENT_LAN traceability in place): 25 and 26 share the inventory.
-  if (version >= 27) return SCHEMA_TABLES;
+  if (version >= 28) return SCHEMA_TABLES;
+  // Revision 28 adds aero_service_tokens; asking a 27 database for it would
+  // classify it incompatible and block the migration that creates it.
+  if (version >= 27) return TABLES_THROUGH_REVISION_TWENTY_SEVEN;
   // Revision 27 adds the stock-balance mirror; asking a 25/26 database for
   // its tables would classify it incompatible and block the migration that
   // creates them. Revisions 25 and 26 share the inventory.

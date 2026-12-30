@@ -17,6 +17,7 @@ import {
   REVISION_TWENTY_FOUR_TABLES,
   REVISION_TWENTY_FIVE_TABLES,
   REVISION_TWENTY_SEVEN_TABLES,
+  REVISION_TWENTY_EIGHT_TABLES,
   REVISION_SIXTEEN_TABLES,
   REVISION_FIVE_TABLES,
   REVISION_SIX_TABLES,
@@ -116,6 +117,7 @@ describe('schema revision', () => {
         ...REVISION_TWENTY_FOUR_TABLES,
         ...REVISION_TWENTY_FIVE_TABLES,
         ...REVISION_TWENTY_SEVEN_TABLES,
+        ...REVISION_TWENTY_EIGHT_TABLES,
       ].sort(),
     );
   });
@@ -151,6 +153,9 @@ describe('schema revision', () => {
     // La 27 agrega el espejo de saldos de estoque: a una base 26 no se le puede exigir.
     assert.equal(requiredTablesFor(26).includes('aero_stock_balances'), false);
     assert.equal(requiredTablesFor(27).includes('aero_stock_balances'), true);
+    // La 28 agrega `aero_service_tokens`: a una base 27 no se le puede exigir.
+    assert.equal(requiredTablesFor(27).includes('aero_service_tokens'), false);
+    assert.equal(requiredTablesFor(28).includes('aero_service_tokens'), true);
   });
 
   it('schema.sql creates exactly the tables the report expects', () => {
