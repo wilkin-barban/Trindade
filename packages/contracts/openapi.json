@@ -7808,6 +7808,28 @@
         ],
         "additionalProperties": false
       },
+      "AuditOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entityTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "actions",
+          "entityTypes"
+        ],
+        "additionalProperties": false
+      },
       "SalidaProduct": {
         "type": "object",
         "properties": {
@@ -13903,7 +13925,7 @@
     "/api/admin/audit": {
       "get": {
         "summary": "Read the paginated audit log",
-        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. Ordered newest first, and filterable by action, entity type and user id. A log row whose authoring user was deleted keeps its entry with a null `user_id` and `display_name`.",
+        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. Ordered newest first, and filterable by action, entity type, user id and an optional `from`/`to` range of full São Paulo calendar days (inclusive) over the UTC `created_at`. An invalid date or a `from` after `to` is refused with 400. A log row whose authoring user was deleted keeps its entry with a null `user_id` and `display_name`.",
         "tags": [
           "admin"
         ],
@@ -13953,6 +13975,24 @@
             "required": false,
             "name": "userId",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
           }
         ],
         "responses": {
@@ -13972,6 +14012,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrador only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/audit/options": {
+      "get": {
+        "summary": "List the distinct audit filter values",
+        "description": "Administrador only: a Trabalhador is refused with 403, and a missing or invalid token with 401. Returns the sorted distinct `actions` and `entityTypes` actually present in `audit_logs`, so the admin filters offer the values recorded by every module rather than a fixed list.",
+        "tags": [
+          "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "The distinct filter values currently stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditOptionsResponse"
                 }
               }
             }

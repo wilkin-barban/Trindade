@@ -73,7 +73,12 @@ import {
   VehicleSchema as AdminVehicleSchema,
   VehiclesResponseSchema as AdminVehiclesResponseSchema,
 } from '../modules/admin/admin.schema.js';
-import { AuditLogSchema, AuditQuerySchema, AuditResponseSchema } from '../modules/audit/audit.schema.js';
+import {
+  AuditLogSchema,
+  AuditOptionsResponseSchema,
+  AuditQuerySchema,
+  AuditResponseSchema,
+} from '../modules/audit/audit.schema.js';
 import {
   CategoriesResponseSchema,
   CategoryResponseSchema,
@@ -568,6 +573,7 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registerComponent(registry, 'UpdateTimeSlotsRequest', UpdateTimeSlotsSchema);
   registerComponent(registry, 'AuditLog', AuditLogSchema);
   registerComponent(registry, 'AuditResponse', AuditResponseSchema);
+  registerComponent(registry, 'AuditOptionsResponse', AuditOptionsResponseSchema);
 
   // The baixa module. Registered in dependency order so the nested shapes exist before the movements that
   // contain them: an unnamed child would be inlined at every use and the generated client would get an
@@ -1806,13 +1812,31 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     summary: 'Read the paginated audit log',
     description:
       `${ADMINISTRATOR_ONLY} ` +
-      'Ordered newest first, and filterable by action, entity type and user id. A log row whose ' +
-      'authoring user was deleted keeps its entry with a null `user_id` and `display_name`.',
+      'Ordered newest first, and filterable by action, entity type, user id and an optional ' +
+      '`from`/`to` range of full São Paulo calendar days (inclusive) over the UTC `created_at`. ' +
+      'An invalid date or a `from` after `to` is refused with 400. A log row whose authoring user ' +
+      'was deleted keeps its entry with a null `user_id` and `display_name`.',
     tags: ['admin'],
     request: { query: AuditQuerySchema },
     responses: {
       200: jsonResponse('One page of audit rows with its totals', AuditResponseSchema),
       400: errorResponse('The query parameters failed validation'),
+      401: UNAUTHORIZED,
+      403: errorResponse('Administrador only'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/admin/audit/options',
+    summary: 'List the distinct audit filter values',
+    description:
+      `${ADMINISTRATOR_ONLY} ` +
+      'Returns the sorted distinct `actions` and `entityTypes` actually present in `audit_logs`, ' +
+      'so the admin filters offer the values recorded by every module rather than a fixed list.',
+    tags: ['admin'],
+    responses: {
+      200: jsonResponse('The distinct filter values currently stored', AuditOptionsResponseSchema),
       401: UNAUTHORIZED,
       403: errorResponse('Administrador only'),
     },

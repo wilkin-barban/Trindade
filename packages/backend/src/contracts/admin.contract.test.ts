@@ -16,7 +16,7 @@ import {
   VehiclesResponseSchema,
   VehicleResponseSchema,
 } from '../modules/admin/admin.schema.js';
-import { AuditResponseSchema } from '../modules/audit/audit.schema.js';
+import { AuditOptionsResponseSchema, AuditResponseSchema } from '../modules/audit/audit.schema.js';
 import { buildTestApp, type TestFixtures } from '../test-helper.js';
 
 function expectMatch<T extends z.ZodTypeAny>(schema: T, body: string): z.infer<T> {
@@ -174,6 +174,21 @@ describe('admin responses match their declared schemas', () => {
     assert.ok(body.total >= body.logs.length, 'the total is smaller than the page it describes');
     assert.strictEqual(body.page, 1, 'the default page is not the first one');
     assert.strictEqual(body.limit, 20, 'the default page size is not the handler default');
+  });
+
+  it('lists the audit filter options with the declared shape', async () => {
+    db.prepare(
+      `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address, details, created_at)
+       VALUES (?, 'erp_lock_override', 'salida_contract_probe', NULL, NULL, NULL, '2026-12-30 12:00:00')`,
+    ).run(fixtures.admin.id);
+    const body = expectMatch(AuditOptionsResponseSchema, await adminGet('/api/admin/audit/options')) as {
+      actions: string[];
+      entityTypes: string[];
+    };
+    assert.ok(body.actions.includes('erp_lock_override'), 'a real action is missing from the options');
+    assert.ok(body.entityTypes.includes('salida_contract_probe'), 'a real entity type is missing from the options');
+    assert.deepStrictEqual(body.actions, [...body.actions].sort());
+    assert.deepStrictEqual(body.entityTypes, [...body.entityTypes].sort());
   });
 
   // ---- Write envelopes ----
@@ -420,7 +435,13 @@ describe('admin responses match their declared schemas', () => {
       const res = await app.inject({ method: 'GET', url, headers: workerAuth });
       assert.strictEqual(res.statusCode, 200, `a Trabalhador must be able to read ${url}: ${res.body}`);
     }
-    for (const url of ['/api/admin/vehicles', '/api/admin/time-slots', '/api/admin/users', '/api/admin/audit']) {
+    for (const url of [
+      '/api/admin/vehicles',
+      '/api/admin/time-slots',
+      '/api/admin/users',
+      '/api/admin/audit',
+      '/api/admin/audit/options',
+    ]) {
       const res = await app.inject({ method: 'GET', url, headers: workerAuth });
       assert.strictEqual(res.statusCode, 403, `a Trabalhador must not read ${url}: ${res.body}`);
     }
