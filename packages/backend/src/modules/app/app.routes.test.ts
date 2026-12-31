@@ -6,11 +6,11 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildTestApp } from '../../test-helper.js';
 import {
-  TRINDADE_APK_DOWNLOAD_URL,
   resetReleaseCache,
   setLocalApkPathForTest,
   setReleaseFetcherForTest,
 } from './app.service.js';
+import { resolvePublicAppOrigin, trindadeApkDownloadUrl } from './app.urls.js';
 
 describe('App Routes - /api/app', () => {
   let app: FastifyInstance;
@@ -49,10 +49,10 @@ describe('App Routes - /api/app', () => {
     assert.strictEqual(response.statusCode, 200);
     const body = JSON.parse(response.body);
     assert.strictEqual(body.version, 'v0.8.14');
-    assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
+    assert.strictEqual(body.apkUrl, trindadeApkDownloadUrl());
     assert.strictEqual(body.apkName, 'trindade.apk');
     assert.strictEqual(body.buildNumber, 8029);
-    assert.strictEqual(body.webUrl, 'https://trindademasas.duckdns.org');
+    assert.strictEqual(body.webUrl, resolvePublicAppOrigin());
   });
 
   it('GET /latest-release points apkUrl to own domain endpoint rather than raw GitHub', async () => {
@@ -86,12 +86,12 @@ describe('App Routes - /api/app', () => {
     assert.strictEqual(response.statusCode, 200);
     const body = JSON.parse(response.body);
     assert.strictEqual(body.version, 'v0.5.0');
-    assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
+    assert.strictEqual(body.apkUrl, trindadeApkDownloadUrl());
     assert.strictEqual(body.apkName, 'trindade.apk');
     assert.strictEqual(body.apkSize, 26500000);
     assert.strictEqual(body.buildNumber, null);
     assert.strictEqual(body.publishedAt, '2026-10-18T10:00:00Z');
-    assert.strictEqual(body.webUrl, 'https://trindademasas.duckdns.org');
+    assert.strictEqual(body.webUrl, resolvePublicAppOrigin());
     assert.strictEqual(callCount, 1);
   });
 
@@ -207,7 +207,7 @@ describe('App Routes - /api/app', () => {
       // The version the endpoint answers with is the version of the binary this build ships. Pinned to the
       // string rather than to the constant on both sides, which would agree while naming the wrong file.
       assert.strictEqual(body.version, 'v0.8.14');
-      assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
+      assert.strictEqual(body.apkUrl, trindadeApkDownloadUrl());
       assert.strictEqual(body.apkSize, 'PK\x03\x04signed-apk-bytes'.length);
       assert.strictEqual(body.buildNumber, 8029);
     });

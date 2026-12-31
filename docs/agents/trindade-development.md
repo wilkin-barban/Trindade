@@ -218,6 +218,10 @@ La app consulta `GET /api/app/latest-release`. La respuesta incluye:
 }
 ```
 
+Los enlaces `apkUrl` y `webUrl` se resuelven desde el origen público configurado (`PUBLIC_APP_URL`/`APP_URL`). En
+producción, sin configuración válida, conservan `https://trindademasas.duckdns.org`; desarrollo y pruebas usan el
+origen local del servidor y nunca fijan producción por defecto.
+
 `UpdateDetector` decide en este orden:
 
 1. Versión pública más nueva → `NEW_RELEASE`.

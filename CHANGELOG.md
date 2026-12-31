@@ -14,6 +14,22 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### URLs públicas configurables: enlaces locales fuera de producción (auditoría F-ADM-11)
+
+- Backend: `app.urls.ts` resuelve el origen público de `/api/app/latest-release` y de la descarga de APK desde
+  `PUBLIC_APP_URL`/`APP_URL`; sin configuración válida, producción conserva
+  `https://trindademasas.duckdns.org` y desarrollo/pruebas usan `http://localhost:$PORT`. `app.service.ts` deja de
+  fijar las URLs en constantes y resuelve `apkUrl`/`webUrl` en cada respuesta.
+- Frontend: `ShareAppPage` deriva el origen por defecto de `window.location.origin` y solo usa los enlaces de la
+  release cuando llegan del backend; en local el QR nunca apunta a producción.
+- Android: `ShareReleaseInfo` deriva `webUrl` de `BuildConfig.API_BASE_URL` y `apkUrl` del mismo origen.
+- Documentación: `docs/despliegue.md` y `docs/agents/trindade-development.md` describen la resolución del origen y
+  el anclaje del puente Aero en producción.
+- Verificación: backend `app.urls.test.ts` + `app.routes.test.ts` 11/11 y `app.prepare-apk.test.ts` 75/75, `tsc`
+  limpio; frontend `ShareAppPage.test.tsx` 22/22 y `share-page-wiring.test.ts` verde, `tsc` limpio; Android
+  `:app:testDebugUnitTest --tests 'com.trindade.app.share.ShareModelsTest'` junto con las clases focalizadas de
+  T9 BUILD SUCCESSFUL (57/57); `git diff --check` limpio.
+
 ### i18n de pantallas y auditoría: etiquetas ES/PT y acciones de admin en Android (auditoría B-02 / F4 / F-ADM-08 / AADM-12)
 
 - Web: las etiquetas fijas en portugués pasan a claves i18n en ES/PT. `DaySessionHeader` usa

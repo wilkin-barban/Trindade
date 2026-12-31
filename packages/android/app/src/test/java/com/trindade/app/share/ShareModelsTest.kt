@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.trindade.app.BuildConfig
 
 class ShareModelsTest {
 
@@ -94,6 +95,14 @@ class ShareModelsTest {
         assertTrue(msg.contains("Contraseña temporal: *987654321*"))
         assertTrue(msg.contains("deberá cambiar esta contraseña"))
         assertTrue(msg.contains("Cualquier duda o soporte, consulta a la administración."))
+    }
+
+    @Test
+    fun `default ShareReleaseInfo follows the configured API origin instead of production`() {
+        val defaults = ShareReleaseInfo()
+        val expectedOrigin = BuildConfig.API_BASE_URL.trimEnd('/').removeSuffix("/api")
+        assertEquals(expectedOrigin, defaults.webUrl)
+        assertTrue(defaults.apkUrl.startsWith(BuildConfig.API_BASE_URL.trimEnd('/')))
     }
 
     @Test

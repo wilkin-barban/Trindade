@@ -11,7 +11,6 @@ import { readApkVersionCode } from './app.apk-version.js';
 import {
   PREPARED_RELEASE_FILENAME,
   PREPARE_LOCK_FILENAME,
-  TRINDADE_APK_DOWNLOAD_URL,
   preparedMarkerFileName,
   resetReleaseCache,
   setApkDirectoryForTest,
@@ -23,6 +22,7 @@ import {
   setStagingSuffixForTest,
   setWriteStagedBytesForTest,
 } from './app.service.js';
+import { trindadeApkDownloadUrl } from './app.urls.js';
 
 const REPOSITORY_APK_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -385,7 +385,7 @@ describe('App Routes - POST /api/app/prepare-apk', () => {
     assert.strictEqual(announced.version, 'v0.8.14');
     assert.strictEqual(announced.buildNumber, 8029);
     assert.strictEqual(announced.apkSize, CHANNEL_RELEASE.apk.length);
-    assert.strictEqual(announced.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
+    assert.strictEqual(announced.apkUrl, trindadeApkDownloadUrl());
     assert.strictEqual(announced.apkName, 'trindade.apk');
     assert.strictEqual(announced.publishedAt, body.preparedAt);
 
@@ -1599,7 +1599,7 @@ describe('App Routes - the prepared release is what gets announced', () => {
     assert.strictEqual(body.buildNumber, 9001);
     assert.strictEqual(body.apkSize, preparedBytes.length);
     assert.strictEqual(body.publishedAt, '2026-11-20T09:30:00.000Z');
-    assert.strictEqual(body.apkUrl, TRINDADE_APK_DOWNLOAD_URL);
+    assert.strictEqual(body.apkUrl, trindadeApkDownloadUrl());
   });
 
   it('serves the prepared binary on the download route', async () => {

@@ -18,14 +18,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readApkVersionCode } from './app.apk-version.js';
+import { resolvePublicAppOrigin, trindadeApkDownloadUrl } from './app.urls.js';
 import {
   PreparedReleaseSchema,
   type LatestReleaseResponse,
   type PreparedRelease,
 } from './app.schema.js';
-
-export const TRINDADE_APK_DOWNLOAD_URL =
-  'https://trindademasas.duckdns.org/api/app/download-apk';
 
 export const FALLBACK_UPSTREAM_APK_URL =
   'https://github.com/wilkin-barban/Trindade/releases/download/v0.8.12/trindade-0.8.12.apk';
@@ -354,7 +352,7 @@ function packagedApk(): ServedApk | null {
     path: local.path,
     bytes: null,
     release: {
-      version: FALLBACK_RELEASE.version,
+      version: FALLBACK_RELEASE_VERSION,
       buildNumber: LOCAL_APK_BUILD_NUMBER,
       fileName: LOCAL_APK_FILENAME,
       sha256,
@@ -763,24 +761,28 @@ function servedReleaseResponse(): LatestReleaseResponse | null {
 
   return {
     version: served.release.version,
-    apkUrl: TRINDADE_APK_DOWNLOAD_URL,
+    apkUrl: trindadeApkDownloadUrl(),
     apkName: 'trindade.apk',
     apkSize: served.release.size,
     buildNumber: served.release.buildNumber,
     publishedAt: served.release.preparedAt,
-    webUrl: FALLBACK_RELEASE.webUrl,
+    webUrl: resolvePublicAppOrigin(),
   };
 }
 
-export const FALLBACK_RELEASE: LatestReleaseResponse = {
-  version: 'v0.8.14',
-  apkUrl: TRINDADE_APK_DOWNLOAD_URL,
-  apkName: 'trindade.apk',
-  apkSize: null,
-  buildNumber: LOCAL_APK_BUILD_NUMBER,
-  publishedAt: null,
-  webUrl: 'https://trindademasas.duckdns.org',
-};
+export const FALLBACK_RELEASE_VERSION = 'v0.8.14';
+
+export function fallbackRelease(): LatestReleaseResponse {
+  return {
+    version: FALLBACK_RELEASE_VERSION,
+    apkUrl: trindadeApkDownloadUrl(),
+    apkName: 'trindade.apk',
+    apkSize: null,
+    buildNumber: LOCAL_APK_BUILD_NUMBER,
+    publishedAt: null,
+    webUrl: resolvePublicAppOrigin(),
+  };
+}
 
 export const GITHUB_LATEST_RELEASE_URL =
   'https://api.github.com/repos/wilkin-barban/Trindade/releases/latest';
@@ -841,11 +843,11 @@ export async function getLatestRelease(options: { forceRefresh?: boolean } = {})
 
     if (!res.ok) {
       if (cachedRelease) return cachedRelease.data;
-      return FALLBACK_RELEASE;
+      return fallbackRelease();
     }
 
     const payload = (await res.json()) as RawGitHubRelease;
-    const tagName = payload.tag_name?.trim() || FALLBACK_RELEASE.version;
+    const tagName = payload.tag_name?.trim() || FALLBACK_RELEASE_VERSION;
     const cleanTag = tagName.replace(/^v/, '');
 
     const apkAsset = payload.assets?.find(
@@ -861,12 +863,12 @@ export async function getLatestRelease(options: { forceRefresh?: boolean } = {})
 
     const releaseData: LatestReleaseResponse = {
       version: tagName,
-      apkUrl: TRINDADE_APK_DOWNLOAD_URL,
+      apkUrl: trindadeApkDownloadUrl(),
       apkName: 'trindade.apk',
       apkSize,
       buildNumber: null,
       publishedAt,
-      webUrl: 'https://trindademasas.duckdns.org',
+      webUrl: resolvePublicAppOrigin(),
     };
 
     cachedRelease = {
@@ -878,7 +880,7 @@ export async function getLatestRelease(options: { forceRefresh?: boolean } = {})
     return releaseData;
   } catch {
     if (cachedRelease) return cachedRelease.data;
-    return FALLBACK_RELEASE;
+    return fallbackRelease();
   }
 }
 

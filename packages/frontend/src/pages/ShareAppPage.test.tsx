@@ -93,6 +93,24 @@ describe('Compartir App: el QR es el código de descarga', () => {
   });
 });
 
+describe('Compartir App: enlaces públicos en desarrollo', () => {
+  it('usa el origen local, no producción, cuando la release no responde', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url === '/admin/users') return { users: [] };
+      throw new Error('offline');
+    });
+
+    render(<ShareAppPage />);
+
+    await waitFor(() => expect(screen.getByText('share.releaseError')).toBeTruthy());
+    const origin = window.location.origin;
+    await waitFor(() => expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe(`${origin}/api/app/download-apk`));
+
+    fireEvent.click(screen.getByText('iPhone / Web'));
+    await waitFor(() => expect(qr.toDataURL.mock.calls.at(-1)?.[0]).toBe(origin));
+  });
+});
+
 describe('Compartir App: WhatsApp sin número', () => {
   it('tiene el botón deshabilitado y lo habilita al escribir el celular', async () => {
     render(<ShareAppPage />);
