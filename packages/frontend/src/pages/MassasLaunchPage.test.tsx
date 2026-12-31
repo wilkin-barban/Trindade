@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import type { MassasLaunchDayView } from '../lib/massas';
+import { DeviceProvider } from '../contexts/DeviceContext';
 
 const get = vi.fn();
 const post = vi.fn();
@@ -232,5 +233,17 @@ describe('MassasLaunchPage — requirements 1, 3, 4, 5', () => {
     const modal = await screen.findByTestId('massa-result-modal');
     expect(within(modal).getByTestId('massa-result-message').textContent).toBeTruthy();
     expect(within(modal).getByTestId('massa-result-close')).toBeTruthy();
+  });
+
+  it('H-02: en escritorio muestra el banner del dispositivo', async () => {
+    render(
+      <DeviceProvider device={{ family: 'desktop', osName: 'Windows', isMobile: false }}>
+        <MemoryRouter initialEntries={['/massas-launch']}>
+          <MassasLaunchPage />
+        </MemoryRouter>
+      </DeviceProvider>,
+    );
+    await screen.findByTestId('massas-launch');
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
   });
 });

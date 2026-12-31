@@ -98,8 +98,7 @@ import { AERO_BATCH_MAX, buildAeroLaunchTrips } from '../lib/aero-batch';
 import { AeroResultDialog } from './massas/AeroResultDialog';
 import { armAeroAutoRead, clearAeroAutoRead, consumeAeroAutoRead } from '../lib/aero-auto-read';
 import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
-import { useDevice } from '../contexts/DeviceContext';
-import { canControlAero } from '../lib/device-detection';
+import { useAeroDeviceGate } from '../contexts/DeviceContext';
 import {
   batchSyncFeedback,
   launchMirrorHint,
@@ -261,8 +260,7 @@ export function MassasHistoryPage() {
   const aeroAllowed = isAeroAllowed(user ? { username: user.username, role: user.role } : null);
   const [aeroSettings, setAeroSettings] = useState<AeroSettings>(loadAeroSettings);
   const [, setAeroTestOutcome] = useState<AeroTestOutcome | null>(null);
-  const device = useDevice();
-  const deviceLimited = !canControlAero(device);
+  const { device, deviceLimited } = useAeroDeviceGate();
 
 
   const aeroCallbackHandled = useRef(false);
@@ -459,6 +457,10 @@ export function MassasHistoryPage() {
    */
   const triggerAeroSync = useCallback(
     async (queue: AeroQueue) => {
+      if (deviceLimited) {
+        setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+        return;
+      }
       if (aeroCannotReachInternet()) return;
       const taken = takeAeroBatch(queue, AERO_BATCH_MAX);
       if (taken.batch.length === 0) {
@@ -528,7 +530,7 @@ export function MassasHistoryPage() {
         ticketUrl: ticket.ticketUrl,
       });
     },
-    [aeroCannotReachInternet, aeroSettings, t],
+    [aeroCannotReachInternet, aeroSettings, deviceLimited, t],
   );
 
   const handleSendPendingLaunch = useCallback(
@@ -545,6 +547,10 @@ export function MassasHistoryPage() {
       }
       if (!aeroSettingsReady(aeroSettings)) {
         setNotice({ type: 'error', message: erpNotReadyMessage(t, aeroSettings) });
+        return;
+      }
+      if (deviceLimited) {
+        setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
         return;
       }
       if (aeroCannotReachInternet()) return;
@@ -572,7 +578,7 @@ export function MassasHistoryPage() {
         setSendingLaunchIds((current) => current.filter((id) => !row.launchIds.includes(id)));
       });
     },
-    [aeroCannotReachInternet, aeroSettings, date, sendingLaunchIds, t, triggerAeroSync],
+    [aeroCannotReachInternet, aeroSettings, date, deviceLimited, sendingLaunchIds, t, triggerAeroSync],
   );
 
   const retryFailedLaunches = useCallback(() => {
@@ -589,6 +595,10 @@ export function MassasHistoryPage() {
    * Sincronizar com ERP — reads movements for the date into the mirror.
    */
   const handleSyncFromErp = async (row?: MassasUnifiedRow) => {
+    if (deviceLimited) {
+      setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (!aeroSettingsReady(aeroSettings)) {
       setNotice({ type: 'error', message: erpNotReadyMessage(t, aeroSettings) });
       return;

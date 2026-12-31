@@ -48,8 +48,7 @@ import { AeroScriptableDialog } from './AeroScriptableDialog';
 import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { InlineMessage } from '../../components/ui/inline-message';
-import { useDevice } from '../../contexts/DeviceContext';
-import { canControlAero } from '../../lib/device-detection';
+import { useAeroDeviceGate } from '../../contexts/DeviceContext';
 import { ApiClientError } from '../../api/client';
 import { resolveApiErrorKey } from '../../lib/api-error-normalizer';
 import { useSyncGuard } from '../../lib/use-submission-guard';
@@ -111,8 +110,7 @@ export function AeroIntegrationPanel({
   // El sistema operativo decide si este panel puede mover algo. En una computadora la integración se ve
   // entera y deshabilitada: esconderla haría creer que no existe, y el banner al lado explica qué dispositivo
   // sí la tiene. Los permisos por rol siguen aplicando encima de esto.
-  const device = useDevice();
-  const deviceLimited = !canControlAero(device);
+  const { device, deviceLimited } = useAeroDeviceGate();
   // El puente vuelve siempre a la pantalla de lanzamiento; cuando el panel vive en el Panel Admin, el veredicto
   // llega por almacenamiento y no por props.
   const [storedOutcome, setStoredOutcome] = useState<AeroTestOutcome | null>(() =>
@@ -288,6 +286,10 @@ export function AeroIntegrationPanel({
    * The attempt is written before the phone leaves, because a test that never reports is still a fact.
    */
   const handleTest = async () => {
+    if (deviceLimited) {
+      setNotice({ tone: 'error', text: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (!actionGuard.tryAcquire()) return;
     let handedToBridge = false;
     try {

@@ -28,6 +28,8 @@ import { saoPauloToday } from '../lib/date';
 import { aeroEndpoint, aeroSettingsReady, loadAeroSettings } from '../lib/aero-integration';
 import { fetchAeroVaultSettings } from '../lib/aero-vault';
 import { triggerAeroMovementsSync } from '../lib/aero-mirror';
+import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
+import { useAeroDeviceGate } from '../contexts/DeviceContext';
 import { aeroSyncRefusedEvent, postAeroAuditEvent } from '../lib/aero-audit';
 import { saveAeroReportsMovementsAttempt } from '../lib/aero-pending-attempt';
 import { useIdempotencyIntent, useKeyedIdempotencyIntents, useSyncGuard } from '../lib/use-submission-guard';
@@ -78,7 +80,8 @@ export function ReportsPage() {
   // instead of promising a sync it cannot start. The password is not part of it any more -- the server keeps
   // it -- so the vault is asked whether it holds one, and until it answers the button stays where it was.
   const [aeroSettings, setAeroSettings] = useState(() => loadAeroSettings());
-  const canSyncErp = aeroSettingsReady(aeroSettings);
+  const { device, deviceLimited } = useAeroDeviceGate();
+  const canSyncErp = aeroSettingsReady(aeroSettings) && !deviceLimited;
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +114,12 @@ export function ReportsPage() {
 
   const handleSyncErpMovements = useCallback(() => {
     void (async () => {
+      if (deviceLimited) {
+        setActionTone('error');
+        setActionTitle(t('reports.actionSaveFailedReport'));
+        setActionMessage(t('aeroDevice.actionBlocked'));
+        return;
+      }
       // Sin red no hay ticket que canjear ni app que abrir: se dice en el reporte y no se lanza nada.
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setActionTone('error');
@@ -142,7 +151,7 @@ export function ReportsPage() {
       );
       setMovementsRefreshKey((key) => key + 1);
     })();
-  }, [aeroSettings, location.pathname, reportDate, t]);
+  }, [aeroSettings, deviceLimited, location.pathname, reportDate, t]);
 
   const handleMovementsSynced = useCallback(() => {
     setMovementsRefreshKey((k) => k + 1);
@@ -398,6 +407,8 @@ export function ReportsPage() {
       <Button
         type="button"
         onClick={handleSyncErpMovements}
+        disabled={deviceLimited}
+        aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
         className="min-h-[44px] w-full gap-2 text-xs font-semibold"
         data-testid="erp-movements-sync"
         aria-label={
@@ -477,6 +488,7 @@ export function ReportsPage() {
 
   return (
     <div className="max-w-2xl mx-auto">
+      {deviceLimited && <AeroDeviceBanner device={device} />}
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <h2 className="min-w-0 text-xl font-bold text-gray-800">
           {t('reports.newReport')}

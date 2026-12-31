@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { currentDevice, type Device } from '../lib/device-detection';
+import { canControlAero, currentDevice, type Device } from '../lib/device-detection';
 
 /**
  * The device, read once per mount and shared.
@@ -27,4 +27,21 @@ export function DeviceProvider({
 
 export function useDevice(): Device {
   return useContext(DeviceContext) ?? currentDevice();
+}
+
+export interface AeroDeviceGate {
+  device: Device;
+  /** True when this browser must not move the ERP integration. */
+  deviceLimited: boolean;
+}
+
+/**
+ * The one gate every screen that can dispatch to the ERP reads.
+ *
+ * Keeping the decision in one hook means a desktop or an unknown browser cannot be read-only in one screen and
+ * allowed in another: the banner and every disabled control use this exact answer.
+ */
+export function useAeroDeviceGate(): AeroDeviceGate {
+  const device = useDevice();
+  return { device, deviceLimited: !canControlAero(device) };
 }
