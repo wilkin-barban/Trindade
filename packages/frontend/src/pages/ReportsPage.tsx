@@ -617,10 +617,11 @@ export function ReportsPage() {
           </CardHeader>
           <CardContent>
             <textarea
+              aria-label={t('reports.notesLabel')}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm shadow-sm placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:border-blue-500 resize-y"
+              className="min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm shadow-sm placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:border-blue-500 resize-y"
               placeholder={t('reports.notesPlaceholder')}
               data-testid="notes-textarea"
             />
@@ -650,6 +651,7 @@ export function ReportsPage() {
                       onClick={() => removePendingPhoto(photo.id)}
                       className="absolute right-1 top-1 inline-flex h-11 w-11 items-start justify-end rounded-full"
                       title={t('reports.photoRemove')}
+                      aria-label={t('reports.photoRemove')}
                       data-testid="remove-pending-photo-btn"
                     >
                       <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white">
@@ -660,7 +662,7 @@ export function ReportsPage() {
                 ))}
               </div>
             )}
-            <label className={`inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium h-9 px-3 border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 ${pendingPhotos.length >= MAX_PHOTOS ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
+            <label className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg text-sm font-medium px-3 border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 ${pendingPhotos.length >= MAX_PHOTOS ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
               <LucideUpload className="h-4 w-4" />
               {t('reports.photoUploadLabel')}
               <input

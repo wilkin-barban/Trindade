@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -21,12 +22,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
@@ -247,13 +252,22 @@ private fun CheckRow(
     readOnly: Boolean = false,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    // The row is the control, as in `BoxTypeSwitchRow`: the label and the box share one toggleable node,
+    // so a screen reader announces the task's name with its state, and the target is 48 dp tall. The
+    // checkbox itself carries no handler to avoid a second toggle target in the same row.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .toggleable(
+                value = checked,
+                enabled = !readOnly,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // `enabled` rather than a guard inside the callback: the operator has to see that this is not the
-        // state a report is edited in, and a disabled control says that before the tap instead of after it.
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange, enabled = !readOnly)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = !readOnly)
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -341,6 +355,7 @@ private fun ProductCheckBlock(
                         },
                         label = { Text(product) },
                         enabled = !readOnly,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).minimumInteractiveComponentSize(),
                     )
                 }
             }
@@ -399,8 +414,22 @@ private fun TemperatureBlock(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 enabled = !readOnly,
                 trailingIcon = {
-                    IconButton(onClick = { onChange(index, toggledSign(value)) }, enabled = !readOnly) {
-                        Text(text = "±", style = MaterialTheme.typography.titleMedium)
+                    val signDescription = stringResource(R.string.report_temperature_sign_toggle, index + 1)
+                    IconButton(
+                        onClick = { onChange(index, toggledSign(value)) },
+                        enabled = !readOnly,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .minimumInteractiveComponentSize()
+                            .semantics { contentDescription = signDescription },
+                    ) {
+                        // The glyph stays visible; the description belongs to the button alone, so the
+                        // screen reader hears the reading it flips and not also a bare "plus-minus".
+                        Text(
+                            text = "±",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.clearAndSetSemantics { },
+                        )
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),

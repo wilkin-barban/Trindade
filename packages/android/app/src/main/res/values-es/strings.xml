@@ -1299,6 +1299,7 @@
     <string name="report_share_photo_not_attached">La foto no se adjuntó al compartir.</string>
     <string name="reports_edit_action">Editar</string>
     <string name="report_products_unavailable">Lista de productos no disponible.</string>
+    <string name="report_temperature_sign_toggle">Invertir el signo de la lectura %1$d</string>
     <string name="report_temperature_reading_label">Lectura %1$d</string>
     <string name="massas_history_recent_dates">Últimas fechas</string>
     <string name="massas_history_today">Hoy</string>

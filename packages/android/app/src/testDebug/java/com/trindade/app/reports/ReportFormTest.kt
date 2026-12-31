@@ -5,17 +5,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.trindade.app.R
 import com.trindade.app.contract.models.CategoriesResponseCategoriesInner
 import com.trindade.app.contract.models.ProductsResponse
 import com.trindade.app.contract.models.ReportCategoryTasksInner
@@ -458,6 +465,73 @@ class ReportFormTest {
         // The chip starts unselected, so the toggle it reports is the selection being made, and the task
         // id is the one the chip belongs to rather than whichever one was drawn.
         assertEquals(listOf(Triple(assaiTask.id, product, true)), reported)
+    }
+
+    @Test
+    fun `the sign control names its reading and reaches a 48dp target`() {
+        val temperatureTask = task(
+            id = 61,
+            categoryId = 6,
+            namePt = "Câmara fria",
+            taskType = ReportCategoryTasksInner.TaskType.temperature,
+            temperatureReadings = 1,
+        )
+        val reported = mutableListOf<Triple<Int, Int, String>>()
+        render(
+            category = category(id = 6, namePt = "Temperaturas", tasks = listOf(temperatureTask)),
+            form = ReportFormState(temperatures = mapOf(temperatureTask.id to listOf("4.5"))),
+            onTemperatureChange = { taskId, index, value -> reported += Triple(taskId, index, value) },
+        )
+
+        val label = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.report_temperature_sign_toggle, 1)
+        composeRule.onNodeWithContentDescription(label)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(Triple(temperatureTask.id, 0, "-4.5")), reported)
+    }
+
+    @Test
+    fun `a check row is one toggleable node carrying its label`() {
+        val checkTask = task(
+            id = 62,
+            categoryId = 6,
+            namePt = "Lavar as mãos",
+            taskType = ReportCategoryTasksInner.TaskType.check,
+        )
+        render(
+            category = category(id = 6, namePt = "Higiene", tasks = listOf(checkTask)),
+        )
+
+        composeRule.onNode(isToggleable() and hasText(checkTask.namePt))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `a product chip reaches a 48dp target`() {
+        val productsTask = task(
+            id = 63,
+            categoryId = 6,
+            namePt = "Produtos Assaí",
+            taskType = ReportCategoryTasksInner.TaskType.check_assai,
+        )
+        val product = ProductsResponse.Assai.Quadrada.value
+        render(
+            category = category(id = 6, namePt = "Recebimento", tasks = listOf(productsTask)),
+            form = ReportFormState(
+                offers = offers(assai = listOf(ProductsResponse.Assai.Quadrada), normal = emptyList()),
+            ),
+        )
+
+        composeRule.onNodeWithText(product)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test

@@ -88,7 +88,7 @@ function ProductCheckTask({
         {products.map((prod) => {
           const isChecked = selectedProducts.includes(prod);
           return (
-            <label key={prod} className={`flex items-center gap-3 py-1 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'} hover:bg-gray-50 rounded px-2 -mx-2`}>
+            <label key={prod} className={`flex min-h-[44px] items-center gap-3 py-1 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'} hover:bg-gray-50 rounded px-2 -mx-2`}>
               <input
                 type="checkbox"
                 checked={isChecked}
@@ -122,7 +122,7 @@ function CheckTask({
   const taskName = isSpanish && task.name_es ? task.name_es : task.name_pt;
   return (
     <label
-      className={`flex items-center gap-3 py-2 rounded px-3 -mx-3 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer hover:bg-gray-50'}`}
+      className={`flex min-h-[44px] items-center gap-3 py-2 rounded px-3 -mx-3 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer hover:bg-gray-50'}`}
     >
       <input
         type="checkbox"
@@ -158,13 +158,15 @@ function TemperatureTask({
   const taskName = isSpanish && task.name_es ? task.name_es : task.name_pt;
   return (
     <div className="py-2">
-      <label className="block text-sm font-medium text-gray-700 mb-1">{taskName}</label>
+      <label htmlFor={`temperature-input-${task.id}-1`} className="block text-sm font-medium text-gray-700 mb-1">{taskName}</label>
       {Array.from({ length: task.temperature_readings }, (_, index) => {
         const readingIndex = index + 1;
         return (
           <div key={readingIndex} className="flex items-center gap-2 max-w-xs mb-1">
-            {task.temperature_readings > 1 && <span className="text-xs text-gray-500 w-16">{`${readingIndex}º`}</span>}
+            {task.temperature_readings > 1 && <span aria-hidden="true" className="text-xs text-gray-500 w-16">{`${readingIndex}º`}</span>}
             <Input
+              id={`temperature-input-${task.id}-${readingIndex}`}
+              aria-label={`${taskName} ${readingIndex}º`}
               type="number"
               value={values[index] ?? ''}
               onChange={(e) => onChange(readingIndex, e.target.value)}
@@ -172,7 +174,7 @@ function TemperatureTask({
               disabled={readOnly}
               placeholder="-18"
               step="0.1"
-              className="w-28 disabled:cursor-not-allowed disabled:opacity-75"
+              className="min-h-[44px] w-28 disabled:cursor-not-allowed disabled:opacity-75"
               data-testid={readingIndex === 1 ? `temperature-task-${task.id}` : `temperature-task-${task.id}-${readingIndex}`}
             />
             <span className="text-sm text-gray-400">°C</span>
@@ -199,24 +201,26 @@ function BoxTypeSwitchRow({
 }) {
   return (
     <label
-      className={`flex items-center justify-between gap-3 py-2 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}`}
+      className={`flex min-h-[44px] items-center justify-between gap-3 py-2 ${readOnly ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}`}
     >
       <span className="text-sm font-semibold text-gray-700">{label}</span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={enabled}
-        disabled={readOnly || !onChange}
-        onChange={(e) => {
-          // Guarded here and not only by `disabled`: the disabled attribute is the browser's promise, and a
-          // promise is not a rule. A read-only report has no switch to move, whoever asks.
-          if (readOnly) return;
-          onChange?.(e.target.checked);
-        }}
-        className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-gray-300 transition-colors checked:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-        data-testid={`box-type-switch-${categoryId}`}
-        aria-label={label}
-      />
+      <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={enabled}
+          disabled={readOnly || !onChange}
+          onChange={(e) => {
+            // Guarded here and not only by `disabled`: the disabled attribute is the browser's promise, and a
+            // promise is not a rule. A read-only report has no switch to move, whoever asks.
+            if (readOnly) return;
+            onChange?.(e.target.checked);
+          }}
+          className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-gray-300 transition-colors checked:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+          data-testid={`box-type-switch-${categoryId}`}
+          aria-label={label}
+        />
+      </span>
     </label>
   );
 }

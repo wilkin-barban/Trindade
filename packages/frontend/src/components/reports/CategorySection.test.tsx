@@ -195,3 +195,44 @@ describe('CategorySection — box type switch', () => {
     expect(onBoxTypeChange).not.toHaveBeenCalled();
   });
 });
+
+const TWO_READINGS: CategoryType = {
+  id: 2,
+  parent_category_id: null,
+  name_pt: 'Temperaturas',
+  name_es: 'Temperaturas',
+  sort_order: 2,
+  tasks: [
+    {
+      ...task(6, 2, 'Câmara Superior'),
+      task_type: 'temperature',
+      temperature_readings: 2,
+    },
+  ],
+};
+
+describe('CategorySection — accessible names and touch targets', () => {
+  it('names each temperature reading with its task and reading number', () => {
+    render(
+      <CategorySection
+        category={TWO_READINGS}
+        products={PRODUCTS}
+        form={{ ...EMPTY_FORM, temperatures: { 6: ['', ''] } }}
+        onItemChange={vi.fn()}
+        onTemperatureChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Câmara Superior 1º')).toHaveAttribute('data-testid', 'temperature-task-6');
+    expect(screen.getByLabelText('Câmara Superior 2º')).toHaveAttribute('data-testid', 'temperature-task-6-2');
+  });
+
+  it('gives the check, product and switch rows a 44 px touch floor', () => {
+    renderSection();
+
+    for (const testId of ['check-task-23', 'product-task-61-Nhoque Kg', 'box-type-switch-9']) {
+      const input = screen.getByTestId(testId);
+      expect(input.closest('label')?.className).toContain('min-h-[44px]');
+    }
+  });
+});

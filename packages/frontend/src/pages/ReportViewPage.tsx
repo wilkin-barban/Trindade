@@ -359,7 +359,7 @@ export function ReportViewPage() {
       <div className="flex items-center justify-between mb-4">
         <Link
           to="/reports/history"
-          className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
+          className="inline-flex min-h-[44px] items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
         >
           <LucideArrowLeft className="h-4 w-4" />
           {t('reports.backToHistory')}
