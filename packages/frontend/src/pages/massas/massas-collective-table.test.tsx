@@ -92,11 +92,11 @@ describe('MassasLaunchGrid — one row per product', () => {
    * units on the right. The name above the field was a stack, and ten products stacked are twenty lines to scroll
    * with a thumb before the operator reaches `Lançar`.
    */
-  function renderGrid(options: { readOnly?: boolean } = {}) {
+  function renderGrid(options: { readOnly?: boolean; products?: MassaProductTotal[]; quantities?: Record<string, string> } = {}) {
     render(
       <MassasLaunchGrid
-        products={CATALOG}
-        quantities={{ '1045': '4' }}
+        products={options.products ?? CATALOG}
+        quantities={options.quantities ?? { '1045': '4' }}
         onQuantityChange={vi.fn()}
         onLaunch={vi.fn()}
         submitting={false}
@@ -142,6 +142,34 @@ describe('MassasLaunchGrid — one row per product', () => {
     expect(within(row).queryByRole('spinbutton')).toBeNull();
     // Still one row, still the subline under the name.
     expect(within(row).getByText('10 un/cx').className).toContain('text-xs');
+    expect(within(row).queryByTestId('massas-already-1045')).toBeNull();
+  });
+
+  it('separates what was already launched today from this shipment and the day total', () => {
+    renderGrid({
+      products: CATALOG.map((product) =>
+        product.code === '1045' ? { ...product, totalBoxes: 10, totalUnits: 88 } : product,
+      ),
+      quantities: { '1045': '2' },
+    });
+
+    const row = screen.getByTestId('massas-product-1045');
+    expect(within(row).getByTestId('massas-already-1045').textContent).toContain('10 cx / 88 un');
+    expect(within(row).getByTestId('massas-day-total-1045').textContent).toContain('12 cx / 108 un');
+    expect(within(row).getByTestId('massas-already-1045').textContent).toContain(i18n.t('massas.alreadyLaunchedToday'));
+    expect(screen.getByTestId('massas-summary-already').textContent).toContain('10 cx / 88 un');
+    expect(screen.getByTestId('massas-summary-shipment').textContent).toContain('2 cx / 20 un');
+    expect(screen.getByTestId('massas-summary-day-total').textContent).toContain('12 cx / 108 un');
+  });
+
+  it('shows zero already launched and zero day total on an empty day', () => {
+    renderGrid({ quantities: {} });
+
+    const row = screen.getByTestId('massas-product-1045');
+    expect(within(row).getByTestId('massas-already-1045').textContent).toContain('0 cx / 0 un');
+    expect(within(row).getByTestId('massas-day-total-1045').textContent).toContain('0 cx / 0 un');
+    expect(screen.getByTestId('massas-summary-already').textContent).toContain('0 cx / 0 un');
+    expect(screen.getByTestId('massas-summary-day-total').textContent).toContain('0 cx / 0 un');
   });
 });
 

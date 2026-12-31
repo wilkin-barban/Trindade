@@ -47,6 +47,10 @@ export function MassasLaunchGrid({
 
   const totalLaunchBoxes = itemsToLaunch.reduce((acc, curr) => acc + curr.boxes, 0);
   const totalLaunchUnits = itemsToLaunch.reduce((acc, curr) => acc + curr.units, 0);
+  const dayAlreadyBoxes = products.reduce((acc, product) => acc + product.totalBoxes, 0);
+  const dayAlreadyUnits = products.reduce((acc, product) => acc + product.totalUnits, 0);
+  const dayTotalBoxes = dayAlreadyBoxes + totalLaunchBoxes;
+  const dayTotalUnits = dayAlreadyUnits + totalLaunchUnits;
 
   return (
     <Card className="border-gray-200 shadow-sm">
@@ -68,7 +72,10 @@ export function MassasLaunchGrid({
           {products.map((product) => {
             const currentBoxes = quantities[product.code] || '';
             const numBoxes = parseInt(currentBoxes || '0', 10);
-            const liveUnits = numBoxes * product.unitsPerBox;
+            const addedBoxes = Number.isFinite(numBoxes) && numBoxes > 0 ? numBoxes : 0;
+            const liveUnits = addedBoxes * product.unitsPerBox;
+            const productDayBoxes = product.totalBoxes + addedBoxes;
+            const productDayUnits = product.totalUnits + liveUnits;
 
             return (
               <div
@@ -92,6 +99,22 @@ export function MassasLaunchGrid({
                   <span className="mt-0.5 block text-xs font-medium text-gray-500">
                     {product.unitsPerBox} un/cx
                   </span>
+                  {!readOnly && (
+                    <>
+                      <span
+                        className="mt-1 block text-xs font-medium text-gray-600"
+                        data-testid={`massas-already-${product.code}`}
+                      >
+                        {t('massas.alreadyLaunchedToday')}: {product.totalBoxes} cx / {product.totalUnits} un
+                      </span>
+                      <span
+                        className="mt-0.5 block text-xs font-semibold text-amber-800"
+                        data-testid={`massas-day-total-${product.code}`}
+                      >
+                        {t('massas.dayTotal')}: {productDayBoxes} cx / {productDayUnits} un
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -141,21 +164,32 @@ export function MassasLaunchGrid({
             aria-label={t('massas.totalToLaunch', 'Total Geral a Lançar')}
           >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-              <dl className="flex items-center gap-6">
-                <div>
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    {t('massas.totalBoxes', 'Total de Caixas')}
+              <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6">
+                <div data-testid="massas-summary-already">
+                  <dt className="text-xs font-semibold uppercase leading-tight tracking-wide text-gray-500">
+                    {t('massas.alreadyLaunchedToday')}
                   </dt>
-                  <dd className="text-lg font-bold leading-6 tabular-nums text-gray-900" data-testid="massas-summary-boxes">
-                    {totalLaunchBoxes} cx
+                  <dd className="text-sm font-bold leading-5 tabular-nums text-gray-900 sm:text-base">
+                    {dayAlreadyBoxes} cx / {dayAlreadyUnits} un
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    {t('massas.totalUnits', 'Total de Unidades')}
+                <div data-testid="massas-summary-shipment">
+                  <dt className="text-xs font-semibold uppercase leading-tight tracking-wide text-gray-500">
+                    {t('massas.thisShipment')}
                   </dt>
-                  <dd className="text-lg font-bold leading-6 tabular-nums text-gray-900" data-testid="massas-summary-units">
-                    {totalLaunchUnits} un
+                  <dd
+                    className="text-sm font-bold leading-5 tabular-nums text-gray-900 sm:text-base"
+                    data-testid="massas-summary-boxes"
+                  >
+                    {totalLaunchBoxes} cx / {totalLaunchUnits} un
+                  </dd>
+                </div>
+                <div data-testid="massas-summary-day-total">
+                  <dt className="text-xs font-semibold uppercase leading-tight tracking-wide text-gray-500">
+                    {t('massas.dayTotal')}
+                  </dt>
+                  <dd className="text-sm font-bold leading-5 tabular-nums text-amber-800 sm:text-base">
+                    {dayTotalBoxes} cx / {dayTotalUnits} un
                   </dd>
                 </div>
               </dl>
