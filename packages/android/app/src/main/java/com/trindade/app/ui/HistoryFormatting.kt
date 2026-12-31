@@ -1,7 +1,10 @@
 package com.trindade.app.ui
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -49,6 +52,19 @@ internal fun displayMonth(iso: String, locale: Locale = PORTUGUESE): String {
 
 private val PORTUGUESE: Locale = Locale.forLanguageTag("pt-BR")
 private val SPANISH: Locale = Locale.forLanguageTag("es")
+
+private val PLANT_DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy '·' HH:mm")
+
+/**
+ * The card's timestamp on the plant's clock, e.g. `30/12/2026 · 18:38`.
+ *
+ * The stored timestamp is UTC and the phone may be anywhere; an unreadable value answers a dash instead of
+ * a guess, the same rule the SPA's `salidaTimeLabel` follows.
+ */
+internal fun plantDateTimeLabel(createdAt: String, zone: ZoneId = SAO_PAULO_ZONE): String {
+    val instant = runCatching { Instant.parse(createdAt) }.getOrNull() ?: return "—"
+    return instant.atZone(zone).format(PLANT_DATE_TIME_FORMATTER)
+}
 
 /**
  * The last [count] months as ISO `YYYY-MM`, newest first, ending at [today]'s own month.

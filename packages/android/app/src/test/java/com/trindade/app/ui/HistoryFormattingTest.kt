@@ -65,6 +65,14 @@ class HistoryFormattingTest {
     }
 
     @Test
+    fun `the card hour is read on the plant clock and crosses midnight`() {
+        // 21:38 UTC is 18:38 in São Paulo; 02:02 UTC is still the previous day at 23:02 there.
+        assertEquals("30/12/2026 · 18:38", plantDateTimeLabel("2026-12-30T21:38:50Z"))
+        assertEquals("30/12/2026 · 23:02", plantDateTimeLabel("2026-12-31T02:02:06Z"))
+        assertEquals("—", plantDateTimeLabel("not-a-timestamp"))
+    }
+
+    @Test
     fun `the month is named in the app language, not always in portuguese`() {
         // D4: en espanol era "Reportes de Dezembro de 2026".
         assertEquals("Diciembre de 2026", displayMonth("2026-12", Locale.forLanguageTag("es")))

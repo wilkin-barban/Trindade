@@ -18,6 +18,7 @@ import {
   readSalidaLastMovement,
   readSalidaOutbox,
   salidaDateLine,
+  salidaTimeLabel,
   salidaEntLans,
   salidaItemsFromQuantities,
   salidaMovementBlocks,
@@ -460,6 +461,15 @@ describe('the fixed date line', () => {
     assert.equal(salidaDateLine('2026-11-13'), 'Hoje · 13/11/2026');
     // 01:30 UTC is still the previous day in São Paulo.
     assert.equal(salidaTodayLine(new Date('2026-11-13T01:30:00.000Z')), 'Hoje · 12/11/2026');
+  });
+});
+
+describe('the hour of a movement', () => {
+  it('is read on the plant clock even across midnight and rejects an invalid value', () => {
+    // Regression pin: the Android card now follows this same rule.
+    assert.equal(salidaTimeLabel('2026-12-30T21:38:50Z'), '18:38');
+    assert.equal(salidaTimeLabel('2026-12-31T02:02:06Z'), '23:02');
+    assert.equal(salidaTimeLabel('not-a-timestamp'), '—');
   });
 });
 

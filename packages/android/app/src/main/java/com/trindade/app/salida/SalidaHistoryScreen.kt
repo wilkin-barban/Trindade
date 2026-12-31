@@ -62,6 +62,7 @@ import androidx.compose.ui.res.pluralStringResource
 import com.trindade.app.R
 import com.trindade.app.massas.MassasDayHeader
 import com.trindade.app.ui.historyQuickDays
+import com.trindade.app.ui.plantDateTimeLabel
 import com.trindade.app.ui.components.HelpSection
 import com.trindade.app.ui.components.ActionResultDialog
 import com.trindade.app.ui.components.ModuleHelpDialog
@@ -1052,8 +1053,7 @@ internal fun SalidaMovementCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = com.trindade.app.massas.brazilianDate(movement.movementDate) +
-                            " · " + movement.createdAt.substringAfter('T').take(5),
+                        text = plantDateTimeLabel(movement.createdAt),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
