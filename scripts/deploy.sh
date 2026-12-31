@@ -17,9 +17,20 @@ done
 [[ -z "${COMPOSE_PROJECT_NAME:-}" || "$COMPOSE_PROJECT_NAME" == "$PROJECT" ]] || fail 'COMPOSE_PROJECT_NAME debe ser trindade'
 COMPOSE=(docker compose --project-name "$PROJECT")
 REPORT=(python3 -B scripts/report-retention-pairs.py)
+# Un despliegue solo-web no debe tocar la API: web declara depends_on sobre api
+# y api tiene sección build, así que un «up --build web» reconstruiría la imagen
+# de la API y recrearía su contenedor. En ese caso se construye solo la web y se
+# levanta con --no-deps. La API sola o el par completo conservan el «up --build».
+WEB_ONLY=0
+if [[ -n "${selected[web]+x}" && -z "${selected[api]+x}" ]]; then WEB_ONLY=1; fi
 if [[ "$DRY_RUN" == 1 ]]; then
   printf '+ %s\n' "${REPORT[*]} --phase before"
-  printf '+ %s\n' "${COMPOSE[*]} up -d --build --wait --wait-timeout 120 ${SERVICES[*]}"
+  if [[ "$WEB_ONLY" == 1 ]]; then
+    printf '+ %s\n' "${COMPOSE[*]} build ${SERVICES[*]}"
+    printf '+ %s\n' "${COMPOSE[*]} up -d --no-deps --wait --wait-timeout 120 ${SERVICES[*]}"
+  else
+    printf '+ %s\n' "${COMPOSE[*]} up -d --build --wait --wait-timeout 120 ${SERVICES[*]}"
+  fi
   printf '+ %s\n' "${REPORT[*]} --phase after"
   exit 0
 fi
@@ -64,7 +75,12 @@ elif (("${#SERVICES[@]}" != 2)); then
   fail 'el primer despliegue debe iniciar API y web juntas'
 fi
 
-"${COMPOSE[@]}" up -d --build --wait --wait-timeout 120 "${SERVICES[@]}"
+if [[ "$WEB_ONLY" == 1 ]]; then
+  "${COMPOSE[@]}" build "${SERVICES[@]}"
+  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 120 "${SERVICES[@]}"
+else
+  "${COMPOSE[@]}" up -d --build --wait --wait-timeout 120 "${SERVICES[@]}"
+fi
 "${REPORT[@]}" --phase after > "$TMP/after.json"
 record_pair "$TMP/after.json" "$(stamp)"
 # Print the verified post-tag inventory, not the pre-tag snapshot.
