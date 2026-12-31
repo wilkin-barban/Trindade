@@ -24,6 +24,7 @@
 package com.trindade.app.contract.models
 
 import com.trindade.app.contract.models.AeroStockBalancesResponseBalancesInner
+import com.trindade.app.contract.models.AeroStockBalancesResponseMatchesInner
 import com.trindade.app.contract.models.AeroStockBalancesResponseSnapshot
 
 import kotlinx.serialization.Serializable
@@ -35,6 +36,7 @@ import kotlinx.serialization.Contextual
  *
  * @param snapshot 
  * @param balances 
+ * @param matches 
  */
 @Serializable
 
@@ -44,7 +46,10 @@ data class AeroStockBalancesResponse (
     val snapshot: AeroStockBalancesResponseSnapshot?,
 
     @SerialName(value = "balances")
-    val balances: kotlin.collections.List<AeroStockBalancesResponseBalancesInner>
+    val balances: kotlin.collections.List<AeroStockBalancesResponseBalancesInner>,
+
+    @SerialName(value = "matches")
+    val matches: kotlin.collections.List<AeroStockBalancesResponseMatchesInner>
 
 ) {
 

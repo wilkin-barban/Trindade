@@ -116,12 +116,13 @@ describe('a recorded stock snapshot', () => {
     db.close();
   });
 
-  it('answers a product by its code with or without the ERP zero padding', () => {
+  it('answers an ERP product only by its exact ERP code, never by stripping zero padding', () => {
     const db = freshDb();
     seedCapture(db);
     assert.strictEqual(stockBalanceForCode(db, '005000').balance?.saldo, 5591);
-    assert.strictEqual(stockBalanceForCode(db, '5000').balance?.saldo, 5591);
-    assert.strictEqual(stockBalanceForCode(db, '84').balance?.saldo, 8336);
+    assert.strictEqual(stockBalanceForCode(db, '5000').balance, null);
+    assert.strictEqual(stockBalanceForCode(db, '000084').balance?.saldo, 8336);
+    assert.strictEqual(stockBalanceForCode(db, '84').balance, null);
     assert.strictEqual(stockBalanceForCode(db, '999999').balance, null);
     db.close();
   });

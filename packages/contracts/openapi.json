@@ -3980,11 +3980,46 @@
                 "valuedTotal"
               ]
             }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string"
+                },
+                "productName": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "matched",
+                    "unmatched",
+                    "ambiguous"
+                  ]
+                },
+                "catalogCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "productCode",
+                "productName",
+                "status",
+                "catalogCode"
+              ]
+            }
           }
         },
         "required": [
           "snapshot",
-          "balances"
+          "balances",
+          "matches"
         ]
       },
       "AeroStockBalanceResponse": {
@@ -15750,7 +15785,7 @@
     "/api/integration/aero/stock-balances": {
       "get": {
         "summary": "Read the company ERP's stock balances from the latest mirrored reading",
-        "description": "A snapshot, not an authority: the balance lives in Aero32 (SALDOESTOQUE, EST_QUA - EST_OUT) and this endpoint only serves the copy the last reading left behind, with its `syncedAt` and provenance. Any signed-in operator may read it. Before any reading exists the answer is a null snapshot and an empty list, never zeros. Answers 503 until an operator runs `db:migrate` on a database created before revision 27.",
+        "description": "A snapshot, not an authority: the balance lives in Aero32 (SALDOESTOQUE, EST_QUA - EST_OUT) and this endpoint only serves the copy the last reading left behind, with its `syncedAt` and provenance. Any signed-in operator may read it. `matches` resolves each balance against the local catalogue only through approved explicit code correspondences validated by description (`matched`), leaving unknown codes `unmatched` and duplicates `ambiguous`; callers must never strip ERP zero padding. Before any reading exists the answer is a null snapshot and empty lists, never zeros. Answers 503 until an operator runs `db:migrate` on a database created before revision 27.",
         "tags": [
           "integration"
         ],
@@ -15790,8 +15825,8 @@
     },
     "/api/integration/aero/stock-balances/{code}": {
       "get": {
-        "summary": "Read one product's mirrored ERP balance by code",
-        "description": "The code matches with or without the ERP zero padding (`005000` and `5000` are the same product). A product the latest reading does not carry answers 404: absence from the reading is not a zero balance.",
+        "summary": "Read one ERP product's mirrored balance by its exact code",
+        "description": "The code matches the exact ERP product code, padding included (`005000` is not `5000`); the catalogue code correspondence is resolved through `GET /stock-balances` `matches`. A product the latest reading does not carry answers 404: absence from the reading is not a zero balance.",
         "tags": [
           "integration"
         ],
