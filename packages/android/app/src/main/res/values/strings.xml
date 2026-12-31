@@ -613,6 +613,8 @@
     <string name="users_error_must_be_deactivated">Não foi possível excluir definitivamente: o usuário está ativo. Desative-o primeiro.</string>
 
     <string name="audit_error_invalid_user_id">O ID do usuário deve ser um número inteiro positivo.</string>
+    <string name="admin_audit_error_invalid_date">Informe uma data válida no formato AAAA-MM-DD.</string>
+    <string name="admin_audit_error_invalid_date_range">A data inicial não pode ser posterior à final.</string>
     <string name="admin_error_unreachable">Sem conexão com o servidor. Verifique a rede e tente de novo.</string>
     <string name="admin_users_password_warning">Recomendamos uma senha de pelo menos 15 caracteres com letras maiúsculas e números</string>
     <string name="admin_time_slots_error_load">Não foi possível carregar os horários. Tente de novo.</string>
@@ -1098,6 +1100,15 @@
     <string name="admin_audit_action_delete">Exclusão</string>
     <string name="admin_audit_action_upload">Upload</string>
     <string name="admin_audit_action_refresh">Renovação de sessão</string>
+    <string name="admin_audit_action_activate">Ativar</string>
+    <string name="admin_audit_action_deactivate">Desativar</string>
+    <string name="admin_audit_action_edit">Edição</string>
+    <string name="admin_audit_action_register">Registro</string>
+    <string name="admin_audit_action_reauth">Reautenticação</string>
+    <string name="admin_audit_action_reauth_failed">Reautenticação falhou</string>
+    <string name="admin_audit_action_erp_lock_override">Substituição de bloqueio ERP</string>
+    <string name="admin_audit_action_erp_vault_update">Atualização de credencial ERP</string>
+    <string name="admin_audit_action_erp_vault_delete">Exclusão de credencial ERP</string>
     <string name="admin_audit_action_erp_vault_credential_sync">Sincronização de credencial do ERP</string>
     <string name="admin_audit_entity_auth">Autenticação</string>
     <string name="admin_audit_entity_report">Relatório</string>
@@ -1108,10 +1119,21 @@
     <string name="admin_audit_entity_product">Produto</string>
     <string name="admin_audit_entity_driver">Motorista</string>
     <string name="admin_audit_entity_vehicle">Veículo</string>
+    <string name="admin_audit_entity_user">Usuário</string>
+    <string name="admin_audit_entity_loading_batch">Lote de carregamento</string>
+    <string name="admin_audit_entity_aero_vault">Credencial ERP</string>
+    <string name="admin_audit_entity_salida_movement">Movimento de saída</string>
+    <string name="admin_audit_entity_massa_launch">Lançamento de massa</string>
+    <string name="admin_audit_entity_loading_schedule">Horário de carregamento</string>
+    <string name="admin_audit_entity_time_slot">Turno</string>
+    <string name="admin_audit_entity_stock_count">Contagem de estoque</string>
     <string name="admin_audit_action_label">Ação: %1$s</string>
     <string name="admin_audit_entity_label">Entidade: %1$s</string>
     <string name="admin_audit_user_id">ID Usuário</string>
     <string name="admin_audit_user_id_placeholder">Ex: 1</string>
+    <string name="admin_audit_from">De</string>
+    <string name="admin_audit_to">Até</string>
+    <string name="admin_audit_date_placeholder">AAAA-MM-DD</string>
     <string name="admin_audit_filter">Filtrar</string>
     <string name="admin_audit_clear">Limpar</string>
     <string name="admin_audit_empty">Nenhum log de auditoria encontrado.</string>

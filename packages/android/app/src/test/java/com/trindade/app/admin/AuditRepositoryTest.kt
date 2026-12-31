@@ -1,5 +1,6 @@
 package com.trindade.app.admin
 
+import com.trindade.app.contract.models.AuditOptionsResponse
 import com.trindade.app.contract.models.AuditResponse
 import com.trindade.app.network.AuditApi
 import kotlin.coroutines.cancellation.CancellationException
@@ -133,6 +134,96 @@ class AuditRepositoryTest {
     }
 
     @Test
+    fun `serializes trimmed from and to date filters`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(SAMPLE_RESPONSE))
+            val repository = wireRepository(server)
+
+            val result = repository.audit(
+                page = 1,
+                from = " 2026-12-30 ",
+                to = "2026-12-31 ",
+            )
+
+            assertNotNull(result)
+            val recordedRequest = server.takeRequest()
+            assertEquals("GET", recordedRequest.method)
+            assertEquals(
+                "/api/admin/audit?page=1&limit=20&from=2026-12-30&to=2026-12-31",
+                recordedRequest.path,
+            )
+        }
+    }
+
+    @Test
+    fun `omits blank or whitespace-only from and to date filters from query`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(SAMPLE_RESPONSE))
+            val repository = wireRepository(server)
+
+            val result = repository.audit(page = 1, from = "   ", to = "")
+
+            assertNotNull(result)
+            val recordedRequest = server.takeRequest()
+            assertEquals("GET", recordedRequest.method)
+            assertEquals("/api/admin/audit?page=1&limit=20", recordedRequest.path)
+        }
+    }
+
+    @Test
+    fun `fails closed on malformed impossible or inverted dates without network request`() = runBlocking {
+        MockWebServer().use { server ->
+            val repository = wireRepository(server)
+
+            assertNull(repository.audit(page = 1, from = "30-12-2026"))
+            assertNull(repository.audit(page = 1, from = "2026-02-30"))
+            assertNull(repository.audit(page = 1, to = "2026-13-01"))
+            assertNull(repository.audit(page = 1, to = "2026-12-32"))
+            assertNull(repository.audit(page = 1, from = "2026-12-31", to = "2026-12-30"))
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `options reads dynamic actions and entityTypes from audit options endpoint`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                jsonResponse(
+                    """{"actions":["erp_lock_override","refresh"],"entityTypes":["aero_vault","photo"]}""",
+                ),
+            )
+            val repository = wireRepository(server)
+
+            val result = repository.options()
+
+            assertNotNull(result)
+            assertEquals(listOf("erp_lock_override", "refresh"), result?.actions)
+            assertEquals(listOf("aero_vault", "photo"), result?.entityTypes)
+            val recordedRequest = server.takeRequest()
+            assertEquals("GET", recordedRequest.method)
+            assertEquals("/api/admin/audit/options", recordedRequest.path)
+        }
+    }
+
+    @Test
+    fun `options fails closed on non-2xx empty body or network failure`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setResponseCode(403))
+            server.enqueue(MockResponse().setResponseCode(500))
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+            val repository = wireRepository(server)
+
+            assertNull(repository.options())
+            assertNull(repository.options())
+            assertNull(repository.options())
+            assertNull(repository.options())
+            assertNull(repository.options())
+        }
+    }
+
+    @Test
     fun `fails closed and returns null on non-2xx HTTP responses`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401))
@@ -178,7 +269,11 @@ class AuditRepositoryTest {
                 action: String?,
                 entityType: String?,
                 userId: Int?,
+                from: String?,
+                to: String?,
             ): Response<AuditResponse> = throw cancellation
+
+            override suspend fun options(): Response<AuditOptionsResponse> = throw cancellation
         }
         val repository = AuditRepository(cancellingApi)
 
