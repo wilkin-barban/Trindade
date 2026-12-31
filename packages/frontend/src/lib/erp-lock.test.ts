@@ -82,6 +82,23 @@ describe('salida lock state', () => {
     assert.equal(salidaLockState({ erp: { status: 'failed' } }, { retryState: 'ready' }), null);
     assert.equal(salidaLockState(null), null);
   });
+
+  it('uses the server lock summary when the movement carries one', () => {
+    assert.equal(salidaLockState({ lock: { reason: 'claim-active', absolute: false } }), 'claim_active');
+    assert.equal(salidaLockState({ lock: { reason: 'erp-uncertain', absolute: false } }), 'uncertain');
+    assert.equal(salidaLockState({ lock: { reason: 'erp-confirmed', absolute: true } }), 'sent');
+    assert.equal(salidaLockState({ lock: { reason: 'reconciled-partial', absolute: true } }), 'partial');
+    assert.equal(salidaLockState({ lock: null, erp: { status: 'failed' } }), null);
+  });
+});
+
+describe('salida absolute lock marker', () => {
+  it('trusts the server absolute classification when present', () => {
+    assert.equal(salidaLockIsAbsolute({ lock: { reason: 'erp-confirmed', absolute: true } }), true);
+    assert.equal(salidaLockIsAbsolute({ lock: { reason: 'claim-active', absolute: false } }), false);
+    // The legacy DTO derivation still applies when a previous server does not send the summary.
+    assert.equal(salidaLockIsAbsolute({ erp: { status: 'sent' } }), true);
+  });
 });
 
 describe('massas lock state', () => {

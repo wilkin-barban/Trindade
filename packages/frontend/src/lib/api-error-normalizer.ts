@@ -72,6 +72,9 @@ export function resolveApiErrorKey(status: number, rawMessage: string, code?: st
   if (status === 409 && (dotted === 'erp.locked' || dotted.replace(/_/g, '.').endsWith('.erp.locked') || dotted.replace(/_/g, '.').endsWith('.locked'))) {
     return 'api.erpLocked';
   }
+  if (dotted === 'erp.override_forbidden') {
+    return 'api.erpOverrideForbidden';
+  }
   if (dotted.includes('current_password') || dotted.includes('current-password') || dotted.includes('reauth')) {
     // `auth.reauth_failed` es la contraseña actual errada, no ausente.
     return dotted.includes('invalid') || dotted.includes('incorrect') || dotted.endsWith('reauth_failed')
