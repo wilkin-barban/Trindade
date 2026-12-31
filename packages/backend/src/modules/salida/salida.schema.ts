@@ -109,6 +109,21 @@ export const SalidaReconciliationSchema = z
   })
   .strict();
 
+export const SalidaLockSchema = z
+  .object({
+    reason: z.enum([
+      'claim-active',
+      'erp-sent',
+      'erp-partial',
+      'erp-uncertain',
+      'erp-confirmed',
+      'reconciled',
+      'reconciled-partial',
+    ]),
+    absolute: z.boolean(),
+  })
+  .strict();
+
 export const SalidaErpStatusSchema = z.enum(['sent', 'partial', 'failed']);
 
 /** The ERP transmission state of one movement, separate from seat reconciliation. */
@@ -139,6 +154,8 @@ export const SalidaMovementSchema = z
     erp_blocked_item_ids: z.array(z.number().int()),
     /** Items cuya ausencia en el ERP ya probó una lectura completa: se pueden enviar. */
     erp_verified_absent_item_ids: z.array(z.number().int()),
+    /** Clasificación del bloqueo ERP; `absolute` no admite desbloqueo administrativo. */
+    lock: SalidaLockSchema.nullable().optional(),
   })
   .strict();
 

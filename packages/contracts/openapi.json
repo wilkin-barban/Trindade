@@ -8187,6 +8187,34 @@
             "items": {
               "type": "integer"
             }
+          },
+          "lock": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "claim-active",
+                  "erp-sent",
+                  "erp-partial",
+                  "erp-uncertain",
+                  "erp-confirmed",
+                  "reconciled",
+                  "reconciled-partial"
+                ]
+              },
+              "absolute": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reason",
+              "absolute"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -8427,6 +8455,34 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "lock": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "claim-active",
+                      "erp-sent",
+                      "erp-partial",
+                      "erp-uncertain",
+                      "erp-confirmed",
+                      "reconciled",
+                      "reconciled-partial"
+                    ]
+                  },
+                  "absolute": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "absolute"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -8694,6 +8750,34 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "lock": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "claim-active",
+                      "erp-sent",
+                      "erp-partial",
+                      "erp-uncertain",
+                      "erp-confirmed",
+                      "reconciled",
+                      "reconciled-partial"
+                    ]
+                  },
+                  "absolute": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "absolute"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -8914,6 +8998,34 @@
                   "items": {
                     "type": "integer"
                   }
+                },
+                "lock": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "claim-active",
+                        "erp-sent",
+                        "erp-partial",
+                        "erp-uncertain",
+                        "erp-confirmed",
+                        "reconciled",
+                        "reconciled-partial"
+                      ]
+                    },
+                    "absolute": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "reason",
+                    "absolute"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -9279,6 +9391,34 @@
                         "items": {
                           "type": "integer"
                         }
+                      },
+                      "lock": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "claim-active",
+                              "erp-sent",
+                              "erp-partial",
+                              "erp-uncertain",
+                              "erp-confirmed",
+                              "reconciled",
+                              "reconciled-partial"
+                            ]
+                          },
+                          "absolute": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "absolute"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [

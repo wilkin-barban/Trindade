@@ -25,6 +25,7 @@ package com.trindade.app.contract.models
 
 import com.trindade.app.contract.models.SalidaMovementErp
 import com.trindade.app.contract.models.SalidaMovementItemsInner
+import com.trindade.app.contract.models.SalidaMovementLock
 import com.trindade.app.contract.models.SalidaMovementPhotosInner
 import com.trindade.app.contract.models.SalidaMovementReconciliation
 
@@ -49,6 +50,7 @@ import kotlinx.serialization.Contextual
  * @param erpUncertainItemIds 
  * @param erpBlockedItemIds 
  * @param erpVerifiedAbsentItemIds 
+ * @param lock 
  */
 @Serializable
 
@@ -94,7 +96,10 @@ data class SalidaCreateResponseMovement (
     val erpBlockedItemIds: kotlin.collections.List<kotlin.Int>,
 
     @SerialName(value = "erp_verified_absent_item_ids")
-    val erpVerifiedAbsentItemIds: kotlin.collections.List<kotlin.Int>
+    val erpVerifiedAbsentItemIds: kotlin.collections.List<kotlin.Int>,
+
+    @SerialName(value = "lock")
+    val lock: SalidaMovementLock? = null
 
 ) {
 

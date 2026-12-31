@@ -14,6 +14,25 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Salida: bloqueos ERP absolutos en web y Android (auditoría M-02 / AADM-01 / A11)
+
+- El backend publica de forma aditiva `lock: { reason, absolute }` en los movimientos de Salida,
+  derivado de `ABSOLUTE_ERP_LOCK_REASONS`: `erp-sent`, `erp-partial`, `erp-confirmed`, `reconciled` y
+  `reconciled-partial` son absolutos; `claim-active` y `erp-uncertain` siguen siendo sorteables solo por
+  un Administrador con motivo auditado. OpenAPI y cliente Kotlin regenerados.
+- La web confía en `lock.absolute` (con respaldo en la derivación anterior) y no abre el diálogo de
+  desbloqueo ante un bloqueo absoluto; un `409 erp.locked` absoluto o un `403/409 erp.override_forbidden`
+  se muestran como error localizado en el diálogo de resultado. El override solo se ofrece sobre
+  `claim-active` y `erp-uncertain`.
+- Android incorpora `salidaLockIsAbsolute`/`salidaOffersLockedDeleteOverride`, los resultados
+  `AbsoluteLocked`/`OverrideForbidden` y dos mensajes localizados; el Administrador ya no ve «Excluir
+  definitivo» sobre un movimiento conciliado o aceptado por el ERP, y la negativa del servidor muestra un
+  modal accesible en vez de dejar el borrado ofrecido.
+- Verificación: backend 1308/1308 (193 suites); contrato OpenAPI/Kotlin regenerado; frontend
+  `test:node` 873/873 (209 suites), `vitest run` 431/431 (47 archivos) y `tsc --noEmit` sin errores;
+  pruebas Android de Salida en verde (incluye `SalidaDeleteOfferTest`, `SalidaDeleteClassificationTest`,
+  `SalidaViewModelBatchTest` y el test Compose del historial).
+
 ### Web: gate de dispositivo para acciones ERP (auditoría H-02 / F1 / F-ADM-02)
 
 - `useAeroDeviceGate` centraliza en `DeviceContext` la respuesta de `canControlAero`; `AeroDeviceBanner`

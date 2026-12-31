@@ -418,6 +418,7 @@ describe('salida routes', () => {
           'erp_verified_absent_item_ids',
           'id',
           'items',
+          'lock',
           'movement_date',
           'photos',
           'reconciliation',
@@ -427,6 +428,34 @@ describe('salida routes', () => {
         ].sort(),
       );
       assert.deepEqual(Object.keys(movement.reconciliation).sort(), ['ent_lans', 'matched_item_ids', 'status']);
+    });
+
+    it('publishes the lock summary from the server and marks a sent movement as absolute', async () => {
+      const movementId = await launchOne('1357', 10);
+      db.prepare("UPDATE salida_movements SET erp_status = 'sent' WHERE id = ?").run(movementId);
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/salida?date=${getSaoPauloDateString()}`,
+        headers: wilkin(),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      const movement = (JSON.parse(response.body).movements as { id: number; lock: unknown }[])
+        .find((row) => row.id === movementId);
+      assert.deepEqual(movement?.lock, { reason: 'erp-sent', absolute: true });
+
+      const attemptId = await claimAttempt(movementId);
+      const claimed = await app.inject({
+        method: 'GET',
+        url: `/api/salida?date=${getSaoPauloDateString()}`,
+        headers: wilkin(),
+      });
+      const claimedMovement = (JSON.parse(claimed.body).movements as { id: number; lock: unknown }[])
+        .find((row) => row.id === movementId);
+      // La causa absoluta sigue mandando en el motivo cuando además hay un viaje en curso.
+      assert.deepEqual(claimedMovement?.lock, { reason: 'erp-sent', absolute: true });
+
+      await releaseAttempt(movementId, attemptId);
+      db.prepare("UPDATE salida_movements SET erp_status = NULL WHERE id = ?").run(movementId);
     });
 
     it('answers today when no date is asked for', async () => {

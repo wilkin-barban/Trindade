@@ -13,6 +13,7 @@ import {
 import {
   assertErpUnlocked,
   auditErpLockOverride,
+  erpLockSummary,
   type ErpLockReason,
 } from '../erp-lock/erp-lock.service.js';
 import type {
@@ -221,6 +222,20 @@ function readMovementsOfDate(
   }
 
   const dispatchItems = salidaDispatchItemsByMovement(db, date);
+  const nowIso = new Date().toISOString();
+  const activeClaims = new Set(
+    (
+      db
+        .prepare(
+          `SELECT movement_id, expires_at
+             FROM salida_movement_dispatches
+            WHERE movement_id IN (${placeholders})`,
+        )
+        .all(...ids) as { movement_id: number; expires_at: string }[]
+    )
+      .filter((claim) => claim.expires_at > nowIso)
+      .map((claim) => claim.movement_id),
+  );
   // One set for the whole day: seats are spent in oldest launch order and may also be inspected by ERP-only reads.
   return movements.map((movement) => {
     const items = itemsByMovement.get(movement.id) ?? [];
@@ -247,6 +262,18 @@ function readMovementsOfDate(
           sentAt: movement.erp_sent_at ?? '',
         }
       : null;
+    const dispatch = dispatchItems.get(movement.id);
+    const lockReasons: ErpLockReason[] = [];
+    if (activeClaims.has(movement.id)) lockReasons.push('claim-active');
+    if (movement.erp_status === 'sent') lockReasons.push('erp-sent');
+    if (movement.erp_status === 'partial') lockReasons.push('erp-partial');
+    if ((dispatch?.uncertainItemIds.length ?? 0) > 0) lockReasons.push('erp-uncertain');
+    if ((dispatch?.confirmedItemIds.length ?? 0) > 0) lockReasons.push('erp-confirmed');
+    if ((dispatch?.reconciledItemIds.length ?? 0) > 0) lockReasons.push('reconciled');
+    if (reconciliation.status === 'reconciled' && !lockReasons.includes('reconciled')) {
+      lockReasons.push('reconciled');
+    }
+    if (reconciliation.status === 'partial') lockReasons.push('reconciled-partial');
 
     return {
       id: movement.id,
@@ -267,6 +294,7 @@ function readMovementsOfDate(
       erp_uncertain_item_ids: dispatchItems.get(movement.id)?.uncertainItemIds ?? [],
       erp_blocked_item_ids: dispatchItems.get(movement.id)?.blockedItemIds ?? [],
       erp_verified_absent_item_ids: dispatchItems.get(movement.id)?.verifiedAbsentItemIds ?? [],
+      lock: erpLockSummary(lockReasons),
     };
   });
 }
