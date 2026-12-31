@@ -46,6 +46,7 @@ export function SalidaMovementCard({
   verifying = false,
   verifiedMissing = false,
   resending = false,
+  deviceLimited = false,
   readOnly = false,
   /** Foto visual del turno: se anexa/quita hoy aunque el movimiento ya esté conciliado en el ERP. */
   canManagePhotos = true,
@@ -74,6 +75,7 @@ export function SalidaMovementCard({
   /** Una lectura completa probó que el ERP no tiene este movimiento. */
   verifiedMissing?: boolean;
   resending?: boolean;
+  deviceLimited?: boolean;
   readOnly?: boolean;
   canManagePhotos?: boolean;
   onDelete?: (movement: SalidaMovement) => void;
@@ -432,7 +434,8 @@ export function SalidaMovementCard({
                 variant="outline"
                 size="sm"
                 onClick={() => onVerifyErp(movement)}
-                disabled={verifying}
+                disabled={verifying || deviceLimited}
+                aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
                 className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-verify-${movement.id}`}
               >
@@ -449,7 +452,8 @@ export function SalidaMovementCard({
                 variant="outline"
                 size="sm"
                 onClick={() => onResend(movement)}
-                disabled={resending}
+                disabled={resending || deviceLimited}
+                aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
                 className="col-span-2 min-h-[48px] w-full justify-center whitespace-normal px-3 text-center text-sm leading-snug sm:col-span-1 sm:w-auto"
                 data-testid={`salida-resend-${movement.id}`}
               >

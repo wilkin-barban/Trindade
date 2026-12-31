@@ -25,6 +25,8 @@ import { markAeroBridgePending } from '../../lib/aero-watchdog';
 import { clearAeroPendingAttempt, loadAeroPendingAttempt, reserveSalidaAttempt, saveAeroPendingAttempt } from '../../lib/aero-pending-attempt';
 import { newAeroAttempt, postAeroAuditEvent } from '../../lib/aero-audit';
 import { AeroBridgeTicketValidationError, releaseAeroSalidaClaim, requestAeroBridgeTicket } from '../../lib/aero-vault';
+import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
+import { useAeroDeviceGate } from '../../contexts/DeviceContext';
 import {
   SALIDA_BLOCKS,
   SALIDA_FALLBACK_PRODUCTS,
@@ -70,6 +72,7 @@ export function SalidaLaunchPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { device, deviceLimited } = useAeroDeviceGate();
 
   const date = useMemo(() => saoPauloToday(), []);
 
@@ -195,6 +198,10 @@ export function SalidaLaunchPage() {
    * the outbox for the operator to press `Reenviar ao ERP` when the phone comes back.
    */
   const sendNextTrip = useCallback(async (movement?: SalidaMovement): Promise<boolean> => {
+    if (deviceLimited) {
+      setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+      return false;
+    }
     if (!movement) return false;
     const queued = readSalidaOutbox(undefined, movement.id);
     if (!salidaOutboxIsOwed(queued, [movement])) return false;
@@ -288,7 +295,7 @@ export function SalidaLaunchPage() {
     markAeroBridgePending({ action: 'saida', date: tripDate, attemptId: ticket.attemptId });
     window.location.href = buildAeroBridgeTriggerUrl({ ticket: ticket.ticket, ticketUrl: ticket.ticketUrl });
     return true;
-  }, [date, t]);
+  }, [date, deviceLimited, t]);
 
   const sendToErp = useCallback(
     async (movement: SalidaMovement): Promise<boolean> => {
@@ -393,6 +400,10 @@ export function SalidaLaunchPage() {
   };
 
   const handleResend = async () => {
+    if (deviceLimited) {
+      setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (!resendGuard.tryAcquire()) return;
     setErpSending(true);
     setNotice(null);
@@ -421,6 +432,7 @@ export function SalidaLaunchPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 pb-[var(--launch-bar-clearance)] sm:pb-4 sm:space-y-6">
+      {deviceLimited && <AeroDeviceBanner device={device} />}
       <DaySessionHeader
         date={date}
         historyHref="/salida-history"
@@ -485,7 +497,8 @@ export function SalidaLaunchPage() {
               type="button"
               variant="outline"
               onClick={() => void handleResend()}
-              disabled={erpSending}
+              disabled={erpSending || deviceLimited}
+              aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
               className="mt-2 min-h-[44px]"
               data-testid="salida-resend-erp"
             >

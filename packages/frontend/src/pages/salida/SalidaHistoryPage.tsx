@@ -14,6 +14,8 @@ import { SalidaBlockFilter, SalidaMovementCard } from '../../components/salida/S
 import { SalidaWhatsAppShare } from '../../components/salida/SalidaWhatsAppShare';
 import { MessageDialog } from '../../components/ui/message-dialog';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
+import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
+import { useAeroDeviceGate } from '../../contexts/DeviceContext';
 import { AeroBridgeTicketValidationError, fetchAeroVaultSettings, releaseAeroSalidaClaim } from '../../lib/aero-vault';
 import { confirmAeroMovementsFromTicket, readAeroMovementsSnapshot, triggerAeroMovementsSync } from '../../lib/aero-mirror';
 import { SalidaReportSection, type SalidaReportDay } from '../../components/reports/SalidaReportSection';
@@ -278,6 +280,7 @@ export function SalidaHistoryPage() {
   // vuelve -- el puente abandona la página y el estado de React no sobrevive.
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
   const isAdmin = user?.role === 'Administrador';
+  const { device, deviceLimited } = useAeroDeviceGate();
   const verifyGuard = useSyncGuard();
   const resendGuard = useSyncGuard();
   const deleteGuard = useSyncGuard();
@@ -1103,6 +1106,10 @@ export function SalidaHistoryPage() {
    * marca el movimiento como verificado y sin asiento, y recién entonces se ofrece reenviar.
    */
   const verifyMovement = async (movement: SalidaMovement) => {
+    if (deviceLimited) {
+      setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (verifyingId !== null) return;
     if (!verifyGuard.tryAcquire()) return;
     if (!navigator.locks) {
@@ -1193,6 +1200,10 @@ export function SalidaHistoryPage() {
 
   const resendToErp = async (movement: SalidaMovement) => {
     if (isReadOnly) return;
+    if (deviceLimited) {
+      setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (!resendGuard.tryAcquire()) return;
     // La tarjeta ya no dibuja el botón de una baja ajena; esto es la misma regla del lado de la acción, porque
     // esconder un botón no autoriza el viaje que llegue igual.
@@ -1439,6 +1450,7 @@ export function SalidaHistoryPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 pb-12 sm:space-y-6">
+      {deviceLimited && <AeroDeviceBanner device={device} />}
       <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div
           data-testid="salida-history-header"
@@ -1554,6 +1566,7 @@ export function SalidaHistoryPage() {
                   : undefined
               }
               lockState={salidaLockState(movement, readSalidaOutbox(undefined, movement.id))}
+              deviceLimited={deviceLimited}
               verifying={verifyingId === movement.id}
               verifiedMissing={
                 verifiedMissing.has(movement.id) ||

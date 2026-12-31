@@ -13,6 +13,8 @@ import {
   SALIDA_PENDING_ATTEMPT_STORAGE_KEY,
   saveAeroPendingAttempt,
 } from '../../lib/aero-pending-attempt';
+import { DeviceProvider } from '../../contexts/DeviceContext';
+import type { Device } from '../../lib/device-detection';
 
 /**
  * The history is a record, and these tests hold the three things that make it one.
@@ -154,12 +156,14 @@ function LocationProbe() {
   return <div data-testid="test-location">{location.search}</div>;
 }
 
-async function renderReady(entry = '/salida-history') {
+async function renderReady(entry = '/salida-history', device?: Device) {
   const view = render(
-    <MemoryRouter initialEntries={[entry]}>
-      <SalidaHistoryPage />
-      <LocationProbe />
-    </MemoryRouter>,
+    <DeviceProvider device={device}>
+      <MemoryRouter initialEntries={[entry]}>
+        <SalidaHistoryPage />
+        <LocationProbe />
+      </MemoryRouter>
+    </DeviceProvider>,
   );
   await screen.findByTestId('salida-history-date');
   return view;
@@ -1999,5 +2003,16 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(ob2?.retryState).toBe('review');
     expect(ob2?.currentTripPayloads).toBeUndefined();
     expect(screen.queryByTestId('salida-resend-2')).toBeNull();
+  });
+
+  it('H-02: en escritorio deshabilita reenviar al ERP, explica el dispositivo y no pide ticket', async () => {
+    await renderReady('/salida-history', { family: 'desktop', osName: 'Windows', isMobile: false });
+    const resend = screen.getByTestId('salida-resend-2');
+    expect(resend).toBeDisabled();
+    expect(resend).toHaveAttribute('aria-describedby', 'aero-device-banner');
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
+
+    fireEvent.click(resend);
+    await waitFor(() => expect(ticket).not.toHaveBeenCalled());
   });
 });
