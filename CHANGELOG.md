@@ -14,6 +14,25 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Edición de reportes: PATCH parcial en web y Android y acceso al reporte duplicado (auditoría M-06 / A2 / F-ADM-10)
+
+- La edición web de un reporte compara cada sección contra la copia cargada y envía solo las modificadas
+  (`turno`, `notes`, `items`, `temperatures`): cambiar solo las notas manda `{ notes }` sin reescribir
+  `report_items` ni `report_temperatures`, y cambiar solo un check manda el arreglo completo de items sin
+  temperaturas ni notas.
+- Android aplica la misma comparación en `ReportEditViewModel` usando las reglas compartidas de
+  `ReportPayload.kt`; un cambio de notas manda solo `notes`, un cambio de check manda solo `items` y una
+  lectura manda el conjunto completo de temperaturas.
+- El backend agrega de forma aditiva `existingReportId` en el rechazo de reporte duplicado, y un test fija que
+  un PATCH solo de notas deja intactas las filas de `report_items` y `report_temperatures`.
+- Android conserva el id del reporte existente en `ReportWriteResult.Refused`, el generador distingue el
+  duplicado y el diálogo ofrece «Abrir/editar o relatório existente» / «Abrir/editar el reporte existente»,
+  que abre la edición del reporte ya cargado en ese turno (o el historial si el servidor no dio id).
+- Verificación: backend `reports.command.service.test.ts` + `reports.routes.test.ts` 71/71; frontend
+  `test:node` 882/882 (210 suites), `vitest run` 440/440 (47 archivos) y `tsc --noEmit` sin errores; Android
+  `ReportEditViewModelTest` (16), `ReportGeneratorViewModelTest` (37), `ReportGeneratorScreenTest` (21) y
+  `ReportEditScreenTest` (11) en verde; `git diff --check` limpio.
+
 ### Masas: acumulado del día separado del envío en la grilla editable (auditoría M-05 / F2 / F-ADM-06 / A3 / AADM-02)
 
 - La grilla editable de Masas en web y Android muestra tres totales separados: «Ya lanzado hoy» por producto y del día

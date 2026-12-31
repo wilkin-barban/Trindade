@@ -92,7 +92,7 @@ export function insertReport(
   if (existingReport) {
     throw Object.assign(
       new Error('reportAlreadyExists'),
-      { statusCode: 400 }
+      { statusCode: 400, existingReportId: (existingReport as { id: number }).id }
     );
   }
 
@@ -134,7 +134,13 @@ export function insertReport(
     // The read above cannot close the race between two writers; the index
     // can, and its refusal is the same plant rule, not a database error.
     if (isActiveReportUniqueViolation(err)) {
-      throw Object.assign(new Error('reportAlreadyExists'), { statusCode: 400 });
+      const conflict = db
+        .prepare(`SELECT id FROM reports WHERE report_date = ? AND turno = ? AND is_active = 1`)
+        .get(reportDate, turno) as { id: number } | undefined;
+      throw Object.assign(
+        new Error('reportAlreadyExists'),
+        { statusCode: 400, ...(conflict ? { existingReportId: conflict.id } : {}) }
+      );
     }
     if (err && err.code && err.code.startsWith('SQLITE_CONSTRAINT')) {
       throw Object.assign(new Error('Violação de restrição de banco de dados (ID inválido ou duplicado).'), { statusCode: 400 });

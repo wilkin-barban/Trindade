@@ -122,17 +122,42 @@ describe('ReportEditPage — the body it saves', () => {
   it('sends a row for every task, marked or not, and no row for a temperature task', async () => {
     renderPage();
 
-    const save = await screen.findByTestId('update-report-btn');
-    fireEvent.click(save);
+    fireEvent.click(await screen.findByTestId('check-task-2'));
+    fireEvent.click(screen.getByTestId('update-report-btn'));
 
     await waitFor(() => expect(patch).toHaveBeenCalled());
     const [url, body] = patch.mock.calls[0] as [string, { items: { taskId: number; checked: boolean }[] }];
     expect(url).toBe('/reports/7');
+    expect(Object.keys(body)).toEqual(['items']);
     expect(body.items).toEqual([
       { taskId: 1, checked: true },
-      { taskId: 2, checked: false },
+      { taskId: 2, checked: true },
     ]);
     expect(body.items.some((item) => item.taskId === 5)).toBe(false);
+  });
+
+  it('sends only the notes when only the notes changed', async () => {
+    renderPage();
+
+    fireEvent.change(await screen.findByTestId('notes-textarea'), {
+      target: { value: '  solo as notas  ' },
+    });
+    fireEvent.click(screen.getByTestId('update-report-btn'));
+
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    const [, body] = patch.mock.calls[0] as [string, Record<string, unknown>];
+    expect(body).toEqual({ notes: 'solo as notas' });
+  });
+
+  it('sends only turno when only the shift changed', async () => {
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId('turno-selector-noite'));
+    fireEvent.click(screen.getByTestId('update-report-btn'));
+
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    const [, body] = patch.mock.calls[0] as [string, Record<string, unknown>];
+    expect(body).toEqual({ turno: 'noite' });
   });
 
   it('does not ask the Quadrada checklist in Cajas Assaí but keeps the small-box one', async () => {
@@ -210,6 +235,7 @@ describe('ReportEditPage — the body it saves', () => {
 
     await waitFor(() => expect(patch).toHaveBeenCalled());
     const [, body] = patch.mock.calls[0] as [string, { items: { taskId: number; checked: boolean }[] }];
+    expect(Object.keys(body)).toEqual(['items']);
     expect(body.items).toEqual([
       { taskId: 1, checked: false },
       { taskId: 2, checked: false },

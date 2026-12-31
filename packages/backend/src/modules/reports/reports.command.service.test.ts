@@ -89,6 +89,30 @@ describe('reports command service characterization', () => {
     );
   });
 
+  it('leaves report_items and report_temperatures untouched when only the notes change', async () => {
+    const db = setupReportsDb();
+    const taskId = (db.prepare("SELECT id FROM report_tasks WHERE category_id = 1 LIMIT 1").get() as { id: number }).id;
+    const report = await createReport(db, 1, {
+      turno: 'tarde',
+      notes: 'Nota original',
+      items: [{ taskId, checked: true, selectedProducts: ['Item A'] }],
+      temperatures: completeTemperatures(db),
+    });
+    const readItems = () =>
+      db.prepare('SELECT task_id, checked, selected_products FROM report_items WHERE report_id = ? ORDER BY task_id').all(report.id);
+    const readTemperatures = () =>
+      db.prepare('SELECT location, reading_index, value FROM report_temperatures WHERE report_id = ? ORDER BY location, reading_index').all(report.id);
+    const itemsBefore = readItems();
+    const temperaturesBefore = readTemperatures();
+
+    const updated = await updateReport(db, report.id, { notes: 'Somente as notas' }, { sub: 1, role: 'Administrador' });
+
+    assert.ok(!('error' in updated));
+    if (!('error' in updated)) assert.equal(updated.notes, 'Somente as notas');
+    assert.deepEqual(readItems(), itemsBefore);
+    assert.deepEqual(readTemperatures(), temperaturesBefore);
+  });
+
   it('rejects incomplete temperatures and maps invalid item references to 400', async () => {
     const db = setupReportsDb();
     await assert.rejects(
