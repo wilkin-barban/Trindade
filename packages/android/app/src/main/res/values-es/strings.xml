@@ -650,6 +650,9 @@
     <string name="massas_total_boxes">Total de Cajas</string>
     <string name="massas_total_units">Total de Unidades</string>
     <string name="massas_launch_by_boxes">Lanzar Producción por Cajas</string>
+    <string name="massas_already_launched_today">Ya lanzado hoy</string>
+    <string name="massas_this_shipment">Este envío</string>
+    <string name="massas_day_total">Total del día</string>
     <string name="massas_submit">Lanzar</string>
     <string name="massas_submitting">Lanzando...</string>
     <!-- Integración con el ERP de planta: lo que este dispositivo informa cuando un lanzamiento quedó guardado. -->

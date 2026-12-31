@@ -78,6 +78,92 @@ import com.trindade.app.ui.components.AppAlertDialog
 import com.trindade.app.ui.theme.TrindadeElevation
 import androidx.compose.ui.platform.testTag
 
+@Composable
+internal fun MassasLaunchProductRow(
+    product: MassaCatalogItem,
+    alreadyBoxes: Int,
+    alreadyUnits: Int,
+    boxesStr: String,
+    onQuantityChange: (String) -> Unit,
+) {
+    val boxes = boxesStr.toIntOrNull() ?: 0
+    val calculatedUnits = boxes * product.unitsPerBox
+    val safeBoxes = boxes.coerceAtLeast(0)
+    val dayBoxes = alreadyBoxes + safeBoxes
+    val dayUnits = alreadyUnits + safeBoxes * product.unitsPerBox
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (boxes > 0) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                shape = MaterialTheme.shapes.extraSmall,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("massas-launch-product-${product.code}"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = product.name,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${product.unitsPerBox} un/cx",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (calculatedUnits > 0) {
+                    Text(
+                        text = "= $calculatedUnits un",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.massas_already_launched_today) +
+                    ": $alreadyBoxes cx / $alreadyUnits un",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("massas-already-${product.code}"),
+            )
+            Text(
+                text = stringResource(R.string.massas_day_total) +
+                    ": $dayBoxes cx / $dayUnits un",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("massas-day-total-${product.code}"),
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = stringResource(R.string.massas_this_shipment),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = boxesStr,
+                onValueChange = onQuantityChange,
+                placeholder = { Text("0", style = MaterialTheme.typography.bodyMedium) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .width(90.dp)
+                    .height(52.dp),
+                shape = MaterialTheme.shapes.extraSmall,
+            )
+        }
+    }
+}
+
 /**
  * La barra de lanzamiento: el resumen y las dos acciones, siempre al pie.
  *
@@ -103,6 +189,10 @@ internal fun MassasLaunchBar(
      */
     aeroReady: Boolean = true,
     onConfigureErp: () -> Unit = {},
+    launchedBoxes: Int = 0,
+    launchedUnits: Int = 0,
+    shipmentBoxes: Int = 0,
+    shipmentUnits: Int = 0,
 ) {
 
     Surface(
@@ -114,6 +204,29 @@ internal fun MassasLaunchBar(
         shadowElevation = TrindadeElevation.bottomBar,
     ) {
       Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            MassasLaunchBarTotal(
+                label = stringResource(R.string.massas_already_launched_today),
+                value = "$launchedBoxes cx / $launchedUnits un",
+                tag = "massas-launch-already",
+            )
+            MassasLaunchBarTotal(
+                label = stringResource(R.string.massas_this_shipment),
+                value = "$shipmentBoxes cx / $shipmentUnits un",
+                tag = "massas-launch-shipment",
+            )
+            MassasLaunchBarTotal(
+                label = stringResource(R.string.massas_day_total),
+                value = "${launchedBoxes + shipmentBoxes} cx / ${launchedUnits + shipmentUnits} un",
+                tag = "massas-launch-day-total",
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -233,6 +346,22 @@ internal fun MassasLaunchBar(
 
 /** El tag con el que un test encuentra la barra fija y comprueba que no se mueve. */
 const val MASSAS_LAUNCH_BAR_TAG: String = "massas-launch-bar"
+
+@Composable
+private fun MassasLaunchBarTotal(label: String, value: String, tag: String) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.testTag(tag),
+        )
+    }
+}
 
 enum class MassasOrigin {
     /** Se entró por la pestaña de lanzamiento: grilla, confirmación y barra. */
@@ -520,59 +649,16 @@ fun MassasLaunchScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
 
+                    val dayProducts = state.dayView?.products.orEmpty().associateBy { it.code }
                     STANDARD_MASSAS.forEach { product ->
-                        val boxesStr = state.quantities[product.code] ?: ""
-                        val boxes = boxesStr.toIntOrNull() ?: 0
-                        val calculatedUnits = boxes * product.unitsPerBox
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    color = if (boxes > 0) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = product.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${product.unitsPerBox} un/cx",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (calculatedUnits > 0) {
-                                        Text(
-                                            text = "= $calculatedUnits un",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = boxesStr,
-                                onValueChange = { viewModel.onQuantityChange(product.code, it) },
-                                placeholder = { Text("0", style = MaterialTheme.typography.bodyMedium) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .width(90.dp)
-                                    .height(52.dp),
-                                shape = MaterialTheme.shapes.extraSmall,
-                            )
-                        }
+                        val already = dayProducts[product.code]
+                        MassasLaunchProductRow(
+                            product = product,
+                            alreadyBoxes = already?.totalBoxes ?: 0,
+                            alreadyUnits = already?.totalUnits ?: 0,
+                            boxesStr = state.quantities[product.code] ?: "",
+                            onQuantityChange = { viewModel.onQuantityChange(product.code, it) },
+                        )
                     }
 
                 }
@@ -852,6 +938,7 @@ fun MassasLaunchScreen(
 
     // La barra de lanzar tampoco es del historial: ahí no se lanza nada.
     if (origin == MassasOrigin.LAUNCH) {
+        val launchTotals = massasLaunchTotals(state.dayView, state.quantities)
         MassasLaunchBar(
             hasAnyQuantity = state.quantities.values.any { (it.toIntOrNull() ?: 0) > 0 },
             isSubmitting = state.isSubmitting,
@@ -861,6 +948,10 @@ fun MassasLaunchScreen(
             onLaunch = viewModel::requestLaunchConfirmation,
             aeroReady = state.aeroReady,
             onConfigureErp = onOpenIntegration,
+            launchedBoxes = launchTotals.launchedBoxes,
+            launchedUnits = launchTotals.launchedUnits,
+            shipmentBoxes = launchTotals.shipmentBoxes,
+            shipmentUnits = launchTotals.shipmentUnits,
         )
     }
     }

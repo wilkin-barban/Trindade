@@ -14,6 +14,17 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Masas: acumulado del día separado del envío en la grilla editable (auditoría M-05 / F2 / F-ADM-06 / A3 / AADM-02)
+
+- La grilla editable de Masas en web y Android muestra tres totales separados: «Ya lanzado hoy» por producto y del día
+  (lo que el backend ya devolvió en `totalBoxes`/`totalUnits`), «Este envío» (las cajas del input actual) y «Total del día»
+  (acumulado más envío). Un día con 10 cx / 88 un ya lanzados deja de verse como 0, y un día vacío muestra 0.
+- No cambia la lógica de negocio: el backend sigue siendo la autoridad de los totales; la barra de lanzamiento y la fila
+  del producto solo derivan y muestran lo ya devuelto. El modo solo lectura conserva su vista actual.
+- Verificación: frontend `test:node` 876/876 (210 suites), `vitest run` 438/438 (47 archivos) y `tsc --noEmit` sin errores;
+  Android `:app:testDebugUnitTest --tests 'com.trindade.app.massas.*' --tests 'com.trindade.app.ui.SpanishLocaleResolutionTest'`
+  BUILD SUCCESSFUL (incluye `MassasLaunchTripleTotalsTest` con 10 cx / 88 un, día vacío y cálculo del helper); `git diff --check` limpio.
+
 ### Salida Android: fecha y hora de planta en el historial (auditoría M-03 / A6 / AADM-10)
 
 - La cabecera de la tarjeta de Salida en Android deja de recortar el timestamp UTC y usa

@@ -642,6 +642,9 @@
     <string name="massas_total_boxes">Total de Caixas</string>
     <string name="massas_total_units">Total de Unidades</string>
     <string name="massas_launch_by_boxes">Lançar Produção por Caixas</string>
+    <string name="massas_already_launched_today">Já lançado hoje</string>
+    <string name="massas_this_shipment">Este envio</string>
+    <string name="massas_day_total">Total do dia</string>
     <string name="massas_submit">Lançar</string>
     <string name="massas_submitting">Lançando...</string>
     <!-- Integration with the plant's ERP: what this device reports when a launch has been stored locally. -->
