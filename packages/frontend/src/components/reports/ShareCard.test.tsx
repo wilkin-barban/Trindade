@@ -106,4 +106,13 @@ describe('ShareCard', () => {
     expect(screen.getByTestId('report-share-error').textContent).toBe('offline');
     expect((screen.getByTestId('report-share-whatsapp') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('adds the explicit copy action only when the fallback asks for it', () => {
+    const onCopy = vi.fn();
+    renderCard({ onCopy, note: 'share.filesUnsupported' });
+
+    fireEvent.click(screen.getByTestId('report-share-copy'));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('report-share-note').textContent).toBe('share.filesUnsupported');
+  });
 });

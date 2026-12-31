@@ -65,4 +65,24 @@ describe('MessageDialog', () => {
     expect(paragraph.className).toContain('break-words');
     expect(screen.getByTestId('message-dialog-close').className).toContain('min-h-[44px]');
   });
+
+  it('offers an explicit action next to closing, without firing it on its own', () => {
+    const onAction = vi.fn();
+    render(
+      <MessageDialog
+        open
+        message="Las fotos no viajan"
+        onClose={() => {}}
+        action={{ label: 'Copiar resumen', onClick: onAction }}
+      />,
+    );
+
+    const button = screen.getByTestId('message-dialog-action');
+    expect(button.textContent).toBe('Copiar resumen');
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    // El cierre sigue disponible.
+    expect(screen.getByTestId('message-dialog-close')).toBeTruthy();
+  });
 });

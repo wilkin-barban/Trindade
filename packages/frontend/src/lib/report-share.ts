@@ -53,15 +53,15 @@ export async function reportPhotoFiles(
 /**
  * Hands the message to the phone's share sheet, with the photos when they came along.
  *
- * Files are offered only when the browser says it can carry them; otherwise the sheet gets the text alone, and a
- * phone without a sheet falls back to copying the message -- the same ladder the salida module uses.
+ * Files are offered only when the browser says it can carry them; without file support the outcome is
+ * `files-unsupported` so the screen warns and offers copying the summary explicitly. A phone without a sheet
+ * falls back to copying the message -- the same ladder the salida module uses.
  */
 export async function shareReportMessage(args: {
   text: string;
   photos?: readonly File[];
   /** Fotos del relatório que no se pudieron leer: con una caída no se comparte el mensaje incompleto. */
   failedPhotos?: number;
-  onPhotosMissing?: () => void;
   /** Seam para las pruebas: abrir el enlace de WhatsApp cuando no hay hoja ni portapapeles. */
   open?: (url: string) => unknown;
 }): Promise<ShareOutcome> {
@@ -77,9 +77,9 @@ export async function shareReportMessage(args: {
       typeof navigatorLike?.share === 'function' &&
       typeof navigatorLike.canShare === 'function' &&
       navigatorLike.canShare(data);
-    // Sin soporte para adjuntos no se manda el relatório incompleto: la pantalla lo dice y deja reintentar o bajar
-    // las fotos.
-    if (!canShare) return 'photos-failed';
+    // Sin soporte para adjuntos no se manda el relatório incompleto: la pantalla avisa que las fotos no viajan y
+    // ofrece copiar el resumen.
+    if (!canShare) return 'files-unsupported';
     {
       try {
         await navigatorLike.share(data);
@@ -95,7 +95,6 @@ export async function shareReportMessage(args: {
     }
   }
 
-  if (photos.length > 0) args.onPhotosMissing?.();
   if (typeof navigatorLike?.share === 'function') {
     try {
       await navigatorLike.share({ text: args.text });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, MessageCircle, Pencil, X } from 'lucide-react';
+import { Copy, Download, MessageCircle, Pencil, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
 import { LoadingSpinner } from '../ui/loading-spinner';
@@ -17,8 +17,8 @@ export interface ShareCardPhoto {
  * The message the plant will read, with the four decisions that follow it.
  *
  * This is the screen an operator lands on after saving: the report as the group receives it, not the form they
- * just filled. Sharing, printing, fixing and leaving are one thumb away; copying was removed because the share
- * sheet already carries the text and a second copy button made the card look like two tools.
+ * just filled. Sharing, printing, fixing and leaving are one thumb away; copying is not one of the four and only
+ * appears when the share fallback asks for it because the device cannot attach the photos.
  *
  * It knows nothing about reports: it takes a title, a subtitle and a text, so the loading module can mount the same
  * card with its own message and its own document.
@@ -36,6 +36,7 @@ export function ShareCard({
   onPdf,
   onEdit,
   onClose,
+  onCopy,
   footer,
   photos = [],
   testIdPrefix = 'report',
@@ -53,6 +54,8 @@ export function ShareCard({
   /** Omitted when the card is only a share surface: a past day has nothing to edit. */
   onEdit?: () => void;
   onClose: () => void;
+  /** Acción explícita de respaldo cuando la hoja no puede llevar las fotos: copiar el resumen. */
+  onCopy?: () => void;
   footer?: ReactNode;
   /**
    * Las fotos que viajan con el mensaje, como miniaturas arriba del texto.
@@ -147,6 +150,19 @@ export function ShareCard({
             <Download className="h-4 w-4" />
             {t('reports.exportPdf')}
           </Button>
+          {onCopy && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onCopy}
+              disabled={loading || Boolean(error)}
+              className="col-span-2 min-h-[44px] gap-2"
+              data-testid={`${testIdPrefix}-share-copy`}
+            >
+              <Copy className="h-4 w-4" />
+              {t('salida.copySummary')}
+            </Button>
+          )}
           {onEdit && (
             <Button
               type="button"

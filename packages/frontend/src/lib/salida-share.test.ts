@@ -274,9 +274,42 @@ describe('shareSalida fallbacks', () => {
 
       const outcome = await shareSalida({ text: 'Hola', photos: [file] });
 
-      assert.equal(outcome, 'photos-failed');
+      assert.equal(outcome, 'files-unsupported', 'sin soporte para adjuntos se distingue de una foto caída');
       assert.equal(opened.length, 0, 'sin adjuntos no se abre WhatsApp');
-      assert.deepEqual(copied, [], 'y no se copia un mensaje incompleto');
+      assert.deepEqual(copied, [], 'y no se copia un mensaje incompleto sin acción explícita');
+    },
+  ));
+
+  it('treats a share sheet failure after files as uncertain instead of silently sending text only', withBrowser(
+    { open: () => ({}), clipboard: { writeText: async () => {} } },
+    async () => {
+      const opened: string[] = [];
+      const copied: string[] = [];
+      Object.defineProperty(globalThis.window, 'open', {
+        configurable: true,
+        value: (url: string) => {
+          opened.push(url);
+          return {};
+        },
+      });
+      Object.defineProperty(globalThis.navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => void copied.push(text) },
+      });
+      Object.defineProperty(globalThis.navigator, 'share', {
+        configurable: true,
+        value: async () => {
+          throw new Error('sheet failed after files');
+        },
+      });
+      Object.defineProperty(globalThis.navigator, 'canShare', { configurable: true, value: () => true });
+      const file = new File([new Uint8Array([1])], 'salida-1.jpg', { type: 'image/jpeg' });
+
+      const outcome = await shareSalida({ text: 'Hola', photos: [file] });
+
+      assert.equal(outcome, 'uncertain');
+      assert.equal(opened.length, 0, 'no se abre una segunda vía con el texto solo');
+      assert.deepEqual(copied, [], 'tampoco se copia sin que el operario lo pida');
     },
   ));
 

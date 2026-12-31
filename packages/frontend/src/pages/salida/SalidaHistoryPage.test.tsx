@@ -9,6 +9,7 @@ import {
   writeSalidaLastMovement,
   type SalidaMovement,
 } from '../../lib/salida';
+import type { ShareOutcome } from '../../lib/whatsapp';
 import {
   SALIDA_PENDING_ATTEMPT_STORAGE_KEY,
   saveAeroPendingAttempt,
@@ -817,7 +818,7 @@ describe('SalidaHistoryPage', () => {
  * clipboard, so the page is asserted on what it hands over (text and files) and not on how a browser behaves.
  */
 const { shareSalidaMock } = vi.hoisted(() => ({
-  shareSalidaMock: vi.fn(async (_args: { text: string; photos?: File[] }) => 'shared' as const),
+  shareSalidaMock: vi.fn(async (_args: { text: string; photos?: File[] }): Promise<ShareOutcome> => 'shared'),
 }));
 
 vi.mock('../../lib/salida', async (importOriginal) => ({
@@ -930,6 +931,65 @@ describe('SalidaHistoryPage — iPhone share and layout', () => {
     const args = shareSalidaMock.mock.calls[0]![0];
     expect(args.text).toContain('EMBALAG. NHOQUE 1kg');
     expect(args.photos?.length).toBe(2);
+  });
+
+  it('warns and offers copying the summary when the device cannot attach photos of a movement', async () => {
+    shareSalidaMock.mockImplementation(async () => 'files-unsupported');
+    get.mockImplementation(async (url: string) =>
+      url.startsWith('/salida/history')
+        ? { days: [{ date: '2026-11-13', total_units: 20, movements: [WITH_PHOTO] }] }
+        : {},
+    );
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      await renderReady('/salida-history?date=2026-11-13');
+      fireEvent.click(screen.getByTestId('salida-share-7'));
+
+      const action = await screen.findByTestId('salida-history-notice-action');
+      expect(action.textContent).toBe(i18n.t('salida.copySummary'));
+      expect(screen.getByTestId('salida-share-note').textContent).toBe(i18n.t('share.filesUnsupported'));
+      expect(writeText).not.toHaveBeenCalled();
+
+      fireEvent.click(action);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0]?.[0]).toContain('EMBALAG. NHOQUE 1kg');
+      await waitFor(() => expect(screen.getByTestId('salida-share-note').textContent).toContain('EMBALAG. NHOQUE 1kg'));
+    } finally {
+      shareSalidaMock.mockResolvedValue('shared');
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('warns and offers copying the day summary when the device cannot attach its photos', async () => {
+    shareSalidaMock.mockImplementation(async () => 'files-unsupported');
+    get.mockImplementation(async (url: string) =>
+      url.startsWith('/salida/history')
+        ? { days: [{ date: '2026-11-13', total_units: 20, movements: [WITH_PHOTO] }] }
+        : {},
+    );
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      await renderReady('/salida-history?date=2026-11-13');
+      fireEvent.click(screen.getByTestId('salida-share-day'));
+
+      const action = await screen.findByTestId('salida-history-notice-action');
+      expect(action.textContent).toBe(i18n.t('salida.copySummary'));
+      expect(screen.getByTestId('salida-share-note').textContent).toBe(i18n.t('share.filesUnsupported'));
+      expect(writeText).not.toHaveBeenCalled();
+
+      fireEvent.click(action);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0]?.[0]).toContain('Movimientos:');
+    } finally {
+      shareSalidaMock.mockResolvedValue('shared');
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('a reconciled movement still offers attaching and removing visual photos and shares them', async () => {
@@ -1407,7 +1467,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     await renderReady();
     fireEvent.click(screen.getByTestId('salida-delete-2'));
     const confirm = await screen.findByTestId('salida-delete-confirm');
-    const locked = Object.assign(new ApiClientError('ERP locked'), {
+    const locked = Object.assign(new ApiClientError(409, 'ERP locked'), {
       status: 409,
       code: 'erp.locked',
       details: { reasons: ['reconciled'], absolute: true },
@@ -1424,7 +1484,7 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     await renderReady();
     fireEvent.click(screen.getByTestId('salida-delete-2'));
     const confirm = await screen.findByTestId('salida-delete-confirm');
-    const forbidden = Object.assign(new ApiClientError('Only an administrator can override'), {
+    const forbidden = Object.assign(new ApiClientError(403, 'Only an administrator can override'), {
       status: 403,
       code: 'erp.override_forbidden',
     });

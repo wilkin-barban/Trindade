@@ -23,6 +23,7 @@ export function MessageDialog({
   tone = 'error',
   onClose,
   testId = 'message-dialog',
+  action,
 }: {
   open: boolean;
   title?: string;
@@ -30,6 +31,8 @@ export function MessageDialog({
   tone?: 'error' | 'success';
   onClose: () => void;
   testId?: string;
+  /** Acción explícita que acompaña al mensaje: el diálogo sigue siendo cerrable sin ejecutarla. */
+  action?: { label: string; onClick: () => void };
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -80,7 +83,18 @@ export function MessageDialog({
         </p>
       </div>
 
-      <div className="flex justify-end border-t border-gray-100 bg-gray-50/70 px-5 py-4">
+      <div className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-4 sm:flex-row sm:justify-end">
+        {action && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={action.onClick}
+            className="min-h-[44px] w-full sm:w-auto sm:min-w-[120px]"
+            data-testid={`${testId}-action`}
+          >
+            {action.label}
+          </Button>
+        )}
         <Button
           type="button"
           onClick={onClose}
