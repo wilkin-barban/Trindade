@@ -562,4 +562,50 @@ class AuditScreenTest {
         val formatted = formatAuditTimestamp(iso, java.time.ZoneId.of("America/Sao_Paulo"))
         assertEquals("28/09/2026 09:00:00", formatted)
     }
+
+    @Test
+    fun `refresh and vault credential sync actions render localized labels`() {
+        val entries = listOf(
+            logEntry(id = 1, action = "refresh"),
+            logEntry(id = 2, action = "erp_vault_credential_sync"),
+        )
+        render(state(logs = entries, total = entries.size))
+
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_refresh))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_vault_credential_sync))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("refresh").assertCountEquals(0)
+        composeRule.onAllNodesWithText("erp_vault_credential_sync").assertCountEquals(0)
+    }
+
+    @Test
+    fun `refresh action is selectable from the audit filter`() {
+        var selectedAction = ""
+        render(state(logs = emptyList(), total = 0), onActionChange = { selectedAction = it })
+
+        composeRule.onNodeWithText("Ação: Todos").performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_refresh)).performClick()
+
+        assertEquals("refresh", selectedAction)
+    }
+
+    @Test
+    @Config(qualifiers = "es-w400dp-h1000dp")
+    fun `spanish audit screen renders localized action and actor labels`() {
+        val entries = listOf(
+            logEntry(id = 1, displayName = null, userId = null, action = "erp_vault_credential_sync"),
+            logEntry(id = 2, displayName = "Admin User", action = "refresh"),
+        )
+        render(state(logs = entries, total = entries.size))
+
+        composeRule.onNodeWithText("Sin usuario").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_vault_credential_sync))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_refresh))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("erp_vault_credential_sync").assertCountEquals(0)
+        composeRule.onAllNodesWithText("refresh").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Sem usuário").assertCountEquals(0)
+    }
 }
