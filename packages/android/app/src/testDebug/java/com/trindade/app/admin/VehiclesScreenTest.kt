@@ -137,16 +137,14 @@ class VehiclesScreenTest {
         assertEquals(1, toggled)
     }
 
-    @Test fun `admin create form renders description and license plate fields and invokes save`() {
+    @Test fun `admin create form renders description and license plate fields and invokes callbacks`() {
         var descChanged = ""
         var plateChanged = ""
-        var saved = 0
 
         render(
             state(vehicles = emptyList(), description = "", licensePlate = ""),
             onDescriptionChange = { descChanged = it },
             onLicensePlateChange = { plateChanged = it },
-            onSave = { saved++ },
         )
 
         composeRule.onNodeWithText("Novo veículo").performClick()
@@ -158,7 +156,28 @@ class VehiclesScreenTest {
 
         composeRule.onNodeWithText("Placa").performTextInput("BRA1234")
         assertEquals("BRA1234", plateChanged)
+    }
 
+    @Test fun `admin create form disables accept while fields are blank`() {
+        var saved = 0
+        render(
+            state(vehicles = emptyList(), description = "   ", licensePlate = "   "),
+            onSave = { saved++ },
+        )
+
+        composeRule.onNodeWithText("Novo veículo").performClick()
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(0, saved)
+    }
+
+    @Test fun `admin create form submits when description and plate are valid`() {
+        var saved = 0
+        render(
+            state(vehicles = emptyList(), description = "Novo Caminhão", licensePlate = "BRA1234"),
+            onSave = { saved++ },
+        )
+
+        composeRule.onNodeWithText("Novo veículo").performClick()
         composeRule.onNodeWithText("Aceitar").performClick()
         composeRule.onNodeWithText("Confirmar").performClick()
         assertEquals(1, saved)

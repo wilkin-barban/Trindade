@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -159,6 +160,18 @@ class TimeSlotsAdminScreenTest {
         composeRule.onNodeWithText("Aceitar").performClick()
         composeRule.onNodeWithText("Confirmar").performClick()
         assertEquals(true, saveClicked)
+    }
+
+    @Test
+    fun `accept is disabled while the time slot is empty or invalid`() {
+        render(state(form = TimeSlotsAdminViewModel.FormState(slotInput = "")))
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `accept is disabled for an invalid time slot`() {
+        render(state(form = TimeSlotsAdminViewModel.FormState(slotInput = "25:99")))
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

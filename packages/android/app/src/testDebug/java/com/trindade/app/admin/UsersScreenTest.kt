@@ -265,7 +265,7 @@ class UsersScreenTest {
         assertEquals(0, statusChanged)
     }
 
-    @Test fun `admin create form renders username display name role and invokes save without password`() {
+    @Test fun `admin create form renders username display name role and disables accept while blank`() {
         var userVal = ""
         var nameVal = ""
         var roleVal = 0
@@ -296,6 +296,28 @@ class UsersScreenTest {
         // Status control should not exist in create mode
         composeRule.onNodeWithText("Status").assertDoesNotExist()
 
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(0, saved)
+    }
+
+    @Test fun `admin create form disables accept with whitespace only and submits valid data`() {
+        var saved = 0
+        render(
+            state(users = emptyList(), editingId = null, username = "   ", displayName = "   ", roleId = 2),
+            onSave = { saved++ },
+        )
+        composeRule.onNodeWithText("Novo usuário").performClick()
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(0, saved)
+    }
+
+    @Test fun `admin create form submits when username and display name are valid`() {
+        var saved = 0
+        render(
+            state(users = emptyList(), editingId = null, username = "alice", displayName = "Alice Smith", roleId = 2),
+            onSave = { saved++ },
+        )
+        composeRule.onNodeWithText("Novo usuário").performClick()
         composeRule.onNodeWithText("Aceitar").performClick()
         composeRule.onNodeWithText("Confirmar").performClick()
         assertEquals(1, saved)

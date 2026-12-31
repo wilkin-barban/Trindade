@@ -211,7 +211,8 @@ fun CategoriesScreen(
                     )
                 },
                 saving = state.saving,
-                submitEnabled = !state.saving && !state.loading,
+                submitEnabled = !state.saving && !state.loading &&
+                    (state.namePt.trim().isNotEmpty() || state.nameEs.trim().isNotEmpty()),
             submitLabel = stringResource(R.string.admin_action_accept),
             ) {
             if (state.editingId == null) {

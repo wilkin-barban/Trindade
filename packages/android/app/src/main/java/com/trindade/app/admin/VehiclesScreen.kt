@@ -202,7 +202,11 @@ fun VehiclesScreen(
                 )
             },
             saving = state.saving,
-            submitEnabled = !state.saving && !state.loading,
+            submitEnabled = !state.saving && !state.loading && if (isCreate) {
+                state.description.trim().isNotEmpty() && state.licensePlate.trim().isNotEmpty()
+            } else {
+                state.description.trim().isNotEmpty() || state.licensePlate.trim().isNotEmpty()
+            },
             submitLabel = stringResource(R.string.admin_action_accept),
         ) {
             OutlinedTextField(
