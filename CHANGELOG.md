@@ -14,6 +14,23 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Estoque: identidad comercial ERP por correspondencia explícita (auditoría H-01)
+
+- `GET /api/integration/aero/stock-balances` ahora devuelve, además de los saldos crudos,
+  `matches` con estado `matched`, `unmatched` o `ambiguous` por producto. La identidad se resuelve
+  en el backend únicamente con correspondencias explícitas código local→código ERP (`STOCK_ERP_LINKS`)
+  validadas contra la descripción del ERP; la tabla queda vacía hasta la validación de planta/Wilkin.
+- El frontend dejó de quitar ceros (`stockCodeKey`, `byCodeKey`, `replace(/^0+/, '')`) y de usar el
+  neto diario como respaldo: `/estoque` sólo pinta el saldo de un producto que el backend marcó
+  `matched`, y para los códigos sin vincular muestra «Sin saldo ERP — código no vinculado». Los
+  cinco pares colisionados de la captura (`000039/39`, `000084/84`, `001047/1047`, `001192/1192`,
+  `005000/5000`) quedan cubiertos por tests y no reciben saldo ajeno.
+- `GET /api/integration/aero/stock-balances/:code` acepta únicamente el código exacto del ERP (con
+  su relleno de seis dígitos); `5000` ya no se resuelve como `005000`. OpenAPI y cliente Kotlin
+  regenerados.
+- Verificación focalizada: backend 35/35 en las suites tocadas y contrato 22/22; frontend
+  `aero-stock.ts` 6/6 y `EstoquePage` 9/9; `tsc --noEmit` de backend y frontend sin errores.
+
 ### Backend, web y agente: saldo real del ERP en Estoque (revisiones 27-28)
 
 - Saldo real del ERP en `/estoque` (PR #37): migración 27 con `aero_stock_snapshots`,
