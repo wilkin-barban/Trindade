@@ -14,6 +14,24 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Auditoría: filtros por día São Paulo, opciones reales y reintento (auditoría B-03 / F-ADM-03 / F-ADM-04 / F-ADM-05 / AADM-11)
+
+- Backend: `GET /api/admin/audit` acepta `from`/`to` (`YYYY-MM-DD`) opcionales e inclusivos por día calendario
+  de São Paulo sobre `created_at` UTC, con 400 para fechas inválidas o rango invertido; agrega
+  `GET /api/admin/audit/options` (solo Administrador) con las acciones y entidades distintas reales de
+  `audit_logs` (`{ actions, entityTypes }`, ordenadas). OpenAPI y contrato Kotlin regenerados
+  (`AuditOptionsResponse`).
+- Web: `AuditPage` carga los selectores desde `/admin/audit/options`, agrega campos de fecha `Desde`/`Hasta`
+  con `DateField`, conserva los filtros al paginar y presenta un botón `Reintentar` localizado ante errores;
+  se traducen acciones/entidades reales nuevas y se corrige `user_id` nullable.
+- Android: `AuditApi`/`AuditRepository`/`AuditViewModel` suman `from`/`to` validados en cliente, `options()`
+  fail-closed y reintento de la página fallida; `AuditScreen` usa selectores dinámicos con etiquetas PT/ES,
+  campos de fecha con objetivos de 48 dp y banner de error localizado con `report_retry`.
+- Verificación: backend `audit.routes.test.ts` 17/17 y contratos 65/65, `tsc` limpio; web `audit-page.test.tsx`
+  8/8, paridad i18n 6/6, `tsc` limpio; Android `Audit*` 84/84 (AuditApiPayloadTest, AuditRepositoryTest,
+  AuditViewModelTest, AuditScreenTest) y paridad/resolución de strings 5/5, BUILD SUCCESSFUL;
+  `git diff --check` limpio.
+
 ### URLs públicas configurables: enlaces locales fuera de producción (auditoría F-ADM-11)
 
 - Backend: `app.urls.ts` resuelve el origen público de `/api/app/latest-release` y de la descarga de APK desde
