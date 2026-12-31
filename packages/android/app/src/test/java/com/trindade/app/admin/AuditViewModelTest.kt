@@ -2,6 +2,7 @@ package com.trindade.app.admin
 
 import com.trindade.app.auth.AuthRepository
 import com.trindade.app.auth.TokenStore
+import com.trindade.app.contract.models.AuditOptionsResponse
 import com.trindade.app.contract.models.AuditResponse
 import com.trindade.app.contract.models.AuditResponseLogsInner
 import com.trindade.app.contract.models.ChangePasswordRequest
@@ -536,6 +537,243 @@ class AuditViewModelTest {
         assertEquals(0, authApi.profileReads)
     }
 
+    @Test
+    fun `admin load fetches audit options once and exposes dynamic actions and entityTypes`() {
+        val auditApi = FakeAuditApi().apply {
+            optionsResponse = AuditOptionsResponse(
+                actions = listOf("erp_lock_override", "refresh"),
+                entityTypes = listOf("aero_vault", "photo"),
+            )
+        }
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+
+        assertEquals(listOf("erp_lock_override", "refresh"), viewModel.state.value.actionOptions)
+        assertEquals(listOf("aero_vault", "photo"), viewModel.state.value.entityTypeOptions)
+        assertEquals(1, auditApi.optionsReads)
+        assertNull(viewModel.state.value.error)
+
+        viewModel.nextPage()
+        assertEquals(1, auditApi.optionsReads)
+        assertEquals(listOf("erp_lock_override", "refresh"), viewModel.state.value.actionOptions)
+    }
+
+    @Test
+    fun `worker role does not fetch audit options`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = "Trabalhador")
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+
+        assertEquals(0, auditApi.optionsReads)
+        assertTrue(viewModel.state.value.actionOptions.isEmpty())
+        assertTrue(viewModel.state.value.entityTypeOptions.isEmpty())
+    }
+
+    @Test
+    fun `audit options failure does not block logs and leaves selector options empty`() {
+        val auditApi = FakeAuditApi().apply { failOptions = true }
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+
+        assertFalse(viewModel.state.value.loading)
+        assertTrue(viewModel.state.value.isAdmin)
+        assertEquals(1, viewModel.state.value.logs.size)
+        assertNull(viewModel.state.value.error)
+        assertTrue(viewModel.state.value.actionOptions.isEmpty())
+        assertTrue(viewModel.state.value.entityTypeOptions.isEmpty())
+    }
+
+    @Test
+    fun `applying valid from and to dates trims them and pagination keeps applied dates`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        viewModel.onFromChange(" 2026-12-30 ")
+        viewModel.onToChange(" 2026-12-31 ")
+        assertEquals(" 2026-12-30 ", viewModel.state.value.fromInput)
+        assertEquals(" 2026-12-31 ", viewModel.state.value.toInput)
+        assertNull(viewModel.state.value.appliedFrom)
+        assertNull(viewModel.state.value.appliedTo)
+        assertEquals(1, auditApi.reads)
+
+        viewModel.applyFilters()
+
+        assertNull(viewModel.state.value.error)
+        assertEquals("2026-12-30", viewModel.state.value.appliedFrom)
+        assertEquals("2026-12-31", viewModel.state.value.appliedTo)
+        assertEquals(1, viewModel.state.value.page)
+        assertEquals("2026-12-30", auditApi.lastFrom)
+        assertEquals("2026-12-31", auditApi.lastTo)
+        assertEquals(2, auditApi.reads)
+
+        viewModel.nextPage()
+
+        assertEquals(2, viewModel.state.value.page)
+        assertEquals("2026-12-30", auditApi.lastFrom)
+        assertEquals("2026-12-31", auditApi.lastTo)
+    }
+
+    @Test
+    fun `blank date inputs omit from and to query filters`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        viewModel.onFromChange("2026-12-30")
+        viewModel.onToChange("2026-12-31")
+        viewModel.applyFilters()
+        assertEquals("2026-12-30", auditApi.lastFrom)
+
+        viewModel.onFromChange("   ")
+        viewModel.onToChange("")
+        viewModel.applyFilters()
+
+        assertNull(viewModel.state.value.error)
+        assertNull(viewModel.state.value.appliedFrom)
+        assertNull(viewModel.state.value.appliedTo)
+        assertNull(auditApi.lastFrom)
+        assertNull(auditApi.lastTo)
+    }
+
+    @Test
+    fun `invalid date format or impossible calendar day displays localized error and issues no request`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        assertEquals(1, auditApi.reads)
+
+        viewModel.onFromChange("30-12-2026")
+        viewModel.applyFilters()
+        assertEquals(AuditViewModel.INVALID_DATE.resId, viewModel.state.value.error?.resId)
+        assertNull(viewModel.state.value.appliedFrom)
+        assertEquals(1, auditApi.reads)
+
+        viewModel.onFromChange("2026-02-30")
+        viewModel.applyFilters()
+        assertEquals(AuditViewModel.INVALID_DATE.resId, viewModel.state.value.error?.resId)
+        assertEquals(1, auditApi.reads)
+
+        viewModel.onFromChange("")
+        viewModel.onToChange("2026-13-01")
+        viewModel.applyFilters()
+        assertEquals(AuditViewModel.INVALID_DATE.resId, viewModel.state.value.error?.resId)
+        assertNull(viewModel.state.value.appliedTo)
+        assertEquals(1, auditApi.reads)
+    }
+
+    @Test
+    fun `from after to displays localized date range error and issues no request`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        assertEquals(1, auditApi.reads)
+
+        viewModel.onFromChange("2026-12-31")
+        viewModel.onToChange("2026-12-30")
+        viewModel.applyFilters()
+
+        assertEquals(AuditViewModel.INVALID_DATE_RANGE.resId, viewModel.state.value.error?.resId)
+        assertNull(viewModel.state.value.appliedFrom)
+        assertNull(viewModel.state.value.appliedTo)
+        assertEquals(1, auditApi.reads)
+    }
+
+    @Test
+    fun `clearing filters resets date inputs and applied dates`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        viewModel.onFromChange("2026-12-30")
+        viewModel.onToChange("2026-12-31")
+        viewModel.applyFilters()
+
+        viewModel.clearFilters()
+
+        assertEquals("", viewModel.state.value.fromInput)
+        assertEquals("", viewModel.state.value.toInput)
+        assertNull(viewModel.state.value.appliedFrom)
+        assertNull(viewModel.state.value.appliedTo)
+        assertNull(auditApi.lastFrom)
+        assertNull(auditApi.lastTo)
+    }
+
+    @Test
+    fun `retry reloads the failed page clears the error and shows recovered page`() {
+        val auditApi = FakeAuditApi()
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        assertEquals(1, viewModel.state.value.page)
+
+        auditApi.failAudit = true
+        viewModel.load(page = 2)
+        assertEquals(AuditViewModel.UNREACHABLE.resId, viewModel.state.value.error?.resId)
+        assertTrue(viewModel.state.value.logs.isEmpty())
+
+        auditApi.failAudit = false
+        val deferred = CompletableDeferred<Response<AuditResponse>>()
+        auditApi.deferredResponse = deferred
+        viewModel.retry()
+
+        assertTrue(viewModel.state.value.loading)
+        assertNull(viewModel.state.value.error)
+        assertEquals(2, auditApi.lastPage)
+
+        auditApi.deferredResponse = null
+        deferred.complete(
+            Response.success(
+                AuditResponse(
+                    logs = listOf(sampleLog(id = 202, page = 2)),
+                    total = 40,
+                    page = 2,
+                    limit = 20,
+                    totalPages = 2,
+                ),
+            ),
+        )
+
+        assertFalse(viewModel.state.value.loading)
+        assertEquals(2, viewModel.state.value.page)
+        assertEquals(202, viewModel.state.value.logs.first().id)
+        assertNull(viewModel.state.value.error)
+        assertEquals(3, auditApi.reads)
+    }
+
+    @Test
+    fun `retry after initial load failure reloads page one and clears the error`() {
+        val auditApi = FakeAuditApi().apply { failAudit = true }
+        val authApi = FakeAuthApi(role = AuditViewModel.ADMIN)
+        val viewModel = createViewModel(auditApi, authApi)
+
+        viewModel.load()
+        assertEquals(AuditViewModel.UNREACHABLE.resId, viewModel.state.value.error?.resId)
+
+        auditApi.failAudit = false
+        viewModel.retry()
+
+        assertFalse(viewModel.state.value.loading)
+        assertEquals(1, viewModel.state.value.page)
+        assertEquals(1, viewModel.state.value.logs.size)
+        assertNull(viewModel.state.value.error)
+        assertEquals(2, auditApi.reads)
+    }
+
     private fun createViewModel(
         auditApi: FakeAuditApi,
         authApi: FakeAuthApi,
@@ -553,8 +791,17 @@ private class FakeAuditApi : AuditApi {
     var lastAction: String? = null
     var lastEntityType: String? = null
     var lastUserId: Int? = null
+    var lastFrom: String? = null
+    var lastTo: String? = null
     var deferredResponse: CompletableDeferred<Response<AuditResponse>>? = null
     var failAudit = false
+
+    var optionsReads = 0
+    var failOptions = false
+    var optionsResponse: AuditOptionsResponse = AuditOptionsResponse(
+        actions = listOf("login", "refresh"),
+        entityTypes = listOf("auth", "photo"),
+    )
 
     var responseBuilder: (page: Int, action: String?, entityType: String?, userId: Int?) -> Response<AuditResponse> =
         { p, a, e, u ->
@@ -577,6 +824,8 @@ private class FakeAuditApi : AuditApi {
         action: String?,
         entityType: String?,
         userId: Int?,
+        from: String?,
+        to: String?,
     ): Response<AuditResponse> {
         reads++
         lastPage = page
@@ -584,11 +833,19 @@ private class FakeAuditApi : AuditApi {
         lastAction = action
         lastEntityType = entityType
         lastUserId = userId
+        lastFrom = from
+        lastTo = to
 
         val deferred = deferredResponse
         if (deferred != null) return deferred.await()
         if (failAudit) return Response.error(500, "".toResponseBody(null))
         return responseBuilder(page ?: 1, action, entityType, userId)
+    }
+
+    override suspend fun options(): Response<AuditOptionsResponse> {
+        optionsReads++
+        if (failOptions) return Response.error(500, "".toResponseBody(null))
+        return Response.success(optionsResponse)
     }
 }
 
