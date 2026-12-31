@@ -36,6 +36,7 @@ const ACTIONS = [
   { value: 'update', labelKey: 'audit.actions.update' },
   { value: 'delete', labelKey: 'audit.actions.delete' },
   { value: 'upload', labelKey: 'audit.actions.upload' },
+  { value: 'refresh', labelKey: 'audit.actions.refresh' },
   // `activate`/`deactivate` son las acciones de un lote de carga y de una cuenta desactivada.
   { value: 'activate', labelKey: 'audit.actions.activate' },
   { value: 'deactivate', labelKey: 'audit.actions.deactivate' },

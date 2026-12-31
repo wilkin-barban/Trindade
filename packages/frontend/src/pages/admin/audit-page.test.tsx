@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import i18n from '../../i18n/config';
+import i18n, { changeLanguage } from '../../i18n/config';
 
 /**
  * The top of the audit screen: what it says before the table, and the filters that decide what the table holds.
@@ -122,5 +122,40 @@ describe('AuditPage — top of the screen', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByText('Wilkin')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: i18n.t('audit.pagination.next') })).toBeInTheDocument();
+  });
+
+  it('translates the refresh action in the Spanish audit badge and filter', async () => {
+    get.mockImplementation(async () => ({
+      logs: [{ ...LOGS[0], id: 2, display_name: 'Refresh User', action: 'refresh' }],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    }));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Renovación de sesión')).toBeInTheDocument();
+    expect(within(table).queryByText('refresh')).not.toBeInTheDocument();
+    const action = screen.getByLabelText(i18n.t('audit.filters.action'));
+    expect(within(action).getByRole('option', { name: 'Renovación de sesión' })).toBeInTheDocument();
+  });
+
+  it('translates the refresh action in the Portuguese audit badge and filter', async () => {
+    await changeLanguage('pt-BR');
+    get.mockImplementation(async () => ({
+      logs: [{ ...LOGS[0], id: 2, display_name: 'Refresh User', action: 'refresh' }],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    }));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Renovação de sessão')).toBeInTheDocument();
+    expect(within(table).queryByText('refresh')).not.toBeInTheDocument();
+    const action = screen.getByLabelText(i18n.t('audit.filters.action'));
+    expect(within(action).getByRole('option', { name: 'Renovação de sessão' })).toBeInTheDocument();
   });
 });

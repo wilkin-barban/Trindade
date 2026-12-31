@@ -196,7 +196,7 @@
     "photoRemove": "Quitar foto",
     "retryPhotoUpload": "Reintentar envío de fotos",
     "receiptsTitle": "Insumos",
-    "receiptsSubtitle": "Productos que no son masa, incluidos los terceirizados.",
+    "receiptsSubtitle": "Productos que no son masa, incluidos los tercerizados.",
     "receiptsLoading": "Leyendo el espejo del ERP…",
     "receiptsRefresh": "Actualizar",
     "receiptsEmpty": "Ningún insumo recibido en el día.",
@@ -269,7 +269,7 @@
     "emptyDay": "Ninguna carga programada para este día.",
     "timeSlot": "Horario",
     "exportError": "Error al generar texto de exportación.",
-    "save": "Salvar Horario",
+    "save": "Guardar horario",
     "shareCopied": "Texto copiado para compartir.",
     "shareUnavailable": "Este navegador no puede compartir ni copiar.",
     "edit": "Editar",
@@ -556,7 +556,8 @@
       "create": "Creación",
       "update": "Actualización",
       "delete": "Eliminación",
-      "upload": "Subida de archivo"
+      "upload": "Subida de archivo",
+      "refresh": "Renovación de sesión"
     },
     "entities": {
       "loading_batch": "Lote de carga",
@@ -640,7 +641,7 @@
     "overrideRequired": "Escribe el motivo para continuar.",
     "overrideAction": "Desbloqueo administrativo",
     "overrideEdit": "Editar con desbloqueo",
-    "overrideDelete": "Excluir con desbloqueo"
+    "overrideDelete": "Eliminar con desbloqueo"
   },
   "assai": {
     "blocked": "Corrige las cantidades para poder enviar.",
@@ -713,7 +714,7 @@
     "historySubtitle": "Consulta lanzamientos de días anteriores, resumen colectivo y compartir",
     "historyReadOnly": "Historial de solo lectura: los días anteriores no aceptan modificaciones ni sincronización.",
     "viewHistory": "Ver Historial",
-    "navHistory": "Histórico de Massas",
+    "navHistory": "Historial de Masas",
     "backToToday": "Volver a Hoy",
     "confirmTitle": "Confirmar Lanzamiento de Masas",
     "confirmSubtitle": "Verifica los productos y cajas antes de confirmar el lanzamiento:",
@@ -1105,7 +1106,7 @@
       ]
     },
     "salidaHistory": {
-      "title": "Histórico de Salidas",
+      "title": "Historial de Salidas",
       "subtitle": "Consulta de bajas y conciliación",
       "description": "Las salidas son un registro de solo lectura. Elige el día y filtra por bloque; la sincronización con el ERP se hace desde el informe.",
       "sections": [
@@ -1194,7 +1195,7 @@
     "pendingBody": "El movimiento está guardado en Trindade. Reintenta el envío cuando el ERP esté accesible.",
     "resendErp": "Reenviar al ERP",
     "resendingErp": "Reenviando…",
-    "historyTitle": "Histórico de Salidas",
+    "historyTitle": "Historial de salidas",
     "historySubtitle": "Bajas por día, bloque y estado de conciliación con el ERP",
     "dayShareTitle": "Salidas del día",
     "dayShareMovements": "Movimientos",
@@ -1270,7 +1271,8 @@
     "erpSyncSuccess_one": "Asientos del día leídos del ERP: {{count}} (entradas y salidas).",
     "erpSyncSuccess_other": "Asientos del día leídos del ERP: {{count}} (entradas y salidas).",
     "tripProgressDone_one": "{{count}} viaje · {{products}} productos confirmados",
-    "tripProgressDone_other": "{{count}} viajes · {{products}} productos confirmados"
+    "tripProgressDone_other": "{{count}} viajes · {{products}} productos confirmados",
+    "today": "Hoy"
   },
   "stock": {
     "add": "Agregar",
@@ -1314,7 +1316,7 @@
     "shareWhatsapp": "Enviar por WhatsApp",
     "shareWhatsappShort": "WhatsApp",
     "subtitle": "Cuenta las cajas: el sistema acumula y calcula las unidades.",
-    "terceirizados": "Terceirizados",
+    "terceirizados": "Tercerizados",
     "title": "Calculadora de inventario",
     "total": "Total del día",
     "unavailable": "Este navegador no puede abrir ni copiar.",

@@ -41,9 +41,7 @@ export function DaySessionHeader({
     subtitle ?? (testIdPrefix === 'massas' ? t('massas.subtitle') : t('salida.subtitle'));
   const resolvedHistoryLabel =
     historyLabel ??
-    (testIdPrefix === 'massas'
-      ? t('massas.navHistory', t('massas.viewHistory', 'Histórico'))
-      : t('salida.navHistory', 'Histórico de Saídas'));
+    (testIdPrefix === 'massas' ? t('massas.navHistory') : t('salida.navHistory'));
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
@@ -81,7 +79,7 @@ export function DaySessionHeader({
         <div className="flex items-baseline gap-2">
           <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('salida.dateLabel')}</dt>
           <dd className="font-medium text-gray-900" data-testid={`${testIdPrefix}-date`}>
-            {salidaDateLine(date)}
+            {salidaDateLine(date, t('salida.today'))}
           </dd>
         </div>
         <div className="flex items-baseline gap-2">

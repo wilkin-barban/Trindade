@@ -108,14 +108,14 @@ export function isSalidaVisible(user: { username?: string } | null | undefined):
 
 // ---- Date (S3) ----
 
-/** `Hoje · dd/mm/yyyy`, the fixed line the launch screen shows instead of a date field. */
-export function salidaDateLine(date: string): string {
-  return `Hoje · ${formatDateLabel(date)}`;
+/** `Hoje · dd/mm/yyyy` (or the localized today label) shown instead of a date field. */
+export function salidaDateLine(date: string, todayLabel = 'Hoje'): string {
+  return `${todayLabel} · ${formatDateLabel(date)}`;
 }
 
 /** The same line for the plant's today, so no caller reaches for the device clock. */
-export function salidaTodayLine(now: Date = new Date()): string {
-  return salidaDateLine(saoPauloToday(now));
+export function salidaTodayLine(now: Date = new Date(), todayLabel = 'Hoje'): string {
+  return salidaDateLine(saoPauloToday(now), todayLabel);
 }
 
 /**

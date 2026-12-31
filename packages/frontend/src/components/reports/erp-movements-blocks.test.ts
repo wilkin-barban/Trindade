@@ -40,7 +40,7 @@ describe('ERP movements: massas and insumos are separate blocks', () => {
         /(no son masa|não são massa)/i,
         `${name}: the subtitle says the block holds products that are not massas`,
       );
-      assert.match(reports.receiptsSubtitle ?? '', /(terceirizad)/i, `${name}: it names the third-party products`);
+      assert.match(reports.receiptsSubtitle ?? '', /(tercerizad|terceirizad)/i, `${name}: it names the third-party products`);
     }
     assert.ok(receiptsSection.includes("t('reports.receiptsSubtitle'"), 'the subtitle is rendered');
   });
