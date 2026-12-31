@@ -5,12 +5,13 @@ import { api } from '../../api/client';
 import { Card, CardContent } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { LoadingSpinner } from '../../components/ui/loading-spinner';
+import { DateField } from '../../components/ui/date-field';
 
 // ---- Types ----
 
 interface AuditLogEntry {
   id: number;
-  user_id: number;
+  user_id: number | null;
   display_name: string | null;
   action: string;
   entity_type: string;
@@ -28,36 +29,10 @@ interface AuditPageResponse {
   totalPages: number;
 }
 
-const ACTIONS = [
-  { value: '', labelKey: 'audit.actions.all' },
-  { value: 'login', labelKey: 'audit.actions.login' },
-  { value: 'logout', labelKey: 'audit.actions.logout' },
-  { value: 'create', labelKey: 'audit.actions.create' },
-  { value: 'update', labelKey: 'audit.actions.update' },
-  { value: 'delete', labelKey: 'audit.actions.delete' },
-  { value: 'upload', labelKey: 'audit.actions.upload' },
-  { value: 'refresh', labelKey: 'audit.actions.refresh' },
-  // `activate`/`deactivate` son las acciones de un lote de carga y de una cuenta desactivada.
-  { value: 'activate', labelKey: 'audit.actions.activate' },
-  { value: 'deactivate', labelKey: 'audit.actions.deactivate' },
-];
-
-const ENTITY_TYPES = [
-  { value: '', labelKey: 'audit.entities.all' },
-  { value: 'auth', labelKey: 'audit.entities.auth' },
-  { value: 'report', labelKey: 'audit.entities.report' },
-  { value: 'photo', labelKey: 'audit.entities.photo' },
-  { value: 'loading', labelKey: 'audit.entities.loading' },
-  { value: 'category', labelKey: 'audit.entities.category' },
-  { value: 'task', labelKey: 'audit.entities.task' },
-  { value: 'product', labelKey: 'audit.entities.product' },
-  { value: 'driver', labelKey: 'audit.entities.driver' },
-  { value: 'vehicle', labelKey: 'audit.entities.vehicle' },
-  // Los dos tipos que el backend ya escribía y la pantalla no ofrecía: sin estas entradas, filtrar por usuario
-  // o por lote de carga era imposible aunque el registro los tuviera.
-  { value: 'user', labelKey: 'audit.entities.user' },
-  { value: 'loading_batch', labelKey: 'audit.entities.loading_batch' },
-];
+interface AuditOptionsResponse {
+  actions: string[];
+  entityTypes: string[];
+}
 
 function formatDate(iso: string, locale: string = 'pt-BR'): string {
   try {
@@ -105,6 +80,7 @@ function AccessDenied() {
 export function AuditPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
+  const isAdmin = user?.role === 'Administrador';
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -117,17 +93,25 @@ export function AuditPage() {
   const [actionFilter, setActionFilter] = useState('');
   const [entityTypeFilter, setEntityTypeFilter] = useState('');
   const [userIdFilter, setUserIdFilter] = useState('');
+  const [fromFilter, setFromFilter] = useState('');
+  const [toFilter, setToFilter] = useState('');
 
   // Temporary inputs to avoid API call spam
   const [actionInput, setActionInput] = useState('');
   const [entityTypeInput, setEntityTypeInput] = useState('');
   const [userIdInput, setUserIdInput] = useState('');
+  const [fromInput, setFromInput] = useState('');
+  const [toInput, setToInput] = useState('');
+
+  // The real actions and entity types come from the backend: a fixed list missed values the database already had.
+  const [actionOptions, setActionOptions] = useState<string[]>([]);
+  const [entityTypeOptions, setEntityTypeOptions] = useState<string[]>([]);
 
   const limit = 20;
 
   const fetchLogs = useCallback(
     async (requestedPage: number) => {
-      if (!user || user.role !== 'Administrador') return;
+      if (!isAdmin) return;
       setLoading(true);
       setError('');
       try {
@@ -137,6 +121,8 @@ export function AuditPage() {
         if (actionFilter) params.set('action', actionFilter);
         if (entityTypeFilter) params.set('entityType', entityTypeFilter);
         if (userIdFilter) params.set('userId', userIdFilter);
+        if (fromFilter) params.set('from', fromFilter);
+        if (toFilter) params.set('to', toFilter);
 
         const data = await api.get<AuditPageResponse>(
           `/admin/audit?${params.toString()}`
@@ -151,12 +137,27 @@ export function AuditPage() {
         setLoading(false);
       }
     },
-    [actionFilter, entityTypeFilter, userIdFilter, user]
+    [actionFilter, entityTypeFilter, userIdFilter, fromFilter, toFilter, isAdmin]
   );
+
+  const fetchOptions = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const data = await api.get<AuditOptionsResponse>('/admin/audit/options');
+      setActionOptions(Array.isArray(data?.actions) ? data.actions : []);
+      setEntityTypeOptions(Array.isArray(data?.entityTypes) ? data.entityTypes : []);
+    } catch {
+      // The filters stay usable with the values seen in the loaded logs; the table is still the priority.
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     fetchLogs(1);
   }, [fetchLogs]);
+
+  useEffect(() => {
+    void fetchOptions();
+  }, [fetchOptions]);
 
   // Check role
   if (!user || user.role !== 'Administrador') {
@@ -167,16 +168,29 @@ export function AuditPage() {
     setActionFilter(actionInput);
     setEntityTypeFilter(entityTypeInput);
     setUserIdFilter(userIdInput);
+    setFromFilter(fromInput);
+    setToFilter(toInput);
   }
 
   function handleClearFilters() {
     setActionInput('');
     setEntityTypeInput('');
     setUserIdInput('');
+    setFromInput('');
+    setToInput('');
     setActionFilter('');
     setEntityTypeFilter('');
     setUserIdFilter('');
+    setFromFilter('');
+    setToFilter('');
   }
+
+  const actionValues = actionOptions.length > 0
+    ? actionOptions
+    : Array.from(new Set(logs.map((log) => log.action)));
+  const entityTypeValues = entityTypeOptions.length > 0
+    ? entityTypeOptions
+    : Array.from(new Set(logs.map((log) => log.entity_type)));
 
   return (
     <div>
@@ -219,9 +233,10 @@ export function AuditPage() {
                 onChange={(e) => setActionInput(e.target.value)}
                 className="min-h-[44px] w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-base sm:text-sm"
               >
-                {ACTIONS.map((a) => (
-                  <option key={a.value} value={a.value}>
-                    {t(a.labelKey)}
+                <option value="">{t('audit.actions.all')}</option>
+                {actionValues.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`audit.actions.${value}`, { defaultValue: value })}
                   </option>
                 ))}
               </select>
@@ -240,9 +255,10 @@ export function AuditPage() {
                 onChange={(e) => setEntityTypeInput(e.target.value)}
                 className="min-h-[44px] w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-base sm:text-sm"
               >
-                {ENTITY_TYPES.map((e) => (
-                  <option key={e.value} value={e.value}>
-                    {t(e.labelKey)}
+                <option value="">{t('audit.entities.all')}</option>
+                {entityTypeValues.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`audit.entities.${value}`, { defaultValue: value })}
                   </option>
                 ))}
               </select>
@@ -262,6 +278,28 @@ export function AuditPage() {
                 onChange={(e) => setUserIdInput(e.target.value)}
                 placeholder={t('audit.filters.userIdPlaceholder')}
                 className="min-h-[44px] w-full rounded-md border border-gray-300 px-3 py-2 text-base sm:text-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <span className="block text-xs font-medium text-gray-600">{t('audit.filters.from')}</span>
+              <DateField
+                id="audit-filter-from"
+                label={t('audit.filters.from')}
+                value={fromInput}
+                onChange={setFromInput}
+                className="w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <span className="block text-xs font-medium text-gray-600">{t('audit.filters.to')}</span>
+              <DateField
+                id="audit-filter-to"
+                label={t('audit.filters.to')}
+                value={toInput}
+                onChange={setToInput}
+                className="w-full"
               />
             </div>
 
@@ -287,8 +325,19 @@ export function AuditPage() {
       </Card>
 
       {error && (
-        <div className="p-3 mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md">
-          {error}
+        <div
+          role="alert"
+          className="p-3 mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => fetchLogs(page)}
+            className="min-h-[44px]"
+          >
+            {t('audit.errors.retry')}
+          </Button>
         </div>
       )}
 
@@ -324,7 +373,7 @@ export function AuditPage() {
                             {formatDate(log.created_at, i18n.language)}
                           </td>
                           <td className="py-2 pr-2">
-                            <span className="font-medium">{log.display_name ?? `#${log.user_id}`}</span>
+                            <span className="font-medium">{log.display_name ?? (log.user_id != null ? `#${log.user_id}` : '—')}</span>
                           </td>
                           <td className="py-2 pr-2">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
