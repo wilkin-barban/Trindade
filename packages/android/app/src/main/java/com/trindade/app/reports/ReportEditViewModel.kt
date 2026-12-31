@@ -376,34 +376,32 @@ class ReportEditViewModel @Inject constructor(
         // token was superseded writes nothing at all -- not the flag, not `saved`, not the message.
         viewModelScope.launch {
             val tasksById = current.categories.flatMap { it.tasks }.associateBy { it.id }
+            val tasks = tasksById.values
+
+            // Only the sections the operator changed travel: the server applies only the fields present,
+            // and re-sending the untouched item and temperature tables rewrote their rows and order.
+            val originalTurno = updateTurno(report.turno.value)
+            val originalNotes = report.notes?.trim()?.ifEmpty { null }
+            val originalItems = reportItems(
+                tasks,
+                report.items.associate { it.taskId to it.checked },
+                seedProducts(report),
+            )
+            val originalTemperatures = reportTemperatures(
+                tasks,
+                seedTemperatures(report, tasks.toList()),
+                String::toReading,
+            )
+            val currentTurno = current.turno?.let(::updateTurno)
+            val currentNotes = current.notes.trim().ifEmpty { null }
+            val currentItems = reportItems(tasks, current.checks, current.selectedProducts)
+            val currentTemperatures = reportTemperatures(tasks, current.temperatures, String::toReading)
 
             val body = UpdateReportRequest(
-                turno = current.turno?.let(::updateTurno),
-                // The web's own expression, `notes.trim() || null`: the field is trimmed, and a note
-                // that is only whitespace goes as null rather than as an empty string. The two are not
-                // the same thing to the server -- an empty string is a note whose text is empty, and
-                // null is no note -- so a screen that saved the untrimmed field would store a note the
-                // operator never wrote, and one that stored "" for a cleared field would leave the
-                // report looking as if it had been answered.
-                notes = current.notes.trim().ifEmpty { null },
-                items = reportItems(tasksById.values, current.checks, current.selectedProducts)
-                    .takeIf { it.isNotEmpty() },
-                // Recorded wart, not repaired: this `takeIf` is the payload's own rule -- a form with
-                // nothing to say about temperatures sends no field, which the server leaves alone,
-                // rather than an empty array, which it would read as "delete them" -- but the two
-                // halves of that rule do not agree with each other here. Blanking every reading leaves
-                // this array empty, so the field is omitted and the server keeps the stored readings;
-                // blanking one reading leaves the rest in the array, so the field is sent and the
-                // cleared one is deleted. It is unreachable from this screen since `canSubmit` began
-                // requiring every declared reading -- the all-blank form is never sent, so the omission
-                // above never happens -- and it is kept recorded rather than repaired because the payload
-                // is shared with callers that could still reach it, and because fixing it is a decision
-                // about the wire -- an explicit null, or a replace semantics the server states -- rather
-                // than one to invent here. A reading has no representation on the wire as blank (the
-                // schema requires a value), so "no readings" and "the operator left this alone" are one
-                // body.
-                temperatures = reportTemperatures(tasksById.values, current.temperatures, String::toReading)
-                    .takeIf { it.isNotEmpty() },
+                turno = currentTurno.takeIf { it != originalTurno },
+                notes = currentNotes.takeIf { it != originalNotes },
+                items = currentItems.takeIf { it.isNotEmpty() && it != originalItems },
+                temperatures = currentTemperatures.takeIf { it.isNotEmpty() && it != originalTemperatures },
             )
 
             val result = repository.update(report.id, body)

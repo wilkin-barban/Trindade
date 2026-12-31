@@ -160,6 +160,7 @@ class ReportGeneratorScreenTest {
     private fun render(
         state: ReportGeneratorViewModel.UiState,
         onDismissResult: () -> Unit = {},
+        onOpenExistingReport: (Int?) -> Unit = {},
     ) {
         composeRule.setContent {
             TrindadeTheme {
@@ -175,6 +176,7 @@ class ReportGeneratorScreenTest {
                     onRetry = {},
                     onSyncErp = {},
                     onDismissResult = onDismissResult,
+                    onOpenExistingReport = onOpenExistingReport,
                 )
             }
         }
@@ -199,6 +201,25 @@ class ReportGeneratorScreenTest {
         // Dos tarjetas, dos títulos: la de la producción del día y la de los insumos.
         displayed(context.getString(R.string.report_massas_day_title))
         displayed(context.getString(R.string.report_receipts_title))
+    }
+
+    @Test
+    fun `a duplicate refusal offers opening the existing report`() {
+        var opened: Int? = null
+        render(
+            state(listOf(category(8, "Higiene"))).copy(
+                message = UiText.of(R.string.report_error_already_exists),
+                messageIsError = true,
+                duplicateReport = true,
+                existingReportId = 42,
+            ),
+            onOpenExistingReport = { opened = it },
+        )
+
+        composeRule.onNodeWithText(copy(R.string.report_open_existing))
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(42, opened)
     }
 
     /** The dialog's way out is the operator's, and it is what returns the form to them. */

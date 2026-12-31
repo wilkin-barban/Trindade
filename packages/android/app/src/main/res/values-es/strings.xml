@@ -1178,6 +1178,7 @@
     <string name="report_error_outside_window">Fuera del plazo de edición: este informe es de solo lectura.</string>
     <string name="report_error_incomplete">Faltan temperaturas por completar para generar el texto.</string>
     <string name="report_error_offline">Sin conexión con el servidor. Verifique la red e intente de nuevo.</string>
+    <string name="report_open_existing">Abrir/editar el reporte existente</string>
     <string name="report_error_already_exists">Ya existe un reporte para ese turno hoy.</string>
     <string name="report_error_save_failed">No se pudo guardar el reporte. Vuelve a intentar.</string>
     <string name="report_error_generic">No se pudo completar. Intente de nuevo.</string>

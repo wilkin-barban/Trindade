@@ -112,6 +112,8 @@ fun ReportGeneratorScreen(
     onTurnoChange: (String) -> Unit = {},
     onSyncErp: () -> Unit = {},
     onDismissResult: () -> Unit = {},
+    /** Abre el reporte que ya ocupaba el turno cuando el servidor rechaza el duplicado. */
+    onOpenExistingReport: (Int?) -> Unit = {},
     /** Abre el selector de fotos; el toque lo resuelve la ruta, que tiene contexto y compresor. */
     onAddPhotos: () -> Unit = {},
     onRemovePendingPhoto: (Int) -> Unit = {},
@@ -131,6 +133,12 @@ fun ReportGeneratorScreen(
             message = answer,
             isSuccess = !state.messageIsError,
             onDismiss = onDismissResult,
+            actionLabel = if (state.duplicateReport) stringResource(R.string.report_open_existing) else null,
+            onAction = if (state.duplicateReport) {
+                { onOpenExistingReport(state.existingReportId) }
+            } else {
+                null
+            },
         )
     }
 
@@ -385,6 +393,7 @@ private fun missingMessage(prerequisite: ReportGeneratorViewModel.Prerequisite):
 fun ReportGeneratorRoute(
     onCreated: (Int) -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenExistingReport: (Int?) -> Unit = {},
     providedViewModel: ReportGeneratorViewModel? = null,
 ) {
     val viewModel: ReportGeneratorViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-report-generator")
@@ -425,6 +434,10 @@ fun ReportGeneratorRoute(
             val created = state.createdReportId
             viewModel.dismissResult()
             created?.let(onCreated)
+        },
+        onOpenExistingReport = { reportId ->
+            viewModel.dismissResult()
+            onOpenExistingReport(reportId)
         },
     )
 }

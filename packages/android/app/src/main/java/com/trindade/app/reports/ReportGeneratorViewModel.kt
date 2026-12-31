@@ -122,6 +122,10 @@ class ReportGeneratorViewModel @Inject constructor(
         val message: UiText? = null,
         /** Whether that answer is a refusal, which is what the dialog's tone is drawn from. */
         val messageIsError: Boolean = false,
+        /** Whether the refusal is a report already filed for this shift, which offers the existing one. */
+        val duplicateReport: Boolean = false,
+        /** The existing report the server named in the duplicate refusal, when it did. */
+        val existingReportId: Int? = null,
         val showValidation: Boolean = false,
         /** The day's massas, under the temperatures the operator has just read. */
         val massasDay: MassasReportDayView? = null,
@@ -187,7 +191,15 @@ class ReportGeneratorViewModel @Inject constructor(
     }
 
     fun load() {
-        _state.update { it.copy(loading = true, message = null, messageIsError = false) }
+        _state.update {
+            it.copy(
+                loading = true,
+                message = null,
+                messageIsError = false,
+                duplicateReport = false,
+                existingReportId = null,
+            )
+        }
         loadMassasDay()
         loadReceipts()
         viewModelScope.launch {
@@ -271,6 +283,8 @@ class ReportGeneratorViewModel @Inject constructor(
                 disabledBoxTypeIds = emptySet(),
                 showValidation = false,
                 message = null,
+                duplicateReport = false,
+                existingReportId = null,
             )
         }
     }
@@ -286,7 +300,14 @@ class ReportGeneratorViewModel @Inject constructor(
         if (created != null) {
             onReportCreatedHandled()
         } else {
-            _state.update { it.copy(message = null, messageIsError = false) }
+            _state.update {
+                it.copy(
+                    message = null,
+                    messageIsError = false,
+                    duplicateReport = false,
+                    existingReportId = null,
+                )
+            }
         }
     }
 
@@ -524,7 +545,14 @@ class ReportGeneratorViewModel @Inject constructor(
             }
             return
         }
-        _state.update { it.copy(submitting = true, message = null) }
+        _state.update {
+            it.copy(
+                submitting = true,
+                message = null,
+                duplicateReport = false,
+                existingReportId = null,
+            )
+        }
 
         viewModelScope.launch {
             val tasksById = current.formCategories.flatMap { it.tasks }.associateBy { it.id }
@@ -550,17 +578,29 @@ class ReportGeneratorViewModel @Inject constructor(
 
             _state.update { previous ->
                 when (result) {
-                    is ReportWriteResult.Saved -> previous.copy(submitting = false, createdReportId = result.report.id)
-                    is ReportWriteResult.Refused -> previous.copy(
+                    is ReportWriteResult.Saved -> previous.copy(
                         submitting = false,
-                        message = refusalMessage(result.statusCode, result.serverMessage),
-                        messageIsError = true,
+                        createdReportId = result.report.id,
+                        duplicateReport = false,
+                        existingReportId = null,
                     )
+                    is ReportWriteResult.Refused -> {
+                        val duplicate = isDuplicateRefusal(result)
+                        previous.copy(
+                            submitting = false,
+                            message = refusalMessage(result.statusCode, result.serverMessage),
+                            messageIsError = true,
+                            duplicateReport = duplicate,
+                            existingReportId = if (duplicate) result.existingReportId else null,
+                        )
+                    }
                     ReportWriteResult.Unreachable ->
                         previous.copy(
                             submitting = false,
                             message = UiText.of(R.string.report_error_offline),
                             messageIsError = true,
+                            duplicateReport = false,
+                            existingReportId = null,
                         )
                 }
             }
@@ -587,6 +627,13 @@ class ReportGeneratorViewModel @Inject constructor(
      * server resolves its codes into the operator's language before answering, so a body with a sentence is
      * the truth and the reading below is only what is left when no sentence arrived.
      */
+    /** Whether this refusal means a report is already filed for today's shift and names how to open it. */
+    private fun isDuplicateRefusal(result: ReportWriteResult.Refused): Boolean {
+        if (result.existingReportId != null || result.statusCode == 409) return true
+        val sentence = result.serverMessage?.lowercase().orEmpty()
+        return sentence.contains("já existe um relatório") || sentence.contains("ya existe un reporte")
+    }
+
     private fun refusalMessage(statusCode: Int, serverMessage: String?): UiText = when {
         !serverMessage.isNullOrBlank() -> UiText.literal(serverMessage)
         // A report for that shift and day already exists; the server refuses a second one. The wording is the

@@ -617,6 +617,18 @@ class ReportGeneratorViewModelTest {
     }
 
     @Test
+    fun `a duplicate refusal names the existing report so it can be opened`() {
+        val duplicate = """{"error":"Já existe um relatório para este turno hoje.","message":"Já existe um relatório para este turno hoje.","existingReportId":42}""".toResponseBody("application/json".toMediaType())
+        val api = FakeReportsApi(createResponse = Response.error(400, duplicate))
+        val model = viewModel(api)
+        fillTemperatures(model)
+        model.submit()
+
+        assertEquals(true, model.state.value.duplicateReport)
+        assertEquals(42, model.state.value.existingReportId)
+    }
+
+    @Test
     fun `a 400 with no body at all is still reported as an incomplete report`() {
         // The fallback for a refusal that arrived with nothing to read. The one part of the body this client
         // builds and checks is the reading set, so that is the only thing it can still name on its own.

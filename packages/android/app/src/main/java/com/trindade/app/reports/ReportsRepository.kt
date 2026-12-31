@@ -238,7 +238,8 @@ class ReportsRepository @Inject constructor(
         val response = runCatchingCancellable { call() }.getOrNull() ?: return ReportWriteResult.Unreachable
         val report = response.body()?.report
         if (response.isSuccessful && report != null) return ReportWriteResult.Saved(report)
-        return ReportWriteResult.Refused(response.code(), refusalSentence(response))
+        val envelope = refusalEnvelope(response)
+        return ReportWriteResult.Refused(response.code(), refusalSentence(envelope), envelope?.existingReportId)
     }
 
     /**
@@ -256,18 +257,17 @@ class ReportsRepository @Inject constructor(
      * localised business sentence; the two carry the same text on the routes that set it, and the field that
      * means "say this to the operator" is the one to read.
      */
-    private fun refusalSentence(response: retrofit2.Response<*>): String? =
+    private fun refusalEnvelope(response: retrofit2.Response<*>): RefusalEnvelope? =
         runCatching { response.errorBody()?.string() }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?.let { body -> runCatching { refusalJson.decodeFromString<RefusalEnvelope>(body) }.getOrNull() }
-            ?.let { envelope ->
-                val raw = envelope.message?.takeIf { it.isNotBlank() } ?: envelope.error?.takeIf { it.isNotBlank() }
-                if (raw != null && raw.equals("Invalid input", ignoreCase = true)) {
-                    null
-                } else {
-                    raw
-                }
-            }
+
+    private fun refusalSentence(envelope: RefusalEnvelope?): String? =
+        envelope?.let {
+            val raw = it.message?.takeIf { value -> value.isNotBlank() }
+                ?: it.error?.takeIf { value -> value.isNotBlank() }
+            if (raw != null && raw.equals("Invalid input", ignoreCase = true)) null else raw
+        }
 }
 
 /**
@@ -283,7 +283,11 @@ class ReportsRepository @Inject constructor(
  */
 sealed interface ReportWriteResult {
     data class Saved(val report: ReportResponseReport) : ReportWriteResult
-    data class Refused(val statusCode: Int, val serverMessage: String? = null) : ReportWriteResult
+    data class Refused(
+        val statusCode: Int,
+        val serverMessage: String? = null,
+        val existingReportId: Int? = null,
+    ) : ReportWriteResult
     data object Unreachable : ReportWriteResult
 }
 
@@ -303,6 +307,8 @@ internal data class RefusalEnvelope(
     val message: String? = null,
     /** The machine-readable reason, when the route names one: a 409 covers more than one fact. */
     val code: String? = null,
+    /** The report that already occupies this shift, so the duplicate error can open it. */
+    val existingReportId: Int? = null,
 )
 
 /** The decoder for [RefusalEnvelope]: no options matter to two optional strings, and none are shared. */
