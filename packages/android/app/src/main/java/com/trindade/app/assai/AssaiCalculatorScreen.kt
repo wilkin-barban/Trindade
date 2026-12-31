@@ -28,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,9 +60,12 @@ fun AssaiCalculatorScreen(
     val viewModel: AssaiViewModel = providedViewModel ?: hiltViewModel(key = com.trindade.app.ui.LocalSessionKey.current + "-assai")
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val language = LocalConfiguration.current.locales[0].language
     val lines = viewModel.lines()
     val visibleErrors = viewModel.visibleErrors()
-    val link = viewModel.whatsappLink()
+    val link = viewModel.whatsappLink(language)
+    val message = viewModel.message(language)
+    val totalBoxes = viewModel.totalBoxes()
     var showHelpDialog by remember { mutableStateOf(false) }
 
     val invalidPhoneNote = stringResource(R.string.stock_whatsapp_invalid_phone)
@@ -108,9 +113,11 @@ fun AssaiCalculatorScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(line.product, style = MaterialTheme.typography.bodyLarge)
+                            val boxesText = if (line.filled && line.exact) {
+                                pluralStringResource(R.plurals.assai_boxes_count, line.boxes, line.boxes)
+                            } else ""
                             Text(
-                                stringResource(R.string.assai_units_per_box, line.unitsPerBox) +
-                                    if (line.filled && line.exact) stringResource(R.string.assai_boxes_count, line.boxes) else "",
+                                stringResource(R.string.assai_units_per_box, line.unitsPerBox) + boxesText,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             if (visibleErrors.contains(line.product)) {
@@ -210,7 +217,10 @@ fun AssaiCalculatorScreen(
         HorizontalDivider()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.assai_order_total), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.assai_total_boxes_format, viewModel.totalBoxes()), style = MaterialTheme.typography.titleMedium)
+            Text(
+                pluralStringResource(R.plurals.assai_total_boxes_format, totalBoxes, totalBoxes),
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
 
         OutlinedTextField(
@@ -223,6 +233,18 @@ fun AssaiCalculatorScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (link == null) {
+            Text(
+                text = invalidPhoneNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.freeNumber.isNotBlank()) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -230,7 +252,7 @@ fun AssaiCalculatorScreen(
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(stringResource(R.string.whatsapp_message_label), style = MaterialTheme.typography.bodySmall)
-                Text(viewModel.message(), style = MaterialTheme.typography.bodySmall)
+                Text(message, style = MaterialTheme.typography.bodySmall)
             }
         }
 

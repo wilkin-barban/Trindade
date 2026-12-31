@@ -94,6 +94,52 @@ class AssaiOrderTest {
     }
 
     @Test
+    fun `a quantity below one box is an error and shows its warning after leaving`() {
+        val zeroLines = assaiLines(mapOf("Nhoque 1kg" to "0"))
+        val zero = zeroLines.first { it.product == "Nhoque 1kg" }
+        assertFalse(zero.valid)
+        assertFalse(zero.exact)
+        assertTrue(assaiHasError(zeroLines))
+
+        val belowLines = assaiLines(mapOf("Nhoque 1kg" to "10"))
+        val below = belowLines.first { it.product == "Nhoque 1kg" }
+        assertFalse(below.exact)
+        assertTrue("10 unidades no cierra una caja de 15", assaiHasError(belowLines))
+        assertEquals(
+            listOf("Nhoque 1kg"),
+            assaiVisibleErrors(belowLines, blurred = setOf("Nhoque 1kg"), focused = null),
+        )
+
+        val oneBox = assaiLines(mapOf("Nhoque 1kg" to "15")).first { it.product == "Nhoque 1kg" }
+        assertTrue(oneBox.exact)
+        assertEquals(1, oneBox.boxes)
+    }
+
+    @Test
+    fun `one box reads singular and more boxes read plural in the message and total`() {
+        val one = assaiMessage(assaiLines(mapOf("Nhoque 1kg" to "15")))
+        assertTrue(one.contains("Nhoque 1kg: 1 caixa"))
+        assertTrue(one.contains("Total: 1 caixa"))
+        assertFalse(one.contains("1 caixas"))
+
+        val two = assaiMessage(assaiLines(mapOf("Nhoque 1kg" to "30")))
+        assertTrue(two.contains("Nhoque 1kg: 2 caixas"))
+        assertTrue(two.contains("Total: 2 caixas"))
+    }
+
+    @Test
+    fun `Spanish message singularizes one box and pluralizes more boxes and total`() {
+        val one = assaiMessage(assaiLines(mapOf("Nhoque 1kg" to "15")), language = "es")
+        assertTrue(one.contains("Nhoque 1kg: 1 caja"))
+        assertTrue(one.contains("Total: 1 caja"))
+        assertFalse(one.contains("1 cajas"))
+
+        val two = assaiMessage(assaiLines(mapOf("Nhoque 1kg" to "30")), language = "es")
+        assertTrue(two.contains("Nhoque 1kg: 2 cajas"))
+        assertTrue(two.contains("Total: 2 cajas"))
+    }
+
+    @Test
     fun `the warning waits for the field to be left and leaves when it is re-entered`() {
         val lines = assaiLines(mapOf("Disco 200g" to "20"))
         assertTrue(assaiHasError(lines))
