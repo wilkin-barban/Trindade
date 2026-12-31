@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loginAsAeroOwner } from './aero-owner';
+import { IPHONE_UA } from './auth-helpers';
 
 /**
  * The baixa reads before it leaves.
@@ -20,7 +21,7 @@ async function openSalidaPage(page: Page) {
   await expect(page.locator('input[type="number"]').first()).toBeVisible({ timeout: 15000 });
 }
 
-test.use({ viewport: { width: 375, height: 667 } });
+test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 
 test.describe('a baixa asks before it leaves', () => {
   test('Lanzar opens the confirmation, Cancelar sends nothing and Confirmar arms the trip', async ({ page }) => {

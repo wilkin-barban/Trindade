@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { getE2EIdentities, goToProtected } from './auth-helpers';
+import { IPHONE_UA, getE2EIdentities, goToProtected } from './auth-helpers';
 
 /** D3 en 390 px: tokens de contraste/microtexto, fecha localizada y Estoque degradado. */
-test.use({ viewport: { width: 390, height: 844 } });
+test.use({ viewport: { width: 390, height: 844 }, userAgent: IPHONE_UA });
 
 test.describe('diseño D3 en el teléfono', () => {
   test('Dashboard muestra la fecha localizada, nunca ISO cruda', async ({ page }) => {

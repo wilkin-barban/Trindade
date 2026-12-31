@@ -14,6 +14,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Verificación integral de la remediación (auditoría T13)
+
+- Suites: backend `npm test` 1322/1322 (194 suites), typecheck raíz y `tsc --noEmit` de backend/frontend sin errores,
+  frontend `test:node` 883/883 (210 suites) y Vitest 455/455 (48 archivos); contrato OpenAPI vigente y contrato
+  Kotlin regenerado vigente (250 archivos).
+- Playwright: suite completa 156/159 con 3 fallas en specs que seguían asumiendo escritorio para acciones Aero; se
+  alinearon a `IPHONE_UA` según el gate de dispositivo S4 (commit `1837476b`) y la re-ejecución focalizada de esos 4
+  tests quedó 4/4.
+- Android: `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL, 1954 pruebas en 232 clases (0 fallas,
+  0 errores, 1 skipped) y APK debug generado.
+- Límite del entorno: no se ejecutaron smoke en emulador ni revisión manual TalkBack porque la máquina no tiene
+  `emulator/`, `system-images/` ni AVD y `adb devices` está vacío; quedan pendientes manuales documentados.
+- Sin producción, push, PR ni deploy.
+
 ### Administración Android y guarda de Stock no operativo (auditoría A7 / AADM-05 / A9 / AADM-08 / AADM-07)
 
 - Motoristas: en solo lectura el trabajador ya no ve «Excluir definitivo» ni su confirmación; `DriversViewModel`
