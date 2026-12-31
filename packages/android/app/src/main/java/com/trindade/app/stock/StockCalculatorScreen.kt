@@ -111,8 +111,11 @@ fun StockCalculatorScreen(
                 ModuleHelpButton(onClick = { showHelpDialog = true })
             }
             Text(
-                if (canEdit) stringResource(R.string.stock_calculator_subtitle_edit)
-                else stringResource(R.string.stock_calculator_subtitle_readonly),
+                when {
+                    !StockModule.OPERATIONAL -> stringResource(R.string.stock_calculator_subtitle_development)
+                    canEdit -> stringResource(R.string.stock_calculator_subtitle_edit)
+                    else -> stringResource(R.string.stock_calculator_subtitle_readonly)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -182,14 +185,14 @@ fun StockCalculatorScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    if (canEdit && visibleErrors.contains(product.code)) {
+                    if (canEdit && StockModule.OPERATIONAL && visibleErrors.contains(product.code)) {
                         Text(
                             stringResource(R.string.stock_invalid_boxes_error),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    if (canEdit) {
+                    if (canEdit && StockModule.OPERATIONAL) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,

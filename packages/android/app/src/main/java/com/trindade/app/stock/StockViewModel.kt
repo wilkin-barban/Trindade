@@ -152,6 +152,10 @@ class StockViewModel @Inject constructor(
             onNote(R.string.stock_note_not_admin)
             return
         }
+        if (!StockModule.OPERATIONAL) {
+            onNote(R.string.stock_not_operational_body)
+            return
+        }
         val raw = _state.value.quantities[product.code] ?: ""
         if (addDisabled(raw)) {
             onNote(R.string.stock_note_invalid_boxes)
@@ -167,6 +171,7 @@ class StockViewModel @Inject constructor(
                 }
                 StockRepository.WriteResult.Refused -> onNote(R.string.stock_note_server_refused)
                 StockRepository.WriteResult.Unreachable -> onNote(R.string.stock_note_offline)
+                StockRepository.WriteResult.NotOperational -> onNote(R.string.stock_not_operational_body)
             }
         }
     }
@@ -174,6 +179,10 @@ class StockViewModel @Inject constructor(
     fun resetProduct(product: StockDayProductsInner) {
         if (!canEdit()) {
             onNote(R.string.stock_note_not_admin)
+            return
+        }
+        if (!StockModule.OPERATIONAL) {
+            onNote(R.string.stock_not_operational_body)
             return
         }
         viewModelScope.launch {
@@ -184,6 +193,7 @@ class StockViewModel @Inject constructor(
                 }
                 StockRepository.WriteResult.Refused -> onNote(R.string.stock_note_reset_refused)
                 StockRepository.WriteResult.Unreachable -> onNote(R.string.stock_note_offline)
+                StockRepository.WriteResult.NotOperational -> onNote(R.string.stock_not_operational_body)
             }
         }
     }

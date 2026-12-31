@@ -34,6 +34,9 @@ class StockRepository @Inject constructor(private val api: StockApi) {
 
         /** The server could not be reached, which is not the same as a refusal. */
         data object Unreachable : WriteResult
+
+        /** The Android module is still in development and does not allow writes. */
+        data object NotOperational : WriteResult
     }
 
     suspend fun day(date: String): StockDay? =
@@ -47,11 +50,15 @@ class StockRepository @Inject constructor(private val api: StockApi) {
             ?.body()
             ?.days
 
-    suspend fun addEntry(date: String, productCode: String, boxesAdded: Int): WriteResult =
-        write { api.addEntry(body(date, productCode, boxesAdded)) }
+    suspend fun addEntry(date: String, productCode: String, boxesAdded: Int): WriteResult {
+        if (!StockModule.OPERATIONAL) return WriteResult.NotOperational
+        return write { api.addEntry(body(date, productCode, boxesAdded)) }
+    }
 
-    suspend fun resetProduct(date: String, productCode: String): WriteResult =
-        write { api.resetProduct(body(date, productCode, null)) }
+    suspend fun resetProduct(date: String, productCode: String): WriteResult {
+        if (!StockModule.OPERATIONAL) return WriteResult.NotOperational
+        return write { api.resetProduct(body(date, productCode, null)) }
+    }
 
     /** The keys the schema asks for; a reset carries no boxes at all. */
     private fun body(date: String, productCode: String, boxesAdded: Int?): JsonObject =
