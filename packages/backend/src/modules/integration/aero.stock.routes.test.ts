@@ -90,8 +90,8 @@ describe('Aero stock balance routes', () => {
     assert.deepEqual(
       body.matches.map((match) => ({ productCode: match.productCode, status: match.status, catalogCode: match.catalogCode })),
       [
-        { productCode: '000084', status: 'unmatched', catalogCode: null },
-        { productCode: '005000', status: 'unmatched', catalogCode: null },
+        { productCode: '000084', status: 'matched', catalogCode: '84' },
+        { productCode: '005000', status: 'matched', catalogCode: '5000' },
       ],
     );
   });
