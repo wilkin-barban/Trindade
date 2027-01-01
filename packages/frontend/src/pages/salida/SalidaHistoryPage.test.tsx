@@ -14,6 +14,7 @@ import {
   saveAeroPendingAttempt,
 } from '../../lib/aero-pending-attempt';
 import { DeviceProvider } from '../../contexts/DeviceContext';
+import { ApiClientError } from '../../api/client';
 import type { Device } from '../../lib/device-detection';
 
 /**
@@ -1400,6 +1401,43 @@ describe('SalidaHistoryPage — T3 per-movement state, relaunch, operator filter
     expect(within(result).getByText(/Movimiento excluido: BOBINA ROLO/i)).toBeTruthy();
     // Y no hay franja inline con el mismo mensaje.
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('does not open the admin override when the server marks the lock absolute', async () => {
+    await renderReady();
+    fireEvent.click(screen.getByTestId('salida-delete-2'));
+    const confirm = await screen.findByTestId('salida-delete-confirm');
+    const locked = Object.assign(new ApiClientError('ERP locked'), {
+      status: 409,
+      code: 'erp.locked',
+      details: { reasons: ['reconciled'], absolute: true },
+    });
+    del.mockRejectedValue(locked);
+    fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
+
+    const result = await screen.findByTestId('salida-delete-result');
+    expect(within(result).getByText(/No se pudo eliminar BOBINA ROLO/i)).toBeTruthy();
+    expect(screen.queryByTestId('admin-override-dialog')).toBeNull();
+  });
+
+  it('shows the localized message for a forbidden override in the result dialog', async () => {
+    await renderReady();
+    fireEvent.click(screen.getByTestId('salida-delete-2'));
+    const confirm = await screen.findByTestId('salida-delete-confirm');
+    const forbidden = Object.assign(new ApiClientError('Only an administrator can override'), {
+      status: 403,
+      code: 'erp.override_forbidden',
+    });
+    del.mockRejectedValue(forbidden);
+    fireEvent.click(within(confirm).getByText('Eliminar permanentemente'));
+
+    const result = await screen.findByTestId('salida-delete-result');
+    expect(
+      within(result).getByText(
+        /Solo un Administrador puede desbloquear un registro ya enviado o conciliado con el ERP\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('admin-override-dialog')).toBeNull();
   });
 
   it('explains a refused delete in the same dialog, with the server sentence', async () => {

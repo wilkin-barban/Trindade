@@ -66,10 +66,27 @@ export function salidaLockState(
     reconciliation?: { status: string } | null;
     erp_uncertain_item_ids?: number[];
     erp_blocked_item_ids?: number[];
+    lock?: { reason: string; absolute: boolean } | null;
   } | null | undefined,
   outbox?: { currentTripPayloads?: number; retryState?: string } | null,
 ): ErpLockState | null {
   if (!movement) return null;
+  if (movement.lock?.reason) {
+    switch (movement.lock.reason) {
+      case 'claim-active':
+        return 'claim_active';
+      case 'erp-uncertain':
+        return 'uncertain';
+      case 'reconciled':
+        return 'reconciled';
+      case 'erp-partial':
+      case 'reconciled-partial':
+        return 'partial';
+      case 'erp-sent':
+      case 'erp-confirmed':
+        return 'sent';
+    }
+  }
   if ((movement.erp_uncertain_item_ids?.length ?? 0) > 0) return 'uncertain';
   if (movement.reconciliation?.status === 'reconciled') return 'reconciled';
   if (movement.erp?.status === 'partial' || movement.reconciliation?.status === 'partial') {
@@ -122,9 +139,11 @@ export function salidaLockIsAbsolute(
     reconciliation?: { status: string } | null;
     erp_blocked_item_ids?: number[];
     erp_uncertain_item_ids?: number[];
+    lock?: { reason: string; absolute: boolean } | null;
   } | null | undefined,
 ): boolean {
   if (!movement) return false;
+  if (movement.lock) return movement.lock.absolute;
   if (movement.erp?.status === 'sent' || movement.erp?.status === 'partial') {
     return true;
   }

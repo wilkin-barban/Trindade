@@ -363,6 +363,8 @@ export interface SalidaMovement {
   erp_blocked_item_ids?: number[];
   /** Items cuya ausencia probó una lectura completa: este movimiento se puede enviar. */
   erp_verified_absent_item_ids?: number[];
+  /** Clasificación del servidor: `absolute` no admite desbloqueo administrativo. */
+  lock?: { reason: string; absolute: boolean } | null;
 }
 
 /**

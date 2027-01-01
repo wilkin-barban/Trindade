@@ -1325,6 +1325,8 @@
     <string name="erp_locked_override_body">Solo el Administrador puede forzar este cambio. Indica el motivo; queda registrado.</string>
     <string name="erp_locked_override_reason">Motivo del desbloqueo</string>
     <string name="erp_locked_override_confirm">Forzar con motivo</string>
+    <string name="erp_locked_absolute_body">Este movimiento ya está conciliado o aceptado por el ERP y no se puede eliminar, ni siquiera con desbloqueo administrativo.</string>
+    <string name="erp_locked_override_forbidden">Solo un Administrador puede desbloquear un registro ya enviado o conciliado con el ERP.</string>
     <string name="erp_uncertain_verify_first">El ERP pudo recibir este envío y no respondió. Verifica en el ERP antes de reenviar; no reenvíes a ciegas.</string>
     <string name="erp_deadlock_verify">El servidor del ERP respondió y rechazó la grabación por deadlock (conflicto de bloqueo en la base, SQLSTATE -913). No fue el host inalcanzable: verifica en el ERP; si la lectura no encuentra el asiento, se puede relanzar sin esperar.</string>
     <string name="salida_trip_progress">Viaje %1$d de %2$d · %3$d de %4$d ítems confirmados</string>

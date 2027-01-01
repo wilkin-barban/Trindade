@@ -127,6 +127,7 @@ data class ErpLockOverride(val reason: String) {
         const val HEADER = "X-Admin-Override"
         const val REASON_HEADER = "X-Override-Reason"
         const val LOCKED_CODE = "erp.locked"
+        const val OVERRIDE_FORBIDDEN_CODE = "erp.override_forbidden"
 
         fun of(reason: String?): ErpLockOverride? =
             reason?.trim()?.takeIf { it.isNotBlank() }?.let(::ErpLockOverride)
@@ -135,3 +136,6 @@ data class ErpLockOverride(val reason: String) {
 
 internal fun isErpLocked(statusCode: Int, errorCode: String?): Boolean =
     statusCode == 409 && errorCode == ErpLockOverride.LOCKED_CODE
+
+internal fun isErpOverrideForbidden(statusCode: Int, errorCode: String?): Boolean =
+    (statusCode == 403 || statusCode == 409) && errorCode == ErpLockOverride.OVERRIDE_FORBIDDEN_CODE

@@ -623,7 +623,8 @@
     "invalidInput": "Verifica los datos ingresados e intenta nuevamente.",
     "idempotencyConflict": "Este envío ya quedó registrado o está en curso con los mismos datos. Revisa el resultado antes de intentarlo de nuevo; no se duplicó nada.",
     "idempotencyKeyRequired": "Falta la clave de idempotencia del envío. Actualiza la aplicación e inténtalo de nuevo; no se creó nada.",
-    "erpLocked": "Este registro está bloqueado por el ERP y no se puede modificar ni eliminar ahora."
+    "erpLocked": "Este registro está bloqueado por el ERP y no se puede modificar ni eliminar ahora.",
+    "erpOverrideForbidden": "Solo un Administrador puede desbloquear un registro ya enviado o conciliado con el ERP."
   },
   "erpLock": {
     "claimActive": "Bloqueado: hay un envío al ERP en curso para este registro. Espera el retorno o verifica en el ERP antes de modificarlo.",

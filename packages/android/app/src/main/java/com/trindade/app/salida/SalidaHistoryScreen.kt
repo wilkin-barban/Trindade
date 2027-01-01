@@ -455,7 +455,7 @@ fun SalidaHistoryScreen(
                     } else {
                         null
                     },
-                    onLockedOverrideDelete = if (viewerIsAdmin && salidaErpLocked(movement)) {
+                    onLockedOverrideDelete = if (salidaOffersLockedDeleteOverride(movement, viewerIsAdmin)) {
                         { viewModel.requestLockedDeleteOverride(movement, viewerIsAdmin) }
                     } else {
                         null
@@ -645,10 +645,30 @@ fun salidaHistoryVisibleDates(today: String, dates: List<String>, all: Boolean):
  * borrador que se puede retirar.
  */
 internal fun salidaErpLocked(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): Boolean {
-    val status = movement.erp?.status?.value?.lowercase()
-    val reconciliation = movement.reconciliation.status.value.lowercase()
-    return status == "sent" || status == "partial" || reconciliation == "reconciled" || reconciliation == "partial"
+    if (movement.lock != null) return true
+    if (movement.erpUncertainItemIds.isNotEmpty()) return true
+    return salidaLockIsAbsolute(movement)
 }
+
+/**
+ * ¿El bloqueo ERP es absoluto? El resumen del servidor manda cuando viene; el DTO viejo conserva la misma
+ * derivación que la web: `sent`/`partial`, reconciliado o parcial, o ítems bloqueados no inciertos.
+ */
+internal fun salidaLockIsAbsolute(movement: com.trindade.app.contract.models.SalidaCreateResponseMovement): Boolean {
+    movement.lock?.let { return it.absolute }
+    val status = movement.erp?.status?.value?.lowercase()
+    if (status == "sent" || status == "partial") return true
+    val reconciliation = movement.reconciliation.status.value.lowercase()
+    if (reconciliation == "reconciled" || reconciliation == "partial") return true
+    val uncertain = movement.erpUncertainItemIds.toSet()
+    return movement.erpBlockedItemIds.any { it !in uncertain }
+}
+
+/** El desbloqueo administrativo sólo se ofrece sobre un bloqueo sorteable, nunca sobre un asiento del ERP. */
+internal fun salidaOffersLockedDeleteOverride(
+    movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,
+    viewerIsAdmin: Boolean,
+): Boolean = viewerIsAdmin && salidaErpLocked(movement) && !salidaLockIsAbsolute(movement)
 
 internal fun salidaOffersDelete(
     movement: com.trindade.app.contract.models.SalidaCreateResponseMovement,

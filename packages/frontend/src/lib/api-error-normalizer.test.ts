@@ -169,3 +169,8 @@ test('resolveApiErrorKey: Fase 3 idempotency, ERP lock and vault reauth codes', 
     'auth.invalidCurrentPassword',
   );
 });
+
+
+test('resolveApiErrorKey: maps erp.override_forbidden to api.erpOverrideForbidden', () => {
+  assert.equal(resolveApiErrorKey(403, 'Only an administrator can override', 'erp.override_forbidden'), 'api.erpOverrideForbidden');
+});

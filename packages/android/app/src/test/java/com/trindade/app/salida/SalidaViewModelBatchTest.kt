@@ -19,6 +19,7 @@ import com.trindade.app.contract.models.SalidaHistoryResponseDaysInner
 import com.trindade.app.contract.models.SalidaListResponse
 import com.trindade.app.contract.models.SalidaMovementErp
 import com.trindade.app.contract.models.SalidaMovementItemsInner
+import com.trindade.app.contract.models.SalidaMovementLock
 import com.trindade.app.contract.models.SalidaMovementReconciliation
 import com.trindade.app.contract.models.SalidaPhotoResponse
 import com.trindade.app.di.NetworkModule
@@ -40,6 +41,7 @@ import okhttp3.MultipartBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -107,6 +109,12 @@ class SalidaViewModelBatchTest {
     ) {
         var sendGate: CompletableDeferred<Unit>? = null
         val pendingIds = mutableSetOf<Int>()
+        var deleteResult: SalidaDeleteOutcome = SalidaDeleteOutcome.Deleted
+
+        override suspend fun deleteMovement(
+            movementId: Int,
+            override: com.trindade.app.network.ErpLockOverride?,
+        ): SalidaDeleteOutcome = deleteResult
 
         override suspend fun catalog(): List<SalidaCatalog.Product> = SalidaCatalog.products
         override suspend fun day(date: String): List<SalidaCreateResponseMovement> = emptyList()
@@ -371,5 +379,46 @@ class SalidaViewModelBatchTest {
         // Retry completed; without a dispatcher in this test the auto-read failure is explicit.
         assertTrue(vm.state.value.notice?.isError == true)
         assertEquals(R.string.salida_erp_auto_failed, vm.state.value.notice?.localizedMessage?.resId)
+    }
+
+    @Test
+    fun `absolute lock delete refusal shows the localized absolute modal and no override`() = runTest {
+        val repo = FakeBatchRepository()
+        repo.deleteResult = SalidaDeleteOutcome.AbsoluteLocked
+        val vm = SalidaViewModel(repo).also { createdVms += it }
+        advanceUntilIdle()
+        val absolute = movement(80, SalidaMovementErp.Status.sent, listOf("1357")).copy(
+            lock = SalidaMovementLock(SalidaMovementLock.Reason.erpMinusSent, absolute = true),
+        )
+
+        vm.requestLockedDeleteOverride(absolute, viewerIsAdmin = true)
+        assertNull("Un bloqueo absoluto no abre el diálogo de desbloqueo", vm.state.value.lockedDeleteCandidate)
+
+        vm.requestDeleteMovement(absolute)
+        vm.confirmDeleteMovement()
+        advanceUntilIdle()
+        val state = vm.state.value
+        assertTrue(state.notice?.isError == true)
+        assertEquals(R.string.erp_locked_absolute_body, state.notice?.localizedMessage?.resId)
+        assertNull(state.lockedDeleteCandidate)
+    }
+
+    @Test
+    fun `forbidden override shows the localized modal and burns the candidate`() = runTest {
+        val repo = FakeBatchRepository()
+        repo.deleteResult = SalidaDeleteOutcome.OverrideForbidden
+        val vm = SalidaViewModel(repo).also { createdVms += it }
+        advanceUntilIdle()
+        val claim = movement(81, null, listOf("1357")).copy(
+            lock = SalidaMovementLock(SalidaMovementLock.Reason.claimMinusActive, absolute = false),
+        )
+
+        vm.requestLockedDeleteOverride(claim, viewerIsAdmin = true)
+        vm.confirmLockedDeleteOverride("correccion de planta", viewerIsAdmin = true)
+        advanceUntilIdle()
+        val state = vm.state.value
+        assertTrue(state.notice?.isError == true)
+        assertEquals(R.string.erp_locked_override_forbidden, state.notice?.localizedMessage?.resId)
+        assertNull(state.lockedDeleteCandidate)
     }
 }

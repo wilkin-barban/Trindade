@@ -26,6 +26,7 @@ import com.trindade.app.contract.models.SalidaCreateResponseMovement
 import com.trindade.app.contract.models.SalidaHistoryResponse
 import com.trindade.app.contract.models.SalidaHistoryResponseDaysInner
 import com.trindade.app.contract.models.SalidaListResponse
+import com.trindade.app.contract.models.SalidaMovementLock
 import com.trindade.app.contract.models.SalidaMovementReconciliation
 import com.trindade.app.contract.models.SalidaMovementPhotosInner
 import com.trindade.app.network.SalidaApi
@@ -70,6 +71,7 @@ class SalidaHistoryPhotoPickerTest {
         rejectAtServerLimit: Boolean = false,
         photoClient: OkHttpClient? = null,
         manyPhotos: Boolean = false,
+        lock: SalidaMovementLock? = null,
     ): Fixture {
         val date = SalidaViewModel.saoPauloDate()
         fun movement(id: Int) = SalidaCreateResponseMovement(
@@ -98,6 +100,7 @@ class SalidaHistoryPhotoPickerTest {
             erpUncertainItemIds = emptyList(),
             erpVerifiedAbsentItemIds = emptyList(),
             erpBlockedItemIds = emptyList(),
+            lock = lock,
 )
         val movements = if (manyPhotos) (1..40).map { id ->
             movement(id).copy(photos = listOf(SalidaMovementPhotosInner(
@@ -348,5 +351,33 @@ class SalidaHistoryPhotoPickerTest {
         }
         composeRule.waitUntil(timeoutMillis = 10_000) { fixture.uploads.isNotEmpty() }
         assertEquals(listOf(8), fixture.uploads.toList())
+    }
+
+    @Test
+    fun adminDoesNotSeeOverrideOnAbsoluteLockedMovement() {
+        val fixture = fixture(lock = SalidaMovementLock(SalidaMovementLock.Reason.erpMinusConfirmed, absolute = true))
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaHistoryScreen(viewModel = fixture.viewModel, viewerUsername = "operator", viewerIsAdmin = true)
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) { fixture.viewModel.state.value.history.isNotEmpty() }
+        scrollToMovement(7)
+        composeRule.onAllNodes(hasTestTag("salida-delete-override-7"), useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun adminSeesOverrideOnClaimActiveLockedMovement() {
+        val fixture = fixture(lock = SalidaMovementLock(SalidaMovementLock.Reason.claimMinusActive, absolute = false))
+        composeRule.setContent {
+            TrindadeTheme {
+                SalidaHistoryScreen(viewModel = fixture.viewModel, viewerUsername = "operator", viewerIsAdmin = true)
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) { fixture.viewModel.state.value.history.isNotEmpty() }
+        scrollToMovement(7)
+        composeRule.onAllNodes(hasTestTag("salida-delete-override-7"), useUnmergedTree = true)
+            .assertCountEquals(1)
     }
 }

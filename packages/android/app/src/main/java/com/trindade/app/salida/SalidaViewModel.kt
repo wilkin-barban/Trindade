@@ -548,9 +548,9 @@ class SalidaViewModel @Inject constructor(
         }
     }
 
-    /** Entrada explícita al override de un movimiento bloqueado: solo Administrador. */
+    /** Entrada explícita al override de un movimiento bloqueado: solo Administrador y nunca en un bloqueo absoluto. */
     fun requestLockedDeleteOverride(movement: SalidaCreateResponseMovement, viewerIsAdmin: Boolean) {
-        if (!viewerIsAdmin || deleteInFlight) return
+        if (!viewerIsAdmin || deleteInFlight || salidaLockIsAbsolute(movement)) return
         _state.value = _state.value.copy(lockedDeleteCandidate = movement)
     }
 
@@ -559,6 +559,17 @@ class SalidaViewModel @Inject constructor(
         val movement = _state.value.lockedDeleteCandidate ?: return
         val override = ErpLockOverride.of(reason) ?: return
         if (!viewerIsAdmin || deleteInFlight) return
+        if (salidaLockIsAbsolute(movement)) {
+            _state.value = _state.value.copy(
+                lockedDeleteCandidate = null,
+                notice = SalidaNotice(
+                    "",
+                    isError = true,
+                    localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_locked_absolute_body),
+                ),
+            )
+            return
+        }
         deleteInFlight = true
         _state.value = _state.value.copy(lockedDeleteCandidate = null)
         viewModelScope.launch {
@@ -593,6 +604,26 @@ class SalidaViewModel @Inject constructor(
             }
             SalidaDeleteOutcome.Locked ->
                 _state.value = _state.value.copy(lockedDeleteCandidate = movement)
+            SalidaDeleteOutcome.AbsoluteLocked ->
+                _state.value = _state.value.copy(
+                    lockedDeleteCandidate = null,
+                    notice = SalidaNotice(
+                        "",
+                        isError = true,
+                        localizedMessage = com.trindade.app.ui.UiText.of(com.trindade.app.R.string.erp_locked_absolute_body),
+                    ),
+                )
+            SalidaDeleteOutcome.OverrideForbidden ->
+                _state.value = _state.value.copy(
+                    lockedDeleteCandidate = null,
+                    notice = SalidaNotice(
+                        "",
+                        isError = true,
+                        localizedMessage = com.trindade.app.ui.UiText.of(
+                            com.trindade.app.R.string.erp_locked_override_forbidden,
+                        ),
+                    ),
+                )
             is SalidaDeleteOutcome.Failed ->
                 _state.value = _state.value.copy(
                     notice = SalidaNotice(

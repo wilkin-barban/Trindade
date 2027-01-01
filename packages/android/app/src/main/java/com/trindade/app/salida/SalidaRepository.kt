@@ -33,6 +33,7 @@ import com.trindade.app.contract.models.SalidaMovementErp
 import com.trindade.app.network.ErpLockOverride
 import com.trindade.app.network.SalidaApi
 import com.trindade.app.network.isErpLocked
+import com.trindade.app.network.isErpOverrideForbidden
 import com.trindade.app.network.runCatchingCancellable
 import com.trindade.app.network.toCreateRequest
 import javax.inject.Inject
@@ -62,8 +63,14 @@ sealed interface SalidaDeleteOutcome {
     data object Deleted : SalidaDeleteOutcome
     data class Failed(val message: String) : SalidaDeleteOutcome
 
-    /** `409 erp.locked`: claim activo/enviado/parcial/conciliado. Solo admin con motivo puede override. */
+    /** `409 erp.locked` sorteable: claim activo o resultado incierto. Solo admin con motivo puede override. */
     data object Locked : SalidaDeleteOutcome
+
+    /** `409 erp.locked` con `details.absolute: true`: ya hay asiento, ni el admin lo sortea. */
+    data object AbsoluteLocked : SalidaDeleteOutcome
+
+    /** `403 erp.override_forbidden`: el override lo pidió una cuenta que no es Administrador. */
+    data object OverrideForbidden : SalidaDeleteOutcome
 }
 
 /** Progreso por viaje de un despacho multi-viaje: confirmado/total y viaje actual. */
@@ -96,6 +103,24 @@ internal fun salidaErrorCode(body: String?): String? {
 }
 
 private val CODE_IN_BODY = Regex("\"code\"\\s*:\\s*\"([^\"]+)\"")
+
+/** `details.absolute: true` en el cuerpo de un 409 `erp.locked`, sin depender de `org.json` en la JVM. */
+internal fun salidaErrorAbsolute(body: String?): Boolean =
+    body != null && Regex("\"absolute\"\\s*:\\s*true").containsMatchIn(body)
+
+/**
+ * Clasifica la negativa de borrado según el código y el marcador absoluto del servidor; null cuando el cuerpo
+ * no trae una negativa ERP reconocida y el repositorio debe seguir con el mensaje genérico.
+ */
+internal fun salidaDeleteFailure(statusCode: Int, body: String?): SalidaDeleteOutcome? {
+    val code = salidaErrorCode(body)
+    return when {
+        isErpOverrideForbidden(statusCode, code) -> SalidaDeleteOutcome.OverrideForbidden
+        isErpLocked(statusCode, code) && salidaErrorAbsolute(body) -> SalidaDeleteOutcome.AbsoluteLocked
+        isErpLocked(statusCode, code) -> SalidaDeleteOutcome.Locked
+        else -> null
+    }
+}
 
 /**
  * Por qué Trindade no guardó el veredicto del viaje, cuando el servidor lo dijo con un código.
@@ -794,7 +819,7 @@ open class SalidaRepository @Inject constructor(
      * El servidor manda: el dueño o el Administrador, y sólo mientras el veredicto sea nulo, `pending` o `failed`.
      * Un 409 trae la frase que explica por qué no se puede, y esa frase es la que la ventana muestra.
      */
-    suspend fun deleteMovement(
+    open suspend fun deleteMovement(
         movementId: Int,
         override: ErpLockOverride? = null,
     ): SalidaDeleteOutcome = withContext(Dispatchers.IO) {
@@ -807,9 +832,7 @@ open class SalidaRepository @Inject constructor(
             return@withContext SalidaDeleteOutcome.Deleted
         }
         val body = runCatching { response.errorBody()?.string() }.getOrNull()
-        if (isErpLocked(response.code(), salidaErrorCode(body))) {
-            return@withContext SalidaDeleteOutcome.Locked
-        }
+        salidaDeleteFailure(response.code(), body)?.let { return@withContext it }
         val message = body?.let { raw ->
             runCatching {
                 org.json.JSONObject(raw).optString("error").takeIf { it.isNotBlank() }
