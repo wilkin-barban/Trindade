@@ -13,13 +13,14 @@ import type { Device } from '../../lib/device-detection';
  * It renders for the systems where the integration is read-only and for nothing else: on iOS the controls
  * work, and a banner explaining that a feature works is noise.
  */
-export function AeroDeviceBanner({ device }: { device: Device }) {
+export function AeroDeviceBanner({ device, id = 'aero-device-banner' }: { device: Device; id?: string }) {
   const { t } = useTranslation();
 
   if (device.family === 'ios') return null;
 
   return (
     <div
+      id={id}
       role="status"
       data-testid="aero-device-banner"
       className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900"

@@ -33,6 +33,8 @@ import {
   saveAeroPendingAttempt,
 } from '../lib/aero-pending-attempt';
 import { readAeroStockBalances, type AeroStockBalances } from '../lib/aero-stock';
+import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
+import { useAeroDeviceGate } from '../contexts/DeviceContext';
 import type { StockDay, StockProduct } from '../lib/stock';
 import { getUserItem, removeUserItem, setUserItem } from '../lib/user-storage';
 
@@ -75,6 +77,7 @@ function EstoqueScreen() {
 
   const today = useMemo(() => saoPauloToday(), []);
   const todayLabel = useMemo(() => formatDateLabel(today), [today]);
+  const { device, deviceLimited } = useAeroDeviceGate();
 
   const [loading, setLoading] = useState(true);
   const [stock, setStock] = useState<StockDay | null>(null);
@@ -234,6 +237,14 @@ function EstoqueScreen() {
   }, [location.search, navigate, today, t, loadData]);
 
   const handleSyncErp = useCallback(async () => {
+    if (deviceLimited) {
+      setDialogState({
+        tone: 'error',
+        title: t('ui.actionFailed'),
+        message: t('aeroDevice.actionBlocked'),
+      });
+      return;
+    }
     if (syncing || syncStarting.current) return;
     syncStarting.current = true;
     setSyncing(true);
@@ -333,7 +344,7 @@ function EstoqueScreen() {
       syncStarting.current = false;
       setSyncing(false);
     }
-  }, [syncing, today, t]);
+  }, [deviceLimited, syncing, today, t]);
 
   const handleSuggestAction = (
     product: StockProduct,
@@ -397,10 +408,10 @@ function EstoqueScreen() {
             <Button
               type="button"
               variant="outline"
-              aria-describedby="estoque-non-operational"
               data-testid="estoque-sync-erp"
               onClick={() => void handleSyncErp()}
-              disabled={syncing}
+              disabled={syncing || deviceLimited}
+              aria-describedby={deviceLimited ? 'estoque-non-operational aero-device-banner' : 'estoque-non-operational'}
               className="min-h-[44px] flex-1 sm:flex-initial text-xs sm:text-sm font-medium"
             >
               {syncing ? t('estoque.syncing') : t('estoque.syncErp')}
@@ -411,6 +422,7 @@ function EstoqueScreen() {
 
       {/* Main content: Mobile-first product cards */}
       <main className="max-w-3xl mx-auto px-4 pt-6 sm:px-6">
+        {deviceLimited && <AeroDeviceBanner device={device} />}
         {/* Persistent, above every state of the screen: this module is not operational yet, and a
             loading spinner or an empty list must not be the thing that hides that. */}
         <InlineMessage tone="warn" role="note" id="estoque-non-operational" testId="estoque-non-operational" className="mb-4 px-4 py-3">

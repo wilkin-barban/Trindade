@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import type { CategoryType } from '../components/reports/CategorySection';
+import { DeviceProvider } from '../contexts/DeviceContext';
+import type { Device } from '../lib/device-detection';
 
 /**
  * The report the operator files: which sections it draws, and with which questions.
@@ -58,11 +60,13 @@ const CATEGORIES: CategoryType[] = [
   { id: 10, parent_category_id: null, name_pt: 'Caixas Assai', name_es: 'Cajas Assai', sort_order: 8, tasks: [{ ...task(66, 10, 'Quadrada') }, task(67, 10, 'Nhoque Kg')] },
 ];
 
-function renderPage() {
+function renderPage(device?: Device) {
   return render(
-    <MemoryRouter>
-      <ReportsPage />
-    </MemoryRouter>,
+    <DeviceProvider device={device}>
+      <MemoryRouter>
+        <ReportsPage />
+      </MemoryRouter>
+    </DeviceProvider>,
   );
 }
 
@@ -272,5 +276,14 @@ describe('ReportsPage — the phone, 390 px', () => {
     expect(saveBar.className).toContain('bottom-[var(--daily-nav-height)]');
     expect(saveBar.className).toContain('py-3');
     expect(saveBar.className).not.toContain('safe-area-inset-bottom');
+  });
+
+  it('H-02: en escritorio el botón de sincronización ERP queda deshabilitado con explicación visible', async () => {
+    renderPage({ family: 'desktop', osName: 'Windows', isMobile: false });
+    await screen.findByTestId('check-task-1');
+    const sync = screen.getByTestId('erp-movements-sync');
+    expect(sync).toBeDisabled();
+    expect(sync).toHaveAttribute('aria-describedby', 'aero-device-banner');
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
   });
 });

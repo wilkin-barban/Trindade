@@ -15,6 +15,7 @@ import {
   resolveAeroCallback,
 } from '../../lib/aero-integration';
 import { confirmAeroMovementsFromTicket, triggerAeroMovementsSync } from '../../lib/aero-mirror';
+import { useAeroDeviceGate } from '../../contexts/DeviceContext';
 import { clearAeroBridgePending } from '../../lib/aero-watchdog';
 import { repairErpText } from '../../lib/aero-text';
 import { fetchAeroVaultSettings } from '../../lib/aero-vault';
@@ -57,6 +58,7 @@ export function ReceiptsSection({
   onSynced,
 }: ReceiptsSectionProps) {
   const { t, i18n } = useTranslation();
+  const { deviceLimited } = useAeroDeviceGate();
   const location = useLocation();
   const [day, setDay] = useState<ReportReceiptsDay | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,7 +79,7 @@ export function ReceiptsSection({
   const [bridgeError, setBridgeError] = useState<{ message: string; hint: string | null; title?: string } | null>(null);
 
   const [settings, setSettings] = useState(() => loadAeroSettings());
-  const canSync = !readOnly && aeroSettingsReady(settings);
+  const canSync = !readOnly && aeroSettingsReady(settings) && !deviceLimited;
 
   // The vault is the only authority on whether the ERP password exists; the local settings only say where the
   // plant is and who launches. Without this read a fresh tab would keep the button off on a configured phone.
@@ -237,6 +239,10 @@ export function ReceiptsSection({
   }, [date, finishSync, settings.wsUrl, t]);
 
   const handleSync = useCallback(() => {
+    if (deviceLimited) {
+      setBridgeError({ message: t('aeroDevice.actionBlocked'), hint: null });
+      return;
+    }
     // Sin red no se puede canjear el ticket: se dice acá y no se abre Scriptable para nada.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setBridgeError({ message: t('massas.aero.offline'), hint: null });
@@ -263,7 +269,7 @@ export function ReceiptsSection({
           hint: null,
         }),
     });
-  }, [date, location.pathname, settings, t]);
+  }, [date, deviceLimited, location.pathname, settings, t]);
 
   const syncedAtLabel = useMemo(() => {
     if (!day?.syncedAt) return null;
@@ -312,6 +318,7 @@ export function ReceiptsSection({
                 <Button
                   type="button"
                   onClick={handleSync}
+                  aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
                   disabled={!canSync}
                   className="min-h-[44px] flex-1 gap-2 text-xs font-semibold sm:flex-none"
                   data-testid="receipts-sync"

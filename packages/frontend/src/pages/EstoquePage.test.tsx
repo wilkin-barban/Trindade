@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../i18n/config';
 import type { StockDay, StockProduct } from '../lib/stock';
+import { DeviceProvider } from '../contexts/DeviceContext';
+import type { Device } from '../lib/device-detection';
 
 const get = vi.fn();
 const post = vi.fn();
@@ -82,14 +84,16 @@ function generateCatalog(count = 25): StockProduct[] {
   });
 }
 
-function renderComponent(initialRoute = '/estoque') {
+function renderComponent(initialRoute = '/estoque', device?: Device) {
   return render(
-    <MemoryRouter initialEntries={[initialRoute]}>
-      <Routes>
-        <Route path="/estoque" element={<EstoquePage />} />
-        <Route path="/dashboard" element={<div data-testid="dashboard-page">Dashboard</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <DeviceProvider device={device}>
+      <MemoryRouter initialEntries={[initialRoute]}>
+        <Routes>
+          <Route path="/estoque" element={<EstoquePage />} />
+          <Route path="/dashboard" element={<div data-testid="dashboard-page">Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    </DeviceProvider>,
   );
 }
 
@@ -595,5 +599,17 @@ describe('EstoquePage', () => {
     const messageDialog = screen.getByTestId('estoque-message');
     expect(within(messageDialog).getByText(/sincroniz/i)).toBeInTheDocument();
     expect(document.querySelector('[role="alert"]:not([data-testid="estoque-message"]):not([data-testid="estoque-suggestion"])')).toBeNull();
+  });
+
+  it('H-02: en escritorio deshabilita la sincronización ERP, muestra el banner y no pide ticket', async () => {
+    renderComponent('/estoque', { family: 'desktop', osName: 'Windows', isMobile: false });
+    const button = await screen.findByTestId('estoque-sync-erp');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-describedby', expect.stringContaining('aero-device-banner'));
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(triggerSync).not.toHaveBeenCalled();
+    expect(vault).not.toHaveBeenCalled();
   });
 });

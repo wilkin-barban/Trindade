@@ -1431,7 +1431,8 @@
     "downloadFailed": "No pudimos iniciar la descarga. Revisa la conexión y prueba de nuevo.",
     "downloadContinue": "Continuar en el navegador",
     "downloadStarting": "Iniciando la descarga…",
-    "unknownOs": "dispositivo"
+    "unknownOs": "dispositivo",
+    "actionBlocked": "Esta acción con el ERP sólo está disponible en iPhone con Scriptable o en la app Android."
   },
   "estoque": {
     "title": "Inventario",

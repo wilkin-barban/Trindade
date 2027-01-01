@@ -16,8 +16,14 @@ beforeAll(async () => {
 // Fase 3 (9A): el estado local vive bajo el namespace de su dueño. La suite
 // actúa como la cuenta 1 (la de los mocks de auth) salvo que una prueba fije
 // otro usuario; sin esto, las escrituras sin dueño se descartan a propósito.
+// The web's ERP dispatch flows are written for iPhone + Scriptable. Tests run as that device by default so a
+// flow that expects a ticket stays a supported-device flow; tests for desktop/unknown inject DeviceProvider.
+const TEST_IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
 beforeEach(() => {
   setActiveStorageUser(1);
+  Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: TEST_IPHONE_UA });
 });
 
 afterEach(() => {

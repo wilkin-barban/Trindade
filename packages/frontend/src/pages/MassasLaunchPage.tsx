@@ -54,8 +54,7 @@ import {
 } from '../lib/aero-queue';
 import { AERO_BATCH_MAX, buildAeroLaunchTrips } from '../lib/aero-batch';
 import { AeroDeviceBanner } from '../components/aero/AeroDeviceBanner';
-import { useDevice } from '../contexts/DeviceContext';
-import { canControlAero } from '../lib/device-detection';
+import { useAeroDeviceGate } from '../contexts/DeviceContext';
 import type { MassasLaunchDayView, MassaIndividualLaunch } from '../lib/massas';
 import { useIdempotencyIntent, useSyncGuard } from '../lib/use-submission-guard';
 
@@ -111,8 +110,7 @@ export function MassasLaunchPage() {
   const [aeroSettings, setAeroSettings] = useState<AeroSettings>(loadAeroSettings);
   const [, setAeroTestOutcome] = useState<AeroTestOutcome | null>(null);
 
-  const device = useDevice();
-  const deviceLimited = !canControlAero(device);
+  const { device, deviceLimited } = useAeroDeviceGate();
 
   /**
    * The vault, read once per mount.
@@ -211,6 +209,10 @@ export function MassasLaunchPage() {
    */
   const triggerAeroSync = useCallback(
     async (queue: AeroQueue) => {
+      if (deviceLimited) {
+        setNotice({ type: 'error', message: t('aeroDevice.actionBlocked') });
+        return;
+      }
       if (aeroCannotReachInternet()) return;
       const taken = takeAeroBatch(queue, AERO_BATCH_MAX);
       if (taken.batch.length === 0) {
@@ -288,7 +290,7 @@ export function MassasLaunchPage() {
         ticketUrl: ticket.ticketUrl,
       });
     },
-    [aeroCannotReachInternet, aeroSettings, t],
+    [aeroCannotReachInternet, aeroSettings, deviceLimited, t],
   );
 
   const handleConfirmLaunch = async () => {
@@ -310,7 +312,7 @@ export function MassasLaunchPage() {
       launchIntent.succeed();
 
       // No sync toggle: if the integration is configured (aeroSettingsReady), it always goes to the ERP.
-      const syncable = aeroAllowed && aeroSettingsReady(aeroSettings);
+      const syncable = aeroAllowed && aeroSettingsReady(aeroSettings) && !deviceLimited;
       const requested = itemsToConfirm.map((i) => ({
         productCode: i.product_code,
         productName: i.name,
