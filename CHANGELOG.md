@@ -14,6 +14,15 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Salida Android: fecha y hora de planta en el historial (auditoría M-03 / A6 / AADM-10)
+
+- La cabecera de la tarjeta de Salida en Android deja de recortar el timestamp UTC y usa
+  `plantDateTimeLabel` de `ui/HistoryFormatting.kt` con `America/Sao_Paulo`: `2026-12-30T21:38:50Z` →
+  `30/12/2026 · 18:38`, `2026-12-31T02:02:06Z` → `30/12/2026 · 23:02`; un timestamp inválido devuelve `—`.
+- Se agrega la regresión web de `salidaTimeLabel` con los mismos casos de cruce de medianoche y valor inválido.
+- Verificación: Android `HistoryFormattingTest` + `SalidaMovementCardTest` 31/31; frontend `test:node` 876/876
+  (210 suites); `git diff --check` limpio.
+
 ### Compartir con fotos: fallback explícito en web (auditoría M-01 / F3)
 
 - `shareSalida` y `shareReportMessage` distinguen `photos-failed` (una foto esperada no se pudo leer) de
