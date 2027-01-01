@@ -49,10 +49,13 @@ enum class SharePlatform {
 private fun defaultReleaseVersion(): String =
     "v${BuildConfig.VERSION_NAME.removePrefix("v")}"
 
+private fun defaultWebUrl(): String =
+    BuildConfig.API_BASE_URL.trimEnd('/').removeSuffix("/api")
+
 data class ShareReleaseInfo(
     val version: String = defaultReleaseVersion(),
     val apkUrl: String = "${BuildConfig.API_BASE_URL.trimEnd('/')}/api/app/download-apk",
-    val webUrl: String = "https://trindademasas.duckdns.org",
+    val webUrl: String = defaultWebUrl(),
 )
 
 /**

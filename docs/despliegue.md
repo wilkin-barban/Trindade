@@ -486,6 +486,12 @@ cp .env.example .env
 `AERO_VAULT_KEY` no es opcional en producción: sin ella la API no arranca. El procedimiento completo está en la
 sección 14.
 
+`PUBLIC_APP_URL` (o `APP_URL`) también define el origen público de `/api/app/latest-release` (`apkUrl` y `webUrl`)
+y de los enlaces del formulario Compartir App. Sin un valor válido, producción usa
+`https://trindademasas.duckdns.org`; desarrollo y pruebas derivan el origen local (`http://localhost:$PORT`) para no
+publicar enlaces de producción. El origen de callbacks del puente Aero en producción sigue anclado a
+`https://trindademasas.duckdns.org`.
+
 Variables opcionales que lee `docker-compose.yml`: `API_PORT`, `DATABASE_PATH`, `PHOTOS_DIR`, `LOG_LEVEL` y
 `AERO_LOG_DIR`.
 

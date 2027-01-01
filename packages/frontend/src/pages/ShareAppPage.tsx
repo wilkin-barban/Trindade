@@ -67,11 +67,14 @@ interface TemporaryPasswordResponse {
   temporary_password: string;
 }
 
-const DEFAULT_RELEASE: ShareReleaseInfo = {
-  version: 'v0.5.0',
-  apkUrl: 'https://trindademasas.duckdns.org/api/app/download-apk',
-  webUrl: 'https://trindademasas.duckdns.org',
-};
+function defaultRelease(): ShareReleaseInfo {
+  const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
+  return {
+    version: 'v0.5.0',
+    apkUrl: origin ? `${origin}/api/app/download-apk` : '',
+    webUrl: origin,
+  };
+}
 
 /**
  * Lo que acaba de pasar en el módulo, en una sola forma.
@@ -182,7 +185,7 @@ export function ShareAppPage() {
   const quickPasswordInputId = useId();
 
   const [platform, setPlatform] = useState<SharePlatform>('android');
-  const [release, setRelease] = useState<ShareReleaseInfo>(DEFAULT_RELEASE);
+  const [release, setRelease] = useState<ShareReleaseInfo>(() => defaultRelease());
   const [users, setUsers] = useState<UserOptionItem[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [displayName, setDisplayName] = useState<string>('');
@@ -224,10 +227,11 @@ export function ShareAppPage() {
     void api.get<{ version: string; apkUrl: string; webUrl: string }>('/app/latest-release')
       .then((data) => {
         if (active && data?.apkUrl) {
+          const fallback = defaultRelease();
           setRelease({
-            version: data.version || DEFAULT_RELEASE.version,
-            apkUrl: data.apkUrl || DEFAULT_RELEASE.apkUrl,
-            webUrl: data.webUrl || DEFAULT_RELEASE.webUrl,
+            version: data.version || fallback.version,
+            apkUrl: data.apkUrl || fallback.apkUrl,
+            webUrl: data.webUrl || fallback.webUrl,
           });
         }
       })
