@@ -26,6 +26,42 @@ val STANDARD_MASSAS: List<MassaCatalogItem> = listOf(
     MassaCatalogItem("1616", "MASSA TOKO", 10),
 )
 
+/** The three numbers the launch grid keeps separate: already launched, this shipment and the day total. */
+data class MassasLaunchTotals(
+    val launchedBoxes: Int,
+    val launchedUnits: Int,
+    val shipmentBoxes: Int,
+    val shipmentUnits: Int,
+) {
+    val dayBoxes: Int get() = launchedBoxes + shipmentBoxes
+    val dayUnits: Int get() = launchedUnits + shipmentUnits
+}
+
+/**
+ * Sums the day the backend already returned and the boxes being typed now.
+ *
+ * No business rule lives here: `dayView.totalBoxes`/`totalUnits` are the server's own day totals and each
+ * product carries its own; the shipment is just the current inputs converted with the catalog's units per box.
+ */
+fun massasLaunchTotals(
+    dayView: MassasLaunchDayView?,
+    quantities: Map<String, String>,
+    catalog: List<MassaCatalogItem> = STANDARD_MASSAS,
+): MassasLaunchTotals {
+    val shipmentBoxes = catalog.sumOf { product ->
+        (quantities[product.code]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+    }
+    val shipmentUnits = catalog.sumOf { product ->
+        (quantities[product.code]?.toIntOrNull() ?: 0).coerceAtLeast(0) * product.unitsPerBox
+    }
+    return MassasLaunchTotals(
+        launchedBoxes = dayView?.totalBoxes ?: 0,
+        launchedUnits = dayView?.totalUnits ?: 0,
+        shipmentBoxes = shipmentBoxes,
+        shipmentUnits = shipmentUnits,
+    )
+}
+
 /**
  * Passive live-polling interval (15 seconds) for real-time collective sync across floor devices.
  */
