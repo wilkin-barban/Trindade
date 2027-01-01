@@ -82,6 +82,31 @@ class AuditScreenTest {
         appliedAction: String? = null,
         appliedEntityType: String? = null,
         appliedUserId: Int? = null,
+        actionOptions: List<String> = listOf(
+            "login",
+            "logout",
+            "create",
+            "update",
+            "delete",
+            "upload",
+            "refresh",
+            "erp_vault_credential_sync",
+        ),
+        entityTypeOptions: List<String> = listOf(
+            "auth",
+            "report",
+            "photo",
+            "loading",
+            "category",
+            "task",
+            "product",
+            "driver",
+            "vehicle",
+        ),
+        fromInput: String = "",
+        toInput: String = "",
+        appliedFrom: String? = null,
+        appliedTo: String? = null,
     ) = AuditViewModel.UiState(
         loading = loading,
         logs = logs,
@@ -96,6 +121,12 @@ class AuditScreenTest {
         appliedAction = appliedAction,
         appliedEntityType = appliedEntityType,
         appliedUserId = appliedUserId,
+        actionOptions = actionOptions,
+        entityTypeOptions = entityTypeOptions,
+        fromInput = fromInput,
+        toInput = toInput,
+        appliedFrom = appliedFrom,
+        appliedTo = appliedTo,
     )
 
     private fun render(
@@ -108,6 +139,9 @@ class AuditScreenTest {
         onClearFilters: () -> Unit = {},
         onPreviousPage: () -> Unit = {},
         onNextPage: () -> Unit = {},
+        onFromChange: (String) -> Unit = {},
+        onToChange: (String) -> Unit = {},
+        onRetry: () -> Unit = {},
     ) = composeRule.setContent {
         TrindadeTheme {
             AuditScreen(
@@ -120,6 +154,9 @@ class AuditScreenTest {
                 onClearFilters = onClearFilters,
                 onPreviousPage = onPreviousPage,
                 onNextPage = onNextPage,
+                onFromChange = onFromChange,
+                onToChange = onToChange,
+                onRetry = onRetry,
             )
         }
     }
@@ -308,8 +345,8 @@ class AuditScreenTest {
             .first { it.name == "AuditScreen" }
         val parameterCount = auditScreenMethod.parameterCount
         assertTrue(
-            "Expected at most 15 parameters on AuditScreen (including composer and metadata), but found $parameterCount indicating legacy aliases remain",
-            parameterCount <= 15,
+            "Expected at most 20 parameters on AuditScreen (including composer and metadata), but found $parameterCount indicating legacy aliases remain",
+            parameterCount <= 20,
         )
     }
 
@@ -545,6 +582,100 @@ class AuditScreenTest {
     }
 
     @Test
+    fun `error state shows localized retry button with 48dp target and invokes onRetry`() {
+        var retried = 0
+        render(
+            state(logs = emptyList(), total = 0, error = AuditViewModel.UNREACHABLE),
+            onRetry = { retried++ },
+        )
+
+        composeRule.onNodeWithText(copy(R.string.admin_error_unreachable))
+            .performScrollTo().assertIsDisplayed()
+        val retry = composeRule.onNodeWithText(copy(R.string.report_retry))
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        retry.performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test
+    fun `dynamic action and entity selectors offer backend options and return raw values`() {
+        var selectedAction = ""
+        var selectedEntity = ""
+        render(
+            state(
+                logs = emptyList(),
+                total = 0,
+                actionOptions = listOf("erp_lock_override", "custom_action"),
+                entityTypeOptions = listOf("aero_vault", "salida_movement", "custom_entity"),
+            ),
+            onActionChange = { selectedAction = it },
+            onEntityTypeChange = { selectedEntity = it },
+        )
+
+        composeRule.onNodeWithText("Ação: Todos").performScrollTo().performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_lock_override))
+            .performClick()
+        assertEquals("erp_lock_override", selectedAction)
+
+        composeRule.onNodeWithText("Entidade: Todos").performScrollTo().performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_entity_salida_movement))
+            .performClick()
+        assertEquals("salida_movement", selectedEntity)
+        composeRule.onAllNodesWithText("custom_action").assertCountEquals(0)
+        composeRule.onAllNodesWithText("custom_entity").assertCountEquals(0)
+    }
+
+    @Test
+    fun `legacy ep vault credential sync alias uses localized label in rows`() {
+        render(
+            state(
+                logs = listOf(logEntry(id = 1, action = "ep_vault_credential_sync")),
+                total = 1,
+            ),
+        )
+
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_vault_credential_sync))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("ep_vault_credential_sync").assertCountEquals(0)
+    }
+
+    @Test
+    fun `legacy ep vault credential sync alias is selectable with localized label and raw value`() {
+        var selectedAction = ""
+        render(
+            state(
+                logs = emptyList(),
+                total = 0,
+                actionOptions = listOf("ep_vault_credential_sync"),
+            ),
+            onActionChange = { selectedAction = it },
+        )
+
+        composeRule.onNodeWithText("Ação: Todos").performScrollTo().performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_vault_credential_sync))
+            .performClick()
+        assertEquals("ep_vault_credential_sync", selectedAction)
+        composeRule.onAllNodesWithText("ep_vault_credential_sync").assertCountEquals(0)
+    }
+
+    @Test
+    fun `optional date fields render localized labels placeholders and invoke callbacks`() {
+        var fromValue = ""
+        var toValue = ""
+        render(state(), onFromChange = { fromValue = it }, onToChange = { toValue = it })
+
+        assertEquals("AAAA-MM-DD", copy(R.string.admin_audit_date_placeholder))
+        composeRule.onNodeWithText(copy(R.string.admin_audit_from))
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .performTextInput("2026-12-30")
+        assertEquals("2026-12-30", fromValue)
+        composeRule.onNodeWithText(copy(R.string.admin_audit_to))
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .performTextInput("2026-12-31")
+        assertEquals("2026-12-31", toValue)
+    }
+
+    @Test
     fun `formatAuditTimestamp formats in local system timezone instead of forcing UTC`() {
         val originalTz = java.util.TimeZone.getDefault()
         try {
@@ -607,5 +738,53 @@ class AuditScreenTest {
         composeRule.onAllNodesWithText("erp_vault_credential_sync").assertCountEquals(0)
         composeRule.onAllNodesWithText("refresh").assertCountEquals(0)
         composeRule.onAllNodesWithText("Sem usuário").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "es-w400dp-h1000dp")
+    fun `spanish audit screen renders dynamic options date fields error and retry localized`() {
+        var selectedAction = ""
+        var selectedEntity = ""
+        var retried = 0
+        render(
+            state(
+                logs = emptyList(),
+                total = 0,
+                actionOptions = listOf("erp_lock_override", "erp_vault_credential_sync"),
+                entityTypeOptions = listOf("aero_vault", "salida_movement"),
+                fromInput = "2026-12-30",
+                toInput = "2026-12-31",
+                appliedFrom = "2026-12-30",
+                appliedTo = "2026-12-31",
+                error = AuditViewModel.UNREACHABLE,
+            ),
+            onActionChange = { selectedAction = it },
+            onEntityTypeChange = { selectedEntity = it },
+            onRetry = { retried++ },
+        )
+
+        composeRule.onNodeWithText(copy(R.string.admin_audit_from))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_to))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2026-12-30").assertIsDisplayed()
+        composeRule.onNodeWithText("2026-12-31").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.admin_error_unreachable))
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.report_retry))
+            .performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, retried)
+
+        composeRule.onNodeWithText("Acción: Todos").performScrollTo().performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_action_erp_lock_override))
+            .performClick()
+        assertEquals("erp_lock_override", selectedAction)
+
+        composeRule.onNodeWithText("Entidad: Todos").performScrollTo().performClick()
+        composeRule.onNodeWithText(copy(R.string.admin_audit_entity_aero_vault))
+            .performClick()
+        assertEquals("aero_vault", selectedEntity)
+        composeRule.onAllNodesWithText("Desactivar").assertCountEquals(0)
+        composeRule.onAllNodesWithText("eliminar", substring = true, ignoreCase = true).assertCountEquals(0)
     }
 }

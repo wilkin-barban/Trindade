@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.trindade.app.R
 import com.trindade.app.contract.models.AuditResponseLogsInner
+import com.trindade.app.ui.components.HistoryErrorBanner
 import com.trindade.app.ui.components.NavigationActionButton
 import com.trindade.app.ui.resolve
 import java.time.Instant
@@ -47,32 +48,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-@Composable
-private fun auditActionOptions(): List<Pair<String, String>> = listOf(
-    "" to stringResource(R.string.admin_audit_all),
-    "login" to stringResource(R.string.admin_audit_action_login),
-    "logout" to stringResource(R.string.admin_audit_action_logout),
-    "create" to stringResource(R.string.admin_audit_action_create),
-    "update" to stringResource(R.string.admin_audit_action_update),
-    "delete" to stringResource(R.string.admin_audit_action_delete),
-    "upload" to stringResource(R.string.admin_audit_action_upload),
-    "refresh" to stringResource(R.string.admin_audit_action_refresh),
-    "erp_vault_credential_sync" to stringResource(R.string.admin_audit_action_erp_vault_credential_sync),
-)
-
-@Composable
-private fun auditEntityOptions(): List<Pair<String, String>> = listOf(
-    "" to stringResource(R.string.admin_audit_all),
-    "auth" to stringResource(R.string.admin_audit_entity_auth),
-    "report" to stringResource(R.string.admin_audit_entity_report),
-    "photo" to stringResource(R.string.admin_audit_entity_photo),
-    "loading" to stringResource(R.string.admin_audit_entity_loading),
-    "category" to stringResource(R.string.admin_audit_entity_category),
-    "task" to stringResource(R.string.admin_audit_entity_task),
-    "product" to stringResource(R.string.admin_audit_entity_product),
-    "driver" to stringResource(R.string.admin_audit_entity_driver),
-    "vehicle" to stringResource(R.string.admin_audit_entity_vehicle),
-)
 
 /**
  * Audit log management UI.
@@ -89,10 +64,13 @@ fun AuditScreen(
     onActionChange: (String) -> Unit = {},
     onEntityTypeChange: (String) -> Unit = {},
     onUserIdChange: (String) -> Unit = {},
+    onFromChange: (String) -> Unit = {},
+    onToChange: (String) -> Unit = {},
     onApplyFilters: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var actionMenuExpanded by remember { mutableStateOf(false) }
@@ -100,8 +78,36 @@ fun AuditScreen(
     val expandedLogIds = remember { mutableStateMapOf<Int, Boolean>() }
     val auditKeyLabels = auditDetailKeyLabels()
     val auditKeyLabel: (String) -> String = { key -> auditKeyLabels[key] ?: humanizeAuditKey(key) }
-    val actionOptions = auditActionOptions()
-    val entityOptions = auditEntityOptions()
+
+    val actionValuesSource = state.actionOptions
+        .filter { it.isNotBlank() }
+        .ifEmpty { state.logs.map { it.action }.filter { it.isNotBlank() }.distinct() }
+    val actionValues = if (
+        state.actionInput.isNotBlank() && state.actionInput !in actionValuesSource
+    ) {
+        actionValuesSource + state.actionInput
+    } else {
+        actionValuesSource
+    }
+    val actionOptions = mutableListOf("" to stringResource(R.string.admin_audit_all))
+    for (value in actionValues) {
+        actionOptions += value to auditActionLabel(value)
+    }
+
+    val entityValuesSource = state.entityTypeOptions
+        .filter { it.isNotBlank() }
+        .ifEmpty { state.logs.map { it.entityType }.filter { it.isNotBlank() }.distinct() }
+    val entityValues = if (
+        state.entityTypeInput.isNotBlank() && state.entityTypeInput !in entityValuesSource
+    ) {
+        entityValuesSource + state.entityTypeInput
+    } else {
+        entityValuesSource
+    }
+    val entityOptions = mutableListOf("" to stringResource(R.string.admin_audit_all))
+    for (value in entityValues) {
+        entityOptions += value to auditEntityLabel(value)
+    }
 
     Column(
         modifier = modifier
@@ -128,8 +134,8 @@ fun AuditScreen(
             }
         }
 
-        state.error?.let {
-            Text(it.resolve(), color = MaterialTheme.colorScheme.error)
+        state.error?.let { error ->
+            HistoryErrorBanner(message = error.resolve(), onRetry = onRetry)
         }
 
         if (!state.isAdmin && !state.loading) {
@@ -243,6 +249,30 @@ fun AuditScreen(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    OutlinedTextField(
+                        value = state.fromInput,
+                        onValueChange = onFromChange,
+                        label = { Text(stringResource(R.string.admin_audit_from)) },
+                        placeholder = { Text(stringResource(R.string.admin_audit_date_placeholder)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    )
+
+                    OutlinedTextField(
+                        value = state.toInput,
+                        onValueChange = onToChange,
+                        label = { Text(stringResource(R.string.admin_audit_to)) },
+                        placeholder = { Text(stringResource(R.string.admin_audit_date_placeholder)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
                     )
 
                     Row(
@@ -466,6 +496,15 @@ internal fun auditActionLabel(action: String): String = when (action.lowercase()
     "delete" -> stringResource(R.string.admin_audit_action_delete)
     "upload" -> stringResource(R.string.admin_audit_action_upload)
     "refresh" -> stringResource(R.string.admin_audit_action_refresh)
+    "activate" -> stringResource(R.string.admin_audit_action_activate)
+    "deactivate" -> stringResource(R.string.admin_audit_action_deactivate)
+    "edit" -> stringResource(R.string.admin_audit_action_edit)
+    "register" -> stringResource(R.string.admin_audit_action_register)
+    "reauth" -> stringResource(R.string.admin_audit_action_reauth)
+    "reauth_failed" -> stringResource(R.string.admin_audit_action_reauth_failed)
+    "erp_lock_override" -> stringResource(R.string.admin_audit_action_erp_lock_override)
+    "erp_vault_update" -> stringResource(R.string.admin_audit_action_erp_vault_update)
+    "erp_vault_delete" -> stringResource(R.string.admin_audit_action_erp_vault_delete)
     "erp_vault_credential_sync", "ep_vault_credential_sync" ->
         stringResource(R.string.admin_audit_action_erp_vault_credential_sync)
     else -> action
@@ -482,6 +521,14 @@ internal fun auditEntityLabel(entityType: String): String = when (entityType.low
     "product" -> stringResource(R.string.admin_audit_entity_product)
     "driver" -> stringResource(R.string.admin_audit_entity_driver)
     "vehicle" -> stringResource(R.string.admin_audit_entity_vehicle)
+    "user" -> stringResource(R.string.admin_audit_entity_user)
+    "loading_batch" -> stringResource(R.string.admin_audit_entity_loading_batch)
+    "aero_vault" -> stringResource(R.string.admin_audit_entity_aero_vault)
+    "salida_movement" -> stringResource(R.string.admin_audit_entity_salida_movement)
+    "massa_launch" -> stringResource(R.string.admin_audit_entity_massa_launch)
+    "loading_schedule" -> stringResource(R.string.admin_audit_entity_loading_schedule)
+    "time_slot" -> stringResource(R.string.admin_audit_entity_time_slot)
+    "stock_count" -> stringResource(R.string.admin_audit_entity_stock_count)
     else -> entityType
 }
 
@@ -633,10 +680,13 @@ fun AuditRoute(
         onActionChange = viewModel::onActionChange,
         onEntityTypeChange = viewModel::onEntityTypeChange,
         onUserIdChange = viewModel::onUserIdChange,
+        onFromChange = viewModel::onFromChange,
+        onToChange = viewModel::onToChange,
         onApplyFilters = viewModel::applyFilters,
         onClearFilters = viewModel::clearFilters,
         onPreviousPage = viewModel::previousPage,
         onNextPage = viewModel::nextPage,
+        onRetry = viewModel::retry,
         modifier = modifier,
     )
 }
