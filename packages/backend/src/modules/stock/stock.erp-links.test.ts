@@ -5,13 +5,14 @@ import { resolveStockBalanceMatches, type StockErpLink } from './stock.catalog.j
 /**
  * La identidad comercial entre el catálogo local y el saldo del ERP.
  *
- * Los códigos del ERP llevan seis dígitos (`000039`) y los del catálogo no (`39`). Quitar los ceros
- * hace coincidir códigos que son productos distintos: la captura del 2026-12-30 trae esas cinco
- * parejas con descripciones comerciales incompatibles. La única equivalencia válida es una fila
+ * Los códigos del ERP llevan seis dígitos (`000039`) y los del catálogo no (`39`). Sin una
+ * correspondencia explícita aprobada, ningún saldo se asigna a un producto local: las cinco
+ * parejas de abajo fijan ese comportamiento fail-closed (sin fila, todo queda `unmatched`; con
+ * una fila de descripción equivocada, también). La única equivalencia válida es una fila
  * explícita local→ERP que además confirme la descripción del asiento del ERP.
  */
 describe('ERP stock identity links', () => {
-  const capturedPairs = [
+  const erpPairs = [
     { productCode: '000039', productName: 'MASSA TRADICIONAL 1KG' },
     { productCode: '000084', productName: 'MASSA PARA PASTEL DISCO 500G' },
     { productCode: '001047', productName: 'MASSA CASEIRA 500G' },
@@ -19,11 +20,11 @@ describe('ERP stock identity links', () => {
     { productCode: '005000', productName: 'MASSA PARA PASTEL ROLO 1 KG' },
   ];
 
-  it('keeps all five captured ERP codes unmatched when no explicit correspondence is approved', () => {
-    const matches = resolveStockBalanceMatches(capturedPairs);
+  it('keeps all five ERP codes unmatched when no explicit correspondence is approved', () => {
+    const matches = resolveStockBalanceMatches(erpPairs);
     assert.deepEqual(
       matches.map((match) => ({ productCode: match.productCode, status: match.status, catalogCode: match.catalogCode })),
-      capturedPairs.map((pair) => ({ productCode: pair.productCode, status: 'unmatched', catalogCode: null })),
+      erpPairs.map((pair) => ({ productCode: pair.productCode, status: 'unmatched', catalogCode: null })),
     );
   });
 
@@ -33,7 +34,7 @@ describe('ERP stock identity links', () => {
       erpCode: '000039',
       erpName: 'MASSA DISCO 200G',
     };
-    const [wrong] = resolveStockBalanceMatches([capturedPairs[0]], [wrongTarget]);
+    const [wrong] = resolveStockBalanceMatches([erpPairs[0]], [wrongTarget]);
     assert.equal(wrong.status, 'unmatched');
     assert.equal(wrong.catalogCode, null);
   });
@@ -57,7 +58,7 @@ describe('ERP stock identity links', () => {
       { catalogCode: '84', erpCode: '000084', erpName: 'MASSA PARA PASTEL DISCO 500G' },
       { catalogCode: '1045', erpCode: '000084', erpName: 'MASSA PARA PASTEL DISCO 500G' },
     ];
-    const [match] = resolveStockBalanceMatches([capturedPairs[1]], duplicated);
+    const [match] = resolveStockBalanceMatches([erpPairs[1]], duplicated);
     assert.equal(match.status, 'ambiguous');
     assert.equal(match.catalogCode, null);
   });
