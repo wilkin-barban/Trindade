@@ -1090,6 +1090,13 @@ class MainActivity : ComponentActivity() {
                                     ReportGeneratorRoute(
                                         onCreated = { openReportTarget = OpenReportTarget(it, mode = ShareCardMode.SAVED) },
                                         onOpenHistory = { historyOpen = true },
+                                        onOpenExistingReport = { reportId ->
+                                            if (reportId != null) {
+                                                editingReportId = reportId
+                                            } else {
+                                                historyOpen = true
+                                            }
+                                        },
                                     )
                                 }
                                 Tab.LOADING -> {

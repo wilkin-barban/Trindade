@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,9 @@ fun ActionResultDialog(
      * the rows are what the operator has to act on, so they are drawn under it, each one already named.
      */
     rows: List<String> = emptyList(),
+    /** An action the refusal can still take, such as opening the report that already exists. */
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -106,6 +110,21 @@ fun ActionResultDialog(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
             }
+        },
+        dismissButton = if (actionLabel != null && onAction != null) {
+            {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        } else {
+            null
         },
     )
 }

@@ -410,6 +410,56 @@ class ReportEditViewModelTest {
         assertEquals(true, model.state.value.saved)
     }
 
+    @Test
+    fun `changing only the notes sends only notes`() {
+        val recording = fake(
+            report = storedReport(
+                notes = "sem sal",
+                items = listOf(
+                    item(taskId = CHECK_TASK_ID, checked = true),
+                    item(taskId = PRODUCT_TASK_ID, checked = false, selectedProducts = listOf(PRODUCTS.first())),
+                ),
+            ),
+        )
+        val model = viewModel(recording)
+        model.load(REPORT_ID)
+
+        model.onNotesChange("só a nota mudou")
+        model.submit()
+
+        val body = recording.updatedBody!!
+        assertEquals("só a nota mudou", body.notes)
+        assertNull(body.turno)
+        assertNull(body.items)
+        assertNull(body.temperatures)
+        assertEquals(true, model.state.value.saved)
+    }
+
+    @Test
+    fun `changing only a check sends only items`() {
+        val recording = fake(
+            report = storedReport(
+                notes = "sem sal",
+                items = listOf(
+                    item(taskId = CHECK_TASK_ID, checked = true),
+                    item(taskId = PRODUCT_TASK_ID, checked = false, selectedProducts = listOf(PRODUCTS.first())),
+                ),
+            ),
+        )
+        val model = viewModel(recording)
+        model.load(REPORT_ID)
+
+        model.onCheckChange(CHECK_TASK_ID, checked = false)
+        model.submit()
+
+        val body = recording.updatedBody!!
+        assertEquals(false, body.items!!.first { it.taskId == CHECK_TASK_ID }.checked)
+        assertNull(body.turno)
+        assertNull(body.notes)
+        assertNull(body.temperatures)
+        assertEquals(true, model.state.value.saved)
+    }
+
     /**
      * The reset `ReportEditRoute` says it relies on, on both of the flags a previous arrival can leave
      * standing.
