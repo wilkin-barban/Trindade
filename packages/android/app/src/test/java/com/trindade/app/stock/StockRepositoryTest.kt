@@ -69,34 +69,19 @@ class StockRepositoryTest {
     }
 
     @Test
-    fun `adding boxes sends the keys the schema asks for and reports what came back`() = runBlocking {
+    fun `adding boxes is blocked before the network while the module is in development`() = runBlocking {
         answer(200, """{"code":"787","name":"CANUDO","category":"Terceirizados","unitsPerBox":30,"boxes":5,"units":150}""")
         val result = repository.addEntry("2026-10-15", "787", 5)
-        assertTrue(result is StockRepository.WriteResult.Saved)
-        assertEquals(5, (result as StockRepository.WriteResult.Saved).product.boxes)
-
-        val request = server.takeRequest()
-        val body = request.body.readUtf8()
-        assertEquals("/api/stock/add-entry", request.path)
-        assertTrue("la fecha viaja", body.contains("\"date\":\"2026-10-15\""))
-        assertTrue("el producto viaja", body.contains("\"product_code\":\"787\""))
-        assertTrue("los bultos viajan", body.contains("\"boxes_added\":5"))
+        assertTrue("no se permite un alta nueva", result !is StockRepository.WriteResult.Saved)
+        assertEquals("no se debe emitir ninguna petición de escritura", 0, server.requestCount)
     }
 
     @Test
-    fun `a refused write is a refusal and not an unreachable server`() = runBlocking {
-        answer(400, """{"error":"boxes must be a positive whole number, got 0"}""")
-        assertEquals(StockRepository.WriteResult.Refused, repository.addEntry("2026-10-15", "787", 0))
-    }
-
-    @Test
-    fun `resetting one product sends only the day and the product`() = runBlocking {
+    fun `resetting one product is blocked before the network while the module is in development`() = runBlocking {
         answer(200, """{"code":"787","name":"CANUDO","category":"Terceirizados","unitsPerBox":30,"boxes":0,"units":0}""")
-        assertTrue(repository.resetProduct("2026-10-15", "787") is StockRepository.WriteResult.Saved)
-
-        val body = server.takeRequest().body.readUtf8()
-        assertTrue(body.contains("\"product_code\":\"787\""))
-        assertTrue("un reset no lleva bultos", !body.contains("boxes_added"))
+        val result = repository.resetProduct("2026-10-15", "787")
+        assertTrue("no se permite un reset", result !is StockRepository.WriteResult.Saved)
+        assertEquals("no se debe emitir ninguna petición de reset", 0, server.requestCount)
     }
 
     @Test

@@ -74,6 +74,22 @@ class StockCalculatorScreenTest {
     }
 
     @Test
+    fun `module development notice is visible and no write or reset controls are offered`() {
+        val vm = loadedViewModel()
+        composeRule.setContent {
+            TrindadeTheme { StockCalculatorScreen(role = "Administrador", providedViewModel = vm) }
+        }
+        composeRule.waitUntil(3_000) { !vm.state.value.loading }
+
+        composeRule.onNodeWithText(copy(R.string.stock_not_operational_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.stock_not_operational_body)).assertIsDisplayed()
+        composeRule.onAllNodesWithText("CANUDO")[0].assertIsDisplayed()
+        composeRule.onNodeWithText(copy(R.string.stock_day_total)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(copy(R.string.stock_add_button)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(copy(R.string.stock_reset_button)).assertCountEquals(0)
+    }
+
+    @Test
     fun `tapping whatsapp or email share never opens opening-app dialog`() {
         val vm = loadedViewModel()
         composeRule.setContent {

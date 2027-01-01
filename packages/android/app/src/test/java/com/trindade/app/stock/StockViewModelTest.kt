@@ -139,6 +139,43 @@ class StockViewModelTest {
     }
 
     @Test
+    fun `administrator writes are blocked while the stock module is in development`() {
+        val writes = mutableListOf<String>()
+        val day = com.trindade.app.contract.models.StockDay(
+            date = "2026-10-15", products = listOf(canudo), totalBoxes = 5, totalUnits = 150,
+        )
+        val product = com.trindade.app.contract.models.StockProduct(
+            code = "787", name = "CANUDO", category = "Terceirizados", unitsPerBox = 30, boxes = 5, units = 150,
+        )
+        val api = object : StockApi {
+            override suspend fun day(date: String): retrofit2.Response<com.trindade.app.contract.models.StockDay> = retrofit2.Response.success(day)
+            override suspend fun addEntry(body: kotlinx.serialization.json.JsonObject): retrofit2.Response<com.trindade.app.contract.models.StockProduct> {
+                writes += "add"
+                return retrofit2.Response.success(product)
+            }
+            override suspend fun resetProduct(body: kotlinx.serialization.json.JsonObject): retrofit2.Response<com.trindade.app.contract.models.StockProduct> {
+                writes += "reset"
+                return retrofit2.Response.success(product.copy(boxes = 0, units = 0))
+            }
+            override suspend fun history(): retrofit2.Response<com.trindade.app.contract.models.StockHistory> =
+                retrofit2.Response.success(com.trindade.app.contract.models.StockHistory(emptyList()))
+        }
+        val guarded = StockViewModel(StockRepository(api)).apply {
+            onRoleKnown("Administrador")
+            onQuantityChange("787", "5")
+        }
+
+        guarded.addEntry(canudo)
+        assertTrue("ViewModel no debe llamar a escritura", writes.isEmpty())
+        assertEquals(R.string.stock_not_operational_body, guarded.state.value.note?.resId)
+
+        guarded.dismissNote()
+        guarded.resetProduct(canudo)
+        assertTrue("ViewModel no debe llamar a reset", writes.isEmpty())
+        assertEquals(R.string.stock_not_operational_body, guarded.state.value.note?.resId)
+    }
+
+    @Test
     fun `only administrator can edit stock counts`() {
         assertTrue(StockViewModel.canEdit("Administrador"))
         assertTrue(!StockViewModel.canEdit("Trabalhador"))

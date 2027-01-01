@@ -14,6 +14,22 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Administración Android y guarda de Stock no operativo (auditoría A7 / AADM-05 / A9 / AADM-08 / AADM-07)
+
+- Motoristas: en solo lectura el trabajador ya no ve «Excluir definitivo» ni su confirmación; `DriversViewModel`
+  restringe `canDelete` a Administrador y conserva el bloqueo por historia.
+- Formularios CRUD: Categorías, Vehículos, Motoristas, Usuarios y Horarios deshabilitan «Aceitar» con nombre o
+  campos obligatorios vacíos/solo espacios y mantienen la validación del ViewModel.
+- Assaí: exige mínimo 1 caja con mensaje explícito, usa singular/plural correctos en PT/ES (`1 caixa`/`N caixas`,
+  `1 caja`/`N cajas`) y bloquea WhatsApp con feedback visible si el teléfono falta, queda en blanco o es inválido.
+- Stock no operativo (AADM-07): la calculadora muestra aviso de desarrollo y oculta altas/reset; `StockRepository`
+  y `StockViewModel` rechazan escrituras/reset sin llamada de red ni nuevas filas `entries_log` (`NotOperational`),
+  conservando intactos los registros y la lectura del histórico. No se implementa Estoque Android ni sincronización
+  ERP.
+- Verificación: `:app:testDebugUnitTest` focalizado con 18 clases afectadas/de contrato/diseño/navegación
+  BUILD SUCCESSFUL, 216/216 pruebas, incluyendo `LocaleStringsParityTest`, `SpanishLocaleResolutionTest`,
+  `DesignSystemD3Test` y `DailyNavigationD2Test`; `git diff --check` limpio.
+
 ### Auditoría: filtros por día São Paulo, opciones reales y reintento (auditoría B-03 / F-ADM-03 / F-ADM-04 / F-ADM-05 / AADM-11)
 
 - Backend: `GET /api/admin/audit` acepta `from`/`to` (`YYYY-MM-DD`) opcionales e inclusivos por día calendario
