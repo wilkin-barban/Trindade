@@ -61,10 +61,15 @@ export interface StockErpLink {
 /**
  * La correspondencia comercial aprobada entre el catálogo local y los productos del ERP.
  *
- * Está vacía a propósito hasta que planta/Wilkin validen la tabla: la captura del 2026-12-30
- * demuestra que quitar los ceros de seis dígitos haría coincidir productos distintos. Cada fila
- * que se agregue debe llevar el código exacto del ERP y la descripción que el ERP devuelve, porque
- * la resolución rechaza cualquier fila cuya descripción no coincida con la lectura.
+ * Está vacía a propósito hasta que cada fila se valide contra el maestro real del ERP. El
+ * ejemplo de colisión que motivó esta tabla venía del catálogo inventado del simulador de la
+ * auditoría, no del ERP: contra el maestro real de la captura del 2026-12-30, los códigos con
+ * relleno de seis dígitos denotan los mismos productos que el catálogo local, y la colisión no
+ * está demostrada con datos reales. La tabla explícita se mantiene porque normalizar por el
+ * entero sin validar la descripción es una fragilidad latente: si un código colisionara mañana,
+ * el saldo se cruzaría sin que nadie lo notara. Cada fila que se agregue debe llevar el código
+ * exacto del ERP y la descripción que el ERP devuelve, porque la resolución rechaza cualquier
+ * fila cuya descripción no coincida con la lectura.
  */
 export const STOCK_ERP_LINKS: readonly StockErpLink[] = [];
 
