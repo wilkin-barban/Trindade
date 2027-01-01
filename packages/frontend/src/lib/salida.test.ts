@@ -459,6 +459,7 @@ describe('reconciliation badges', () => {
 describe('the fixed date line', () => {
   it('is Hoje with the plant day as dd/mm/yyyy', () => {
     assert.equal(salidaDateLine('2026-11-13'), 'Hoje · 13/11/2026');
+    assert.equal(salidaDateLine('2026-11-13', 'Hoy'), 'Hoy · 13/11/2026');
     // 01:30 UTC is still the previous day in São Paulo.
     assert.equal(salidaTodayLine(new Date('2026-11-13T01:30:00.000Z')), 'Hoje · 12/11/2026');
   });

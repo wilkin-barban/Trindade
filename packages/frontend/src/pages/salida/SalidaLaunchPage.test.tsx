@@ -182,7 +182,7 @@ describe('SalidaLaunchPage', () => {
   it('shows the plant day and the session operator', async () => {
     await renderReady();
 
-    expect(screen.getByTestId('salida-date').textContent).toMatch(/^Hoje · \d{2}\/\d{2}\/\d{4}$/);
+    expect(screen.getByTestId('salida-date').textContent).toMatch(/^Hoy · \d{2}\/\d{2}\/\d{4}$/);
     expect(screen.getByTestId('salida-operator').textContent).toContain('wilkin');
     // The operator is the session, and the label says so: it is not an empty field the reader can fill in.
     expect(screen.getByTestId('salida-operator').textContent).toContain('Sesión');
@@ -288,7 +288,7 @@ describe('SalidaLaunchPage', () => {
     await renderReady();
     const historyBtn = screen.getByTestId('salida-nav-history');
     expect(historyBtn).toBeInTheDocument();
-    expect(historyBtn.textContent).toMatch(/Histórico de Saídas|Historial de salidas/);
+    expect(historyBtn.textContent).toContain('Historial de salidas');
     expect(historyBtn.className).toContain('min-h-[44px]');
   });
 

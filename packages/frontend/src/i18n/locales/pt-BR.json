@@ -556,7 +556,8 @@
       "create": "Criação",
       "update": "Atualização",
       "delete": "Exclusão",
-      "upload": "Upload"
+      "upload": "Upload",
+      "refresh": "Renovação de sessão"
     },
     "entities": {
       "loading_batch": "Lote de carregamento",
@@ -1270,7 +1271,8 @@
     "erpSyncSuccess_one": "Lançamentos do dia lidos do ERP: {{count}} (entradas e saídas).",
     "erpSyncSuccess_other": "Lançamentos do dia lidos do ERP: {{count}} (entradas e saídas).",
     "tripProgressDone_one": "{{count}} viagem · {{products}} produtos confirmados",
-    "tripProgressDone_other": "{{count}} viagens · {{products}} produtos confirmados"
+    "tripProgressDone_other": "{{count}} viagens · {{products}} produtos confirmados",
+    "today": "Hoje"
   },
   "stock": {
     "add": "Adicionar",

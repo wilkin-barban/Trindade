@@ -48,6 +48,52 @@ describe('locale parity', () => {
     }
   });
 
+  it('keeps the screen labels that were Portuguese in Spanish in their own language', () => {
+    const pt = dictionaries.get('pt-BR')!;
+    const es = dictionaries.get('es')!;
+
+    // Portuguese stays Portuguese (the plant's language) on the screens where it was already fixed.
+    assert.equal(pt.get('massas.navHistory'), 'Histórico de Massas');
+    assert.equal(pt.get('salida.navHistory'), 'Histórico de Saídas');
+    assert.equal(pt.get('salida.historyTitle'), 'Histórico de Saídas');
+    assert.equal(pt.get('loading.save'), 'Salvar Horário');
+    assert.equal(pt.get('stock.terceirizados'), 'Terceirizados');
+    assert.equal(pt.get('salida.today'), 'Hoje');
+    assert.equal(pt.get('audit.actions.refresh'), 'Renovação de sessão');
+    assert.equal(pt.get('erpLock.overrideDelete'), 'Excluir com desbloqueio');
+
+    // Spanish shows Spanish and no longer falls back to the Portuguese words or verbs.
+    assert.equal(es.get('massas.navHistory'), 'Historial de Masas');
+    assert.equal(es.get('salida.navHistory'), 'Historial de salidas');
+    assert.equal(es.get('salida.historyTitle'), 'Historial de salidas');
+    assert.equal(es.get('moduleHelp.salidaHistory.title'), 'Historial de Salidas');
+    assert.equal(es.get('loading.save'), 'Guardar horario');
+    assert.equal(es.get('stock.terceirizados'), 'Tercerizados');
+    assert.equal(es.get('reports.receiptsSubtitle'), 'Productos que no son masa, incluidos los tercerizados.');
+    assert.equal(es.get('salida.today'), 'Hoy');
+    assert.equal(es.get('audit.actions.refresh'), 'Renovación de sesión');
+    assert.equal(es.get('erpLock.overrideDelete'), 'Eliminar con desbloqueo');
+
+    for (const key of [
+      'massas.navHistory',
+      'salida.navHistory',
+      'salida.historyTitle',
+      'loading.save',
+      'stock.terceirizados',
+      'reports.receiptsSubtitle',
+      'salida.today',
+      'audit.actions.refresh',
+      'erpLock.overrideDelete',
+    ]) {
+      assert.notEqual(es.get(key), undefined, `es is missing ${key}`);
+      assert.doesNotMatch(
+        es.get(key) ?? '',
+        /Histórico de Massas|Histórico de Salidas|Salvar Horario|Terceirizados|terceirizados|Excluir/,
+        `es ${key} still carries Portuguese`,
+      );
+    }
+  });
+
   it('keeps the placeholders of the ERP results in both languages', () => {
     for (const locale of LOCALES) {
       const flat = dictionaries.get(locale)!;

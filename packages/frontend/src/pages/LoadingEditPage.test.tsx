@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18n from '../i18n/config';
+import i18n, { changeLanguage } from '../i18n/config';
 
 /**
  * Moving a row is a change of shift, and the screen has to price it honestly before the row is saved.
@@ -94,7 +94,24 @@ describe('LoadingEditPage', () => {
 
     renderPage(`/loading/edit?date=${today}`);
 
-    expect(await screen.findByTestId('loading-save-btn')).toBeInTheDocument();
+    const save = await screen.findByTestId('loading-save-btn');
+    expect(save).toBeInTheDocument();
+    expect(save).toHaveTextContent('Guardar horario');
+  });
+
+  it('keeps the Portuguese save label in pt-BR', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/loading/schedules')) return { schedules: [schedule(1, '04:00', 'A')] };
+      return { timeSlots: ['04:00'] };
+    });
+
+    await changeLanguage('pt-BR');
+    try {
+      renderPage(`/loading/edit?date=${today}`);
+      expect(await screen.findByTestId('loading-save-btn')).toHaveTextContent('Salvar Horário');
+    } finally {
+      await changeLanguage('es');
+    }
   });
 
   it('prices the row on its own hour without counting it twice', async () => {

@@ -459,7 +459,7 @@ test.describe('Loading Schedule — Export Modal', () => {
     const save = page.locator('[data-testid="loading-save-btn"]');
     await expect(save).toBeVisible();
     expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(save).toContainText(/Salvar Horário|Salvar Horario/);
+    await expect(save).toContainText(/Salvar Horário|Guardar horario/i);
     // The PDF lives in the card: the day has one action, not two.
     await expect(page.locator('[data-testid="loading-export-pdf-btn"]')).toHaveCount(0);
     await save.click();
