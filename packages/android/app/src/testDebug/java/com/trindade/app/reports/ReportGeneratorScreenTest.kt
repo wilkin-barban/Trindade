@@ -789,11 +789,11 @@ class ReportGeneratorScreenTest {
             }
         }
 
-        composeRule.onAllNodesWithText("±").onFirst().performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(copy(R.string.report_temperature_sign_toggle, 1)).performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("-4,5").assertIsDisplayed()
 
-        composeRule.onAllNodesWithText("±").onFirst().performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(copy(R.string.report_temperature_sign_toggle, 1)).performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("4,5").assertIsDisplayed()
     }

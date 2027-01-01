@@ -189,6 +189,14 @@ describe('ReportsPage — the phone, 390 px', () => {
     expect(classes).toContain('resize-y');
   });
 
+  it('names the notes field and gives it the 44 px floor', async () => {
+    renderPage();
+
+    const notes = await screen.findByTestId('notes-textarea');
+    expect(notes).toHaveAccessibleName(i18n.t('reports.notesLabel'));
+    expect(notes.className.split(/\s+/)).toContain('min-h-[44px]');
+  });
+
   it('gives the remove-photo button a 44 px target without growing the badge', async () => {
     renderPage();
 

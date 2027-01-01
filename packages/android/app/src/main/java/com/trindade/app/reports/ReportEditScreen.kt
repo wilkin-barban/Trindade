@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
@@ -108,14 +109,14 @@ fun ReportEditScreen(
                 onClick = { onTurnoChange(UpdateReportRequest.Turno.tarde.value) },
                 label = { Text(stringResource(R.string.history_turno_tarde)) },
                 enabled = !state.readOnly,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).minimumInteractiveComponentSize(),
             )
             FilterChip(
                 selected = state.turno == UpdateReportRequest.Turno.noite.value,
                 onClick = { onTurnoChange(UpdateReportRequest.Turno.noite.value) },
                 label = { Text(stringResource(R.string.history_turno_noite)) },
                 enabled = !state.readOnly,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).minimumInteractiveComponentSize(),
             )
         }
 

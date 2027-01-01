@@ -488,7 +488,12 @@ export function ReportEditPage() {
   return (
     <div className="max-w-2xl mx-auto">
       <div className="flex items-center gap-3 mb-4">
-        <Link to={`/reports/${id}`} className="text-gray-500 hover:text-gray-700">
+        <Link
+          to={`/reports/${id}`}
+          className="inline-flex h-11 w-11 items-center justify-center rounded text-gray-500 hover:bg-gray-50 hover:text-gray-700"
+          aria-label={t('reports.backToHistory')}
+          data-testid="report-edit-back"
+        >
           <LucideArrowLeft className="h-5 w-5" />
         </Link>
         <div>
@@ -522,7 +527,7 @@ export function ReportEditPage() {
           </CardHeader>
           <CardContent>
             <div className="flex gap-4">
-              <label className={`flex items-center gap-2 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+              <label className={`flex min-h-[44px] items-center gap-2 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                 <input
                   type="radio"
                   name="turno"
@@ -535,7 +540,7 @@ export function ReportEditPage() {
                 />
                 <span className="inline-flex items-center gap-1.5 text-sm text-gray-700"><Sunset className="h-4 w-4 text-amber-600" aria-hidden="true" />{t('reports.turnoTarde')}</span>
               </label>
-              <label className={`flex items-center gap-2 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+              <label className={`flex min-h-[44px] items-center gap-2 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                 <input
                   type="radio"
                   name="turno"
@@ -602,11 +607,12 @@ export function ReportEditPage() {
           </CardHeader>
           <CardContent>
             <textarea
+              aria-label={t('reports.notesLabel')}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
               disabled={readOnly}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm shadow-sm placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:border-blue-500 resize-y disabled:bg-gray-100 disabled:cursor-not-allowed"
+              className="min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm shadow-sm placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:border-blue-500 resize-y disabled:bg-gray-100 disabled:cursor-not-allowed"
               placeholder={t('reports.notesPlaceholder')}
               data-testid="notes-textarea"
             />
@@ -638,6 +644,7 @@ export function ReportEditPage() {
                         onClick={() => handlePhotoDelete(photo.id)}
                         className="absolute right-1 top-1 inline-flex h-11 w-11 items-start justify-end rounded-full opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
                         title={t('ui.delete')}
+                        aria-label={t('ui.delete')}
                         data-testid="delete-existing-photo-btn"
                       >
                         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white">
@@ -669,6 +676,7 @@ export function ReportEditPage() {
                           onClick={() => removePendingPhoto(photo.id)}
                           className="absolute right-1 top-1 inline-flex h-11 w-11 items-start justify-end rounded-full"
                           title={t('reports.photoRemove')}
+                          aria-label={t('reports.photoRemove')}
                           data-testid="remove-pending-photo-btn"
                         >
                           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white">
@@ -681,7 +689,7 @@ export function ReportEditPage() {
                 )}
                 <div className="flex items-center gap-2">
                   <label
-                    className={`inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors h-9 px-3 text-xs border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 ${
+                    className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors px-3 text-xs border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 ${
                       uploading || photos.length + pendingPhotos.length >= MAX_PHOTOS ? 'pointer-events-none opacity-50' : 'cursor-pointer'
                     }`}
                   >

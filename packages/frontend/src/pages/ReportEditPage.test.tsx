@@ -264,6 +264,19 @@ describe('ReportEditPage — the phone, 390 px', () => {
     expect(classes).toContain('disabled:cursor-not-allowed');
   });
 
+  it('names the notes field, the back link and gives notes the 44 px floor', async () => {
+    renderPage();
+
+    const notes = await screen.findByTestId('notes-textarea');
+    expect(notes).toHaveAccessibleName(i18n.t('reports.notesLabel'));
+    expect(notes.className.split(/\s+/)).toContain('min-h-[44px]');
+
+    const back = screen.getByTestId('report-edit-back');
+    expect(back).toHaveAccessibleName(i18n.t('reports.backToHistory'));
+    expect(back.className.split(/\s+/)).toContain('h-11');
+    expect(back.className.split(/\s+/)).toContain('w-11');
+  });
+
   it('gives the remove-photo button a 44 px target without growing the badge', async () => {
     renderPage();
 

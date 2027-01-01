@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
@@ -229,7 +228,7 @@ class ReportEditScreenTest {
 
     /** The one check box, found by the row it is drawn in rather than by being the only toggleable node. */
     private fun checkBox() =
-        composeRule.onNode(isToggleable() and hasAnySibling(hasText(checkTask.namePt)))
+        composeRule.onNode(isToggleable() and hasText(checkTask.namePt))
 
     @Test
     fun `ERP error is presented in a dismissible dialog`() {
@@ -315,7 +314,7 @@ class ReportEditScreenTest {
         render(state(report = readOnlyReport, temperatures = mapOf(TEMPERATURE_TASK_ID to listOf("4.5", ""))))
 
         // The form's own controls: the check box and the two temperature fields the fixture owes. The
-        // box is found by its row (see `checkBox`), and each field by the label it draws.
+        // box is found by its merged toggleable row (see `checkBox`), and each field by the label it draws.
         checkBox().performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText("Leitura 1").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText("Leitura 2").performScrollTo().assertIsNotEnabled()

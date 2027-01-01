@@ -14,6 +14,23 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Accesibilidad de reportes: etiquetas accesibles y objetivos táctiles de 44 px y 48 dp (auditoría M-07 / F5 / B-01)
+
+- Web: las lecturas de temperatura asocian `<label htmlFor>` con el `id` del campo y exponen
+  `aria-label` con tarea y número de lectura (`Câmara Superior 1º`, `Câmara Superior 2º`); las notas
+  llevan nombre accesible; los controles icon-only (`salida-report-refresh`, quitar/eliminar foto y
+  volver a la edición) tienen nombre accesible; las filas de check, producto y switch y los campos de
+  notas/alto de upload alcanzan un piso táctil de 44×44 px en el teléfono.
+- Android: las filas de check se anuncian como un único nodo toggleable con su etiqueta; el botón «±»
+  de temperatura expone `contentDescription` localizado («Inverter o sinal da leitura 1» /
+  «Invertir el signo de la lectura 1») y un objetivo de 48 dp; los chips de producto y de turno
+  alcanzan 48 dp con `minimumInteractiveComponentSize`.
+- Verificación: frontend `test:node` 882/882 (210 suites), `vitest run` 445/445 (47 archivos) y
+  `tsc --noEmit` sin errores; Android `:app:testDebugUnitTest --tests 'com.trindade.app.reports.*'
+  --tests 'com.trindade.app.MainActivityNavigationTest'` 283/283 en 28 clases (incluye las pruebas
+  nuevas de `ReportFormTest`), `git diff --check` limpio.
+- La validación manual con TalkBack en dispositivo queda pendiente para T13 (no automatizable aquí).
+
 ### Edición de reportes: PATCH parcial en web y Android y acceso al reporte duplicado (auditoría M-06 / A2 / F-ADM-10)
 
 - La edición web de un reporte compara cada sección contra la copia cargada y envía solo las modificadas

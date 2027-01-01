@@ -58,6 +58,18 @@ describe('SalidaReportSection', () => {
     expect(get).toHaveBeenCalledWith('/reports/day/salidas?date=2026-11-16');
   });
 
+  it('names the refresh control and keeps its 44 px target', async () => {
+    get.mockResolvedValue({ date: '2026-11-16', movementCount: 0, totalUnits: 0, operators: [] });
+
+    render(<SalidaReportSection date="2026-11-16" />);
+
+    const refresh = await screen.findByTestId('salida-report-refresh');
+    await waitFor(() => expect(refresh).not.toBeDisabled());
+    expect(refresh).toHaveAccessibleName('reports.receiptsRefresh');
+    expect(refresh.className.split(/\s+/)).toContain('min-h-[44px]');
+    expect(refresh.className.split(/\s+/)).toContain('min-w-[44px]');
+  });
+
   it('says nothing was launched instead of drawing an empty card', async () => {
     get.mockResolvedValue({ date: '2026-11-16', movementCount: 0, totalUnits: 0, operators: [] });
 

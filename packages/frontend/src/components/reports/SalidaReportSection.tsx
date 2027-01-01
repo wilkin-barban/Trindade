@@ -109,7 +109,8 @@ export function SalidaReportSection({
               size="sm"
               onClick={() => setRefreshKey((key) => key + 1)}
               disabled={loading}
-              className="min-h-[44px] text-xs"
+              className="min-h-[44px] min-w-[44px] px-0 text-xs"
+              aria-label={t('reports.receiptsRefresh', 'Atualizar')}
               data-testid="salida-report-refresh"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
