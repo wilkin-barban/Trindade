@@ -423,31 +423,12 @@ function EstoqueScreen() {
         ) : (
           <div className="space-y-4">
             {stock?.products.map((product) => {
-              // ERP metric per product: the real book balance (EST_QUA − EST_OUT) from the balance
-              // mirror when a balance reading exists — that is the figure the count is reconciled
-              // against. The day-movement net below stays only as the fallback for a plant whose
-              // balances were never read: mixing the two silently would compare the count against
-              // two different things on different days, so the balance wins whenever it exists and
-              // a product missing from the reading renders as pending, not as zero.
-              // Compare codes with code.replace(/^0+/, '') on both sides, because the ERP pads with zeros.
-              // If neither mirror was ever synced, the ERP metric renders as a pending state, not as zero.
-              const normalizedCode = product.code.replace(/^0+/, '');
-              const balance = balances?.byCodeKey.get(normalizedCode) ?? null;
-              const hasMirror = snapshot !== null;
-
-              let erpUnits: number | null = null;
-              if (balance) {
-                erpUnits = balance.saldo;
-              } else if (balances) {
-                erpUnits = null;
-              } else if (hasMirror) {
-                const matches = snapshot.movements.filter(
-                  (m) => m.productCode.replace(/^0+/, '') === normalizedCode,
-                );
-                erpUnits = matches.reduce((sum, m) => {
-                  return sum + (m.movementType === 'E' ? m.quantity : -m.quantity);
-                }, 0);
-              }
+              // ERP metric per product: only the real book balance (EST_QUA − EST_OUT) that the
+              // backend matched to this exact catalog code through an approved correspondence. The
+              // client never strips ERP zero padding: a balance without a match is unlinked, never
+              // another product's saldo and never a zero. Without a balance reading it is pending.
+              const balance = balances?.byCatalogCode.get(product.code) ?? null;
+              const erpUnits = balance ? balance.saldo : null;
 
               const delta = erpUnits !== null ? product.units - erpUnits : null;
 
@@ -515,7 +496,7 @@ function EstoqueScreen() {
                           `${erpUnits} ${t('estoque.unitsLabel')}`
                         ) : (
                           <span className="text-gray-500 font-normal">
-                            {t('estoque.pendingSync')}
+                            {balances ? t('estoque.erpUnlinked') : t('estoque.pendingSync')}
                           </span>
                         )}
                       </div>

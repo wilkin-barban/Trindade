@@ -1442,6 +1442,7 @@
     "lastSync": "Última sincronização: {{time}}",
     "balanceSync": "Saldo do ERP sincronizado: {{time}}",
     "pendingSync": "Pendente de sincronização",
+    "erpUnlinked": "Sem saldo ERP — código não vinculado",
     "physical": "Físico",
     "erp": "ERP (Dia)",
     "erpBalance": "ERP (Saldo)",

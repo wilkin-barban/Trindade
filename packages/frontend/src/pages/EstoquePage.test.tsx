@@ -232,38 +232,36 @@ describe('EstoquePage', () => {
   });
 
   it('S5: delta badges and suggestion button follow físico vs ERP', async () => {
-    // Return ERP mirror snapshot
-    // Product 1001: Físico = 50 un. ERP = 30 un ('E'). Delta = +20 (Físico > ERP -> amber badge, Entrada action)
-    // Product 1002: Físico = 20 un. ERP = 40 un ('E'). Delta = -20 (Físico < ERP -> red badge, Saída action)
+    // Return an ERP balance reading resolved by explicit backend links.
+    // Product 1001: Físico = 50 un. ERP = 30 un. Delta = +20 (Físico > ERP -> amber badge, Entrada action)
+    // Product 1002: Físico = 20 un. ERP = 40 un. Delta = -20 (Físico < ERP -> red badge, Saída action)
     // Product 1003: Físico = 0 un. ERP = 0 un. Delta = 0 (badge neutro D3: el módulo no es operativo y el verde sugeriría dato válido)
     get.mockImplementation(async (path: string) => {
       if (path.startsWith('/stock')) {
         return stockDay;
       }
-      if (path.startsWith('/integration/aero/movements')) {
+      if (path.startsWith('/integration/aero/stock-balances')) {
         return {
-          date: '2026-11-13',
-          movements: [
-            {
-              ent_lan: 1,
-              product_code: '001001',
-              product_desc: 'PRODUTO 1',
-              quantity: 30,
-              entry_date: '2026-11-13',
-              operator_name: 'WILKIN',
-              movement_type: 'E',
-            },
-            {
-              ent_lan: 2,
-              product_code: '001002',
-              product_desc: 'PRODUTO 2',
-              quantity: 40,
-              entry_date: '2026-11-13',
-              operator_name: 'WILKIN',
-              movement_type: 'E',
-            },
+          snapshot: {
+            id: 1,
+            source: 'seed_capture',
+            capturedAt: '2026-12-30T11:26:00.000Z',
+            syncedAt: '2026-12-30T11:26:05.000Z',
+          },
+          balances: [
+            { productCode: '001001', productName: 'PRODUTO 1', unit: 'UN', estQua: null, estOut: null, saldo: 30, avgCost: null, valuedTotal: null },
+            { productCode: '001002', productName: 'PRODUTO 2', unit: 'UN', estQua: null, estOut: null, saldo: 40, avgCost: null, valuedTotal: null },
+            { productCode: '001003', productName: 'PRODUTO 3', unit: 'UN', estQua: null, estOut: null, saldo: 0, avgCost: null, valuedTotal: null },
+          ],
+          matches: [
+            { productCode: '001001', productName: 'PRODUTO 1', status: 'matched', catalogCode: '1001' },
+            { productCode: '001002', productName: 'PRODUTO 2', status: 'matched', catalogCode: '1002' },
+            { productCode: '001003', productName: 'PRODUTO 3', status: 'matched', catalogCode: '1003' },
           ],
         };
+      }
+      if (path.startsWith('/integration/aero/movements')) {
+        return null;
       }
       return null;
     });
@@ -348,6 +346,20 @@ describe('EstoquePage', () => {
               avgCost: null,
               valuedTotal: null,
             },
+            {
+              productCode: '001002',
+              productName: 'PRODUTO 2',
+              unit: 'UN',
+              estQua: null,
+              estOut: null,
+              saldo: 99,
+              avgCost: null,
+              valuedTotal: null,
+            },
+          ],
+          matches: [
+            { productCode: '001001', productName: 'PRODUTO 1', status: 'matched', catalogCode: '1001' },
+            { productCode: '001002', productName: 'PRODUTO 2', status: 'unmatched', catalogCode: null },
           ],
         };
       }
@@ -383,10 +395,74 @@ describe('EstoquePage', () => {
     expect(within(card1).getByTestId('delta-badge-1001')).toHaveTextContent(/\+5/);
     expect(screen.getByTestId('estoque-balance-sync')).toBeInTheDocument();
 
-    // A product missing from the balance reading renders as pending, not as zero.
+    // A product without an approved ERP link renders as unlinked, never with the foreign balance.
     const card2 = screen.getByTestId('estoque-card-1002');
-    expect(within(card2).getByText(/pendente/i)).toBeInTheDocument();
+    expect(within(card2).getByText(/código no vinculado|código não vinculado/i)).toBeInTheDocument();
+    expect(within(card2).queryByText(/99\s*un/i)).not.toBeInTheDocument();
     expect(within(card2).getByTestId('delta-badge-1002')).toHaveTextContent('—');
+  });
+
+  it('H-01: five colliding ERP codes never paint balances on their zero-stripped catalog cards', async () => {
+    const collisionStock: StockDay = {
+      date: '2026-11-13',
+      products: [
+        { code: '39', name: 'MASSA DISCO 200G', category: 'Massas', unitsPerBox: 10, boxes: 1, units: 10 },
+        { code: '84', name: 'MASSA DISCO 500G', category: 'Massas', unitsPerBox: 20, boxes: 1, units: 20 },
+        { code: '1047', name: 'MASSA ROLO 2KG', category: 'Massas', unitsPerBox: 6, boxes: 1, units: 6 },
+        { code: '1192', name: 'MASSA QUADRADA', category: 'Massas', unitsPerBox: 15, boxes: 1, units: 15 },
+        { code: '5000', name: 'MASSA ROLO 1KG', category: 'Massas', unitsPerBox: 10, boxes: 1, units: 10 },
+      ],
+      totalBoxes: 5,
+      totalUnits: 61,
+    };
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/stock')) return collisionStock;
+      if (path.startsWith('/integration/aero/stock-balances')) {
+        return {
+          snapshot: {
+            id: 1,
+            source: 'seed_capture',
+            capturedAt: '2026-12-30T11:26:00.000Z',
+            syncedAt: '2026-12-30T11:26:05.000Z',
+          },
+          balances: [
+            { productCode: '000039', productName: 'MASSA TRADICIONAL 1KG', unit: 'UN', estQua: null, estOut: null, saldo: 500, avgCost: null, valuedTotal: null },
+            { productCode: '000084', productName: 'MASSA PARA PASTEL DISCO 500G', unit: 'UN', estQua: null, estOut: null, saldo: 8336, avgCost: null, valuedTotal: null },
+            { productCode: '001047', productName: 'MASSA CASEIRA 500G', unit: 'UN', estQua: null, estOut: null, saldo: 10, avgCost: null, valuedTotal: null },
+            { productCode: '001192', productName: 'MASSA TRADICIONAL 500G', unit: 'UN', estQua: null, estOut: null, saldo: 20, avgCost: null, valuedTotal: null },
+            { productCode: '005000', productName: 'MASSA PARA PASTEL ROLO 1 KG', unit: 'UN', estQua: 5591, estOut: 0, saldo: 5591, avgCost: 7.5, valuedTotal: 41932.5 },
+          ],
+          matches: [
+            { productCode: '000039', productName: 'MASSA TRADICIONAL 1KG', status: 'unmatched', catalogCode: null },
+            { productCode: '000084', productName: 'MASSA PARA PASTEL DISCO 500G', status: 'unmatched', catalogCode: null },
+            { productCode: '001047', productName: 'MASSA CASEIRA 500G', status: 'ambiguous', catalogCode: null },
+            { productCode: '001192', productName: 'MASSA TRADICIONAL 500G', status: 'unmatched', catalogCode: null },
+            { productCode: '005000', productName: 'MASSA PARA PASTEL ROLO 1 KG', status: 'unmatched', catalogCode: null },
+          ],
+        };
+      }
+      if (path.startsWith('/integration/aero/movements')) return null;
+      return null;
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('estoque-card-39')).toBeInTheDocument();
+    });
+    for (const [code, foreign] of [
+      ['39', /500\s*un/i],
+      ['84', /8336\s*un/i],
+      ['1047', /10\s*un/i],
+      ['1192', /20\s*un/i],
+      ['5000', /5591\s*un/i],
+    ] as const) {
+      const card = screen.getByTestId(`estoque-card-${code}`);
+      expect(within(card).getByText(/código no vinculado|código não vinculado/i)).toBeInTheDocument();
+      expect(within(card).queryByText(foreign)).not.toBeInTheDocument();
+      expect(within(card).getByTestId(`delta-badge-${code}`)).toHaveTextContent('—');
+      expect(within(card).queryByRole('button', { name: /entrada|sa[ií]da/i })).toBeNull();
+    }
   });
 
   it('S4: estoque-sync-erp requests the bridge with callbackPath ending in /estoque and audits requested event', async () => {
