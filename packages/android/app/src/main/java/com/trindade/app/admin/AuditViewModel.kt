@@ -35,6 +35,12 @@ class AuditViewModel @Inject constructor(
         val appliedAction: String? = null,
         val appliedEntityType: String? = null,
         val appliedUserId: Int? = null,
+        val actionOptions: List<String> = emptyList(),
+        val entityTypeOptions: List<String> = emptyList(),
+        val fromInput: String = "",
+        val toInput: String = "",
+        val appliedFrom: String? = null,
+        val appliedTo: String? = null,
     ) {
         val isAdmin: Boolean get() = !loading && role == ADMIN
         val canGoPrevious: Boolean get() = !loading && isAdmin && page > 1
@@ -46,6 +52,8 @@ class AuditViewModel @Inject constructor(
 
     private var loadJob: Job? = null
     private var loadGeneration = 0L
+    private var lastRequestedPage = 1
+    private var optionsRequested = false
 
     fun load(page: Int = 1) {
         loadJob?.cancel()
@@ -65,6 +73,8 @@ class AuditViewModel @Inject constructor(
             }
             return
         }
+
+        lastRequestedPage = page
 
         _state.update {
             it.copy(
@@ -113,12 +123,29 @@ class AuditViewModel @Inject constructor(
                 return@launch
             }
 
+            if (!optionsRequested) {
+                optionsRequested = true
+                viewModelScope.launch {
+                    val options = repository.options()
+                    if (options != null) {
+                        _state.update { current ->
+                            current.copy(
+                                actionOptions = options.actions,
+                                entityTypeOptions = options.entityTypes,
+                            )
+                        }
+                    }
+                }
+            }
+
             val currentFilters = _state.value
             val response = repository.audit(
                 page = page,
                 action = currentFilters.appliedAction,
                 entityType = currentFilters.appliedEntityType,
                 userId = currentFilters.appliedUserId,
+                from = currentFilters.appliedFrom,
+                to = currentFilters.appliedTo,
             )
             if (generation != loadGeneration) return@launch
 
@@ -162,6 +189,14 @@ class AuditViewModel @Inject constructor(
         _state.update { it.copy(userIdInput = value) }
     }
 
+    fun onFromChange(value: String) {
+        _state.update { it.copy(fromInput = value) }
+    }
+
+    fun onToChange(value: String) {
+        _state.update { it.copy(toInput = value) }
+    }
+
     fun applyFilters() {
         val current = _state.value
         val trimmedUserId = current.userIdInput.trim()
@@ -177,14 +212,33 @@ class AuditViewModel @Inject constructor(
             parsedUserId = null
         }
 
+        val fromRaw = current.fromInput.trim()
+        val toRaw = current.toInput.trim()
+        if (fromRaw.isNotEmpty() && !isValidAuditDate(fromRaw)) {
+            _state.update { it.copy(error = INVALID_DATE) }
+            return
+        }
+        if (toRaw.isNotEmpty() && !isValidAuditDate(toRaw)) {
+            _state.update { it.copy(error = INVALID_DATE) }
+            return
+        }
+        if (fromRaw.isNotEmpty() && toRaw.isNotEmpty() && fromRaw > toRaw) {
+            _state.update { it.copy(error = INVALID_DATE_RANGE) }
+            return
+        }
+
         val action = current.actionInput.trim().ifEmpty { null }
         val entityType = current.entityTypeInput.trim().ifEmpty { null }
+        val from = fromRaw.ifEmpty { null }
+        val to = toRaw.ifEmpty { null }
 
         _state.update {
             it.copy(
                 appliedAction = action,
                 appliedEntityType = entityType,
                 appliedUserId = parsedUserId,
+                appliedFrom = from,
+                appliedTo = to,
                 error = null,
             )
         }
@@ -197,13 +251,22 @@ class AuditViewModel @Inject constructor(
                 actionInput = "",
                 entityTypeInput = "",
                 userIdInput = "",
+                fromInput = "",
+                toInput = "",
                 appliedAction = null,
                 appliedEntityType = null,
                 appliedUserId = null,
+                appliedFrom = null,
+                appliedTo = null,
                 error = null,
             )
         }
         load(page = 1)
+    }
+
+    fun retry() {
+        if (_state.value.loading) return
+        load(page = lastRequestedPage)
     }
 
     fun previousPage() {
@@ -224,5 +287,7 @@ class AuditViewModel @Inject constructor(
         const val ADMIN = "Administrador"
         val UNREACHABLE = UiText.of(R.string.admin_error_unreachable)
         val INVALID_USER_ID = UiText.of(R.string.audit_error_invalid_user_id)
+        val INVALID_DATE = UiText.of(R.string.admin_audit_error_invalid_date)
+        val INVALID_DATE_RANGE = UiText.of(R.string.admin_audit_error_invalid_date_range)
     }
 }
