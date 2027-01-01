@@ -250,7 +250,9 @@ export async function reportsRoutes(fastify: FastifyInstance, opts: ReportsRoute
             ? 'Ya existe un reporte para este turno hoy.'
             : 'Já existe um relatório para este turno hoje.';
         }
-        return reply.status(err.statusCode || 400).send({ error: errMsg, message: errMsg });
+        const refusalBody: Record<string, unknown> = { error: errMsg, message: errMsg };
+        if (typeof err.existingReportId === 'number') refusalBody.existingReportId = err.existingReportId;
+        return reply.status(err.statusCode || 400).send(refusalBody);
       }
     }
   );

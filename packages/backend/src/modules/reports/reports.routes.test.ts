@@ -1582,6 +1582,7 @@ describe('Reports Routes', () => {
     assert.strictEqual(res2.statusCode, 400);
     const body2 = JSON.parse(res2.body);
     assert.strictEqual(body2.error, 'Ya existe un reporte para este turno hoy.');
+    assert.strictEqual(body2.existingReportId, JSON.parse(res1.body).report.id);
 
     const res2Pt = await app.inject({
       method: 'POST',

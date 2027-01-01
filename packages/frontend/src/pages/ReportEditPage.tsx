@@ -14,6 +14,7 @@ import {
 } from '../components/reports/CategorySection';
 import { toggleBoxType } from '../lib/report-box-types';
 import { reportItems } from '../lib/report-items';
+import { changedReportSections, type ReportSections } from '../lib/report-update';
 import { readReportProducts, type ReportProducts } from '../lib/report-products';
 import { visibleReportCategories } from '../lib/report-categories';
 import { ReceiptsSection } from '../components/reports/ReceiptsSection';
@@ -83,6 +84,22 @@ function isEditWindowExpired(reportDate: string): boolean {
   return reportDate < yesterdayStr;
 }
 
+function buildReportTemperatures(
+  categories: readonly CategoryType[],
+  temperatures: FormState['temperatures'],
+): ReportSections['temperatures'] {
+  return categories
+    .flatMap((category) => category.tasks)
+    .filter((task) => task.task_type === 'temperature')
+    .flatMap((task) =>
+      Array.from({ length: task.temperature_readings }, (_, index) => ({
+        location: task.name_pt,
+        readingIndex: index + 1,
+        value: Number(temperatures[task.id]?.[index]),
+      })),
+    );
+}
+
 export function ReportEditPage() {
   const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
@@ -103,6 +120,7 @@ export function ReportEditPage() {
     temperatures: {},
     selectedProducts: {},
   });
+  const [initialSections, setInitialSections] = useState<ReportSections | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submitGuard = useSyncGuard();
@@ -193,7 +211,14 @@ export function ReportEditPage() {
           }
         }
 
-        setForm({ items, temperatures, selectedProducts });
+        const loadedForm: FormState = { items, temperatures, selectedProducts };
+        setForm(loadedForm);
+        setInitialSections({
+          turno: r.turno,
+          notes: r.notes?.trim() || null,
+          items: reportItems(catData.categories, loadedForm),
+          temperatures: buildReportTemperatures(catData.categories, loadedForm.temperatures),
+        });
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : t('reports.loadError'));
@@ -399,27 +424,23 @@ export function ReportEditPage() {
       return;
     }
 
-    // Build temperatures array
-    const temperatures = activeTempTasks.flatMap((task) =>
-      Array.from({ length: task.temperature_readings }, (_, index) => ({
-        location: task.name_pt,
-        readingIndex: index + 1,
-        value: Number(form.temperatures[task.id][index]),
-      }))
-    );
+    const temperatures = buildReportTemperatures(categories, form.temperatures);
 
     // Build items: one row per task that is not a temperature, marked or not, so that leaving a task unmarked
     // records the answer instead of deleting its row. The rule is `lib/report-items.ts`'s, shared with the
     // generator.
     const items = reportItems(categories, form);
 
+    const currentSections: ReportSections = {
+      turno,
+      notes: notes.trim() || null,
+      items,
+      temperatures,
+    };
+    const patchBody = changedReportSections(initialSections ?? currentSections, currentSections);
+
     try {
-      await api.patch<{ report: { id: number } }>(`/reports/${id}`, {
-        turno,
-        notes: notes.trim() || null,
-        items,
-        temperatures,
-      });
+      await api.patch<{ report: { id: number } }>(`/reports/${id}`, patchBody);
       await uploadPendingPhotos();
       navigate(`/reports/${id}`);
     } catch (err) {
