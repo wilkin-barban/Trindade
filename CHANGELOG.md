@@ -14,6 +14,14 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Despliegue de la remediación a producción (2027-01-01)
+
+- La cadena de PRs #45–#70 quedó integrada en `main` (`899dd20b76f46b27d42bbde8f36f94a30a3ad48b`) y publicada en `origin/main`; no quedan PRs abiertos ni worktrees/ramas de slices.
+- Verificación final sobre `main` limpio: `make ci-clone` verde (build, auditoría npm, typecheck, backend/frontend, contratos y Playwright 159/159) y `make ci-android` exit 0 (Android lane passed, 33m52s).
+- Baseline de recuperación verificado antes del cutover: `backups/recovery-20270101T032547Z`, `verify-isolated` aprobado (integridad, identidad de esquema y 44 assets).
+- Imágenes de producción reconstruidas y contenedores recreados: API `f2eb78afe2f1165d13ff47b96d983599791f976cbd049b0288e103697bf285f2`, web `ebc0312e0abcfb077a45b3c92c72b0bc69ca3c6c6bb04d63e3f092f0e3e506d2`. El arranque no ejecutó migraciones; la base quedó en revisión 30 con 35 tablas presentes (`verdict: current`).
+- Publicación verificada tras el deploy: `/api/health` ok; `/api/app/latest-release` mantiene `v0.8.17` / build `8040` (el volumen `prepared` conserva el marcador `prepared-8040.json`, por lo que el APK empaquetado 0.8.14/8029 no degrada la release servida); el APK descargado coincide en tamaño 12 648 583 bytes y SHA-256 `d4df1b66ddc68f8d35611cc05c8374987d935942bd2ec876c9c9ce33423e61c8`. Web raíz responde HTTP 200.
+
 ### Verificación integral de la remediación (auditoría T13)
 
 - Suites: backend `npm test` 1322/1322 (194 suites), typecheck raíz y `tsc --noEmit` de backend/frontend sin errores,
