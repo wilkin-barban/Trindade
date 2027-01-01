@@ -1097,6 +1097,8 @@
     <string name="admin_audit_action_update">Atualização</string>
     <string name="admin_audit_action_delete">Exclusão</string>
     <string name="admin_audit_action_upload">Upload</string>
+    <string name="admin_audit_action_refresh">Renovação de sessão</string>
+    <string name="admin_audit_action_erp_vault_credential_sync">Sincronização de credencial do ERP</string>
     <string name="admin_audit_entity_auth">Autenticação</string>
     <string name="admin_audit_entity_report">Relatório</string>
     <string name="admin_audit_entity_photo">Foto</string>

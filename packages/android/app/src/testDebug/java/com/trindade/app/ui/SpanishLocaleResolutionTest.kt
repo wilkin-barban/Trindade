@@ -57,6 +57,23 @@ class SpanishLocaleResolutionTest {
             context.getString(R.string.salida_none_this_day),
         )
 
+        // Admin: acciones de auditoría y nombres normalizados en español.
+        assertEquals("Renovación de sesión", context.getString(R.string.admin_audit_action_refresh))
+        assertEquals(
+            "Sincronización de credencial del ERP",
+            context.getString(R.string.admin_audit_action_erp_vault_credential_sync),
+        )
+        assertEquals("Choferes", context.getString(R.string.admin_section_drivers))
+        assertEquals("Chofer creado con éxito.", context.getString(R.string.admin_drivers_created))
+        assertEquals("Tercerizado", context.getString(R.string.drivers_fletero))
+        assertEquals("Tercerizado", context.getString(R.string.drivers_type_fletero))
+        assertEquals("Tercerizados", context.getString(R.string.stock_category_terceirizados))
+        assertEquals(
+            "Productos que no son masa, incluidos los tercerizados.",
+            context.getString(R.string.report_receipts_subtitle),
+        )
+        assertEquals("No se pudo eliminar el movimiento.", context.getString(R.string.salida_delete_failed))
+
         // Format string test
         val formattedUnits = context.getString(R.string.massas_calculated_units_format, 100, 10)
         assertEquals("= 100 unidades (10 un/cx)", formattedUnits)
@@ -105,6 +122,15 @@ class SpanishLocaleResolutionTest {
             "Nenhuma saída registrada neste dia.",
             context.getString(R.string.salida_none_this_day),
         )
+
+        // Admin: las mismas claves siguen en portugués.
+        assertEquals("Renovação de sessão", context.getString(R.string.admin_audit_action_refresh))
+        assertEquals(
+            "Sincronização de credencial do ERP",
+            context.getString(R.string.admin_audit_action_erp_vault_credential_sync),
+        )
+        assertEquals("Terceirizado", context.getString(R.string.drivers_fletero))
+        assertEquals("Terceirizado", context.getString(R.string.drivers_type_fletero))
 
         // Format string test
         val formattedUnits = context.getString(R.string.massas_calculated_units_format, 100, 10)

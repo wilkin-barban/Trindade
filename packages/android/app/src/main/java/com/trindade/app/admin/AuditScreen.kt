@@ -56,6 +56,8 @@ private fun auditActionOptions(): List<Pair<String, String>> = listOf(
     "update" to stringResource(R.string.admin_audit_action_update),
     "delete" to stringResource(R.string.admin_audit_action_delete),
     "upload" to stringResource(R.string.admin_audit_action_upload),
+    "refresh" to stringResource(R.string.admin_audit_action_refresh),
+    "erp_vault_credential_sync" to stringResource(R.string.admin_audit_action_erp_vault_credential_sync),
 )
 
 @Composable
@@ -446,7 +448,7 @@ internal fun formatAuditTimestamp(
 internal fun formatAuditActor(
     displayName: String?,
     userId: Int?,
-    unknownLabel: String = "Sem usuário",
+    unknownLabel: String = "—",
 ): String {
     return when {
         !displayName.isNullOrBlank() -> displayName
@@ -463,6 +465,9 @@ internal fun auditActionLabel(action: String): String = when (action.lowercase()
     "update" -> stringResource(R.string.admin_audit_action_update)
     "delete" -> stringResource(R.string.admin_audit_action_delete)
     "upload" -> stringResource(R.string.admin_audit_action_upload)
+    "refresh" -> stringResource(R.string.admin_audit_action_refresh)
+    "erp_vault_credential_sync", "ep_vault_credential_sync" ->
+        stringResource(R.string.admin_audit_action_erp_vault_credential_sync)
     else -> action
 }
 

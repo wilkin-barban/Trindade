@@ -372,7 +372,7 @@
     <string name="drivers_type">Tipo</string>
     <string name="drivers_type_value">Tipo: %1$s</string>
     <string name="drivers_type_casa">Propio (Casa)</string>
-    <string name="drivers_type_fletero">Tercerizado (Fletero)</string>
+    <string name="drivers_type_fletero">Tercerizado</string>
     <string name="drivers_status_active">Estado: Activo</string>
     <string name="drivers_status_inactive">Estado: Inactivo</string>
     <string name="drivers_edit">Editar</string>
@@ -388,8 +388,8 @@
     <string name="admin_panel_description">Gestión y configuraciones administrativas</string>
     <string name="admin_section_tasks">Tareas</string>
     <string name="admin_section_tasks_desc">Tipos de tarea usados en los informes</string>
-    <string name="admin_section_drivers">Conductores</string>
-    <string name="admin_section_drivers_desc">Registro de los conductores que firman los informes</string>
+    <string name="admin_section_drivers">Choferes</string>
+    <string name="admin_section_drivers_desc">Registro de los choferes que firman los informes</string>
     <string name="admin_section_categories">Categorías</string>
     <string name="admin_section_categories_desc">Gestión de tipos y agrupamientos de tareas</string>
     <string name="admin_section_vehicles">Vehículos</string>
@@ -840,9 +840,9 @@
     <string name="help_salida_history_section1_desc">Vea el detalle de las salidas realizadas en cada día y los totales de ítems dados de baja.</string>
 
     <string name="help_loading_slots_title">Organización por Franjas Horarias</string>
-    <string name="help_loading_slots_desc">Consulte los conductores y vehículos asignados por horario. El panel indica la ocupación máxima por franja horaria.</string>
+    <string name="help_loading_slots_desc">Consulte los choferes y vehículos asignados por horario. El panel indica la ocupación máxima por franja horaria.</string>
     <string name="help_loading_export_title">Exportación y Comunicación</string>
-    <string name="help_loading_export_desc">Exporte el cronograma completo para compartir o comuníquese con los conductores directamente por WhatsApp.</string>
+    <string name="help_loading_export_desc">Exporte el cronograma completo para compartir o comuníquese con los choferes directamente por WhatsApp.</string>
 
     <string name="help_massas_history_section1_title">Consulta por Fecha</string>
     <string name="help_massas_history_section1_desc">Toque en cualquier día de la lista para ver la discriminación completa de cajas, unidades y operarios.</string>
@@ -1000,7 +1000,7 @@
     <string name="drivers_new_driver">Nuevo chofer</string>
     <string name="drivers_type_label">Tipo de chofer</string>
     <string name="drivers_casa">Casa</string>
-    <string name="drivers_fletero">Fletero</string>
+    <string name="drivers_fletero">Tercerizado</string>
     <string name="drivers_save">Guardar</string>
     <string name="drivers_saving">Guardando…</string>
     <string name="drivers_chip_active">Activo</string>
@@ -1058,13 +1058,13 @@
     <string name="admin_tasks_created">Tarea creada con éxito.</string>
     <string name="admin_tasks_updated">Tarea actualizada con éxito.</string>
     <string name="admin_tasks_deleted">Tarea eliminada con éxito.</string>
-    <string name="admin_drivers_created">Conductor creado con éxito.</string>
-    <string name="admin_drivers_updated">Conductor actualizado con éxito.</string>
-        <string name="drivers_error_has_history">No fue posible eliminar: el conductor tiene cronogramas de carga vinculados (%1$d cronogramas; total %2$d). Desactiva el conductor en vez de eliminarlo.</string>
-    <string name="drivers_error_casa_admin_only">Solo un administrador puede eliminar un conductor de la casa.</string>
+    <string name="admin_drivers_created">Chofer creado con éxito.</string>
+    <string name="admin_drivers_updated">Chofer actualizado con éxito.</string>
+        <string name="drivers_error_has_history">No fue posible eliminar: el chofer tiene cronogramas de carga vinculados (%1$d cronogramas; total %2$d). Desactiva el chofer en vez de eliminarlo.</string>
+    <string name="drivers_error_casa_admin_only">Solo un administrador puede eliminar un chofer de la casa.</string>
     <string name="drivers_delete_blocked_history">Tiene cronogramas vinculados y no puede ser eliminado.</string>
-    <string name="drivers_delete_blocked_casa">Conductor de la casa: solo un administrador puede eliminarlo.</string>
-    <string name="admin_drivers_deleted">Conductor eliminado con éxito.</string>
+    <string name="drivers_delete_blocked_casa">Chofer de la casa: solo un administrador puede eliminarlo.</string>
+    <string name="admin_drivers_deleted">Chofer eliminado con éxito.</string>
     <string name="admin_role_unknown">Rol %1$d</string>
     <string name="admin_status_active">Activo</string>
     <string name="admin_status_inactive">Inactivo</string>
@@ -1104,6 +1104,8 @@
     <string name="admin_audit_action_update">Actualización</string>
     <string name="admin_audit_action_delete">Eliminación</string>
     <string name="admin_audit_action_upload">Subida</string>
+    <string name="admin_audit_action_refresh">Renovación de sesión</string>
+    <string name="admin_audit_action_erp_vault_credential_sync">Sincronización de credencial del ERP</string>
     <string name="admin_audit_entity_auth">Autenticación</string>
     <string name="admin_audit_entity_report">Informe</string>
     <string name="admin_audit_entity_photo">Foto</string>
@@ -1111,7 +1113,7 @@
     <string name="admin_audit_entity_category">Categoría</string>
     <string name="admin_audit_entity_task">Tarea</string>
     <string name="admin_audit_entity_product">Producto</string>
-    <string name="admin_audit_entity_driver">Conductor</string>
+    <string name="admin_audit_entity_driver">Chofer</string>
     <string name="admin_audit_entity_vehicle">Vehículo</string>
     <string name="admin_audit_action_label">Acción: %1$s</string>
     <string name="admin_audit_entity_label">Entidad: %1$s</string>
@@ -1197,7 +1199,7 @@
     <string name="report_erp_movements_title">Movimientos del ERP</string>
     <string name="report_erp_sync">Sincronizar con ERP</string>
     <string name="report_receipts_title">Insumos</string>
-    <string name="report_receipts_subtitle">Productos que no son masa, incluidos los terceirizados.</string>
+    <string name="report_receipts_subtitle">Productos que no son masa, incluidos los tercerizados.</string>
     <string name="report_receipts_empty">Ningún insumo recibido en el día.</string>
     <string name="report_receipts_units">%1$s un</string>
     <string name="report_erp_sync_success">Movimientos del ERP sincronizados.</string>
@@ -1350,7 +1352,7 @@
     <string name="salida_erp_not_configured">Baja registrada en Trindade. Configura tu propio usuario y contraseña del ERP en Administración para enviarla.</string>
     <string name="salida_erp_stored">Baja registrada en Trindade.</string>
     <string name="salida_erp_in_flight">Baja registrada en Trindade. Otra cuenta la está enviando al ERP: espera la respuesta antes de reintentar.</string>
-    <string name="salida_delete_failed">No se pudo excluir el movimiento.</string>
+    <string name="salida_delete_failed">No se pudo eliminar el movimiento.</string>
     <string name="admin_integration_reauth_password">Tu contraseña de Trindade</string>
     <string name="admin_integration_reauth_required">Para guardar o borrar tu credencial del ERP, confirma tu contraseña de Trindade. Probar usa el usuario/contraseña escritos o los ya guardados, sin mostrar la contraseña.</string>
     <string name="admin_integration_reauth_failed">Contraseña de Trindade no confirmada. La credencial del ERP no se cambió.</string>

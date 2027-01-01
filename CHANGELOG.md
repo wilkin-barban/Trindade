@@ -14,6 +14,27 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### i18n de pantallas y auditoría: etiquetas ES/PT y acciones de admin en Android (auditoría B-02 / F4 / F-ADM-08 / AADM-12)
+
+- Web: las etiquetas fijas en portugués pasan a claves i18n en ES/PT. `DaySessionHeader` usa
+  `massas.navHistory` / `salida.navHistory` y la línea de fecha recibe `salida.today` (`Hoy` / `Hoje`)
+  mediante `salidaDateLine(date, todayLabel)`; `loading.save` queda en `Guardar horario` / `Salvar Horário`,
+  la categoría de Estoque en `Tercerizados` / `Terceirizados`, el subtítulo de insumos en
+  `incluidos los tercerizados.` y la acción `refresh` de Auditoría se traduce como
+  `Renovación de sesión` / `Renovação de sessão`, con paridad de claves ES/PT y sin portugués residual en
+  las etiquetas corregidas.
+- Android: se agregan `admin_audit_action_refresh` y `admin_audit_action_erp_vault_credential_sync` en
+  `values/` y `values-es/`; `AuditScreen` traduce `refresh`, `erp_vault_credential_sync` y la clave cruda
+  heredada `ep_vault_credential_sync`, y deja de usar el literal portugués `Sem usuário` como fallback.
+  Se normalizan las cadenas españolas de admin/drivers (`Chofer`/`Choferes`, `Tercerizado`/`Tercerizados`,
+  `eliminar`) y se corrigen `report_receipts_subtitle` y `salida_delete_failed`.
+- Verificación: frontend `node --test --import tsx src/lib/i18n-parity.test.ts src/lib/salida.test.ts`
+  84/84; `vitest run` focalizado (`DaySessionHeader`, `LoadingEditPage`, `AuditPage`, `SalidaLaunchPage`,
+  `StockCalculatorPage.i18n`) 48/48 en 5 archivos; `tsc --noEmit` sin errores; Android
+  `:app:testDebugUnitTest --tests 'com.trindade.app.ui.LocaleStringsParityTest'
+  --tests 'com.trindade.app.ui.SpanishLocaleResolutionTest' --tests 'com.trindade.app.admin.AuditScreenTest'
+  --tests 'com.trindade.app.admin.DriversScreenTest'` 51/51 en 4 clases, `git diff --check` limpio.
+
 ### Accesibilidad de reportes: etiquetas accesibles y objetivos táctiles de 44 px y 48 dp (auditoría M-07 / F5 / B-01)
 
 - Web: las lecturas de temperatura asocian `<label htmlFor>` con el `id` del campo y exponen

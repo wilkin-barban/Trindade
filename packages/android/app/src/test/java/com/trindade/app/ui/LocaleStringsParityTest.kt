@@ -1,6 +1,7 @@
 package com.trindade.app.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -73,5 +74,50 @@ class LocaleStringsParityTest {
         }
 
         assertTrue("Format specifier mismatches found:\n${mismatches.joinToString("\n")}", mismatches.isEmpty())
+    }
+
+    @Test
+    fun `admin labels are localized and normalized between portuguese and spanish`() {
+        val ptStrings = extractStrings(findResFile("values/strings.xml"))
+        val esStrings = extractStrings(findResFile("values-es/strings.xml"))
+
+        assertEquals("Renovação de sessão", ptStrings["admin_audit_action_refresh"])
+        assertEquals("Renovación de sesión", esStrings["admin_audit_action_refresh"])
+        assertEquals(
+            "Sincronização de credencial do ERP",
+            ptStrings["admin_audit_action_erp_vault_credential_sync"],
+        )
+        assertEquals(
+            "Sincronización de credencial del ERP",
+            esStrings["admin_audit_action_erp_vault_credential_sync"],
+        )
+
+        assertEquals("Tercerizados", esStrings["stock_category_terceirizados"])
+        assertEquals("Tercerizado", esStrings["drivers_fletero"])
+        assertEquals("Tercerizado", esStrings["drivers_type_fletero"])
+        assertEquals(
+            "Productos que no son masa, incluidos los tercerizados.",
+            esStrings["report_receipts_subtitle"],
+        )
+        assertEquals("No se pudo eliminar el movimiento.", esStrings["salida_delete_failed"])
+
+        val adminAndDriverEs = esStrings.filterKeys {
+            it.startsWith("admin_") || it.startsWith("drivers_")
+        }
+        val portugueseLeaks = adminAndDriverEs.filterValues { value ->
+            value.contains("Terceirizado", ignoreCase = true) ||
+                value.contains("Terceirizados", ignoreCase = true) ||
+                value.contains("Conductor", ignoreCase = true) ||
+                value.contains("excluir", ignoreCase = true) ||
+                value.contains("Salvar", ignoreCase = true)
+        }
+        assertTrue(
+            "Spanish admin/driver strings still mix Portuguese: $portugueseLeaks",
+            portugueseLeaks.isEmpty(),
+        )
+        assertFalse(
+            "Spanish receipt subtitle still uses the Portuguese spelling",
+            esStrings["report_receipts_subtitle"].orEmpty().contains("terceirizado", ignoreCase = true),
+        )
     }
 }

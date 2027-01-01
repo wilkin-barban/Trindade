@@ -302,4 +302,22 @@ class DriversScreenTest {
         composeRule.onNodeWithText("Fechar").performClick()
         assertEquals(1, dismissed)
     }
+
+    @Test
+    @Config(qualifiers = "es-w400dp-h1000dp")
+    fun `spanish driver admin labels use consistent spanish terms`() {
+        render(
+            state(
+                drivers = listOf(
+                    driver(1, 7),
+                    driver(2, 8, type = AdminDriverResponseDriver.DriverType.casa),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Choferes").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Conductores").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Tercerizado").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Terceirizado").assertCountEquals(0)
+    }
 }
