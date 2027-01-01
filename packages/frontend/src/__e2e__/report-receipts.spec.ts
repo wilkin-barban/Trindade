@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getE2EIdentities, goToProtected, loginViaApi, seedAeroMirror } from './auth-helpers';
+import { IPHONE_UA, getE2EIdentities, goToProtected, loginViaApi, seedAeroMirror } from './auth-helpers';
 
 const API = 'http://localhost:3099/api';
 
@@ -8,7 +8,7 @@ const API = 'http://localhost:3099/api';
  * supplies from the ERP mirror, and the three states -- pending sync, nothing received, a list of lines --
  * each have their own sentence.
  */
-test.use({ viewport: { width: 375, height: 667 } });
+test.use({ viewport: { width: 375, height: 667 }, userAgent: IPHONE_UA });
 
 test.describe('Report receipts on a phone screen', () => {
   test('replaces the checklist with the mirrored supplies', async ({ page }) => {

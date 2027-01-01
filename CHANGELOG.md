@@ -14,6 +14,25 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Verificación integral de la remediación (auditoría T13)
+
+- Suites: backend `npm test` 1322/1322 (194 suites), typecheck raíz y `tsc --noEmit` de backend/frontend sin errores,
+  frontend `test:node` 883/883 (210 suites) y Vitest 455/455 (48 archivos); contrato OpenAPI vigente y contrato
+  Kotlin regenerado vigente (250 archivos).
+- Playwright: suite completa 156/159 con 3 fallas en specs que seguían asumiendo escritorio para acciones Aero; se
+  alinearon a `IPHONE_UA` según el gate de dispositivo S4 (commit `1837476b`) y la re-ejecución focalizada de esos 4
+  tests quedó 4/4.
+- Android: `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL, 1954 pruebas en 232 clases (0 fallas,
+  0 errores, 1 skipped) y APK debug generado.
+- Smoke en emulador Ubuntu (`emulator-5554`, Android 14, APK debug 0.8.13/build 8018): se recorrieron ambos roles;
+  el guard de Estoque quedó en solo lectura sin escrituras ni reset (`stock_counts` y `entries_log` preservados);
+  administración no registró FATAL/ANR. En fase worker hubo ANR reales con el host Ubuntu bajo carga (13-16), no
+  atribuibles solo al APK ni descartables; el diálogo de actualización obligatoria reapareció una vez pese al gate
+  temporal y no quedó aislado; el APK ya instalado tenía el mismo sha/versión (no se probó migración desde otra
+  build). TalkBack se enlazó temporalmente con 2 solicitudes TTS automáticas (sin validación auditiva manual) y se
+  restauró deshabilitado. Evidencia en `/tmp/t13-smoke/` de la PC Ubuntu.
+- Sin producción ni deploy; la publicación quedó en la cadena de PRs apilados #45–#70 (sin merge).
+
 ### Administración Android y guarda de Stock no operativo (auditoría A7 / AADM-05 / A9 / AADM-08 / AADM-07)
 
 - Motoristas: en solo lectura el trabajador ya no ve «Excluir definitivo» ni su confirmación; `DriversViewModel`
