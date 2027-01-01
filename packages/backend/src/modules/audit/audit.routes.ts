@@ -19,6 +19,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
    * - action (e.g. 'login', 'create', 'delete')
    * - entityType (e.g. 'report', 'photo', 'loading')
    * - userId (filter by specific user)
+   * - from/to (YYYY-MM-DD, full São Paulo calendar days, inclusive, over UTC created_at)
    *
    * Returns logs ordered newest-first with total count and pagination metadata.
    */
@@ -41,9 +42,25 @@ export async function auditRoutes(fastify: FastifyInstance) {
         action: parse.data.action,
         entityType: parse.data.entityType,
         userId: parse.data.userId,
+        from: parse.data.from,
+        to: parse.data.to,
       });
 
       return reply.send(result);
+    }
+  );
+
+  /**
+   * GET /api/admin/audit/options
+   *
+   * Distinct real actions and entity types present in `audit_logs`, sorted, for the admin UI's
+   * dynamic filter selectors. Administrador only, same guard as the log query.
+   */
+  fastify.get(
+    '/audit/options',
+    { preHandler: adminGuard },
+    async (_request: FastifyRequest, reply: FastifyReply) => {
+      return reply.send(audit.queryOptions(fastify.db));
     }
   );
 }

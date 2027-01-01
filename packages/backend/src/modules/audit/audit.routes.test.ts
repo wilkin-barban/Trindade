@@ -200,4 +200,201 @@ describe('Audit Routes', () => {
     });
     assert.strictEqual(res.statusCode, 400);
   });
+
+  // ============================================================
+  // Date range filters — full São Paulo days over UTC created_at
+  // ============================================================
+
+  it('filters created_at by full São Paulo days inclusively', async () => {
+    const userId = fixtures.admin.id;
+    const action = 'boundary_check_date';
+    const entityType = 'boundary_entity_date';
+    db.prepare('DELETE FROM audit_logs WHERE action = ?').run(action);
+
+    // 2026-12-30 02:59:59 UTC is 2026-12-29 23:59:59 in São Paulo.
+    insertAuditRow(db, { userId, action, entityType, createdAt: '2026-12-30 02:59:59' });
+    // 2026-12-30 03:00:00 UTC is 2026-12-30 00:00:00 in São Paulo.
+    insertAuditRow(db, { userId, action, entityType, createdAt: '2026-12-30 03:00:00' });
+    // 2026-12-31 02:30:00 UTC is 2026-12-30 23:30:00 in São Paulo.
+    insertAuditRow(db, { userId, action, entityType, createdAt: '2026-12-31 02:30:00' });
+    // 2026-12-31 03:00:00 UTC is 2026-12-31 00:00:00 in São Paulo.
+    insertAuditRow(db, { userId, action, entityType, createdAt: '2026-12-31 03:00:00' });
+
+    const res = await app.inject({
+      method: 'GET',
+      url:
+        `/api/admin/audit?action=${action}&entityType=${entityType}` +
+        '&from=2026-12-30&to=2026-12-30',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.deepStrictEqual(
+      body.logs.map((log: any) => log.created_at).sort(),
+      ['2026-12-30 03:00:00', '2026-12-31 02:30:00'],
+      'the day must include both São Paulo midnights edges and exclude the adjacent days',
+    );
+    assert.strictEqual(body.total, 2);
+  });
+
+  it('applies from and to independently and keeps pagination and filters', async () => {
+    const userId = fixtures.admin.id;
+    const action = 'boundary_check_date';
+    const entityType = 'boundary_entity_date';
+
+    const fromOnly = await app.inject({
+      method: 'GET',
+      url: `/api/admin/audit?action=${action}&entityType=${entityType}&from=2026-12-31`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(fromOnly.statusCode, 200, fromOnly.body);
+    assert.deepStrictEqual(
+      JSON.parse(fromOnly.body).logs.map((log: any) => log.created_at),
+      ['2026-12-31 03:00:00'],
+      'from=2026-12-31 must start at 2026-12-31 00:00 São Paulo and exclude the previous São Paulo day',
+    );
+
+    const toOnly = await app.inject({
+      method: 'GET',
+      url: `/api/admin/audit?action=${action}&entityType=${entityType}&to=2026-12-30`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(toOnly.statusCode, 200, toOnly.body);
+    assert.deepStrictEqual(
+      JSON.parse(toOnly.body).logs.map((log: any) => log.created_at).sort(),
+      ['2026-12-30 02:59:59', '2026-12-30 03:00:00', '2026-12-31 02:30:00'],
+      'to=2026-12-30 must end at 2026-12-31 00:00 São Paulo',
+    );
+
+    const paged = await app.inject({
+      method: 'GET',
+      url:
+        `/api/admin/audit?action=${action}&entityType=${entityType}` +
+        '&from=2026-12-30&to=2026-12-31&page=1&limit=2',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(paged.statusCode, 200, paged.body);
+    const pagedBody = JSON.parse(paged.body);
+    assert.strictEqual(pagedBody.total, 3);
+    assert.strictEqual(pagedBody.page, 1);
+    assert.strictEqual(pagedBody.limit, 2);
+    assert.strictEqual(pagedBody.totalPages, 2);
+    assert.deepStrictEqual(
+      pagedBody.logs.map((log: any) => log.created_at),
+      ['2026-12-31 03:00:00', '2026-12-31 02:30:00'],
+    );
+  });
+
+  it('returns 400 for malformed or impossible from/to dates', async () => {
+    for (const query of [
+      'from=30-12-2026',
+      'to=2026-12-32',
+      'from=2026-13-01',
+      'to=2026-02-30',
+    ]) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/admin/audit?${query}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assert.strictEqual(res.statusCode, 400, `${query}: ${res.body}`);
+      const body = JSON.parse(res.body);
+      assert.strictEqual(body.error, 'Invalid query parameters');
+      assert.ok(body.details, 'validation details should be present');
+    }
+  });
+
+  it('returns 400 when from is after to', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/admin/audit?from=2026-12-31&to=2026-12-30',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(res.statusCode, 400, res.body);
+    const body = JSON.parse(res.body);
+    assert.strictEqual(body.error, 'Invalid query parameters');
+    assert.ok(body.details, 'validation details should be present');
+  });
+
+  // ============================================================
+  // Filter options (admin-only)
+  // ============================================================
+
+  it('unauthenticated audit options requests return 401', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/admin/audit/options',
+    });
+    assert.strictEqual(res.statusCode, 401);
+  });
+
+  it('non-admin (worker) audit options requests return 403', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/admin/audit/options',
+      headers: { authorization: `Bearer ${workerToken}` },
+    });
+    assert.strictEqual(res.statusCode, 403);
+  });
+
+  it('returns sorted distinct actions and entity types read from audit_logs', async () => {
+    const userId = fixtures.admin.id;
+    const rows = [
+      { action: 'erp_lock_override', entity: 'salida_movement_probe' },
+      { action: 'erp_vault_credential_sync', entity: 'aero_vault_probe' },
+      { action: 'aero_vault', entity: 'photo_probe' },
+      { action: 'salida_movement', entity: 'refresh_probe' },
+      { action: 'photo', entity: 'auth_probe' },
+      { action: 'refresh', entity: 'photo_probe' },
+      { action: 'custom_probe_action', entity: 'custom_probe_entity' },
+      { action: 'custom_probe_action', entity: 'custom_probe_entity' },
+    ];
+    for (const row of rows) {
+      insertAuditRow(db, {
+        userId,
+        action: row.action,
+        entityType: row.entity,
+        createdAt: '2026-12-30 12:00:00',
+      });
+    }
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/admin/audit/options',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.deepStrictEqual(Object.keys(body).sort(), ['actions', 'entityTypes']);
+    assert.ok(Array.isArray(body.actions));
+    assert.ok(Array.isArray(body.entityTypes));
+    assert.deepStrictEqual(body.actions, [...body.actions].sort());
+    assert.deepStrictEqual(body.entityTypes, [...body.entityTypes].sort());
+    assert.strictEqual(new Set(body.actions).size, body.actions.length);
+    assert.strictEqual(new Set(body.entityTypes).size, body.entityTypes.length);
+
+    for (const action of ['erp_lock_override', 'erp_vault_credential_sync', 'aero_vault', 'salida_movement', 'photo', 'refresh', 'custom_probe_action']) {
+      assert.ok(body.actions.includes(action), `missing action ${action}`);
+    }
+    assert.ok(body.entityTypes.includes('custom_probe_entity'));
+
+    const dbActions = (db.prepare('SELECT DISTINCT action FROM audit_logs').all() as { action: string }[])
+      .map((row) => row.action)
+      .sort();
+    const dbEntityTypes = (db.prepare('SELECT DISTINCT entity_type FROM audit_logs').all() as { entity_type: string }[])
+      .map((row) => row.entity_type)
+      .sort();
+    assert.deepStrictEqual(body.actions, dbActions);
+    assert.deepStrictEqual(body.entityTypes, dbEntityTypes);
+  });
 });
+
+function insertAuditRow(
+  db: Database.Database,
+  row: { userId: number; action: string; entityType: string; createdAt: string },
+): void {
+  db.prepare(
+    `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address, details, created_at)
+     VALUES (?, ?, ?, NULL, NULL, NULL, ?)`,
+  ).run(row.userId, row.action, row.entityType, row.createdAt);
+}

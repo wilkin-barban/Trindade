@@ -18,6 +18,7 @@ import { buildOpenApiDocument, documentedPaths, normalizeNumericLiteralUnions } 
 /** The surface this contract currently claims to describe. */
 const EXPECTED_PATHS = [
   '/api/admin/audit',
+  '/api/admin/audit/options',
   '/api/admin/categories',
   '/api/admin/categories/{id}',
   '/api/admin/drivers',
@@ -262,6 +263,34 @@ describe('API contract', () => {
           );
         }
       }
+    });
+
+    it('documents the audit date filters and the audit options read', () => {
+      const document = buildOpenApiDocument();
+      const audit = document.paths?.['/api/admin/audit']?.get as
+        | { parameters?: { in: string; name: string; schema?: { pattern?: string } }[] }
+        | undefined;
+      assert.ok(audit, 'the audit log read is missing');
+      const queryParameters = (audit.parameters ?? []).filter((parameter) => parameter.in === 'query');
+      assert.deepStrictEqual(
+        queryParameters.map((parameter) => parameter.name).sort(),
+        ['action', 'entityType', 'from', 'limit', 'page', 'to', 'userId'],
+      );
+      for (const name of ['from', 'to']) {
+        const parameter = queryParameters.find((entry) => entry.name === name);
+        assert.strictEqual(parameter?.schema?.pattern, '^\\d{4}-\\d{2}-\\d{2}$', `${name} lost its date format`);
+      }
+
+      const options = document.paths?.['/api/admin/audit/options']?.get as
+        | {
+            responses?: Record<string, { content?: Record<string, { schema?: unknown }> }>;
+          }
+        | undefined;
+      assert.ok(options, 'the audit options read is missing');
+      assert.deepStrictEqual(Object.keys(options.responses ?? {}), ['200', '401', '403']);
+      assert.deepStrictEqual(options.responses?.['200']?.content?.['application/json']?.schema, {
+        $ref: '#/components/schemas/AuditOptionsResponse',
+      });
     });
 
     it('gives every documented operation at least one response', () => {

@@ -29,6 +29,8 @@ export interface AuditLogQuery {
   action?: string;
   entityType?: string;
   userId?: number;
+  from?: string;
+  to?: string;
 }
 
 export interface AuditLogPage {
@@ -90,6 +92,16 @@ export function queryLogs(
     conditions.push('a.user_id = ?');
     bindings.push(params.userId);
   }
+  if (params.from) {
+    conditions.push('a.created_at >= ?');
+    bindings.push(saoPauloDayStartUtc(params.from));
+  }
+  if (params.to) {
+    // Exclusive upper bound: the instant that opens the day after `to` in São Paulo, so the whole
+    // `to` day is included without counting anything from the next day.
+    conditions.push('a.created_at < ?');
+    bindings.push(saoPauloDayStartUtc(addDays(params.to, 1)));
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
@@ -115,4 +127,76 @@ export function queryLogs(
     .all(...bindings, limit, offset) as AuditLogRow[];
 
   return { logs, total, page, limit, totalPages };
+}
+
+/**
+ * The distinct actions and entity types present in `audit_logs`, sorted.
+ *
+ * Read from the stored rows rather than a closed list in code: the endpoint exists so the admin
+ * filters show the real values, including ones recorded by modules added after today.
+ */
+export function queryOptions(db: Database.Database): {
+  actions: string[];
+  entityTypes: string[];
+} {
+  const actions = db
+    .prepare('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC')
+    .all() as { action: string }[];
+  const entityTypes = db
+    .prepare('SELECT DISTINCT entity_type FROM audit_logs ORDER BY entity_type ASC')
+    .all() as { entity_type: string }[];
+  return {
+    actions: actions.map((row) => row.action),
+    entityTypes: entityTypes.map((row) => row.entity_type),
+  };
+}
+
+// ---- São Paulo calendar-day bounds over UTC created_at ----
+
+const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
+
+/** Offset of São Paulo's wall clock from UTC at `instant`, in milliseconds. */
+function saoPauloOffsetMs(instant: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: SAO_PAULO_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((part) => part.type === type)?.value);
+  const localAsUtc = Date.UTC(
+    value('year'),
+    value('month') - 1,
+    value('day'),
+    value('hour'),
+    value('minute'),
+    value('second'),
+  );
+  return localAsUtc - instant.getTime();
+}
+
+/** Shift a valid `YYYY-MM-DD` date by whole days, handling month and year rollovers. */
+function addDays(dateOnly: string, days: number): string {
+  const [year, month, day] = dateOnly.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  const yyyy = String(shifted.getUTCFullYear()).padStart(4, '0');
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * The UTC instant that opens a São Paulo calendar day, as SQLite stores `created_at`
+ * (`YYYY-MM-DD HH:MM:SS`). `2026-12-30` opens at `2026-12-30 03:00:00` UTC today.
+ */
+export function saoPauloDayStartUtc(dateOnly: string): string {
+  const [year, month, day] = dateOnly.split('-').map(Number);
+  const localMidnightAsUtc = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const instant = new Date(localMidnightAsUtc - saoPauloOffsetMs(new Date(localMidnightAsUtc)));
+  return instant.toISOString().slice(0, 19).replace('T', ' ');
 }

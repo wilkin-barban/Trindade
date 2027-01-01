@@ -7,13 +7,40 @@ import { z } from 'zod';
  * it. It lives here for the same reason the other modules' schemas do: an inline schema cannot be
  * read by the contract generator or reused by a validation test.
  */
-export const AuditQuerySchema = z.object({
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
-  action: z.string().optional(),
-  entityType: z.string().optional(),
-  userId: z.coerce.number().int().positive().optional(),
-});
+/**
+ * A calendar date (`YYYY-MM-DD`) that actually exists.
+ *
+ * The regex alone accepts `2026-02-30` or `2026-13-01`; the round-trip through `Date.UTC` rejects
+ * values JavaScript would silently roll over into another month or year.
+ */
+const AuditDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+  .refine((value) => {
+    const [year, month, day] = value.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    );
+  }, 'date must be a real calendar day');
+
+export const AuditQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().optional().default(1),
+    limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+    action: z.string().optional(),
+    entityType: z.string().optional(),
+    userId: z.coerce.number().int().positive().optional(),
+    // Both bounds are São Paulo calendar days, inclusive, applied to the UTC `created_at` column.
+    from: AuditDateSchema.optional(),
+    to: AuditDateSchema.optional(),
+  })
+  .refine((data) => !data.from || !data.to || data.from <= data.to, {
+    message: 'from must not be after to',
+    path: ['from'],
+  });
 
 export type AuditQuery = z.infer<typeof AuditQuerySchema>;
 
@@ -60,5 +87,14 @@ export const AuditResponseSchema = z
   })
   .strict();
 
+/** The distinct filter values the admin UI offers, read from the rows that exist. */
+export const AuditOptionsResponseSchema = z
+  .object({
+    actions: z.array(z.string()),
+    entityTypes: z.array(z.string()),
+  })
+  .strict();
+
 export type AuditLog = z.infer<typeof AuditLogSchema>;
 export type AuditLogPage = z.infer<typeof AuditResponseSchema>;
+export type AuditOptions = z.infer<typeof AuditOptionsResponseSchema>;
