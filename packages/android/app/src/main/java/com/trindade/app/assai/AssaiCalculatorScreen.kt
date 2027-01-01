@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -135,6 +137,12 @@ fun AssaiCalculatorScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
                                 .width(110.dp)
+                                // Nombre accesible del campo: el producto. Sin esto, un lector
+                                // de pantalla anuncia un cuadro de edición sin nombre y el
+                                // operario no sabe qué cantidad está escribiendo (M-07). Va en
+                                // la semántica y no como etiqueta flotante porque el nombre ya
+                                // se lee al lado y la etiqueta desplazaba el resto de la tarjeta.
+                                .semantics { contentDescription = line.product }
                                 // El foco se escucha en el modificador: dentro del campo solo se
                                 // informa lo que se escribe, y quien decide si el cartel va o no es
                                 // el ViewModel, que sabe si el campo fue dejado.
