@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { resolveStockBalanceMatches, type StockErpLink } from './stock.catalog.js';
+import {
+  STOCK_CATALOG,
+  STOCK_ERP_LINKS,
+  findStockProduct,
+  resolveStockBalanceMatches,
+  type StockErpLink,
+} from './stock.catalog.js';
 
 /**
  * La identidad comercial entre el catálogo local y el saldo del ERP.
  *
  * Los códigos del ERP llevan seis dígitos (`000039`) y los del catálogo no (`39`). Sin una
- * correspondencia explícita aprobada, ningún saldo se asigna a un producto local: las cinco
- * parejas de abajo fijan ese comportamiento fail-closed (sin fila, todo queda `unmatched`; con
- * una fila de descripción equivocada, también). La única equivalencia válida es una fila
- * explícita local→ERP que además confirme la descripción del asiento del ERP.
+ * correspondencia explícita aprobada, ningún saldo se asigna a un producto local, y una fila
+ * cuya descripción no coincide con la lectura también falla cerrada. La tabla aprobada
+ * (`STOCK_ERP_LINKS`) se construyó desde el maestro real del ERP; las cinco parejas de abajo
+ * fijan la frontera: las descripciones reales enlazan y las inventadas por el simulador de la
+ * auditoría (000039/001047/001192) quedan `unmatched`.
  */
 describe('ERP stock identity links', () => {
   const erpPairs = [
@@ -20,12 +27,35 @@ describe('ERP stock identity links', () => {
     { productCode: '005000', productName: 'MASSA PARA PASTEL ROLO 1 KG' },
   ];
 
-  it('keeps all five ERP codes unmatched when no explicit correspondence is approved', () => {
+  it('resolves the five audit pairs against the populated table: real ERP descriptions match, invented ones do not', () => {
+    // Las parejas traen las descripciones del catálogo inventado del simulador para
+    // 000039/001047/001192 (no coinciden con el maestro real y quedan `unmatched`) y las
+    // descripciones reales del ERP para 000084/005000 (coinciden y enlazan).
     const matches = resolveStockBalanceMatches(erpPairs);
     assert.deepEqual(
       matches.map((match) => ({ productCode: match.productCode, status: match.status, catalogCode: match.catalogCode })),
-      erpPairs.map((pair) => ({ productCode: pair.productCode, status: 'unmatched', catalogCode: null })),
+      [
+        { productCode: '000039', status: 'unmatched', catalogCode: null },
+        { productCode: '000084', status: 'matched', catalogCode: '84' },
+        { productCode: '001047', status: 'unmatched', catalogCode: null },
+        { productCode: '001192', status: 'unmatched', catalogCode: null },
+        { productCode: '005000', status: 'matched', catalogCode: '5000' },
+      ],
     );
+  });
+
+  it('populates one link per catalog product, each resolving matched against its own ERP row', () => {
+    assert.equal(STOCK_ERP_LINKS.length, STOCK_CATALOG.length);
+    assert.equal(new Set(STOCK_ERP_LINKS.map((link) => link.erpCode)).size, STOCK_ERP_LINKS.length);
+    assert.equal(new Set(STOCK_ERP_LINKS.map((link) => link.catalogCode)).size, STOCK_ERP_LINKS.length);
+    for (const link of STOCK_ERP_LINKS) {
+      assert.ok(findStockProduct(link.catalogCode), `catalog code ${link.catalogCode} exists`);
+      const [match] = resolveStockBalanceMatches([
+        { productCode: link.erpCode, productName: link.erpName },
+      ]);
+      assert.equal(match.status, 'matched', `${link.erpCode} resolves matched`);
+      assert.equal(match.catalogCode, link.catalogCode);
+    }
   });
 
   it('validates the ERP description before accepting an approved correspondence', () => {
