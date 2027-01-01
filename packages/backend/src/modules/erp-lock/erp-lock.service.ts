@@ -77,6 +77,22 @@ export function absoluteErpLockReasons(reasons: readonly ErpLockReason[]): ErpLo
   return reasons.filter((reason) => ABSOLUTE_ERP_LOCK_REASONS.has(reason));
 }
 
+/** Clasificación aditiva que cada DTO publica para que el cliente no reinterprete las causas. */
+export interface ErpLockSummary {
+  reason: ErpLockReason;
+  absolute: boolean;
+}
+
+/**
+ * Resume las causas de un registro: null si no hay bloqueo; una causa absoluta manda como motivo, de modo que
+ * el cliente que sólo dibuja `reason` tampoco ofrezca el override cuando ya hay asiento en el ERP.
+ */
+export function erpLockSummary(reasons: readonly ErpLockReason[]): ErpLockSummary | null {
+  if (reasons.length === 0) return null;
+  const absolute = absoluteErpLockReasons(reasons);
+  return { reason: absolute[0] ?? reasons[0], absolute: absolute.length > 0 };
+}
+
 export type AdminOverrideParse =
   | { ok: true; override: { reason: string } | null }
   | { ok: false; status: 400 | 403; code: string; message: string };
