@@ -529,7 +529,9 @@
       "userId": "ID Usuario",
       "userIdPlaceholder": "Ej: 1",
       "filter": "Filtrar",
-      "clear": "Limpiar"
+      "clear": "Limpiar",
+      "from": "Desde",
+      "to": "Hasta"
     },
     "table": {
       "dateTime": "Fecha/Hora",
@@ -557,7 +559,15 @@
       "update": "Actualización",
       "delete": "Eliminación",
       "upload": "Subida de archivo",
-      "refresh": "Renovación de sesión"
+      "refresh": "Renovación de sesión",
+      "edit": "Edición",
+      "register": "Registro",
+      "reauth": "Reautenticación",
+      "reauth_failed": "Reautenticación fallida",
+      "erp_lock_override": "Anulación de bloqueo ERP",
+      "erp_vault_update": "Actualización de credencial ERP",
+      "erp_vault_delete": "Eliminación de credencial ERP",
+      "erp_vault_credential_sync": "Sincronización de credencial ERP"
     },
     "entities": {
       "loading_batch": "Lote de carga",
@@ -571,10 +581,17 @@
       "task": "Tarea",
       "product": "Producto",
       "driver": "Conductor",
-      "vehicle": "Vehículo"
+      "vehicle": "Vehículo",
+      "aero_vault": "Credencial ERP",
+      "salida_movement": "Movimiento de salida",
+      "massa_launch": "Lanzamiento de masa",
+      "loading_schedule": "Horario de carga",
+      "time_slot": "Turno",
+      "stock_count": "Conteo de stock"
     },
     "errors": {
-      "fetchLogs": "Error al cargar registros"
+      "fetchLogs": "Error al cargar registros",
+      "retry": "Reintentar"
     }
   },
   "history": {

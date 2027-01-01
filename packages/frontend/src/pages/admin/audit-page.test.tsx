@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { changeLanguage } from '../../i18n/config';
@@ -55,7 +55,12 @@ function renderPage() {
 
 beforeEach(async () => {
   get.mockReset();
-  get.mockImplementation(async () => ({ logs: LOGS, total: 42, page: 1, limit: 20, totalPages: 3 }));
+  get.mockImplementation(async (url: string) => {
+    if (String(url).includes('/admin/audit/options')) {
+      return { actions: ['login', 'refresh'], entityTypes: ['auth'] };
+    }
+    return { logs: LOGS, total: 42, page: 1, limit: 20, totalPages: 3 };
+  });
   await i18n.changeLanguage('es');
 });
 
@@ -157,5 +162,51 @@ describe('AuditPage — top of the screen', () => {
     expect(within(table).queryByText('refresh')).not.toBeInTheDocument();
     const action = screen.getByLabelText(i18n.t('audit.filters.action'));
     expect(within(action).getByRole('option', { name: 'Renovação de sessão' })).toBeInTheDocument();
+  });
+
+  it('fills the filter selectors from the admin options endpoint and sends the date range', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/admin/audit/options')) {
+        return { actions: ['login', 'erp_lock_override'], entityTypes: ['auth', 'aero_vault'] };
+      }
+      return { logs: LOGS, total: 42, page: 1, limit: 20, totalPages: 3 };
+    });
+    renderPage();
+
+    const action = await screen.findByLabelText(i18n.t('audit.filters.action'));
+    const entity = screen.getByLabelText(i18n.t('audit.filters.entity'));
+    await waitFor(() =>
+      expect(within(action).getByRole('option', { name: 'Anulación de bloqueo ERP' })).toBeInTheDocument(),
+    );
+    expect(within(entity).getByRole('option', { name: 'Credencial ERP' })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/admin/audit/options');
+
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-30' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('audit.filters.filter') }));
+
+    await waitFor(() => {
+      const urls = get.mock.calls.map(([url]) => String(url));
+      expect(urls.some((url) => url.includes('from=2026-12-30') && url.includes('to=2026-12-31'))).toBe(true);
+    });
+  });
+
+  it('offers a localized retry action after a loading failure', async () => {
+    let attempts = 0;
+    get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/admin/audit/options')) {
+        return { actions: ['login'], entityTypes: ['auth'] };
+      }
+      attempts += 1;
+      if (attempts === 1) throw new Error('network down');
+      return { logs: LOGS, total: 42, page: 1, limit: 20, totalPages: 3 };
+    });
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('network down')).toBeInTheDocument();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Wilkin')).toBeInTheDocument();
+    expect(attempts).toBe(2);
   });
 });
