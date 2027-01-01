@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n/config';
+import { DeviceProvider } from '../../contexts/DeviceContext';
 
 const calls = vi.hoisted(() => ({
   saves: [] as Array<{ userId: number; username: string; password?: string; currentPassword: string }>,
@@ -177,5 +178,28 @@ describe('AdminWorkerErpCredentialSection', () => {
     expect(screen.getByTestId('admin-worker-erp-notice')).toHaveTextContent(
       'Não foi possível apagar a credencial ERP',
     );
+  });
+
+  it('H-02: no desktop o teste de credencial fica desabilitado com banner e não pede ticket', async () => {
+    render(
+      <DeviceProvider device={{ family: 'desktop', osName: 'Windows', isMobile: false }}>
+        <AdminWorkerErpCredentialSection
+          userId={42}
+          initialConfigured
+          onConfiguredChange={vi.fn()}
+        />
+      </DeviceProvider>,
+    );
+    await screen.findByTestId('admin-worker-erp-status');
+    const testButton = screen.getByTestId('admin-worker-erp-test');
+    expect(testButton).toBeDisabled();
+    expect(testButton).toHaveAttribute('aria-describedby', 'aero-device-banner');
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('admin-worker-erp-current-password'), {
+      target: { value: 'admin-pass' },
+    });
+    fireEvent.click(testButton);
+    expect(calls.tickets).toHaveLength(0);
   });
 });

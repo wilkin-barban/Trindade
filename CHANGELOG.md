@@ -14,6 +14,20 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Web: gate de dispositivo para acciones ERP (auditoría H-02 / F1 / F-ADM-02)
+
+- `useAeroDeviceGate` centraliza en `DeviceContext` la respuesta de `canControlAero`; `AeroDeviceBanner`
+  acepta un `id` y las pantallas que despachan al ERP comparten el mismo gate: `/massas-launch`,
+  `/massas-history`, panel de integración, `/reports` (incluida `ReceiptsSection`), `/estoque` admin,
+  `/salida-history`, `/salida` y la sección de credencial ERP del admin.
+- En desktop o sistema desconocido los controles de sincronización, prueba y reenvío quedan deshabilitados
+  con el banner visible (`aeroDevice.actionBlocked` en ES/PT) y cada handler vuelve a validar el dispositivo
+  antes de pedir un ticket al servidor o iniciar `triggerAeroMovementsSync`; en `/massas-launch` un
+  lanzamiento en escritorio se guarda en Trindade pero no despacha cola al ERP.
+- En iPhone con Scriptable y Android nativo el flujo permitido se mantiene; `navigator.userAgent` de los
+  tests por defecto es iPhone y los tests nuevos cubren desktop/desconocido sin `POST /bridge-tickets`.
+- Verificación focalizada: frontend `test:node` 870/870, `vitest run` 429/429 y `tsc --noEmit` sin errores.
+
 ### Estoque: identidad comercial ERP por correspondencia explícita (auditoría H-01)
 
 - `GET /api/integration/aero/stock-balances` ahora devuelve, además de los saldos crudos,

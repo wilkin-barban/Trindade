@@ -15,6 +15,8 @@ import {
   saveAeroPendingAttempt,
 } from '../../lib/aero-pending-attempt';
 import { saoPauloToday } from '../../lib/date';
+import { DeviceProvider } from '../../contexts/DeviceContext';
+import type { Device } from '../../lib/device-detection';
 
 /**
  * The launch screen of Salida / Baixa, asserted through the things that can go wrong on it.
@@ -101,16 +103,18 @@ function photoFile(name: string, type = 'image/jpeg'): File {
   return new File(['x'], name, { type });
 }
 
-function renderPage(entry = '/salida') {
+function renderPage(entry = '/salida', device?: Device) {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <SalidaLaunchPage />
-    </MemoryRouter>,
+    <DeviceProvider device={device}>
+      <MemoryRouter initialEntries={[entry]}>
+        <SalidaLaunchPage />
+      </MemoryRouter>
+    </DeviceProvider>,
   );
 }
 
-async function renderReady(entry = '/salida') {
-  const view = renderPage(entry);
+async function renderReady(entry = '/salida', device?: Device) {
+  const view = renderPage(entry, device);
   await screen.findByTestId('salida-date');
   return view;
 }
@@ -578,5 +582,18 @@ describe('SalidaLaunchPage — iPhone header', () => {
     await waitFor(() => expect(screen.queryByTestId('salida-outbox')).toBeNull());
     // La cola no se destruye por una lectura fallida: sólo se deja de mostrar.
     expect(localStorage.getItem(userScopedKey(SALIDA_OUTBOX_KEY, 1))).not.toBeNull();
+  });
+
+  it('H-02: en escritorio guarda el movimiento en Trindade pero no pide ticket al ERP', async () => {
+    await renderReady('/salida', { family: 'desktop', osName: 'Windows', isMobile: false });
+    expect(screen.getByTestId('aero-device-banner')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('salida-quantity-1357'), { target: { value: '20' } });
+    confirmLaunch();
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/salida', expect.anything(), { headers: { 'Idempotency-Key': expect.any(String) } }),
+    );
+    expect(ticket).not.toHaveBeenCalled();
   });
 });

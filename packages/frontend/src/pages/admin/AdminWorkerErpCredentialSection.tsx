@@ -16,6 +16,8 @@ import { saoPauloToday } from '../../lib/date';
 import { saveAeroPendingTest } from '../../lib/aero-test';
 import { AERO_PLANT_WS_URL } from '../../lib/aero-vault';
 import { AdminErpCredentialConfirmDialog } from './AdminErpCredentialConfirmDialog';
+import { AeroDeviceBanner } from '../../components/aero/AeroDeviceBanner';
+import { useAeroDeviceGate } from '../../contexts/DeviceContext';
 
 /**
  * Credencial Aero32 de un trabajador, colocada por el Administrador.
@@ -35,6 +37,7 @@ export function AdminWorkerErpCredentialSection({
   onConfiguredChange: (configured: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const { device, deviceLimited } = useAeroDeviceGate();
   const [settings, setSettings] = useState<AeroVaultSettings | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -145,6 +148,10 @@ export function AdminWorkerErpCredentialSection({
       setNotice({ tone: 'error', text: t('admin.workers.erpCredential.incomplete') });
       return;
     }
+    if (deviceLimited) {
+      setNotice({ tone: 'error', text: t('aeroDevice.actionBlocked') });
+      return;
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setNotice({ tone: 'error', text: t('massas.aero.offline') });
       return;
@@ -187,6 +194,7 @@ export function AdminWorkerErpCredentialSection({
       className="space-y-3 rounded-lg border-2 border-gray-200 bg-gray-50 p-3"
       data-testid={`admin-worker-erp-credential-${userId}`}
     >
+      {deviceLimited && <AeroDeviceBanner device={device} />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-bold text-gray-900">{t('admin.workers.erpCredential.title')}</h4>
         <span
@@ -263,7 +271,8 @@ export function AdminWorkerErpCredentialSection({
           type="button"
           variant="outline"
           className="h-12 min-h-[48px] w-full whitespace-normal"
-          disabled={busy !== null}
+          disabled={busy !== null || deviceLimited}
+          aria-describedby={deviceLimited ? 'aero-device-banner' : undefined}
           onClick={() => void test()}
           data-testid="admin-worker-erp-test"
         >
