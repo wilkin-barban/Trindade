@@ -54,10 +54,11 @@ data class AssaiLine(
 /** Judges every product of the catalogue against what was typed in its field. */
 fun assaiLines(inputs: Map<String, String>): List<AssaiLine> = ASSAI_PRODUCTS.map { product ->
     val raw = inputs[product.name]?.trim() ?: ""
-    val parsed = if (raw.isEmpty()) 0 else raw.toIntOrNull() ?: -1
-    val valid = raw.isEmpty() || parsed >= 0
-    val filled = valid && parsed > 0
-    val exact = valid && (!filled || parsed % product.unitsPerBox == 0)
+    val hasInput = raw.isNotEmpty()
+    val parsed = if (!hasInput) 0 else raw.toIntOrNull() ?: -1
+    val valid = !hasInput || parsed > 0
+    val filled = hasInput
+    val exact = !hasInput || (valid && parsed >= product.unitsPerBox && parsed % product.unitsPerBox == 0)
     AssaiLine(
         product = product.name,
         unitsPerBox = product.unitsPerBox,
@@ -88,10 +89,19 @@ fun assaiVisibleErrors(lines: List<AssaiLine>, blurred: Set<String>, focused: St
         .map { it.product }
 
 /** The message the order travels with: one line per product, and the total at the end. */
+fun assaiBoxLabel(boxes: Int, language: String = "pt"): String {
+    val spanish = language.startsWith("es", ignoreCase = true)
+    return when {
+        boxes == 1 -> if (spanish) "caja" else "caixa"
+        else -> if (spanish) "cajas" else "caixas"
+    }
+}
+
 fun assaiMessage(
     lines: List<AssaiLine>,
     day: String? = null,
     abbreviations: com.trindade.app.massas.WhatsappAbbreviations = com.trindade.app.massas.WhatsappAbbreviations.EMPTY,
+    language: String = "pt",
 ): String {
     val trimmedDay = day?.trim().orEmpty()
     val header = if (trimmedDay.isNotEmpty()) "🛒 Pedido Assaí $trimmedDay" else "🛒 Pedido Assaí"
@@ -100,7 +110,7 @@ fun assaiMessage(
         return "$header\nNenhum produto com quantidade informada."
     }
     val rows = ordered.joinToString("\n") {
-        "${if (abbreviations.isEmpty) it.product else abbreviations.shortName("", it.product)}: ${it.boxes} caixas"
+        "${if (abbreviations.isEmpty) it.product else abbreviations.shortName("", it.product)}: ${it.boxes} ${assaiBoxLabel(it.boxes, language)}"
     }
-    return "$header\n\n$rows\n\nTotal: ${assaiTotalBoxes(lines)} caixas"
+    return "$header\n\n$rows\n\nTotal: ${assaiTotalBoxes(lines)} ${assaiBoxLabel(assaiTotalBoxes(lines), language)}"
 }

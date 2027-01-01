@@ -45,14 +45,27 @@ class AssaiViewModel @Inject constructor(
 
     fun hasError(): Boolean = assaiHasError(lines())
 
-    fun message(): String = assaiMessage(lines(), state.value.selectedDay, abbreviationsSource.table)
+    fun message(language: String = "pt"): String =
+        assaiMessage(lines(), state.value.selectedDay, abbreviationsSource.table, language)
 
     /**
      * The chat link for the order, or nothing when there is no usable number.
      *
      * A number the link cannot carry offers no action rather than an action that opens an empty chat.
      */
-    fun whatsappLink(): String? = waMeLink(state.value.freeNumber, message())
+    fun whatsappLink(language: String = "pt"): String? {
+        val raw = state.value.freeNumber
+        if (!isUsableWhatsAppPhone(raw)) return null
+        return waMeLink(raw, message(language))
+    }
+
+    companion object {
+        fun isUsableWhatsAppPhone(raw: String): Boolean {
+            val digits = raw.filter { it in '0'..'9' }
+            val local = if (digits.length in 12..13 && digits.startsWith("55")) digits.substring(2) else digits
+            return local.length == 10 || local.length == 11
+        }
+    }
 
     fun onQuantityChange(product: String, value: String) {
         _state.value = _state.value.copy(

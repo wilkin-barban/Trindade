@@ -78,9 +78,61 @@ class AssaiViewModelTest {
         vm.onQuantityChange("Nhoque 1kg", "30")
         assertNull("sin número no hay conversación", vm.whatsappLink())
 
+        vm.onNumberChange("   ")
+        assertNull("un número en blanco no abre conversación", vm.whatsappLink())
+
+        vm.onNumberChange("123")
+        assertNull("un número incompleto no abre conversación", vm.whatsappLink())
+
         vm.onNumberChange("(11) 99999-8888")
         val link = vm.whatsappLink()
         assertTrue(link != null && link.startsWith("https://api.whatsapp.com/send?phone=5511999998888"))
+    }
+
+    @Test
+    fun `less than one box is an error and shows feedback after leaving the field`() {
+        val vm = AssaiViewModel(TestAbbreviations())
+        vm.onQuantityChange("Nhoque 1kg", "10")
+        vm.onBlur("Nhoque 1kg")
+        assertTrue(vm.hasError())
+        assertEquals(listOf("Nhoque 1kg"), vm.visibleErrors())
+
+        val zero = AssaiViewModel(TestAbbreviations())
+        zero.onQuantityChange("Nhoque 1kg", "0")
+        zero.onBlur("Nhoque 1kg")
+        assertTrue("cero no es una caja", zero.hasError())
+        assertEquals(listOf("Nhoque 1kg"), zero.visibleErrors())
+    }
+
+    @Test
+    fun `Spanish message singularizes one box and pluralizes two`() {
+        val one = AssaiViewModel(TestAbbreviations()).apply {
+            onQuantityChange("Nhoque 1kg", "15")
+        }
+        assertTrue(one.message("es").contains("Nhoque 1kg: 1 caja"))
+        assertTrue(one.message("es").contains("Total: 1 caja"))
+
+        val two = AssaiViewModel(TestAbbreviations()).apply {
+            onQuantityChange("Nhoque 1kg", "30")
+        }
+        assertTrue(two.message("es").contains("Nhoque 1kg: 2 cajas"))
+        assertTrue(two.message("es").contains("Total: 2 cajas"))
+    }
+
+    @Test
+    fun `the order message singularizes one box and pluralizes the total`() {
+        val one = AssaiViewModel(TestAbbreviations()).apply {
+            onQuantityChange("Nhoque 1kg", "15")
+        }
+        assertTrue(one.message().contains("Nhoque 1kg: 1 caixa"))
+        assertTrue(one.message().contains("Total: 1 caixa"))
+        assertFalse(one.message().contains("1 caixas"))
+
+        val two = AssaiViewModel(TestAbbreviations()).apply {
+            onQuantityChange("Nhoque 1kg", "30")
+        }
+        assertTrue(two.message().contains("Nhoque 1kg: 2 caixas"))
+        assertTrue(two.message().contains("Total: 2 caixas"))
     }
 }
 
