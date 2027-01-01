@@ -8,7 +8,8 @@ import { recordStockSnapshot } from './aero.stock.service.js';
  * La lectura del saldo espejado por la ruta, con las cifras de la captura del 2026-12-30.
  *
  * Lo que se afirma aquí es el contrato que la web consume: el saldo de un producto por su código
- * (con o sin el relleno de ceros del ERP), el listado valorado con el total del ERP, los lotes con
+ * exacto del ERP (sin quitar el relleno de ceros), la correspondencia explícita con el catálogo, el
+ * listado valorado con el total del ERP, los lotes con
  * su suma y los movimientos del día etiquetados como asientos ENT_LAN. Las cifras son las que el
  * ERP devolvió en la ventana de la captura, así que ruta y dataset quedan atados por el mismo test.
  */
@@ -64,9 +65,10 @@ describe('Aero stock balance routes', () => {
   it('answers an empty reading, not zeros, before any snapshot exists', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/integration/aero/stock-balances', headers: auth() });
     assert.equal(res.statusCode, 200, res.body);
-    const body = JSON.parse(res.body) as { snapshot: unknown; balances: unknown[] };
+    const body = JSON.parse(res.body) as { snapshot: unknown; balances: unknown[]; matches: unknown[] };
     assert.equal(body.snapshot, null);
     assert.deepEqual(body.balances, []);
+    assert.deepEqual(body.matches, []);
   });
 
   it('serves the latest balances with the snapshot provenance and synced_at', async () => {
@@ -76,6 +78,7 @@ describe('Aero stock balance routes', () => {
     const body = JSON.parse(res.body) as {
       snapshot: { source: string; capturedAt: string; syncedAt: string };
       balances: { productCode: string; saldo: number; valuedTotal: number | null }[];
+      matches: { productCode: string; productName: string; status: string; catalogCode: string | null }[];
     };
     assert.equal(body.snapshot.source, 'seed_capture');
     assert.equal(body.snapshot.capturedAt, '2026-12-30T11:26:00.000Z');
@@ -83,15 +86,23 @@ describe('Aero stock balance routes', () => {
     const headline = body.balances.find((row) => row.productCode === '005000');
     assert.equal(headline?.saldo, 5591);
     assert.equal(headline?.valuedTotal, 41932.5);
+    // Sin correspondencia comercial aprobada, el saldo no se atribuye a un producto del catálogo.
+    assert.deepEqual(
+      body.matches.map((match) => ({ productCode: match.productCode, status: match.status, catalogCode: match.catalogCode })),
+      [
+        { productCode: '000084', status: 'unmatched', catalogCode: null },
+        { productCode: '005000', status: 'unmatched', catalogCode: null },
+      ],
+    );
   });
 
-  it('serves one product by padded or unpadded code and 404s an unknown one', async () => {
+  it('serves one ERP product by its exact code and 404s an unpadded or unknown one', async () => {
     seed();
-    for (const code of ['005000', '5000']) {
-      const res = await app.inject({ method: 'GET', url: `/api/integration/aero/stock-balances/${code}`, headers: auth() });
-      assert.equal(res.statusCode, 200, res.body);
-      assert.equal((JSON.parse(res.body) as { balance: { saldo: number } }).balance.saldo, 5591);
-    }
+    const exact = await app.inject({ method: 'GET', url: '/api/integration/aero/stock-balances/005000', headers: auth() });
+    assert.equal(exact.statusCode, 200, exact.body);
+    assert.equal((JSON.parse(exact.body) as { balance: { saldo: number } }).balance.saldo, 5591);
+    const unpadded = await app.inject({ method: 'GET', url: '/api/integration/aero/stock-balances/5000', headers: auth() });
+    assert.equal(unpadded.statusCode, 404);
     const missing = await app.inject({ method: 'GET', url: '/api/integration/aero/stock-balances/999999', headers: auth() });
     assert.equal(missing.statusCode, 404);
   });

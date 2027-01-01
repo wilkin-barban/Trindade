@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { erpCodeKey } from '../stock/stock.catalog.js';
+import {
+  STOCK_ERP_LINKS,
+  resolveStockBalanceMatches,
+  type StockBalanceMatch,
+  type StockErpLink,
+  erpCodeKey,
+} from '../stock/stock.catalog.js';
 
 /**
  * El saldo del ERP, espejado: la lectura que el módulo de estoque compara contra el conteo físico.
@@ -258,9 +264,18 @@ export function listLatestStockBalances(
   return { snapshot, balances: rows.map(balanceFromRow) };
 }
 
+/** La última lectura con cada saldo resuelto contra el catálogo local por correspondencia explícita. */
+export function listLatestStockBalancesWithMatches(
+  db: Database.Database,
+  links: readonly StockErpLink[] = STOCK_ERP_LINKS,
+): { snapshot: StockSnapshotHeader | null; balances: StockBalance[]; matches: StockBalanceMatch[] } {
+  const { snapshot, balances } = listLatestStockBalances(db);
+  return { snapshot, balances, matches: resolveStockBalanceMatches(balances, links) };
+}
+
 /**
- * Un producto por su código, con la comparación que el catálogo ya usa contra el ERP: el ERP rellena
- * con ceros a la izquierda (`005000`) y el catálogo no (`5000`); los ceros son relleno, no identidad.
+ * Un saldo por el código exacto del producto en el ERP. No quita el relleno de ceros: `5000` y
+ * `005000` son códigos distintos, y el catálogo local se cruza sólo con STOCK_ERP_LINKS.
  */
 export function stockBalanceForCode(
   db: Database.Database,
@@ -268,8 +283,8 @@ export function stockBalanceForCode(
 ): { snapshot: StockSnapshotHeader | null; balance: StockBalance | null } {
   const { snapshot, balances } = listLatestStockBalances(db);
   if (!snapshot) return { snapshot: null, balance: null };
-  const key = erpCodeKey(code);
-  const balance = balances.find((row) => erpCodeKey(row.productCode) === key) ?? null;
+  const exact = code.trim();
+  const balance = balances.find((row) => row.productCode.trim() === exact) ?? null;
   return { snapshot, balance };
 }
 

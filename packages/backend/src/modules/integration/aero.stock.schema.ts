@@ -47,9 +47,17 @@ export const AeroStockBalanceSchema = z.object({
   valuedTotal: z.number().nullable(),
 });
 
+export const AeroStockBalanceMatchSchema = z.object({
+  productCode: z.string(),
+  productName: z.string(),
+  status: z.enum(['matched', 'unmatched', 'ambiguous']),
+  catalogCode: z.string().nullable(),
+});
+
 export const AeroStockBalancesResponseSchema = z.object({
   snapshot: AeroStockSnapshotHeaderSchema.nullable(),
   balances: z.array(AeroStockBalanceSchema),
+  matches: z.array(AeroStockBalanceMatchSchema),
 });
 
 export const AeroStockBalanceResponseSchema = z.object({

@@ -123,7 +123,7 @@ describe('Aero stock snapshot ingest', () => {
 
     const read = await app.inject({
       method: 'GET',
-      url: '/api/integration/aero/stock-balances/5000',
+      url: '/api/integration/aero/stock-balances/005000',
       headers: machine(workerToken),
     });
     assert.equal(read.statusCode, 200, read.body);

@@ -49,9 +49,86 @@ export const STOCK_CATALOG: readonly StockProduct[] = [...TERCEIRIZADOS, ...MASS
 
 const BY_CODE = new Map(STOCK_CATALOG.map((product) => [product.code, product]));
 
+export interface StockErpLink {
+  /** Código del catálogo local. */
+  catalogCode: string;
+  /** Código exacto del producto en Aero32, con su relleno de seis dígitos. */
+  erpCode: string;
+  /** Descripción comercial que el ERP devuelve para ese código; se valida contra la lectura. */
+  erpName: string;
+}
+
+/**
+ * La correspondencia comercial aprobada entre el catálogo local y los productos del ERP.
+ *
+ * Está vacía a propósito hasta que planta/Wilkin validen la tabla: la captura del 2026-12-30
+ * demuestra que quitar los ceros de seis dígitos haría coincidir productos distintos. Cada fila
+ * que se agregue debe llevar el código exacto del ERP y la descripción que el ERP devuelve, porque
+ * la resolución rechaza cualquier fila cuya descripción no coincida con la lectura.
+ */
+export const STOCK_ERP_LINKS: readonly StockErpLink[] = [];
+
+export type StockBalanceMatchStatus = 'matched' | 'unmatched' | 'ambiguous';
+
+export interface StockBalanceIdentity {
+  productCode: string;
+  productName: string;
+}
+
+export interface StockBalanceMatch extends StockBalanceIdentity {
+  status: StockBalanceMatchStatus;
+  catalogCode: string | null;
+}
+
+function descriptionKey(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+/**
+ * Resuelve cada saldo del ERP contra el catálogo local usando sólo correspondencias explícitas.
+ *
+ * No quita ceros ni infiere equivalencias por código: un saldo sin fila aprobada o con una
+ * descripción distinta queda `unmatched`; si más de una fila o más de un saldo apuntan al mismo
+ * producto local, queda `ambiguous` y no se muestra ningún saldo.
+ */
+export function resolveStockBalanceMatches(
+  balances: readonly StockBalanceIdentity[],
+  links: readonly StockErpLink[] = STOCK_ERP_LINKS,
+): StockBalanceMatch[] {
+  const resolved = balances.map((balance): StockBalanceMatch => {
+    const erpCode = balance.productCode.trim();
+    const candidates = links.filter((link) => link.erpCode.trim() === erpCode);
+    if (candidates.length > 1) {
+      return { ...balance, status: 'ambiguous', catalogCode: null };
+    }
+    const link = candidates[0];
+    if (!link) {
+      return { ...balance, status: 'unmatched', catalogCode: null };
+    }
+    const catalogProduct = BY_CODE.get(link.catalogCode);
+    if (!catalogProduct || descriptionKey(link.erpName) !== descriptionKey(balance.productName)) {
+      return { ...balance, status: 'unmatched', catalogCode: null };
+    }
+    return { ...balance, status: 'matched', catalogCode: link.catalogCode };
+  });
+
+  const matchedByCatalog = new Map<string, number>();
+  for (const match of resolved) {
+    if (match.status === 'matched' && match.catalogCode) {
+      matchedByCatalog.set(match.catalogCode, (matchedByCatalog.get(match.catalogCode) ?? 0) + 1);
+    }
+  }
+  return resolved.map((match) =>
+    match.status === 'matched' && match.catalogCode && (matchedByCatalog.get(match.catalogCode) ?? 0) > 1
+      ? { ...match, status: 'ambiguous', catalogCode: null }
+      : match,
+  );
+}
+
 /**
  * The ERP pads product codes to six digits (`000084`); the catalogue writes them without padding (`84`).
- * The zeros are padding, not identity, so both sides are compared stripped.
+ * The zeros are padding, not identity, so both sides are compared stripped only for the code-family
+ * classification below; assigning an ERP balance or lot to a catalogue product uses STOCK_ERP_LINKS.
  */
 export function erpCodeKey(code: string): string {
   return code.trim().replace(/^0+/, '') || '0';

@@ -7,7 +7,7 @@ import {
   StockMovementsQuerySchema,
 } from './aero.stock.schema.js';
 import {
-  listLatestStockBalances,
+  listLatestStockBalancesWithMatches,
   listStockLots,
   listStockMovements,
   listStockValuedListing,
@@ -42,8 +42,8 @@ export async function aeroStockRoutes(fastify: FastifyInstance) {
     { preHandler: [fastify.authenticate] },
     async (_request: FastifyRequest, reply: FastifyReply) => {
       if (!requireTables(reply)) return reply;
-      const { snapshot, balances } = listLatestStockBalances(fastify.db);
-      return reply.send({ snapshot, balances });
+      const { snapshot, balances, matches } = listLatestStockBalancesWithMatches(fastify.db);
+      return reply.send({ snapshot, balances, matches });
     },
   );
 

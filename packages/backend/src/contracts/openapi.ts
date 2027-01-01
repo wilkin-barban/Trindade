@@ -2377,9 +2377,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
     description:
       'A snapshot, not an authority: the balance lives in Aero32 (SALDOESTOQUE, EST_QUA - EST_OUT) and ' +
       'this endpoint only serves the copy the last reading left behind, with its `syncedAt` and provenance. ' +
-      'Any signed-in operator may read it. Before any reading exists the answer is a null snapshot and an ' +
-      'empty list, never zeros. Answers 503 until an operator runs `db:migrate` on a database created ' +
-      'before revision 27.',
+      'Any signed-in operator may read it. `matches` resolves each balance against the local catalogue ' +
+      'only through approved explicit code correspondences validated by description (`matched`), leaving ' +
+      'unknown codes `unmatched` and duplicates `ambiguous`; callers must never strip ERP zero padding. ' +
+      'Before any reading exists the answer is a null snapshot and empty lists, never zeros. Answers 503 ' +
+      'until an operator runs `db:migrate` on a database created before revision 27.',
     tags: ['integration'],
     responses: {
       200: jsonResponse('The latest balance reading and its balances', AeroStockBalancesResponseSchema),
@@ -2391,10 +2393,11 @@ registerComponent(registry, 'StockHistory', StockHistorySchema);
   registry.registerPath({
     method: 'get',
     path: '/api/integration/aero/stock-balances/{code}',
-    summary: "Read one product's mirrored ERP balance by code",
+    summary: "Read one ERP product's mirrored balance by its exact code",
     description:
-      'The code matches with or without the ERP zero padding (`005000` and `5000` are the same product). ' +
-      'A product the latest reading does not carry answers 404: absence from the reading is not a zero balance.',
+      'The code matches the exact ERP product code, padding included (`005000` is not `5000`); the ' +
+      'catalogue code correspondence is resolved through `GET /stock-balances` `matches`. A product the ' +
+      'latest reading does not carry answers 404: absence from the reading is not a zero balance.',
     tags: ['integration'],
     request: { params: z.object({ code: z.string().min(1) }) },
     responses: {
