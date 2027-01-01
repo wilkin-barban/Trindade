@@ -169,6 +169,12 @@ class CategoriesScreenTest {
         assertEquals(1, saved)
     }
 
+    @Test fun `admin create form disables accept while the trimmed category name is empty`() {
+        render(state(categories = emptyList(), namePt = "   ", nameEs = "   "))
+        composeRule.onNodeWithText("Nova categoria").performClick()
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+    }
+
     @Test fun `create name field invokes only onNameChange and not edit callbacks`() {
         var createChanges = 0
         var ptChanges = 0

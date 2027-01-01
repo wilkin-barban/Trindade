@@ -37,7 +37,7 @@ class TimeSlotsAdminViewModel @Inject constructor(
         val validationError: UiText? = null,
     ) {
         val canSubmit: Boolean
-            get() = !saving
+            get() = !saving && isValidTimeSlot(slotInput)
     }
 
     data class UiState(

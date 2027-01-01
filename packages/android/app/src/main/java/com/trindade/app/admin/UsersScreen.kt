@@ -304,7 +304,11 @@ fun UsersScreen(
                 )
             },
             saving = state.saving,
-            submitEnabled = !state.saving && !state.loading,
+            submitEnabled = !state.saving && !state.loading && if (state.isSelfEditing) {
+                state.displayName.trim().isNotEmpty()
+            } else {
+                state.username.trim().isNotEmpty() && state.displayName.trim().isNotEmpty()
+            },
             submitLabel = stringResource(R.string.admin_action_accept),
         ) {
             OutlinedTextField(

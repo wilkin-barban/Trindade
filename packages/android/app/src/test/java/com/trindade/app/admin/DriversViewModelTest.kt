@@ -347,7 +347,7 @@ class DriversViewModelTest {
         assertFalse(model.state.value.loading)
     }
 
-    @Test fun `delete policy - fletero by any role, casa only admin, history blocks everyone`() {
+    @Test fun `delete policy - read only worker never deletes, admin keeps history block`() {
         val fletero = driver(1, 42)
         val casa = driver(2, 42, "casa")
         val withHistory = driver(3, 42, hasHistory = true)
@@ -355,14 +355,13 @@ class DriversViewModelTest {
         val workerApi = DriverApi(rows = listOf(fletero, casa, withHistory))
         val worker = viewModel(workerApi, role = "Trabalhador")
         worker.load()
-        assertTrue(worker.state.value.canDelete(fletero))
+        assertFalse(worker.state.value.canDelete(fletero))
         assertFalse(worker.state.value.canDelete(casa))
         assertFalse(worker.state.value.canDelete(withHistory))
+        worker.delete(fletero)
         worker.delete(casa)
         worker.delete(withHistory)
         assertEquals(0, workerApi.deletes)
-        worker.delete(fletero)
-        assertEquals(1, workerApi.deletes)
 
         val adminApi = DriverApi(rows = listOf(fletero, casa, withHistory))
         val admin = viewModel(adminApi, role = "Administrador")

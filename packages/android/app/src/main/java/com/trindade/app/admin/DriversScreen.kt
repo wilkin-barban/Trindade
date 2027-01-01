@@ -158,14 +158,11 @@ fun DriversScreen(
                             )
                         }
                     }
-                    // Excluir: con historia o (para el trabajador) con un motorista de la casa,
-                    // el botón no desaparece: queda deshabilitado y con el motivo debajo, como
-                    // en la exclusión de usuarios. Desaparecerlo dejaba al operador sin saber
-                    // que la acción existe ni por qué no puede usarla con esta fila.
-                    val deleteBlockedByHistory = driver.hasHistory
-                    val deleteBlockedByCasa = !deleteBlockedByHistory && !state.isAdmin &&
-                        driver.driverType == AdminDriverResponseDriver.DriverType.casa
-                    if (state.role != null) {
+                    // Excluir definitivamente es solo del administrador: en solo lectura no se
+                    // ofrece ni el botón ni su confirmación. Con historia, el botón del admin
+                    // queda deshabilitado y con el motivo debajo, como en usuarios.
+                    if (state.isAdmin) {
+                        val deleteBlockedByHistory = driver.hasHistory
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             AdminDestructiveButton(
                                 onClick = {
@@ -186,12 +183,6 @@ fun DriversScreen(
                             if (deleteBlockedByHistory) {
                                 Text(
                                     text = stringResource(R.string.drivers_delete_blocked_history),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else if (deleteBlockedByCasa) {
-                                Text(
-                                    text = stringResource(R.string.drivers_delete_blocked_casa),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -229,7 +220,7 @@ fun DriversScreen(
                 )
             },
             saving = state.saving,
-            submitEnabled = !state.saving && !state.loading,
+            submitEnabled = !state.saving && !state.loading && state.name.trim().isNotEmpty(),
             submitLabel = stringResource(R.string.admin_action_accept),
         ) {
             OutlinedTextField(

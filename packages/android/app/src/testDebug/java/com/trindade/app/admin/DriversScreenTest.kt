@@ -109,7 +109,8 @@ class DriversScreenTest {
             .performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun `worker sees a casa driver delete disabled with its reason and a fletero enabled`() {
+    @Test fun `worker read only never sees delete action nor a delete confirmation`() {
+        var deleted = 0
         render(
             state(
                 role = DriversViewModel.WORKER,
@@ -118,13 +119,12 @@ class DriversScreenTest {
                     driver(2, 8, type = AdminDriverResponseDriver.DriverType.casa),
                 ),
             ),
+            onDelete = { deleted++ },
         )
 
-        val deletes = composeRule.onAllNodesWithText("Excluir")
-        deletes[0].performScrollTo().assertIsEnabled()
-        deletes[1].performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithText("Motorista da casa: só um administrador pode excluir.")
-            .performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Excluir").assertCountEquals(0)
+        composeRule.onNodeWithText("Motorista da casa: só um administrador pode excluir.").assertDoesNotExist()
+        assertEquals(0, deleted)
     }
 
     @Test fun `admin sees driver details and active toggle`() {
@@ -196,15 +196,21 @@ class DriversScreenTest {
         composeRule.onAllNodesWithText("Somente leitura").assertCountEquals(4)
         composeRule.onNodeWithText("Tipo do motorista").assertDoesNotExist()
         composeRule.onNodeWithText("Desativar").assertDoesNotExist()
-        // Excluir no es de solo lectura para el trabajador: la regla de Wilkin le deja excluir
-        // fleteros (los dos primeros) y le bloquea el de la casa (el tercero), con el motivo.
-        val deletes = composeRule.onAllNodesWithText("Excluir")
-        deletes.assertCountEquals(3)
-        deletes[0].assertIsEnabled()
-        deletes[2].assertIsNotEnabled()
+        // Excluir definitivamente tampoco se ofrece en solo lectura: ni el botón ni su motivo.
+        composeRule.onAllNodesWithText("Excluir").assertCountEquals(0)
         composeRule.onNodeWithText("Motorista da casa: só um administrador pode excluir.")
-            .assertIsDisplayed()
+            .assertDoesNotExist()
         assertEquals(0, typeChanges)
+    }
+
+
+    @Test fun `admin create form disables accept while the trimmed name is empty`() {
+        var saved = 0
+        render(state(drivers = emptyList(), name = "   "), onSave = { saved++ })
+
+        composeRule.onNodeWithText("Novo motorista").performClick()
+        composeRule.onNodeWithText("Aceitar").assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(0, saved)
     }
 
     @Test fun `back and refresh callbacks are wired`() {

@@ -495,11 +495,17 @@ class TimeSlotsAdminViewModelTest {
     }
 
     @Test
-    fun `nested FormState canSubmit evaluates based on saving state`() {
-        val idleState = TimeSlotsAdminViewModel.FormState()
-        assertTrue("canSubmit should be true when not saving", idleState.canSubmit)
+    fun `nested FormState canSubmit requires a valid trimmed time slot and not saving`() {
+        val emptyState = TimeSlotsAdminViewModel.FormState()
+        assertFalse("canSubmit should be false when empty", emptyState.canSubmit)
 
-        val savingState = TimeSlotsAdminViewModel.FormState(saving = true)
+        val invalidState = TimeSlotsAdminViewModel.FormState(slotInput = "25:99")
+        assertFalse("canSubmit should be false for invalid format", invalidState.canSubmit)
+
+        val idleState = TimeSlotsAdminViewModel.FormState(slotInput = " 09:30 ")
+        assertTrue("canSubmit should be true for a valid trimmed slot", idleState.canSubmit)
+
+        val savingState = TimeSlotsAdminViewModel.FormState(slotInput = "09:30", saving = true)
         assertFalse("canSubmit should be false when saving", savingState.canSubmit)
     }
 

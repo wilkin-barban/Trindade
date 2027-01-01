@@ -557,8 +557,8 @@
     <string name="share_reset_refused">Não foi possível redefinir a senha.</string>
     <string name="share_create_already_exists">Esse login já existe. Selecione o usuário existente e redefina a senha para gerar uma temporária.</string>
     <string name="massas_operator_temporary_body">Operário %1$s criado.\nUsuário: %2$s\nSenha temporária: %3$s\n\nAnote ou copie agora: ela não será mostrada de novo. No primeiro acesso, a pessoa deverá trocar esta senha.</string>
-    <string name="stock_not_operational_title">Módulo não operativo</string>
-    <string name="stock_not_operational_body">O Estoque ainda não está em operação na empresa. Esta tela é só para administradores e os dados daqui não devem ser usados como contagem oficial.</string>
+    <string name="stock_not_operational_title">Módulo em desenvolvimento</string>
+    <string name="stock_not_operational_body">O Estoque está em desenvolvimento: esta tela é apenas de leitura e não aceita novos lançamentos nem resets. Os dados existentes são preservados.</string>
     <string name="dashboard_view_schedule">Ver cronograma</string>
     <string name="dashboard_create_schedule">Criar cronograma</string>
     <string name="dashboard_share_schedule">Enviar pelo WhatsApp</string>
@@ -895,6 +895,7 @@
     <string name="stock_summary_boxes">%1$d cx</string>
     <string name="stock_summary_units">%1$d un</string>
     <string name="stock_code_prefix">Cód: %1$s</string>
+    <string name="stock_calculator_subtitle_development">Módulo em desenvolvimento: leitura apenas, sem novos lançamentos.</string>
     <string name="stock_calculator_subtitle_edit">Conte as caixas: o sistema acumula e calcula as unidades.</string>
     <string name="stock_calculator_subtitle_readonly">Modo de leitura: apenas administradores podem atualizar o estoque.</string>
     <string name="stock_category_massas">Massas</string>
@@ -907,22 +908,28 @@
     <string name="stock_boxes_units_format">Caixas: %1$d   Unidades: %2$d</string>
     <string name="stock_invalid_boxes_error">Quantidade incorreta de caixas</string>
     <string name="stock_day_total_format">%1$d caixas · %2$d unidades</string>
-    <string name="stock_whatsapp_invalid_phone">Este número não serve para abrir uma conversa.</string>
+    <string name="stock_whatsapp_invalid_phone">Informe um WhatsApp válido com DDD para enviar.</string>
     <string name="stock_whatsapp_opening">Abrindo a conversa…</string>
     <string name="stock_email_opening">Abrindo o e-mail…</string>
     <string name="assai_title">Calculadora de Assaí</string>
     <string name="assai_header_title">Calculadora Assaí</string>
     <string name="assai_subtitle">Informe as unidades de cada produto: a quantidade tem de fechar caixas inteiras.</string>
     <string name="assai_units_per_box">%1$d por caixa</string>
-    <string name="assai_boxes_count">  ·  %1$d caixas</string>
-    <string name="assai_invalid_units_error">Quantidade incorreta de unidades</string>
+    <plurals name="assai_boxes_count">
+        <item quantity="one">  ·  %1$d caixa</item>
+        <item quantity="other">  ·  %1$d caixas</item>
+    </plurals>
+    <string name="assai_invalid_units_error">Informe uma quantidade de caixas inteira, no mínimo 1 caixa.</string>
     <string name="assai_weekday_label">Dia da semana (opcional)</string>
     <string name="weekday_tuesday">Terça-feira</string>
     <string name="weekday_thursday">Quinta-feira</string>
     <string name="weekday_friday">Sexta-feira</string>
     <string name="weekday_saturday">Sábado</string>
     <string name="assai_order_total">Total do pedido</string>
-    <string name="assai_total_boxes_format">%1$d caixas</string>
+    <plurals name="assai_total_boxes_format">
+        <item quantity="one">%1$d caixa</item>
+        <item quantity="other">%1$d caixas</item>
+    </plurals>
     <string name="help_assai_boxes_title">Caixas Fechadas</string>
     <string name="help_assai_boxes_desc">Informe a quantidade exata de unidades. O sistema valida se o valor fecha múltiplos exatos da caixa de cada produto.</string>
     <string name="help_assai_weekdays_title">Dias de Entrega</string>

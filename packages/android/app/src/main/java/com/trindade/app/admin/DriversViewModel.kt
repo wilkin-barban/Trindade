@@ -49,12 +49,11 @@ class DriversViewModel @Inject constructor(
         fun canToggle(driver: AdminDriverResponseDriver): Boolean = isAdmin
 
         /**
-         * La regla de Wilkin (30/12/2026), reflejada del servidor: un fletero lo excluye
-         * cualquier rol que opera el panel; uno de la casa, solo el administrador. Con historia
-         * (cronogramas) no lo excluye nadie: el botón queda deshabilitado con el motivo.
+         * La exclusión definitiva es solo del administrador, y con historia (cronogramas)
+         * no la hace nadie. El trabajador en solo lectura nunca ve la acción ni su confirmación.
          */
         fun canDelete(driver: AdminDriverResponseDriver): Boolean =
-            !driver.hasHistory && (isAdmin || driver.driverType == AdminDriverResponseDriver.DriverType.fletero)
+            isAdmin && !driver.hasHistory
     }
 
     private val _state = MutableStateFlow(UiState())
