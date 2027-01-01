@@ -1,5 +1,6 @@
 package com.trindade.app.admin
 
+import com.trindade.app.contract.models.AuditOptionsResponse
 import com.trindade.app.contract.models.AuditResponse
 import com.trindade.app.contract.models.AuditResponseLogsInner
 import com.trindade.app.di.NetworkModule
@@ -22,8 +23,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
- * Validates wire payload serialization and query parameters for [AuditApi.audit] over real Retrofit, OkHttpClient,
- * and MockWebServer.
+ * Validates wire payload serialization and query parameters for [AuditApi.audit] and
+ * [AuditApi.options] over real Retrofit, OkHttpClient, and MockWebServer.
  *
  * Asserts:
  * - GET /api/admin/audit query parameters match interface definitions on the wire without assumed ordering.
@@ -283,6 +284,67 @@ class AuditApiPayloadTest {
             assertFalse(response.isSuccessful)
             assertEquals(400, response.code())
             assertNull(response.body())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
+    fun `audit with from and to date parameters encodes the Sao Paulo day bounds`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"logs":[],"total":0,"page":1,"limit":20,"totalPages":1}"""),
+            )
+
+            val response = runBlocking {
+                wireApi(server).audit(
+                    page = 1,
+                    limit = 20,
+                    from = "2026-12-30",
+                    to = "2026-12-31",
+                )
+            }
+
+            val sent = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "Timed out waiting for request" }
+            assertEquals("GET", sent.method)
+            val requestUrl = checkNotNull(sent.requestUrl) { "Request URL must not be null" }
+            assertEquals("/api/admin/audit", requestUrl.encodedPath)
+            assertEquals("2026-12-30", requestUrl.queryParameter("from"))
+            assertEquals("2026-12-31", requestUrl.queryParameter("to"))
+            assertEquals(setOf("page", "limit", "from", "to"), requestUrl.queryParameterNames)
+            assertTrue(response.isSuccessful)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test(timeout = 5000L)
+    fun `options sends GET to admin audit options path and decodes actions and entityTypes`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"actions":["erp_lock_override","refresh"],"entityTypes":["aero_vault","photo"]}"""),
+            )
+
+            val response = runBlocking { wireApi(server).options() }
+
+            val sent = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "Timed out waiting for request" }
+            assertEquals("GET", sent.method)
+            assertEquals("/api/admin/audit/options", sent.path)
+            assertTrue(response.isSuccessful)
+            val body = response.body()
+            assertNotNull(body)
+            assertEquals(listOf("erp_lock_override", "refresh"), body!!.actions)
+            assertEquals(listOf("aero_vault", "photo"), body.entityTypes)
         } finally {
             server.shutdown()
         }
