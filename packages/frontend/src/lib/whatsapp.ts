@@ -44,12 +44,20 @@ export type ShareOutcome =
   | 'uncertain'
   | 'failed'
   /**
-   * El mensaje llevaba fotos y alguna no se pudo leer o adjuntar.
+   * El mensaje llevaba fotos y alguna no se pudo leer.
    *
    * No es un share incompleto que se disimula: el operario pidió mandar la evidencia, y mandar el texto sin ella sin
    * decirlo es lo que este desenlace evita. Quien llama no navega: muestra el motivo y ofrece reintentar.
    */
-  | 'photos-failed';
+  | 'photos-failed'
+  /**
+   * El mensaje llevaba fotos y el dispositivo no puede adjuntarlas al compartir.
+   *
+   * Se distingue de `photos-failed`: las fotos están cargadas, pero la hoja nativa no puede llevarlas. Quien llama
+   * no cae en silencio al texto solo: avisa que las fotos no viajan y ofrece una acción explícita (copiar el
+   * resumen).
+   */
+  | 'files-unsupported';
 
 /** El enlace que abre WhatsApp con el texto ya cargado, sin depender de la hoja nativa ni del portapapeles. */
 export function whatsappTextLink(text: string): string {

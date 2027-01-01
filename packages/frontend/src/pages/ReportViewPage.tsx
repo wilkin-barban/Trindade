@@ -115,6 +115,7 @@ export function ReportViewPage() {
   const [sharing, setSharing] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const [shareFallbackText, setShareFallbackText] = useState<string | null>(null);
 
   useEffect(() => {
     if (error) {
@@ -217,38 +218,55 @@ export function ReportViewPage() {
     if (!report) return;
     setSharing(true);
     setShareNote(null);
+    setShareFallbackText(null);
     try {
       const { files, failed } = await reportPhotoFiles(photos);
       const message = await fetchReportExportText(report.id);
-      let missingPhotos = files.length < photos.length;
       const outcome = await shareReportMessage({
         text: message,
         photos: files,
         failedPhotos: failed,
-        onPhotosMissing: () => {
-          missingPhotos = true;
-        },
       });
       // La foto no llegó: no se abrió nada y la pantalla lo dice, con el botón listo para reintentar.
       if (outcome === 'photos-failed') {
         setShareNote(t('share.photosFailed'));
         return;
       }
+      // Las fotos están cargadas pero el dispositivo no las puede adjuntar: nunca se cae en silencio al texto
+      // solo. Se avisa que las fotos no viajan y se ofrece copiar el resumen con una acción explícita.
+      if (outcome === 'files-unsupported') {
+        setShareFallbackText(message);
+        setShareNote(t('share.filesUnsupported'));
+        return;
+      }
       // Cada salida dice lo que pasó: la hoja nativa no avisa nada, pero la copia y el enlace sí, y un botón sin
       // efecto -- el defecto que el dueño reportó -- es peor que uno que cuenta por dónde salió el mensaje.
       if (outcome === 'copied') setShareNote(t('reports.shareCopied'));
       else if (outcome === 'whatsapp') setShareNote(t('reports.shareWhatsAppOpened'));
-      else if (outcome === 'uncertain') setShareNote(t('reports.shareUncertain'));
-      else if (outcome === 'failed') setShareNote(t('salida.shareFailed'));
-      if (missingPhotos && outcome !== 'cancelled') {
-        const notice = t('reports.sharePhotoNotAttached');
-        setShareNote((previous) => previous ? `${previous} ${notice}` : notice);
-      }
+      else if (outcome === 'uncertain') {
+        setShareFallbackText(message);
+        setShareNote(t('reports.shareUncertain'));
+      } else if (outcome === 'failed') setShareNote(t('salida.shareFailed'));
     } catch (error) {
       // Una foto que no se pudo leer, una promesa rechazada: se dice, no se traga.
       setShareNote(error instanceof Error ? error.message : t('reports.exportError'));
     } finally {
       setSharing(false);
+    }
+  }
+
+  async function handleCopyShareFallback() {
+    if (!shareFallbackText) return;
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
+      setShareNote(t('salida.shareFailed'));
+      return;
+    }
+    try {
+      await clipboard.writeText(shareFallbackText);
+      setShareNote(t('reports.shareCopied'));
+    } catch {
+      setShareNote(t('salida.shareFailed'));
     }
   }
 
@@ -319,6 +337,7 @@ export function ReportViewPage() {
           sharing={sharing}
           printing={printing}
           onShare={() => void handleShareReport()}
+          {...(shareFallbackText ? { onCopy: () => void handleCopyShareFallback() } : {})}
           onPdf={() => void handleShareCardPdf()}
           {...(fromHistory
             ? {

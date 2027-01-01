@@ -134,6 +134,42 @@ describe('ReportViewPage after a save', () => {
       Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
     }
   });
+  it('never falls back silently when the device cannot attach the photos: warns and offers copying the summary', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url === '/reports/5') return { report: REPORT };
+      if (url === '/reports/5/photos') return { photos: [{ id: 1, url: '/photo.jpg' }] };
+      if (url === '/reports/5/export') return { text: 'Relatório\n📸 *FOTOS:*\nhttps://example.test/photo.jpg' };
+      return { categories: [], operators: [], products: [], launches: [], rows: [], receipts: [], lines: [] };
+    });
+    const originalShare = navigator.share;
+    const originalCanShare = navigator.canShare;
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const share = vi.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, blob: async () => new Blob(['photo'], { type: 'image/jpeg' }) } as Response);
+    try {
+      renderAt('/reports/5?saved=1');
+      await waitFor(() => expect(screen.getByTestId('report-share-text').textContent).toContain('FOTOS'));
+      fireEvent.click(screen.getByTestId('report-share-whatsapp'));
+
+      await waitFor(() => expect(screen.getByTestId('report-share-note').textContent).toBe('share.filesUnsupported'));
+      expect(share).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId('report-share-copy'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('FOTOS')));
+      await waitFor(() => expect(screen.getByTestId('report-share-note').textContent).toBe('reports.shareCopied'));
+    } finally {
+      fetchSpy.mockRestore();
+      Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
+      Object.defineProperty(navigator, 'canShare', { value: originalCanShare, configurable: true });
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
   it('opens the message card with the four decisions when the operator just saved it', async () => {
     renderAt('/reports/5?saved=1');
 

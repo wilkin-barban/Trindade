@@ -1014,8 +1014,9 @@ export async function salidaPhotoFiles(
 /**
  * Shares the summary, with the photos when the platform can take files.
  *
- * A sheet that cannot carry files is not a reason to lose the summary: the text is copied instead, and the
- * screen keeps every photo downloadable on its own, which is the fallback S12 asks for.
+ * A sheet that cannot carry files is not a reason to lose the summary, but the fallback is explicit: the outcome
+ * `files-unsupported` lets the screen warn that the photos will not travel and offer copying the summary. Never
+ * silently send the text alone.
  */
 /** WhatsApp's canonical endpoint with no number: the channel the plant forwards to, chosen by the operator. */
 export const SALIDA_WHATSAPP_ENDPOINT = 'https://api.whatsapp.com/send?text=';
@@ -1068,14 +1069,18 @@ export async function shareSalida(args: {
       typeof navigatorLike?.share === 'function' &&
       typeof navigatorLike.canShare === 'function' &&
       navigatorLike.canShare(data);
-    // La plataforma no puede llevar los adjuntos: mandar el resumen sin la evidencia y decir "compartido" es el mismo
-    // defecto por otra puerta. Se corta acá y la pantalla ofrece reintentar o descargar las fotos.
-    if (!canShare) return 'photos-failed';
+    // La plataforma no puede llevar los adjuntos: el resultado lo distingue para que la pantalla avise y ofrezca
+    // copiar el resumen. Caer acá al texto solo era el mismo defecto por otra puerta.
+    if (!canShare) return 'files-unsupported';
     try {
       await navigatorLike.share(data);
       return 'shared';
     } catch (error) {
-      if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
+      const name = (error as { name?: string } | null)?.name;
+      if (name === 'AbortError') return 'cancelled';
+      // La hoja se abrió y falló después de entregar los archivos: compartir el texto aparte abriría una segunda
+      // hoja y el mensaje llegaría partido. Ante la duda no se reintenta solo.
+      return 'uncertain';
     }
   }
 

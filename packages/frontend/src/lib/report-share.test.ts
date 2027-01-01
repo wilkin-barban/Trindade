@@ -56,6 +56,37 @@ describe('shareReportMessage', () => {
     assert.equal(opened, 0, 'no se abre el enlace de WhatsApp');
   });
 
+  it('a device that cannot carry the photos opens nothing and says so explicitly', async () => {
+    let shared = 0;
+    let copied = 0;
+    let opened = 0;
+    installNavigator({
+      share: async () => {
+        shared += 1;
+      },
+      canShare: () => false,
+      clipboard: {
+        writeText: async () => {
+          copied += 1;
+        },
+      },
+    });
+    const file = new File([new Uint8Array([1])], 'relatorio-1.jpg', { type: 'image/jpeg' });
+
+    const outcome = await shareReportMessage({
+      text: 'Relatório da produção',
+      photos: [file],
+      open: () => {
+        opened += 1;
+      },
+    });
+
+    assert.equal(outcome, 'files-unsupported');
+    assert.equal(shared, 0, 'no se abre la hoja con el texto solo');
+    assert.equal(copied, 0, 'no se copia sin una acción explícita');
+    assert.equal(opened, 0, 'no se abre el enlace de WhatsApp');
+  });
+
   it('a report with no photos keeps its usual way out', async () => {
     let sharedWith: { text?: string; files?: readonly unknown[] } | undefined;
     let opened = 0;

@@ -14,6 +14,19 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Compartir con fotos: fallback explícito en web (auditoría M-01 / F3)
+
+- `shareSalida` y `shareReportMessage` distinguen `photos-failed` (una foto esperada no se pudo leer) de
+  `files-unsupported` (las fotos están cargadas pero el dispositivo no puede adjuntarlas con Web Share). La
+  pantalla ya no cae en silencio al envío de solo texto: avisa que las fotos no viajan y ofrece una acción
+  explícita «Copiar resumen»; si la hoja falla después de recibir los archivos devuelve `uncertain` sin abrir
+  una segunda vía.
+- Salida (día y movimiento) y Relatório muestran el mensaje localizado en ES/PT y ofrecen la copia del resumen
+  con `navigator.clipboard`, manteniendo el aviso de fotos ilegibles para los fallos de lectura.
+- Verificación: frontend `test:node` 875/875 (209 suites), `vitest run` 436/436 (47 archivos) y `tsc --noEmit`
+  sin errores; Android `com.trindade.app.salida.*` y `SpanishLocaleResolutionTest` en verde (el feedback nativo de
+  fotos faltantes ya era localizado y no requirió cambios).
+
 ### Salida: bloqueos ERP absolutos en web y Android (auditoría M-02 / AADM-01 / A11)
 
 - El backend publica de forma aditiva `lock: { reason, absolute }` en los movimientos de Salida,

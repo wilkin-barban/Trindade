@@ -273,7 +273,11 @@ export function SalidaHistoryPage() {
     list: [],
   });
   const [block, setBlock] = useState<SalidaBlock | 'all'>('all');
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    action?: { label: string; onClick: () => void };
+  } | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
   // «Verificar no ERP»: la acción es una lectura del día, así que la tarjeta no guarda ningún veredicto. Lo único que
   // se recuerda es qué movimiento se estaba verificando, para poder decir si el ERP no lo tiene cuando la lectura
@@ -1340,19 +1344,56 @@ export function SalidaHistoryPage() {
     }
   };
 
+  const copySummaryFallback = async (text: string, what: string) => {
+    setNotice(null);
+    const clipboard = navigator.clipboard;
+    const failure = t('salida.shareFailedDetail', { what, detail: t('salida.shareFailed') });
+    if (!clipboard) {
+      setCopyNote(failure);
+      setNotice({ type: 'error', message: failure });
+      return;
+    }
+    try {
+      await clipboard.writeText(text);
+      const message = t('salida.copiedSummaryDetail', { what });
+      setCopyNote(message);
+      setNotice({ type: 'success', message });
+    } catch {
+      setCopyNote(failure);
+      setNotice({ type: 'error', message: failure });
+    }
+  };
+
   const reportShareOutcome = (
     outcome: Awaited<ReturnType<typeof shareSalida>>,
     what: string,
+    text: string,
   ) => {
+    const unsupported = t('share.filesUnsupported');
+    const uncertain = t('reports.shareUncertain');
     if (outcome === 'photos-failed') {
       setCopyNote(t('share.photosFailed'));
       setNotice({
         type: 'error',
         message: t('salida.shareFailedDetail', { what, detail: t('share.photosFailed') }),
       });
+    } else if (outcome === 'files-unsupported' || outcome === 'uncertain') {
+      // Las fotos están cargadas pero no pueden viajar, o la hoja no confirmó el envío: no se cae en silencio al
+      // texto solo. Se avisa y se ofrece copiar el resumen con una acción explícita.
+      const detail = outcome === 'files-unsupported' ? unsupported : uncertain;
+      setCopyNote(detail);
+      setNotice({
+        type: 'error',
+        message: t('salida.shareFailedDetail', { what, detail }),
+        action: {
+          label: t('salida.copySummary'),
+          onClick: () => void copySummaryFallback(text, what),
+        },
+      });
     } else if (outcome === 'copied' || outcome === 'shared') {
       setNotice({ type: 'success', message: t('salida.copiedSummaryDetail', { what }) });
     } else if (outcome === 'failed') {
+      setCopyNote(t('salida.shareFailedDetail', { what, detail: t('salida.shareFailed') }));
       setNotice({
         type: 'error',
         message: t('salida.shareFailedDetail', { what, detail: t('salida.shareFailed') }),
@@ -1372,6 +1413,7 @@ export function SalidaHistoryPage() {
         operator: movement.username,
         date: formatDateLabel(movement.movement_date),
       }),
+      text,
     );
   };
 
@@ -1420,24 +1462,13 @@ export function SalidaHistoryPage() {
     const photos = read.flatMap((entry) => entry.files);
     const failedPhotos = read.reduce((sum, entry) => sum + entry.failed, 0);
     const outcome = await shareSalida({ text: previewMessage, photos, failedPhotos, phone });
-    // La evidencia no llegó: no se saltó a ninguna parte y el operario reintenta.
+    // La evidencia no llegó o el dispositivo no puede llevar las fotos: no se saltó a ninguna parte y el
+    // operario reintenta o copia el resumen con una acción explícita.
     const what = t('salida.shareDayWhat', { date: formatDateLabel(date) });
-    if (outcome === 'photos-failed') {
-      setCopyNote(t('share.photosFailed'));
-      setNotice({
-        type: 'error',
-        message: t('salida.shareFailedDetail', { what, detail: t('share.photosFailed') }),
-      });
-    } else if (outcome === 'copied' || outcome === 'shared') {
+    if (outcome === 'copied' || outcome === 'shared') {
       setCopyNote(t('salida.copiedSummaryDetail', { what }));
-      setNotice({ type: 'success', message: t('salida.copiedSummaryDetail', { what }) });
-    } else if (outcome === 'failed') {
-      setCopyNote(t('salida.shareFailedDetail', { what, detail: t('salida.shareFailed') }));
-      setNotice({
-        type: 'error',
-        message: t('salida.shareFailedDetail', { what, detail: t('salida.shareFailed') }),
-      });
     }
+    reportShareOutcome(outcome, what, previewMessage);
   };
 
   if (days.loading) {
@@ -1488,6 +1519,7 @@ export function SalidaHistoryPage() {
         open={notice !== null}
         tone={notice?.type === 'success' ? 'success' : 'error'}
         message={notice?.message ?? ''}
+        action={notice?.action}
         onClose={() => setNotice(null)}
         testId="salida-history-notice"
       />
