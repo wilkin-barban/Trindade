@@ -62,17 +62,19 @@ export async function postSnapshot(config, snapshot, fetchImpl = fetch) {
  * Un ciclo completo. Devuelve qué pasó; lanza solo si el llamador quiere ver el error (main lo
  * registra y sale con código 1, para que la tarea programada deje constancia del fallo).
  */
-export async function runCycle(config, reader, { now = new Date(), fetchImpl = fetch, log = console } = {}) {
+export async function runCycle(config, reader, { now = new Date(), fetchImpl = fetch, log = console, onPhase } = {}) {
   if (!withinPlantHours(config, now)) {
     log.log('fuera del horario de planta: no se lee ni se publica');
     return { posted: false, reason: 'outside-plant-hours' };
   }
   const local = saoPauloNow(now);
-  const snapshot = await reader.readSnapshot(local.date, now.toISOString());
+  const snapshot = await reader.readSnapshot(local.date, now.toISOString(), onPhase);
   if (!snapshot || !Array.isArray(snapshot.balances) || snapshot.balances.length === 0) {
     throw new Error('la lectura del ERP vino vacía: no se publica una instantánea sin saldos');
   }
+  const publishStartedAt = performance.now();
   const result = await postSnapshot(config, snapshot, fetchImpl);
+  if (onPhase) onPhase('publicacion', performance.now() - publishStartedAt, { consultas: 0 });
   log.log(
     `instantánea ${result.snapshotId} publicada: ${result.balances} saldos, ${result.lots} lotes, ${result.movements} asientos`,
   );

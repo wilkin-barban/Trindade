@@ -176,14 +176,21 @@ describe('el ciclo del agente', () => {
 });
 
 describe('la configuración del agente', () => {
+  const BASE_ENV = {
+    TRINDADE_SERVICE_TOKEN: 'trnd_svc_token-de-prueba',
+    FB_DATABASE: '/aero32/aerosml/aerosml.gdb',
+    FB_USER: 'SYSDBA',
+    FB_PASSWORD: 'clave-de-prueba',
+  };
+
   it('publica por defecto en la API de producción de Trindade, no en otro host', () => {
-    const config = loadConfig({ TRINDADE_SERVICE_TOKEN: 'trnd_svc_prueba', FB_DATABASE: 'C:\\db\\aerosml.gdb' });
+    const config = loadConfig({ ...BASE_ENV });
     assert.equal(config.apiUrl, 'https://trindademasas.duckdns.org');
   });
 
   it('acepta TRINDADE_API_URL y le recorta las barras finales', () => {
     const config = loadConfig({
-      TRINDADE_SERVICE_TOKEN: 'trnd_svc_prueba',
+      ...BASE_ENV,
       FB_DATABASE: 'C:\\db\\aerosml.gdb',
       TRINDADE_API_URL: 'http://127.0.0.1:9000///',
     });
@@ -191,8 +198,66 @@ describe('la configuración del agente', () => {
   });
 
   it('no expone dialecto ni charset que el lector Firebird no aplica', () => {
-    const config = loadConfig({ TRINDADE_SERVICE_TOKEN: 'trnd_svc_prueba', FB_DATABASE: 'C:\\db\\aerosml.gdb' });
-    assert.deepEqual(Object.keys(config.firebird).sort(), ['database', 'host', 'password', 'port', 'user']);
+    const config = loadConfig({ ...BASE_ENV });
+    assert.deepEqual(
+      Object.keys(config.firebird).sort(),
+      ['database', 'host', 'password', 'passwordEnc', 'port', 'user'],
+    );
+  });
+
+  it('acepta FB_PASSWORD_ENC y lo propaga como passwordEnc, sin contraseña plana', () => {
+    const config = loadConfig({
+      TRINDADE_SERVICE_TOKEN: 'trnd_svc_token-de-prueba',
+      FB_DATABASE: '/aero32/aerosml/aerosml.gdb',
+      FB_USER: 'SYSDBA',
+      FB_PASSWORD_ENC: 'Fk9xQ2wEr7z',
+    });
+    assert.equal(config.firebird.passwordEnc, 'Fk9xQ2wEr7z');
+    assert.equal(config.firebird.password, '');
+    assert.equal(config.firebird.user, 'SYSDBA');
+  });
+
+  it('rechaza las dos credenciales a la vez, sin filtrar ninguna en el error', () => {
+    let error;
+    try {
+      loadConfig({
+        TRINDADE_SERVICE_TOKEN: 'trnd_svc_token-de-prueba',
+        FB_DATABASE: '/aero32/aerosml/aerosml.gdb',
+        FB_USER: 'SYSDBA',
+        FB_PASSWORD: 'clave-que-no-debe-salir',
+        FB_PASSWORD_ENC: 'Fk9xQ2wEr7z',
+      });
+    } catch (err) {
+      error = err;
+    }
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /excluyentes/);
+    assert.equal(error.message.includes('clave-que-no-debe-salir'), false);
+    assert.equal(error.message.includes('Fk9xQ2wEr7z'), false);
+  });
+
+  it('rechaza la configuración sin ninguna credencial Firebird', () => {
+    assert.throws(
+      () =>
+        loadConfig({
+          TRINDADE_SERVICE_TOKEN: 'trnd_svc_token-de-prueba',
+          FB_DATABASE: '/aero32/aerosml/aerosml.gdb',
+          FB_USER: 'SYSDBA',
+        }),
+      /FB_PASSWORD/,
+    );
+  });
+
+  it('rechaza la configuración sin FB_USER', () => {
+    assert.throws(
+      () =>
+        loadConfig({
+          TRINDADE_SERVICE_TOKEN: 'trnd_svc_token-de-prueba',
+          FB_DATABASE: '/aero32/aerosml/aerosml.gdb',
+          FB_PASSWORD: 'clave-de-prueba',
+        }),
+      /FB_USER/,
+    );
   });
 });
 
@@ -219,7 +284,7 @@ describe('el lector real: transacción que siempre se deshace y solo SELECT', ()
     }
   });
 
-  it('lee dentro de una transacción y siempre hace rollback, nunca commit', async () => {
+  it('lee dentro de una transacción de solo lectura y siempre hace rollback, nunca commit', async () => {
     const events = [];
     const rowsFor = async (sql) => {
       if (sql.includes('FROM SALDOESTOQUE')) return [['005000']];
@@ -229,7 +294,7 @@ describe('el lector real: transacción que siempre se deshace y solo SELECT', ()
       return [];
     };
     const fakeFirebird = {
-      ISOLATION_READ_COMMITTED: 3,
+      ISOLATION_READ_COMMITTED_READ_ONLY: 'solo-lectura',
       attach(_options, callback) {
         events.push('attach');
         callback(null, {
@@ -262,9 +327,9 @@ describe('el lector real: transacción que siempre se deshace y solo SELECT', ()
     const snapshot = await reader.readSnapshot('2026-12-30', '2026-12-30T13:00:00.000Z');
     assert.equal(snapshot.balances[0].estQua, 5591);
     assert.equal(events[0], 'attach');
-    assert.ok(events.includes('transaction:3'));
+    assert.ok(events.includes('transaction:solo-lectura'));
     assert.equal(events.includes('commit'), false);
-    assert.ok(events.lastIndexOf('query') > events.indexOf('transaction:3'));
+    assert.ok(events.lastIndexOf('query') > events.indexOf('transaction:solo-lectura'));
     assert.ok(events.indexOf('rollback') > events.lastIndexOf('query'));
     assert.ok(events.indexOf('rollback') < events.indexOf('detach'));
     assert.equal(events.at(-1), 'detach');
@@ -281,7 +346,7 @@ describe('el lector con el Firebird simulado', () => {
       return [];
     };
     const fakeFirebird = {
-      ISOLATION_READ_COMMITTED: 3,
+      ISOLATION_READ_COMMITTED_READ_ONLY: 'solo-lectura',
       attach(options, callback) {
         attachOptions = options;
         callback(null, {
@@ -346,5 +411,74 @@ describe('el lector con el Firebird simulado', () => {
   it('transcodifica los buffers crudos del ERP en el borde (latin1, sin relleno)', () => {
     assert.equal(cleanErpText(Buffer.from('PRODUÇÃO   ', 'latin1')), 'PRODUÇÃO');
     assert.equal(cleanErpText('005000  '), '005000');
+  });
+});
+
+describe('el modo replay llega a las opciones del driver', () => {
+  it('createFirebirdReader pasa passwordEnc y deja la contraseña plana fuera', async () => {
+    let attachOptions;
+    const fakeFirebird = {
+      ISOLATION_READ_COMMITTED_READ_ONLY: 'solo-lectura',
+      attach(options, callback) {
+        attachOptions = options;
+        callback(null, {
+          transaction(_isolation, done) {
+            done(null, {
+              query(_sql, _params, cb) {
+                cb(null, []);
+              },
+              rollback(cb) {
+                cb(null);
+              },
+            });
+          },
+          detach(cb) {
+            cb(null);
+          },
+        });
+      },
+    };
+    const reader = await createFirebirdReader(
+      {
+        host: '192.168.25.250',
+        port: 3050,
+        database: '/aero32/aerosml/aerosml.gdb',
+        user: 'SYSDBA',
+        password: '',
+        passwordEnc: 'Fk9xQ2wEr7z',
+      },
+      { firebirdModule: fakeFirebird },
+    );
+    await reader.readSnapshot('2026-12-30', '2026-12-30T13:00:00.000Z');
+    assert.equal(attachOptions.passwordEnc, 'Fk9xQ2wEr7z');
+    assert.equal(attachOptions.password, '');
+  });
+});
+
+describe('el instrumento de medición de la pasada', () => {
+  it('reporta las fases y la pasada hace 3N+2 consultas sobre todo el universo', async () => {
+    const codes = ['000001', '000002', '000003'];
+    let queries = 0;
+    const query = async (sql) => {
+      queries += 1;
+      if (sql.includes('FROM SALDOESTOQUE')) return codes.map((code) => [code]);
+      if (sql.includes('PRO_ULCDTA')) return [detailRow()];
+      if (sql.includes('CUSTOMEDIO')) return [[null, 7.5, 7.5]];
+      return [];
+    };
+    const phases = [];
+    const reader = new FirebirdErpReader({}, query);
+    await reader.readSnapshot('2026-12-30', '2026-12-30T13:00:00.000Z', (phase, _ms, detail) => {
+      phases.push({ phase, consultas: detail.consultas });
+    });
+    assert.equal(queries, 3 * codes.length + 2);
+    assert.equal(
+      phases.reduce((sum, p) => sum + p.consultas, 0),
+      queries,
+    );
+    assert.deepEqual(
+      phases.map((p) => p.phase),
+      ['universo', 'detalle', 'costo-medio', 'lotes', 'movimientos'],
+    );
   });
 });

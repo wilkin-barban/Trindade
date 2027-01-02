@@ -1,9 +1,11 @@
 # Instala la tarea programada del agente in situ de estoque.
 #
-# ⚠ NO EJECUTAR TODAVÍA (2026-12-30): la autenticación contra Firebird está en pausa — no se
-# puede crear el usuario TRINDADE_SYNC y la vía de acceso está en investigación —. Este script
-# queda escrito y revisado para el día en que esa investigación concluya; instalarlo antes
-# dejaría una tarea que falla cada 5 minutos sin poder leer el ERP.
+# ⚠ NO EJECUTAR TODAVÍA: la vía de autenticación ya está definida (FB_PASSWORD_ENC en modo
+# replay con el driver parcheado — ver PATCHES.md del agente —, o FB_PASSWORD), pero la tarea
+# se registra SOLO después de la sesión en vivo del runbook: smoke test de attach, primera
+# pasada manual medida con el instrumento de tiempos y contraste de saldos contra la pantalla
+# Consulta Saldo del ERP, con dos ciclos limpios. Registrarla antes dejaría una tarea que
+# corre cada 5 minutos sin que nadie haya visto una sola lectura real.
 #
 # Sigue el patrón de las tareas que la PC ya tiene (TunelSSH-VPS, CapturaTrindade-*): una tarea
 # del sistema que corre sin ventanas ni carteles. La tarea lanza el ciclo (--once) cada 5 minutos;
@@ -13,7 +15,7 @@
 #   1. Node.js LTS en la PC, en C:\ProgramData\TrindadeCapture\node (o ajustar $NodeExe).
 #   2. Esta carpeta copiada a C:\ProgramData\TrindadeEstoque\ con `npm install` ya corrido.
 #   3. Las variables de entorno de máquina cargadas (ver README): TRINDADE_SERVICE_TOKEN,
-#      FB_DATABASE y las credenciales Firebird que la investigación defina.
+#      FB_DATABASE, FB_USER y una sola credencial Firebird (FB_PASSWORD o FB_PASSWORD_ENC).
 
 $ErrorActionPreference = 'Stop'
 

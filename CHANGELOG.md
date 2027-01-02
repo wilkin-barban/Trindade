@@ -14,6 +14,14 @@ verificaciones está en [docs/release-android-historial.md](docs/release-android
 
 ## [Sin publicar]
 
+### Agente in situ de Estoque: autenticación replay y lectura endurecida (2027-01-01)
+
+- El agente (`tools/estoque-agent`, v0.2.0) adjunta al Firebird del ERP con `FB_PASSWORD` o con `FB_PASSWORD_ENC` (modo replay del `isc_dpb_password_enc`), credenciales excluyentes validadas en la configuración. El driver `node-firebird` queda fijado a la 1.1.9 exacta con lockfile propio y un parche versionado (`tools/estoque-agent/patches/`, documentado en `PATCHES.md`) que fuerza `Legacy_Auth`, no deriva `specific_data` del saludo e inyecta el valor tal cual en el DPB.
+- La lectura abre la transacción en `READ COMMITTED READ ONLY` (TPB de solo lectura en el servidor), además del guard de solo-SELECT y el rollback siempre.
+- La pasada trae instrumento de tiempos por fase y una estimación de laboratorio de carga (`tools/estoque-agent/bench/load-estimate.js`): 2.894 consultas con el universo de 964 productos y equilibrio de ~83 ms por consulta contra el límite de 4 minutos de la tarea; la medición real queda para la primera pasada en la PC.
+- Verificación offline ejecutada: agente 22/22 (también tras `npm ci` en sala limpia), suites del backend de saldos e ingesta 51/51 y E2E desechable con el dataset real de la captura en verde (24 comprobaciones). Nuevo workflow `estoque-agent.yml`: la puerta canónica `scripts/ci.sh` no ejecuta los tests del agente (hueco preexistente).
+- Sin despliegue ni instalación: la sesión en vivo en la PC (token, smoke test, primera pasada medida y contraste) queda para el lunes 2027-01-04 con su runbook.
+
 ### Despliegue de la remediación a producción (2027-01-01)
 
 - La cadena de PRs #45–#70 quedó integrada en `main` (`899dd20b76f46b27d42bbde8f36f94a30a3ad48b`) y publicada en `origin/main`; no quedan PRs abiertos ni worktrees/ramas de slices.
