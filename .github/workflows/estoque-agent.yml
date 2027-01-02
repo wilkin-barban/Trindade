@@ -1,0 +1,35 @@
+name: Estoque agent
+
+# The canonical gate (scripts/ci.sh) does not run the in-situ stock agent's tests: the agent is
+# a standalone package under tools/ with its own lockfile, outside the npm workspaces. This
+# workflow covers that gap for the agent only — driver patch application included, since
+# `npm ci` runs the patch-package postinstall before the tests exercise the patched driver.
+on:
+  push:
+    paths:
+      - 'tools/estoque-agent/**'
+      - '.github/workflows/estoque-agent.yml'
+  pull_request:
+    paths:
+      - 'tools/estoque-agent/**'
+      - '.github/workflows/estoque-agent.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install the agent (applies the driver patch) and run its tests
+        working-directory: tools/estoque-agent
+        run: |
+          npm ci
+          npm test

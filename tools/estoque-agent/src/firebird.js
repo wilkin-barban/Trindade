@@ -19,16 +19,17 @@ import {
  * el dialecto en el DPB. Los buffers crudos del ERP se decodifican en el borde — ningún texto
  * del ERP pasa de largo sin convertirse.
  *
- * ⚠ La autenticación contra Firebird sigue pendiente (ver config.js y README.md): las credenciales
- * llegan por configuración y este módulo no supone ningún usuario concreto.
+ * La autenticación llega por configuración (ver config.js): contraseña plana o, en modo replay,
+ * el isc_dpb_password_enc ya calculado, que el driver parcheado inyecta en el DPB (PATCHES.md).
  */
 
 /**
  * El guard de solo lectura: todo lo que el agente manda al Firebird del ERP tiene que ser un SELECT
- * simple. La librería 1.x no expone la marca read-only en la transacción, así que la garantía se
- * arma con dos piezas — este guard rechaza cualquier sentencia que no sea SELECT, y la transacción
- * se deshace siempre (rollback, nunca commit): nada de lo que el agente ejecute puede quedar escrito
- * ni dejar bloqueos vivos en la base de la empresa.
+ * simple. La incapacidad de escribir se arma con tres piezas que se refuerzan: la transacción se
+ * abre con ISOLATION_READ_COMMITTED_READ_ONLY (el TPB lleva isc_tpb_read: el propio servidor
+ * rechaza escrituras dentro de esa transacción), este guard rechaza cualquier sentencia que no
+ * sea SELECT, y la transacción se deshace siempre (rollback, nunca commit): nada de lo que el
+ * agente ejecute puede quedar escrito ni dejar bloqueos vivos en la base de la empresa.
  */
 export function assertSelectOnly(sql) {
   if (typeof sql !== 'string' || !/^\s*select\b/i.test(sql) || sql.includes(';')) {
@@ -116,22 +117,53 @@ export class FirebirdErpReader {
     this.query = (sql, params) => query(assertSelectOnly(sql), params);
   }
 
-  async readSnapshot(today, capturedAt) {
+  /**
+   * Lee la instantánea. `onPhase` es el instrumento de medición de la pasada: recibe
+   * (fase, milisegundos, {consultas}) por tramo — universo, detalle, costo medio, lotes y
+   * movimientos — para que la primera pasada real mida cuánto cuesta leer el ERP entero
+   * antes de decidir la cadencia de la tarea. Sin callback no se mide nada y el
+   * comportamiento es el mismo. El universo es TODA la tabla SALDOESTOQUE (la consulta de
+   * códigos no filtra): con N productos la pasada hace 3N+2 consultas secuenciales.
+   */
+  async readSnapshot(today, capturedAt, onPhase) {
+    const report = (phase, startedAt, consultas) => {
+      if (onPhase) onPhase(phase, performance.now() - startedAt, { consultas });
+    };
+    let startedAt = performance.now();
     const codeRows = await this.query(PRODUCT_CODES_SQL, []);
+    report('universo', startedAt, 1);
     const codes = codeRows.map((row) => String(cleanErpText(row[0])));
     const detailRows = new Map();
     const avgCostByCode = new Map();
     const lotsByCode = new Map();
+    const phaseMs = { detalle: 0, costo: 0, lotes: 0 };
+    const phaseCount = { detalle: 0, costo: 0, lotes: 0 };
     for (const code of codes) {
+      startedAt = performance.now();
       const detail = await this.query(SALDO_DETAIL_SQL, [today, today, code]);
+      phaseMs.detalle += performance.now() - startedAt;
+      phaseCount.detalle += 1;
       if (detail.length > 0) detailRows.set(code, detail[0]);
+      startedAt = performance.now();
       const cost = await this.query(AVG_COST_SQL, [code]);
+      phaseMs.costo += performance.now() - startedAt;
+      phaseCount.costo += 1;
       if (cost.length > 0 && typeof cost[0][2] === 'number') avgCostByCode.set(code, cost[0][2]);
+      startedAt = performance.now();
       const lots = await this.query(LOTS_SQL, [code]);
+      phaseMs.lotes += performance.now() - startedAt;
+      phaseCount.lotes += 1;
       if (lots.length > 0) lotsByCode.set(code, lots);
     }
+    if (onPhase) {
+      onPhase('detalle', phaseMs.detalle, { consultas: phaseCount.detalle });
+      onPhase('costo-medio', phaseMs.costo, { consultas: phaseCount.costo });
+      onPhase('lotes', phaseMs.lotes, { consultas: phaseCount.lotes });
+    }
+    startedAt = performance.now();
     const tomorrow = addDays(today, 1);
     const movementRows = await this.query(MOVEMENTS_SQL, [today, tomorrow, today, tomorrow]);
+    report('movimientos', startedAt, 1);
     return buildSnapshot({ detailRows, avgCostByCode, lotsByCode, movementRows, capturedAt, today });
   }
 }
@@ -147,7 +179,10 @@ export async function createFirebirdReader(firebirdConfig, { firebirdModule } = 
     port: firebirdConfig.port,
     database: firebirdConfig.database,
     user: firebirdConfig.user,
-    password: firebirdConfig.password,
+    // En modo replay la contraseña plana no viaja: el driver parcheado inyecta el
+    // password_enc en el DPB y fuerza Legacy_Auth (ver PATCHES.md).
+    password: firebirdConfig.passwordEnc ? '' : firebirdConfig.password,
+    ...(firebirdConfig.passwordEnc ? { passwordEnc: firebirdConfig.passwordEnc } : {}),
     lowercase_keys: false,
     pageSize: 4096,
     // node-firebird 1.1.x decodifica los strings con UTF8 fijo; pedir UTF8 hace que Firebird
@@ -160,7 +195,7 @@ export async function createFirebirdReader(firebirdConfig, { firebirdModule } = 
     });
   const openTransaction = (db) =>
     new Promise((resolve, reject) => {
-      db.transaction(Firebird.ISOLATION_READ_COMMITTED, (err, transaction) =>
+      db.transaction(Firebird.ISOLATION_READ_COMMITTED_READ_ONLY, (err, transaction) =>
         err ? reject(err) : resolve(transaction),
       );
     });
@@ -169,8 +204,10 @@ export async function createFirebirdReader(firebirdConfig, { firebirdModule } = 
       transaction.query(sql, params, (err, result) => (err ? reject(err) : resolve(result ?? [])));
     });
   return {
-    async readSnapshot(today, capturedAt) {
+    async readSnapshot(today, capturedAt, onPhase) {
+      let startedAt = performance.now();
       const db = await attach();
+      if (onPhase) onPhase('adjuntar', performance.now() - startedAt, { consultas: 0 });
       try {
         const transaction = await openTransaction(db);
         let outcome;
@@ -179,12 +216,15 @@ export async function createFirebirdReader(firebirdConfig, { firebirdModule } = 
           outcome = await new FirebirdErpReader(firebirdConfig, query(transaction)).readSnapshot(
             today,
             capturedAt,
+            onPhase,
           );
         } catch (err) {
           failure = err;
         }
+        startedAt = performance.now();
         // La transacción se deshace siempre: el lector nunca confirma nada en la base del ERP.
         await new Promise((resolve) => transaction.rollback(() => resolve()));
+        if (onPhase) onPhase('cierre', performance.now() - startedAt, { consultas: 0 });
         if (failure) throw failure;
         return outcome;
       } finally {

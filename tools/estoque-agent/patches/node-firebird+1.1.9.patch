@@ -1,0 +1,62 @@
+diff --git a/node_modules/node-firebird/lib/wire/connection.js b/node_modules/node-firebird/lib/wire/connection.js
+index 4183594..32e1e78 100644
+--- a/node_modules/node-firebird/lib/wire/connection.js
++++ b/node_modules/node-firebird/lib/wire/connection.js
+@@ -440,7 +440,7 @@ function decodeResponse(data, callback, cnx, lowercase_keys, cb) {
+                             accept.authData = proof.authData.toString(16);
+                             accept.sessionKey = proof.clientSessionKey;
+                         } else if (accept.pluginName === Const.AUTH_PLUGIN_LEGACY) {
+-                            accept.authData = crypt.crypt(cnx.options.password, Const.LEGACY_AUTH_SALT).substring(2);
++                            accept.authData = cnx.options.passwordEnc || crypt.crypt(cnx.options.password, Const.LEGACY_AUTH_SALT).substring(2);
+                         } else {
+                             return cb(new Error('Unknow auth plugin : ' + accept.pluginName));
+                         }
+@@ -465,7 +465,7 @@ function decodeResponse(data, callback, cnx, lowercase_keys, cb) {
+ 
+                     if (pluginName === Const.AUTH_PLUGIN_LEGACY) { // Fallback to LegacyAuth
+                         cnx.accept.pluginName = pluginName;
+-                        cnx.accept.authData = crypt.crypt(cnx.options.password, Const.LEGACY_AUTH_SALT).substring(2);
++                        cnx.accept.authData = cnx.options.passwordEnc || crypt.crypt(cnx.options.password, Const.LEGACY_AUTH_SALT).substring(2);
+ 
+                         cnx.sendOpContAuth(
+                             cnx.accept.authData,
+@@ -591,7 +591,7 @@ Connection.prototype._queueEvent = function(callback){
+ };
+ 
+ Connection.prototype.connect = function (options, callback) {
+-    var pluginName = options.manager ? Const.AUTH_PLUGIN_LEGACY : options.pluginName || Const.AUTH_PLUGIN_LIST[0]; // TODO Srp for service
++    var pluginName = options.passwordEnc ? Const.AUTH_PLUGIN_LEGACY : options.manager ? Const.AUTH_PLUGIN_LEGACY : options.pluginName || Const.AUTH_PLUGIN_LIST[0]; // TODO Srp for service
+     var msg = this._msg;
+     var blr = this._blr;
+ 
+@@ -602,10 +602,13 @@ Connection.prototype.connect = function (options, callback) {
+ 
+     blr.addString(Const.CNCT_login, options.user, Const.DEFAULT_ENCODING);
+     blr.addString(Const.CNCT_plugin_name, pluginName, Const.DEFAULT_ENCODING);
+-    blr.addString(Const.CNCT_plugin_list, Const.AUTH_PLUGIN_LIST.join(','), Const.DEFAULT_ENCODING);
++    blr.addString(Const.CNCT_plugin_list, options.passwordEnc ? Const.AUTH_PLUGIN_LEGACY : Const.AUTH_PLUGIN_LIST.join(','), Const.DEFAULT_ENCODING);
+ 
+     var specificData = '';
+-    if (Const.AUTH_PLUGIN_SRP_LIST.indexOf(pluginName) > -1) {
++    if (options.passwordEnc) {
++        // Trindade patch (see PATCHES.md in trindade-estoque-agent): replay mode sends no
++        // CNCT_specific_data at all, like the ERP's own client.
++    } else if (Const.AUTH_PLUGIN_SRP_LIST.indexOf(pluginName) > -1) {
+         this.clientKeys = srp.clientSeed();
+         specificData = this.clientKeys.public.toString(16);
+         blr.addMultiblockPart(Const.CNCT_specific_data, specificData, Const.DEFAULT_ENCODING);
+@@ -673,7 +676,13 @@ Connection.prototype.attach = function (options, callback, db) {
+     blr.addByte(Const.isc_dpb_version1);
+     blr.addString(Const.isc_dpb_lc_ctype, options.encoding || 'UTF8', Const.DEFAULT_ENCODING);
+     blr.addString(Const.isc_dpb_user_name, user, Const.DEFAULT_ENCODING);
+-    if (options.password && !this.accept.authData) {
++    if (options.passwordEnc && !this.accept.authData) {
++        // Trindade patch (see PATCHES.md in trindade-estoque-agent): replay mode injects the
++        // precomputed isc_dpb_password_enc verbatim; it is never recomputed from a password.
++        if (this.accept.protocolVersion < Const.PROTOCOL_VERSION13) {
++            blr.addString(Const.isc_dpb_password_enc, options.passwordEnc, Const.DEFAULT_ENCODING);
++        }
++    } else if (options.password && !this.accept.authData) {
+         if (this.accept.protocolVersion < Const.PROTOCOL_VERSION13) {
+             if (this.accept.protocolVersion === Const.PROTOCOL_VERSION10) {
+                 blr.addString(Const.isc_dpb_password, password, Const.DEFAULT_ENCODING);
